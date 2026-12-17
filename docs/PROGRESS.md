@@ -5,8 +5,8 @@ A new session should read `docs/SPEC.md` (source of truth), this file, `docs/PLA
 
 ## Current state — 2026-12-17
 
-**Phase:** 0, planning. **Waiting for:** the owner's review of `ARCHITECTURE.md` + `PLAN.md`
-and answers to the open questions in `PLAN.md`. No app code has been written yet.
+**Phase:** 1, Foundation (branch `phase-1-foundation`). Architecture and plan approved
+2026-12-17. All six open questions answered (see `PLAN.md` § "Resolved questions").
 
 ### Done
 - Cloned the empty private repo `Soup9x/Colony`.
@@ -28,9 +28,11 @@ and answers to the open questions in `PLAN.md`. No app code has been written yet
 | 2026-12-17 | Design system as framework-free custom elements | The same components work in the React shell and in module web components. Tokens pierce shadow DOM. |
 | 2026-12-17 | Official modules bundled in the image and installed through the loader | Same path the marketplace will use. Works offline and while the repo is private. |
 | 2026-12-17 | Agent binaries served by Colony itself | Install and self-update work on LANs without internet and while GHCR/releases are private. |
+| 2026-12-17 | All builds run in containers via the `./dev` wrapper | Owner's decision: nothing gets installed on the host. |
+| 2026-12-17 | MIT license | Owner's decision. |
+| 2026-12-17 | Commits use the GitHub noreply address | Keeps personal email out of history before the repo goes public. |
 | 2026-12-17 | Own JSON-Schema form renderer (documented subset) | `@rjsf` is heavy and React-only. The subset keeps module settings predictable. |
 
 ### Known issues / risks
 - Node's permission model + IPC channel combination must be verified early in Phase 2 (fallback: Unix-socket IPC).
 - TypeScript 7 (native compiler) is current stable. typescript-eslint compatibility needs checking in step 1.1.
-- Node and Go aren't installed on the dev machine (open question 5).

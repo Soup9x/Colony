@@ -98,23 +98,11 @@ in Phase 5 and can be skipped.
 
 ---
 
-## Open questions (need answers before the phase in brackets)
+## Resolved questions (2026-12-17)
 
-1. **Agent port [Phase 5, affects compose/installer in Phase 1].** I recommend one port: TLS
-   sniffing on `COLONY_PORT` serves the agent WSS with the self-signed cert, and everything
-   else is plain HTTP. The alternative is a second published port (e.g. 8443), which the
-   installer would also have to ask for and check.
-2. **Manual Compose path secrets [Phase 1].** With no `.env`, the DB password falls back to an
-   internal default (the DB is never published), and the master key is auto-generated into
-   `/data/secrets/master.key` (excluded from backups; the recovery kit covers it). OK?
-3. **Agent "read-only by default" [Phase 5/6].** The agent refuses container actions unless it
-   was installed with `--allow-actions` (a checkbox in the UI's install-command generator), on
-   top of the module permission and UI confirmation. OK?
-4. **Module frontend trust [Phase 3].** `frontend.js` runs in the page unsandboxed, so manifest
-   permissions only bind the backend. That's fine for official modules in v1. Revisit with
-   signing/iframes before third-party modules arrive (v2). OK?
-5. **Local toolchain.** Node and Go aren't installed on this machine (Docker is). Should I
-   install user-local Node 26 + pnpm and Go 1.27 under `~/.local` (no sudo), or do all
-   development inside Docker containers?
-6. **License** for when the repo goes public (e.g. MIT, Apache-2.0, AGPL-3.0)? This can wait,
-   but it's easier to set now.
+1. **Agent port:** same port as the web UI. TLS sniffing on `COLONY_PORT` (ARCHITECTURE §8.1).
+2. **Manual Compose path:** fixed internal default DB password when there's no `.env`. The master key is auto-generated into `/data/secrets/master.key`, excluded from backups, and covered by the recovery kit.
+3. **Agent actions:** need `--allow-actions` at agent install, on top of the module `actions` permission and UI confirmation.
+4. **Module frontend trust:** unsandboxed for official modules in v1. Revisit (signing and/or iframes) before third-party modules.
+5. **Toolchain:** all building happens inside containers (`./dev` wrapper). Nothing is installed on the host.
+6. **License:** MIT.

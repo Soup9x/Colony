@@ -1,8 +1,8 @@
 # Colony — Architecture
 
-Status: **draft for review** (pre-Phase 1). `docs/SPEC.md` is the source of truth. This
-document explains *how* Colony meets it. Items marked **(Q)** are open questions listed in
-`docs/PLAN.md` § "Open questions". They need an answer before the phase that depends on them.
+Status: **approved 2026-12-17**. `docs/SPEC.md` is the source of truth. This document
+explains *how* Colony meets it. Items marked **(Qn)** were open questions; the answers are in
+`docs/PLAN.md` § "Resolved questions".
 
 ---
 
