@@ -166,5 +166,13 @@
     "adminTitle": "For everyone",
     "require2fa": "Require two-factor authentication for all accounts",
     "require2faHint": "Users without 2FA must set it up the next time they use Colony."
+  },
+  "board": {
+    "defaultName": "Home",
+    "edit": "Edit",
+    "doneEditing": "Done",
+    "emptyTitle": "This board is empty",
+    "emptyIntro": "Apps and widgets come from modules. The first ones (Apps and Essentials) arrive in an upcoming update.",
+    "emptyEditing": "Edit mode is on. Once modules are installed you'll add apps and widgets here and drag them into place."
   }
 }

@@ -123,3 +123,31 @@ test('sign out, then sign in with password and TOTP', async () => {
   await button('Verify').click();
   await expect(page.getByRole('navigation', { name: 'Main' })).toBeVisible();
 });
+
+test('the dashboard shows the default board with an edit mode', async () => {
+  await expect(page.getByRole('heading', { name: 'Home' })).toBeVisible();
+  await expect(page.getByText('This board is empty')).toBeVisible();
+  await button(/Edit/).click();
+  await expect(page.locator('.board.is-editing')).toBeVisible();
+  await expect(page.getByText('Edit mode is on')).toBeVisible();
+  await snap('12-board-edit');
+  await button(/Done/).click();
+  await expect(page.locator('.board.is-editing')).toHaveCount(0);
+});
+
+test('the app is installable: manifest and icons are served', async () => {
+  const res = await page.request.get('/manifest.webmanifest');
+  expect(res.ok()).toBe(true);
+  expect(res.headers()['content-type']).toContain('application/manifest+json');
+  const manifest = await res.json();
+  for (const icon of manifest.icons) expect((await page.request.get(icon.src)).ok()).toBe(true);
+});
+
+test('the dashboard works at phone width', async () => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.reload();
+  await expect(page.getByRole('heading', { name: 'Home' })).toBeVisible();
+  await expect(page.getByRole('navigation', { name: 'Main' })).toBeVisible();
+  await snap('13-phone');
+  await page.setViewportSize({ width: 1280, height: 720 });
+});

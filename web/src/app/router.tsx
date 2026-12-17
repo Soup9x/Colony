@@ -2,7 +2,6 @@ import { createBrowserRouter, Navigate } from 'react-router';
 import { Gate } from './Gate.js';
 import { Shell } from './Shell.js';
 import { DashboardPage } from './pages/DashboardPage.js';
-import { DesignPage } from './pages/DesignPage.js';
 import { LoginPage } from './pages/LoginPage.js';
 import { PasswordPage } from './pages/PasswordPage.js';
 import { GeneralSettings } from './pages/settings/GeneralSettings.js';
@@ -22,7 +21,10 @@ function SettingsIndex() {
 }
 
 export const router = createBrowserRouter([
-  { path: '/design', Component: DesignPage },
+  {
+    path: '/design',
+    lazy: async () => ({ Component: (await import('./pages/DesignPage.js')).DesignPage }),
+  },
   {
     Component: Gate,
     children: [

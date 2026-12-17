@@ -1,0 +1,70 @@
+.board {
+  width: 100%;
+  max-width: 1600px;
+  margin: 0 auto;
+  padding: var(--colony-space-4);
+  display: grid;
+  gap: var(--colony-space-4);
+  align-content: start;
+}
+.board-header {
+  display: flex;
+  align-items: center;
+  gap: var(--colony-space-3);
+  min-height: 36px;
+}
+.board-header h1 {
+  flex: 1;
+  font-size: var(--colony-text-lg);
+}
+.board-grid {
+  position: relative;
+  min-height: 60vh;
+  border-radius: var(--colony-radius-lg);
+  transition: background var(--colony-motion-normal) var(--colony-ease);
+}
+/* Edit mode: show the grid so users see where things snap. */
+.board.is-editing .board-grid {
+  background-image:
+    linear-gradient(to right, var(--colony-color-border) 1px, transparent 1px),
+    linear-gradient(to bottom, var(--colony-color-border) 1px, transparent 1px);
+  background-size: calc((100% + 12px) / var(--board-cols, 12)) calc(80px + 12px);
+  outline: 1px dashed var(--colony-color-border);
+  outline-offset: 4px;
+}
+.board-empty {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-content: center;
+  justify-items: center;
+  gap: var(--colony-space-2);
+  text-align: center;
+  color: var(--colony-color-text-muted);
+  pointer-events: none;
+}
+.board-empty h2 {
+  color: var(--colony-color-text);
+  font-size: var(--colony-text-md);
+}
+.board-empty p {
+  margin: 0;
+  max-width: 420px;
+  font-size: var(--colony-text-sm);
+}
+@media (min-width: 768px) and (max-width: 1199px) {
+  .board-grid {
+    --board-cols: 8;
+  }
+}
+@media (max-width: 767px) {
+  .board-grid {
+    --board-cols: 4;
+  }
+}
+/* Drag feedback (react-grid-layout placeholder) in Colony colors. */
+.react-grid-item.react-grid-placeholder {
+  background: var(--colony-color-accent);
+  opacity: 0.15;
+  border-radius: var(--colony-radius-lg);
+}

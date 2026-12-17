@@ -1,5 +1,4 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import QRCode from 'qrcode';
 import { useEffect, useState, type FormEvent } from 'react';
 import { useTranslation } from 'react-i18next';
 import { get, patch, post, type Settings } from '../../api.js';
@@ -87,6 +86,8 @@ function TwoFactorCard({ enabled }: { enabled: boolean }) {
   const start = () =>
     run(async () => {
       const r = await post<{ secret: string; uri: string }>('/auth/2fa/setup');
+      // Loaded on demand: only needed while enrolling.
+      const { default: QRCode } = await import('qrcode');
       const qr = await QRCode.toString(r.uri, {
         type: 'svg',
         margin: 1,

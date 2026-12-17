@@ -16,6 +16,7 @@ export default defineConfig({
       '/readyz': api,
     },
   },
-  build: { outDir: 'dist', sourcemap: true },
+  // ~200 KB gzipped for the shell (React, router, query, i18n) is fine for a LAN app.
+  build: { outDir: 'dist', sourcemap: true, chunkSizeWarningLimit: 800 },
   test: { environment: 'jsdom' },
 });

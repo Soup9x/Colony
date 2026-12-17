@@ -24,6 +24,12 @@ const queryClient = new QueryClient({
   },
 });
 
+// Installable PWA. Browsers only allow service workers on HTTPS or localhost, so on a
+// plain-HTTP LAN address this is skipped and Colony works as a normal web page.
+if (import.meta.env.PROD && 'serviceWorker' in navigator && window.isSecureContext) {
+  void navigator.serviceWorker.register('/sw.js').catch(() => {});
+}
+
 createRoot(document.getElementById('root')!).render(
   <StrictMode>
     <QueryClientProvider client={queryClient}>

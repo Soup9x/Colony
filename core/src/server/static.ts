@@ -24,6 +24,9 @@ export async function serveWeb(app: FastifyInstance, webDir: string | undefined)
           ? 'public, max-age=31536000, immutable'
           : 'no-cache',
       );
+      // The service worker must be able to control the whole origin.
+      if (path.endsWith('/sw.js')) res.header('service-worker-allowed', '/');
+      if (path.endsWith('.webmanifest')) res.header('content-type', 'application/manifest+json');
     },
   });
   app.setNotFoundHandler((req, reply) => {
