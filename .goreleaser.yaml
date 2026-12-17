@@ -1,0 +1,33 @@
+# Agent release (skeleton; the agent itself is Phase 5). Run by .github/workflows/release.yml
+# on version tags. Static binaries for the platforms the agent targets; Colony serves them
+# to hosts during enrollment, so they're also attached to the GitHub release for reference.
+version: 2
+
+project_name: colony-agent
+
+builds:
+  - id: colony-agent
+    dir: agent
+    main: ./cmd/colony-agent
+    binary: colony-agent
+    env: [CGO_ENABLED=0]
+    flags: [-trimpath]
+    ldflags: ['-s -w -X main.version={{ .Version }}']
+    goos: [linux]
+    goarch: [amd64, arm64, arm]
+    goarm: ['7']
+
+archives:
+  - formats: [binary]
+    name_template: '{{ .ProjectName }}_{{ .Os }}_{{ .Arch }}{{ with .Arm }}v{{ . }}{{ end }}'
+
+checksum:
+  name_template: checksums.txt
+
+changelog:
+  use: github
+  sort: asc
+
+release:
+  draft: true
+  prerelease: auto

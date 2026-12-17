@@ -23,7 +23,7 @@ cleanup() {
 }
 trap cleanup EXIT
 
-docker ps -a --format '{{.Names}}' | grep -qx colony &&
+grep -qx colony <<<"$(docker ps -a --format '{{.Names}}')" &&
   { echo "A container named 'colony' already exists; stop it before running this test." >&2; exit 1; }
 
 echo "Installer test (ports $P1, $P2)"
@@ -49,7 +49,7 @@ grep -qE '^COLONY_MASTER_KEY=.{40,}' "$DIR/.env" || fail "master key not generat
 grep -qE '^COLONY_DB_PASSWORD=[0-9a-f]{48}$' "$DIR/.env" || fail "db password not generated"
 pass ".env is 600 with generated secrets"
 
-curl -fsS "http://127.0.0.1:$P1/readyz" | grep -q ready || fail "readyz not ready on $P1"
+grep -q ready <<<"$(curl -fsS "http://127.0.0.1:$P1/readyz")" || fail "readyz not ready on $P1"
 pass "Colony answers /readyz on $P1"
 
 # 3. Re-run: changes nothing, shows the same code again.
@@ -67,7 +67,7 @@ pass "busy port is refused with a clear message"
 # 5. Change the port on the existing install.
 out="$("$ROOT/deploy/install.sh" --yes --dir "$DIR" --port "$P2" 2>&1)" || { echo "$out"; fail "port change failed"; }
 grep -q "^COLONY_PORT=$P2$" "$DIR/.env" || fail ".env port not updated"
-curl -fsS "http://127.0.0.1:$P2/readyz" | grep -q ready || fail "readyz not ready on $P2"
+grep -q ready <<<"$(curl -fsS "http://127.0.0.1:$P2/readyz")" || fail "readyz not ready on $P2"
 pass "port change via --port works ($P1 -> $P2)"
 
 echo "All installer checks passed in $(( $(date +%s) - start ))s."
