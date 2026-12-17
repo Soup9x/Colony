@@ -1,0 +1,46 @@
+.design-page {
+  max-width: 1100px;
+  margin: 0 auto;
+  padding: var(--colony-space-6) var(--colony-space-4);
+  display: grid;
+  gap: var(--colony-space-6);
+}
+.design-page section {
+  display: grid;
+  gap: var(--colony-space-3);
+}
+.design-page h2 {
+  font-size: var(--colony-text-sm);
+  color: var(--colony-color-text-muted);
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+}
+.design-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(180px, 1fr));
+  gap: var(--colony-space-3);
+}
+.design-form {
+  max-width: 420px;
+}
+.design-icons {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(96px, 1fr));
+  gap: var(--colony-space-2);
+}
+.design-icons span {
+  display: grid;
+  justify-items: center;
+  gap: var(--colony-space-1);
+  padding: var(--colony-space-3);
+  border-radius: var(--colony-radius);
+  background: var(--colony-card-bg);
+  border: var(--colony-card-border);
+}
+.design-icons small {
+  color: var(--colony-color-text-muted);
+  font-size: var(--colony-text-xs);
+}
+.design-page section > colony-button {
+  justify-self: start;
+}

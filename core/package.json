@@ -15,6 +15,7 @@
   },
   "dependencies": {
     "@fastify/cookie": "11.1.6",
+    "@fastify/static": "11.0.0",
     "@fastify/type-provider-zod": "1.0.4",
     "@node-rs/argon2": "2.2.2",
     "drizzle-orm": "0.45.4",

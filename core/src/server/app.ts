@@ -17,6 +17,7 @@ import { authRoutes } from './routes/auth.js';
 import { healthRoutes } from './routes/health.js';
 import { settingsRoutes } from './routes/settings.js';
 import { setupRoutes } from './routes/setup.js';
+import { serveWeb } from './static.js';
 
 export type AppState = {
   /** True once migrations finished and services started. */
@@ -100,5 +101,6 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
   await app.register(authRoutes, { ...deps, prefix: '/api/v1/auth' });
   await app.register(setupRoutes, { ...deps, prefix: '/api/v1/setup' });
   await app.register(settingsRoutes, { ...deps, prefix: '/api/v1/settings' });
+  await serveWeb(app, deps.config.webDir);
   return app;
 }

@@ -1,0 +1,21 @@
+{
+  "app": { "name": "Colony", "loading": "Loading…" },
+  "design": {
+    "title": "Design system",
+    "intro": "Every Colony screen and module widget is built from these components and tokens.",
+    "theme": "Theme",
+    "dark": "Dark",
+    "light": "Light",
+    "status": "Status",
+    "badges": "Badges",
+    "buttons": "Buttons",
+    "cards": "Cards and tiles",
+    "stats": "Stats and meters",
+    "table": "Table",
+    "chart": "Chart",
+    "modal": "Modal",
+    "openModal": "Open modal",
+    "icons": "Icons",
+    "inputs": "Inputs"
+  }
+}

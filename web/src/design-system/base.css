@@ -1,0 +1,126 @@
+/* Global base styles for the shell. Module widgets get tokens, not these rules. */
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
+html,
+body {
+  margin: 0;
+  min-height: 100%;
+  background: var(--colony-color-bg);
+  color: var(--colony-color-text);
+  font-family: var(--colony-font-sans);
+  font-size: var(--colony-text-md);
+  line-height: var(--colony-line-height);
+  -webkit-font-smoothing: antialiased;
+}
+
+a {
+  color: var(--colony-color-accent);
+  text-decoration: none;
+}
+a:hover {
+  text-decoration: underline;
+}
+
+:focus-visible {
+  outline: 2px solid var(--colony-color-focus);
+  outline-offset: 2px;
+}
+
+h1,
+h2,
+h3 {
+  margin: 0;
+  font-weight: var(--colony-weight-bold);
+  line-height: 1.25;
+}
+h1 {
+  font-size: var(--colony-text-xl);
+}
+h2 {
+  font-size: var(--colony-text-lg);
+}
+h3 {
+  font-size: var(--colony-text-md);
+}
+
+code,
+kbd,
+pre {
+  font-family: var(--colony-font-mono);
+  font-size: 0.92em;
+}
+
+/* Form controls, styled from tokens. Shell forms use native inputs with these classes. */
+.colony-field {
+  display: grid;
+  gap: var(--colony-space-1);
+}
+.colony-field > label {
+  font-size: var(--colony-text-sm);
+  font-weight: var(--colony-weight-medium);
+  color: var(--colony-color-text);
+}
+.colony-field > .colony-hint {
+  font-size: var(--colony-text-xs);
+  color: var(--colony-color-text-muted);
+}
+.colony-field > .colony-error {
+  font-size: var(--colony-text-xs);
+  color: var(--colony-color-down);
+}
+.colony-input,
+.colony-select {
+  width: 100%;
+  padding: var(--colony-space-2) var(--colony-space-3);
+  border: 1px solid var(--colony-color-border);
+  border-radius: var(--colony-radius);
+  background: var(--colony-color-surface-raised);
+  color: var(--colony-color-text);
+  font: inherit;
+  transition: border-color var(--colony-motion-fast) var(--colony-ease);
+}
+.colony-input:hover,
+.colony-select:hover {
+  border-color: var(--colony-color-text-faint);
+}
+.colony-input:focus,
+.colony-select:focus {
+  outline: none;
+  border-color: var(--colony-color-accent);
+  box-shadow: 0 0 0 3px var(--colony-color-focus);
+}
+.colony-input[aria-invalid='true'] {
+  border-color: var(--colony-color-down);
+}
+.colony-code-input {
+  font-family: var(--colony-font-mono);
+  font-size: var(--colony-text-lg);
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  text-align: center;
+}
+.colony-muted {
+  color: var(--colony-color-text-muted);
+}
+.colony-stack {
+  display: grid;
+  gap: var(--colony-space-4);
+}
+.colony-row {
+  display: flex;
+  gap: var(--colony-space-2);
+  align-items: center;
+  flex-wrap: wrap;
+}
+.colony-visually-hidden {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}

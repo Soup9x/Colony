@@ -14,8 +14,8 @@ import {
 } from './sessions.js';
 
 /**
- * Who may call a route. Set per route with `config: { access }`; the default is 'user'
- * so a route that forgets is closed, not open.
+ * Who may call a route. Set per route with `config: { access }`; API routes default to
+ * 'user' so a route that forgets is closed, not open.
  *  - public:  anyone (login, setup, health)
  *  - session: any signed-in session, even one that still owes a 2FA code, 2FA enrollment
  *             or a password change (the routes that resolve those states)
@@ -93,7 +93,10 @@ const plugin: FastifyPluginAsync<AppDeps> = async (app, deps) => {
   });
 
   app.addHook('preHandler', async (req) => {
-    const access = req.routeOptions.config.access ?? 'user';
+    // API routes are closed unless they opt in. The web UI's static files (and the SPA
+    // fallback) are public: they contain no data, only the app that asks for sign-in.
+    const access =
+      req.routeOptions.config?.access ?? (req.url.startsWith('/api/') ? 'user' : 'public');
     const mutating = !SAFE_METHODS.has(req.method);
 
     // CSRF layer 1: state-changing requests must come from our own origin.

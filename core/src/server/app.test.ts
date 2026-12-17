@@ -45,3 +45,14 @@ describe('health endpoints', () => {
     expect(down.json().status).toBe('database-unavailable');
   });
 });
+
+describe('default access', () => {
+  it('closes unknown API routes but not the UI fallback', async () => {
+    const a = await app({ ready: true });
+    expect((await a.inject('/api/v1/whatever')).statusCode).toBe(401);
+    // No web dir in tests: non-API paths get a plain 404, not a 401.
+    expect(
+      (await a.inject({ url: '/board/home', headers: { accept: 'text/html' } })).statusCode,
+    ).toBe(404);
+  });
+});

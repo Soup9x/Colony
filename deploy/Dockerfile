@@ -12,11 +12,15 @@ WORKDIR /src
 COPY package.json pnpm-lock.yaml pnpm-workspace.yaml ./
 COPY core/package.json core/
 COPY sdk/package.json sdk/
-RUN pnpm install --frozen-lockfile --filter @colony/core...
+COPY web/package.json web/
+RUN pnpm install --frozen-lockfile --filter @colony/core... --filter @colony/web...
 COPY tsconfig.base.json ./
 COPY core core
+COPY web web
 RUN pnpm --filter @colony/core build \
- && pnpm --filter @colony/core deploy --prod --legacy /out
+ && pnpm --filter @colony/web build \
+ && pnpm --filter @colony/core deploy --prod --legacy /out \
+ && cp -r web/dist /out/web
 
 # ---- runtime -------------------------------------------------------------------------
 FROM ${NODE_IMAGE}
@@ -31,6 +35,7 @@ COPY --chmod=755 deploy/colony-cli.sh /usr/local/bin/colony
 ENV NODE_ENV=production \
     COLONY_BUILD_VERSION=${COLONY_VERSION} \
     COLONY_DATA_DIR=/data \
+    COLONY_WEB_DIR=/app/web \
     COLONY_LISTEN_PORT=8080
 USER node
 VOLUME /data
