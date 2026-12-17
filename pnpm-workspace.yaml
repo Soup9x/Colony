@@ -4,3 +4,5 @@ packages:
   - sdk
   - modules/*
   - e2e
+allowBuilds:
+  esbuild: true

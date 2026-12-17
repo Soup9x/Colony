@@ -32,7 +32,7 @@ run_flags() {
     -v "$ROOT:/repo" -w "/repo${SUBDIR:-}" -e HOME=/repo/.cache/home)
   [ -t 0 ] && [ -t 1 ] && flags+=(-it)
   for p in ${DEV_PORTS:-}; do flags+=(-p "$p:$p"); done
-  for v in COLONY_DATABASE_URL COLONY_LOG_LEVEL; do [ -n "${!v:-}" ] && flags+=(-e "$v=${!v}"); done
+  for v in COLONY_DATABASE_URL COLONY_TEST_DATABASE_URL COLONY_DATA_DIR COLONY_LOG_LEVEL COLONY_REQUIRE_DB_TESTS; do [ -n "${!v:-}" ] && flags+=(-e "$v=${!v}"); done
   printf '%s\n' "${flags[@]}"
 }
 

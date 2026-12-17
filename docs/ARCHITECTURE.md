@@ -83,7 +83,7 @@ lockfile.
 | HTTP/WS                | **Fastify 5** + `@fastify/websocket`, `@fastify/cookie`, `@fastify/rate-limit`, `@fastify/static`, `@fastify/swagger` | Mature, first-party plugins for everything we need. Schema-first routes give OpenAPI for free. Hono would need more custom glue on Node.                                   |
 | Validation             | **Zod 4** (API, config), **Ajv 8** (module JSON Schemas)                                                              | Zod for our own types, Ajv because manifests and settings are JSON Schema.                                                                                                 |
 | DB                     | **PostgreSQL 18 + TimescaleDB 2.32** (`timescale/timescaledb:2.32.x-pg18`, _non-OSS_ image)                           | The `-oss` image lacks retention policies, compression and continuous aggregates. The Timescale License is free for self-hosting.                                          |
-| DB access / migrations | **Drizzle ORM 0.45 + drizzle-kit**, driver `postgres` (postgres.js)                                                   | Typed schema, SQL migration files we commit and review. Timescale DDL goes in custom SQL migrations.                                                                       |
+| DB access / migrations | **Drizzle ORM 0.45 + drizzle-kit**, driver `pg` (node-postgres 8)                                                     | Typed schema, SQL migration files we commit and review. Timescale DDL goes in custom SQL migrations.                                                                       |
 | Password hashing       | `@node-rs/argon2` (Argon2id)                                                                                          | Prebuilt binaries (glibc + musl, amd64 + arm64), so no node-gyp in the image.                                                                                              |
 | TOTP                   | `otplib`                                                                                                              | Boring, maintained. Passkeys (stretch): `@simplewebauthn/server` + `/browser`.                                                                                             |
 | Scheduler              | `croner`                                                                                                              | Small, handles time zones and cron syntax. Used for in-memory interval and cron jobs.                                                                                      |
@@ -132,7 +132,7 @@ condition: service_healthy`. Only `colony` publishes a port (`${COLONY_PORT:-808
 1. Load config from env (validated with Zod). Resolve the master key.
 2. Connect to Postgres with retries. Take a Postgres advisory lock.
 3. If there are pending migrations and the DB isn't empty: `pg_dump -Fc` to
-   `/data/backups/pre-migrate-<from>-<to>-<ts>.dump`. If the dump fails, abort.
+   `/data/backups/pre-migrate-<ts>-<from>-to-<to>.dump`. If the dump fails, abort.
 4. Run core migrations (Drizzle migrator). Release the lock.
 5. If no admin exists: make sure a setup code exists (§5.2), print it boxed to stdout, and
    write `/data/setup-code.txt`.
