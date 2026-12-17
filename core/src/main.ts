@@ -1,7 +1,11 @@
+import { createLimiters } from './auth/rateLimit.js';
+import { purgeExpiredSessions } from './auth/sessions.js';
 import { loadConfig } from './config.js';
 import { createDb, waitForDb } from './db/client.js';
 import { runMigrations } from './db/migrate.js';
 import { resolveMasterKey } from './secrets/masterKey.js';
+import { SecretBox } from './secrets/secretBox.js';
+import { SettingsStore } from './settings/settings.js';
 import { box, ensureSetupCode } from './setup/setupCode.js';
 import { buildApp, type AppState } from './server/app.js';
 import { CORE_VERSION } from './version.js';
@@ -15,11 +19,20 @@ async function main() {
   const config = loadConfig();
   const state: AppState = { ready: false };
   const { pool, db } = createDb(config.databaseUrl);
-  const app = await buildApp({ config, pool, state });
+  const masterKey = await resolveMasterKey(config.masterKeyEnv, config.dataDir);
+  const app = await buildApp({
+    config,
+    pool,
+    db,
+    state,
+    masterKey: masterKey.key,
+    secretBox: new SecretBox(masterKey.key),
+    settings: new SettingsStore(db),
+    limiters: createLimiters(),
+  });
   const log = app.log;
 
   log.info({ version: CORE_VERSION, safeMode: config.safeMode }, 'colony starting');
-  const masterKey = await resolveMasterKey(config.masterKeyEnv, config.dataDir);
   if (masterKey.source === 'generated') {
     log.warn('generated a new secrets master key in the data volume; download the recovery kit');
   }
@@ -55,6 +68,10 @@ async function main() {
         '\n',
     );
   }
+
+  // Housekeeping. Phase 2 moves this onto the scheduler.
+  const purge = setInterval(() => void purgeExpiredSessions(db).catch(() => {}), 60 * 60_000);
+  purge.unref();
 
   state.ready = true;
   log.info('colony ready');

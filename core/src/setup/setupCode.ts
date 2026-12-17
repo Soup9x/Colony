@@ -2,7 +2,7 @@ import { createHash, randomInt, timingSafeEqual } from 'node:crypto';
 import { readFile, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { eq } from 'drizzle-orm';
-import type { Db } from '../db/client.js';
+import type { Db, DbOrTx } from '../db/client.js';
 import { setupState } from '../db/schema/index.js';
 
 /** Crockford base32: no I, L, O or U, so codes are easy to read aloud and type. */
@@ -82,13 +82,22 @@ export async function verifySetupCode(db: Db, input: string): Promise<boolean> {
   return a.length === b.length && timingSafeEqual(a, b);
 }
 
-/** Expire the code for good once the admin exists. `db` may be a transaction. */
-export async function markSetupComplete(db: Db, dataDir: string): Promise<void> {
+/** Expire the code in the DB. Call inside the transaction that creates the admin. */
+export async function expireSetupCode(db: DbOrTx): Promise<void> {
   await db
     .update(setupState)
     .set({ completedAt: new Date(), codeHash: null })
     .where(eq(setupState.id, 1));
+}
+
+/** Delete the plaintext file. Call only after the expiring transaction committed. */
+export async function removeSetupCodeFile(dataDir: string): Promise<void> {
   await rm(setupCodeFile(dataDir), { force: true });
+}
+
+export async function markSetupComplete(db: Db, dataDir: string): Promise<void> {
+  await expireSetupCode(db);
+  await removeSetupCodeFile(dataDir);
 }
 
 /** A box that is easy to spot and copy in `docker logs` and the installer output. */

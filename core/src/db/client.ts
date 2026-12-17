@@ -3,6 +3,8 @@ import pg from 'pg';
 import * as schema from './schema/index.js';
 
 export type Db = ReturnType<typeof createDb>['db'];
+/** A db handle or a transaction from `db.transaction()`. */
+export type DbOrTx = Db | Parameters<Parameters<Db['transaction']>[0]>[0];
 
 export function createDb(databaseUrl: string) {
   const pool = new pg.Pool({ connectionString: databaseUrl, max: 10 });

@@ -1,6 +1,10 @@
 import type pg from 'pg';
 import { describe, expect, it } from 'vitest';
+import { createLimiters } from '../auth/rateLimit.js';
 import { loadConfig } from '../config.js';
+import type { Db } from '../db/client.js';
+import { SecretBox } from '../secrets/secretBox.js';
+import type { SettingsStore } from '../settings/settings.js';
 import { buildApp, type AppState } from './app.js';
 
 function fakePool(ok = true) {
@@ -10,10 +14,16 @@ function fakePool(ok = true) {
 }
 
 async function app(state: AppState, ok = true) {
+  const key = Buffer.alloc(32);
   return buildApp({
     config: loadConfig({ COLONY_LOG_LEVEL: 'silent' }),
     pool: fakePool(ok),
+    db: {} as Db,
     state,
+    masterKey: key,
+    secretBox: new SecretBox(key),
+    settings: {} as SettingsStore,
+    limiters: createLimiters(),
   });
 }
 

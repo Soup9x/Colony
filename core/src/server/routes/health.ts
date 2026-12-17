@@ -8,9 +8,12 @@ import { CORE_VERSION } from '../../version.js';
  *            Compose's health check (and the installer) wait on this one.
  */
 export const healthRoutes: FastifyPluginAsync<AppDeps> = async (app, deps) => {
-  app.get('/healthz', async () => ({ status: 'ok', version: CORE_VERSION }));
+  app.get('/healthz', { config: { access: 'public' } }, async () => ({
+    status: 'ok',
+    version: CORE_VERSION,
+  }));
 
-  app.get('/readyz', async (_req, reply) => {
+  app.get('/readyz', { config: { access: 'public' } }, async (_req, reply) => {
     if (!deps.state.ready) return reply.code(503).send({ status: 'starting' });
     try {
       await deps.pool.query('select 1');

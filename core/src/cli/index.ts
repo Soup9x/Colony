@@ -3,9 +3,10 @@
  *   docker exec colony colony setup-code            show the one-time setup code
  *   docker exec colony colony setup-code --status   print "pending" or "complete"
  *   docker exec colony colony setup-code --plain    just the code (for scripts)
- *   docker exec colony colony reset-admin           reset the admin password (Phase 1.5)
+ *   docker exec colony colony reset-admin           temporary admin password, 2FA off
  */
 import { parseArgs } from 'node:util';
+import { resetAdmin } from '../auth/resetAdmin.js';
 import { loadConfig } from '../config.js';
 import { createDb } from '../db/client.js';
 import { box, readSetupCode } from '../setup/setupCode.js';
@@ -48,14 +49,40 @@ async function setupCode(args: string[]): Promise<number> {
   }
 }
 
+async function resetAdminCmd(): Promise<number> {
+  const config = loadConfig();
+  const { db, pool } = createDb(config.databaseUrl);
+  try {
+    const r = await resetAdmin(db);
+    if (!r) {
+      console.error('There is no admin account yet. Finish setup with: colony setup-code');
+      return 1;
+    }
+    console.log(
+      box([
+        'Admin password reset.',
+        '',
+        `Username:            ${r.username}`,
+        `Temporary password:  ${r.password}`,
+        '',
+        'Sign in with it; Colony will ask you to choose a new one.',
+        'Two-factor authentication was switched off; turn it back on',
+        'under Settings → Security. All sessions were signed out.',
+      ]),
+    );
+    return 0;
+  } finally {
+    await pool.end();
+  }
+}
+
 async function main(argv: string[]): Promise<number> {
   const [cmd, ...rest] = argv;
   switch (cmd) {
     case 'setup-code':
       return setupCode(rest);
     case 'reset-admin':
-      console.error('reset-admin is not available yet.');
-      return 1;
+      return resetAdminCmd();
     case undefined:
     case 'help':
     case '--help':
