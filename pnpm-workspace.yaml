@@ -1,0 +1,6 @@
+packages:
+  - core
+  - web
+  - sdk
+  - modules/*
+  - e2e

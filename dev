@@ -1,0 +1,71 @@
+#!/usr/bin/env bash
+# Colony dev wrapper: runs every toolchain command inside containers so nothing
+# (Node, pnpm, Go) has to be installed on the host. Only Docker is required.
+#
+#   ./dev pnpm install            run pnpm (or any command) in the Node dev image
+#   ./dev pnpm test               ...
+#   ./dev go test ./...           run Go in agent/ with the Go image
+#   ./dev db up|down|psql|url     dev TimescaleDB on the "colony-dev" network
+#   ./dev shell                   interactive shell in the Node dev image
+#   DEV_PORTS="8080 5173" ./dev pnpm dev    publish ports while running
+set -euo pipefail
+
+ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+NET=colony-dev
+DB_NAME=colony-dev-db
+DB_IMAGE=timescale/timescaledb:2.32.3-pg18
+GO_IMAGE=golang:1.27-alpine
+# Tag the dev image by the hash of its Dockerfile so edits trigger a rebuild.
+DEV_TAG="colony-dev:$(sha256sum "$ROOT/deploy/dev/Dockerfile" | cut -c1-12)"
+
+ensure_net() { docker network inspect "$NET" >/dev/null 2>&1 || docker network create "$NET" >/dev/null; }
+
+ensure_image() {
+  docker image inspect "$DEV_TAG" >/dev/null 2>&1 \
+    || docker build -q -t "$DEV_TAG" -f "$ROOT/deploy/dev/Dockerfile" "$ROOT/deploy/dev" >/dev/null
+}
+
+# Common flags: run as the host user so files we create stay owned by you,
+# keep caches inside the repo (.cache/, gitignored), join the dev network.
+run_flags() {
+  local flags=(--rm --init --user "$(id -u):$(id -g)" --network "$NET"
+    -v "$ROOT:/repo" -w "/repo${SUBDIR:-}" -e HOME=/repo/.cache/home)
+  [ -t 0 ] && [ -t 1 ] && flags+=(-it)
+  for p in ${DEV_PORTS:-}; do flags+=(-p "$p:$p"); done
+  for v in COLONY_DATABASE_URL COLONY_LOG_LEVEL; do [ -n "${!v:-}" ] && flags+=(-e "$v=${!v}"); done
+  printf '%s\n' "${flags[@]}"
+}
+
+mkdir -p "$ROOT/.cache/home"
+ensure_net
+cmd="${1:-shell}"; shift || true
+
+case "$cmd" in
+  db)
+    case "${1:-up}" in
+      up)
+        if ! docker ps --format '{{.Names}}' | grep -qx "$DB_NAME"; then
+          docker rm -f "$DB_NAME" >/dev/null 2>&1 || true
+          docker run -d --name "$DB_NAME" --network "$NET" \
+            -e POSTGRES_USER=colony -e POSTGRES_PASSWORD=colony -e POSTGRES_DB=colony \
+            -v colony-dev-db:/var/lib/postgresql "$DB_IMAGE" >/dev/null
+        fi
+        until docker exec "$DB_NAME" pg_isready -U colony -d colony >/dev/null 2>&1; do sleep 1; done
+        echo "dev db ready: postgres://colony:colony@$DB_NAME:5432/colony" ;;
+      down) docker rm -f "$DB_NAME" >/dev/null 2>&1 || true; echo "dev db stopped" ;;
+      reset) docker rm -f "$DB_NAME" >/dev/null 2>&1 || true; docker volume rm colony-dev-db >/dev/null 2>&1 || true; echo "dev db wiped" ;;
+      psql) docker exec -it "$DB_NAME" psql -U colony -d colony ;;
+      url) echo "postgres://colony:colony@$DB_NAME:5432/colony" ;;
+    esac ;;
+  go)
+    mkdir -p "$ROOT/.cache/go"
+    mapfile -t flags < <(SUBDIR=/agent run_flags)
+    docker run "${flags[@]}" -e GOCACHE=/repo/.cache/go/build -e GOMODCACHE=/repo/.cache/go/mod \
+      -e GOPATH=/repo/.cache/go/path -e CGO_ENABLED=0 "$GO_IMAGE" go "$@" ;;
+  shell)
+    ensure_image; mapfile -t flags < <(run_flags)
+    docker run "${flags[@]}" "$DEV_TAG" bash ;;
+  *)
+    ensure_image; mapfile -t flags < <(run_flags)
+    docker run "${flags[@]}" "$DEV_TAG" "$cmd" "$@" ;;
+esac

@@ -1,0 +1,14 @@
+node_modules/
+dist/
+.cache/
+coverage/
+*.log
+.env
+.env.*
+!.env.example
+/agent/bin/
+/data/
+playwright-report/
+test-results/
+*.zip
+!e2e/**/*.zip
