@@ -26,10 +26,24 @@ that are installed at runtime.
 ./dev db up                   # dev TimescaleDB (url: ./dev db url); down / reset / psql
 ./dev go test ./...           # Go agent (runs in agent/)
 ./dev shell                   # bash in the Node dev image
+./dev e2e                     # Playwright (COLONY_URL, COLONY_SETUP_CODE; COLONY_SCREENSHOTS=dir)
+./e2e/first-run.sh            # acceptance test: fresh install -> dashboard in < 5 min (must always pass)
+./deploy/test-install.sh      # installer paths
+./deploy/install.sh --build   # run a full local stack from this clone
 DEV_PORTS="8080" ./dev ...    # publish ports
 ```
 
 TypeScript is pinned to 6.0.x (typescript-eslint doesn't support TS 7 yet).
+DB integration tests need `COLONY_TEST_DATABASE_URL="$(./dev db url)"`. Without it they skip,
+unless `COLONY_REQUIRE_DB_TESTS=1` is set (as CI does).
+
+## Conventions so far
+
+- API: `/api/v1/...`. Errors are `{error, message, retryAfter?}`, where `error` is a stable code
+  that the web maps to `errors.<code>` in i18n. `/api/` routes are signed-in-only unless they
+  opt out with `config: { access: 'public' }`. Writes need same-origin + `x-colony-csrf`.
+- Web: pages in `web/src/app/pages`, API calls through `web/src/app/api.ts`, server state with
+  TanStack Query. Use `<colony-*>` elements and `.colony-*` utility classes, never raw colors.
 
 ## Folder layout
 

@@ -5,14 +5,39 @@ A new session should read `docs/SPEC.md` (source of truth), this file, `docs/PLA
 
 ## Current state — 2026-12-17
 
-**Phase:** 1, Foundation (branch `phase-1-foundation`). Architecture and plan approved
-2026-12-17. All six open questions answered (see `PLAN.md` § "Resolved questions").
+**Phase:** 1, Foundation, **complete and awaiting review** on branch `phase-1-foundation`
+(not pushed, not merged). Next: Phase 2 (module system), after the owner's go-ahead.
 
-### Done
+### Done (Phase 1)
 
-- Cloned the empty private repo `Soup9x/Colony`.
-- `docs/SPEC.md` (the original prompt), `docs/ARCHITECTURE.md`, `docs/PLAN.md`, this file,
-  `CLAUDE.md` skeleton.
+- **1.1 Monorepo:** pnpm workspace (core, web, sdk, e2e, modules/*), TS 6 strict, ESLint flat
+  config + Prettier, Vitest. Containerized toolchain via `./dev` (Node, Go, Playwright, dev DB).
+- **1.2 Core skeleton:** Fastify 5, Zod-validated env config, `/healthz` + `/readyz`, master key
+  (env → `/data/secrets/master.key` → generated), SecretBox (AES-256-GCM), Drizzle + SQL
+  migrations under an advisory lock with an automatic `pg_dump` before migrating a non-empty DB.
+- **1.3 Image + Compose:** multi-stage image (non-root, tini, healthcheck), compose stack
+  (TimescaleDB + core, named volumes), setup code (printed in a box, stored hashed, file in
+  `/data`), `colony` CLI (`setup-code`, `reset-admin`).
+- **1.4 Installer:** `deploy/install.sh` (Docker check, port prompt/check, generated `.env` 0600,
+  pull or `--build`, waits until healthy, prints URL + code; re-run menu; `--port` changes the
+  port). `docs/INSTALL.md`. Path test: `deploy/test-install.sh`.
+- **1.5 Auth:** Argon2id passwords, DB sessions (httpOnly cookie, 30 days), CSRF (same-origin +
+  token header), rate limits, TOTP 2FA + 10 backup codes, optional "require 2FA for everyone",
+  forced password change after `reset-admin`, activity log.
+- **1.6 Design system:** tokens (dark/light), custom elements (status, badge, card, tile, stat,
+  meter, table, chart/uPlot, modal, button, icon), `/design` showcase.
+- **1.7 Web shell + wizard:** setup code → admin → recovery kit (must save) → time zone & units
+  → starter board → agent (placeholder) → dashboard. Login with TOTP/backup code. Settings →
+  General and Security. All strings via i18n (`web/src/i18n/en.json`).
+- **1.8 Dashboard:** default board on react-grid-layout 3 (12/8/4 columns), edit-mode toggle, no
+  widgets yet. Installable PWA (manifest, icons, shell-only service worker on HTTPS/localhost).
+- **1.9 CI:** `.github/workflows/ci.yml` (lint, typecheck, unit + integration tests on
+  TimescaleDB, build, Go, shellcheck, installer test, 5-minute first-run E2E) and `release.yml`
+  (multi-arch GHCR image, goreleaser agent skeleton, module packaging stub).
+  `docs/REVERSE_PROXY.md` (+ test for the trusted-proxy behavior it describes).
+
+**Acceptance test** (`./e2e/first-run.sh`): fresh install with `--build` → wizard in a browser
+→ dashboard, then 2FA on, sign out, sign in with TOTP. 39 s locally (limit 300 s).
 
 ### In progress
 
@@ -41,8 +66,24 @@ A new session should read `docs/SPEC.md` (source of truth), this file, `docs/PLA
 | 2026-12-17 | `@fastify/type-provider-zod` for route schemas                                                     | Validation + types now, and the OpenAPI spec in Phase 7 without rewriting routes.                     |
 | 2026-12-17 | Recovery code wraps the master key (scrypt + AES-GCM) in `core.meta`                               | A restore can unlock secrets with either the master key or the recovery code.                         |
 | 2026-12-17 | Own JSON-Schema form renderer (documented subset)                                                  | `@rjsf` is heavy and React-only. The subset keeps module settings predictable.                        |
+| 2026-12-17 | TypeScript 6.0.x, not 7                                                                            | typescript-eslint supports TS < 6.1 only. Revisit when it supports 7.                                 |
+| 2026-12-17 | Drizzle 0.45 (stable), `pg` driver                                                                 | Drizzle 1.0 is still an RC. `pg` is the boring, widely used driver; postgres.js just changed majors.  |
+| 2026-12-17 | Non-`/api/` paths default to public access; `/api/` defaults to "user"                             | Static assets and the SPA must load before sign-in. Every API route stays closed by default.          |
+| 2026-12-17 | `<colony-button>` keeps a hidden native submit button                                              | Enter-to-submit and form submission work in all browsers (and jsdom) despite the shadow DOM.          |
+| 2026-12-17 | Service worker caches the app shell only, registered only in secure contexts                       | Live data must never be stale. Browsers refuse SWs on plain-HTTP LAN addresses anyway.                |
+| 2026-12-17 | CI runs the same `./dev` containers as local development                                           | One toolchain definition; CI can't drift from what developers run.                                    |
+| 2026-12-17 | GitHub releases are created as drafts                                                              | A human reviews before anything is published.                                                         |
 
 ### Known issues / risks
 
-- Node's permission model + IPC channel combination must be verified early in Phase 2 (fallback: Unix-socket IPC).
-- TypeScript 7 (native compiler) is current stable. typescript-eslint compatibility needs checking in step 1.1.
+- Node's permission model + IPC channel combination must be verified early in Phase 2
+  (fallback: Unix-socket IPC).
+- **Not yet run on GitHub:** the CI and release workflows pass `actionlint`, `goreleaser check`
+  and a goreleaser snapshot build locally, but they first run for real when the branch is pushed.
+  The **arm64 image** is built only in the release workflow (QEMU). It hasn't been built here,
+  because this host has no arm64 emulation.
+- The web bundle is ~200 KB gzipped (React, router, Query, i18n, grid). That's fine on a LAN.
+  Revisit with route-level splitting when module UIs land.
+- The wizard's "starter board" choice is stored but has no effect until Phase 3/4 (boards and
+  the first widgets). The agent step is a placeholder until Phase 5.
+- Only English strings exist. The i18n plumbing is in place.
