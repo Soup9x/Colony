@@ -44,7 +44,7 @@ case "$cmd" in
   db)
     case "${1:-up}" in
       up)
-        if ! docker ps --format '{{.Names}}' | grep -qx "$DB_NAME"; then
+        if ! grep -qx "$DB_NAME" <<<"$(docker ps --format '{{.Names}}')"; then
           docker rm -f "$DB_NAME" >/dev/null 2>&1 || true
           docker run -d --name "$DB_NAME" --network "$NET" \
             -e POSTGRES_USER=colony -e POSTGRES_PASSWORD=colony -e POSTGRES_DB=colony \

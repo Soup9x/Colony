@@ -2,6 +2,7 @@
  * `colony` — admin CLI inside the container:
  *   docker exec colony colony setup-code            show the one-time setup code
  *   docker exec colony colony setup-code --status   print "pending" or "complete"
+ *   docker exec colony colony setup-code --plain    just the code (for scripts)
  *   docker exec colony colony reset-admin           reset the admin password (Phase 1.5)
  */
 import { parseArgs } from 'node:util';
@@ -12,13 +13,17 @@ import { box, readSetupCode } from '../setup/setupCode.js';
 const HELP = `Usage: colony <command>
 
 Commands:
-  setup-code [--status]   Show the one-time setup code (until setup is finished)
+  setup-code [--status|--plain]
+                          Show the one-time setup code (until setup is finished)
   reset-admin             Reset the admin password and 2FA
   help                    Show this help
 `;
 
 async function setupCode(args: string[]): Promise<number> {
-  const { values } = parseArgs({ args, options: { status: { type: 'boolean' } } });
+  const { values } = parseArgs({
+    args,
+    options: { status: { type: 'boolean' }, plain: { type: 'boolean' } },
+  });
   const config = loadConfig();
   const { db, pool } = createDb(config.databaseUrl);
   try {
@@ -36,7 +41,7 @@ async function setupCode(args: string[]): Promise<number> {
       console.log('Forgot the password? Run: docker exec colony colony reset-admin');
       return 0;
     }
-    console.log(box(['Colony setup code', '', s.code]));
+    console.log(values.plain ? s.code : box(['Colony setup code', '', s.code]));
     return 0;
   } finally {
     await pool.end();
