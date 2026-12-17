@@ -27,13 +27,16 @@ export async function runMigrations(opts: {
   dataDir: string;
   coreVersion: string;
   log: { info: (o: object, msg: string) => void };
+  /** Override for tests. */
+  migrationsFolder?: string;
 }): Promise<MigrationResult> {
+  const migrationsFolder = opts.migrationsFolder ?? MIGRATIONS_DIR;
   const client = new pg.Client({ connectionString: opts.databaseUrl });
   await client.connect();
   try {
     await client.query('select pg_advisory_lock($1)', [MIGRATION_LOCK_ID]);
 
-    const files = readMigrationFiles({ migrationsFolder: MIGRATIONS_DIR });
+    const files = readMigrationFiles({ migrationsFolder });
     const last = await lastAppliedMillis(client);
     const pending = files.filter((m) => last === null || m.folderMillis > last);
     const previousVersion = await readMetaVersion(client);
@@ -50,7 +53,7 @@ export async function runMigrations(opts: {
     }
 
     if (pending.length > 0) {
-      await migrate(drizzle(client), { migrationsFolder: MIGRATIONS_DIR });
+      await migrate(drizzle(client), { migrationsFolder });
       opts.log.info({ applied: pending.length }, 'database migrated');
     }
 

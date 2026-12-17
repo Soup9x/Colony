@@ -1,0 +1,63 @@
+# Colony — Docker Compose stack.
+#
+# Quick start: `docker compose up -d`, then open http://<this-host>:8080.
+# The one-time setup code is printed in `docker logs colony`
+# (or run: docker exec colony colony setup-code).
+#
+# Optional settings go in a .env file next to this one (see .env.example).
+# Upgrade: docker compose pull && docker compose up -d
+
+name: colony
+
+services:
+  db:
+    image: timescale/timescaledb:2.32.3-pg18
+    container_name: colony-db
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: colony
+      # The database is only reachable on this stack's private network.
+      POSTGRES_PASSWORD: ${COLONY_DB_PASSWORD:-colony-internal}
+      POSTGRES_DB: colony
+      TIMESCALEDB_TELEMETRY: 'off'
+    volumes:
+      - colony-db:/var/lib/postgresql
+    healthcheck:
+      test: ['CMD-SHELL', 'pg_isready -U colony -d colony']
+      interval: 5s
+      timeout: 5s
+      retries: 20
+      start_period: 30s
+
+  colony:
+    image: ghcr.io/soup9x/colony:${COLONY_VERSION:-1}
+    container_name: colony
+    restart: unless-stopped
+    depends_on:
+      db:
+        condition: service_healthy
+    ports:
+      - '${COLONY_PORT:-8080}:8080'
+    environment:
+      COLONY_DB_HOST: db
+      COLONY_DB_PASSWORD: ${COLONY_DB_PASSWORD:-colony-internal}
+      COLONY_MASTER_KEY: ${COLONY_MASTER_KEY:-}
+      COLONY_SAFE_MODE: ${COLONY_SAFE_MODE:-0}
+      COLONY_TRUST_PROXY: ${COLONY_TRUST_PROXY:-0}
+      COLONY_LOG_LEVEL: ${COLONY_LOG_LEVEL:-info}
+    volumes:
+      - colony-data:/data
+    healthcheck:
+      test:
+        - CMD
+        - node
+        - -e
+        - "fetch('http://127.0.0.1:8080/readyz').then(r=>process.exit(r.ok?0:1),()=>process.exit(1))"
+      interval: 10s
+      timeout: 3s
+      retries: 3
+      start_period: 60s
+
+volumes:
+  colony-db:
+  colony-data:

@@ -2,6 +2,7 @@ import { loadConfig } from './config.js';
 import { createDb, waitForDb } from './db/client.js';
 import { runMigrations } from './db/migrate.js';
 import { resolveMasterKey } from './secrets/masterKey.js';
+import { box, ensureSetupCode } from './setup/setupCode.js';
 import { buildApp, type AppState } from './server/app.js';
 import { CORE_VERSION } from './version.js';
 
@@ -13,7 +14,7 @@ import { CORE_VERSION } from './version.js';
 async function main() {
   const config = loadConfig();
   const state: AppState = { ready: false };
-  const { pool } = createDb(config.databaseUrl);
+  const { pool, db } = createDb(config.databaseUrl);
   const app = await buildApp({ config, pool, state });
   const log = app.log;
 
@@ -36,6 +37,23 @@ async function main() {
   });
   if (migration.previousVersion && migration.previousVersion !== CORE_VERSION) {
     log.info({ from: migration.previousVersion, to: CORE_VERSION }, 'colony upgraded');
+  }
+
+  const setup = await ensureSetupCode(db, config.dataDir);
+  if (setup.status === 'pending') {
+    // Plain stdout (not JSON) so it is readable in `docker logs colony`.
+    console.log(
+      '\n' +
+        box([
+          'Colony is ready for first-run setup.',
+          '',
+          `Setup code:  ${setup.code}`,
+          '',
+          'Open Colony in your browser and enter this code.',
+          'Show it again: docker exec colony colony setup-code',
+        ]) +
+        '\n',
+    );
   }
 
   state.ready = true;

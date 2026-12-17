@@ -1,0 +1,41 @@
+# Colony core image. Build from the repo root:
+#   docker build -f deploy/Dockerfile -t ghcr.io/soup9x/colony:local .
+# Multi-arch (CI): docker buildx build --platform linux/amd64,linux/arm64 ...
+
+ARG NODE_IMAGE=node:26-alpine
+
+# ---- build: install deps, compile TypeScript, build the web UI --------------------------
+FROM ${NODE_IMAGE} AS build
+RUN npm install -g pnpm@12.29.0
+WORKDIR /src
+# Manifests first so the dependency layer is cached between source changes.
+COPY package.json pnpm-lock.yaml pnpm-workspace.yaml ./
+COPY core/package.json core/
+COPY sdk/package.json sdk/
+RUN pnpm install --frozen-lockfile --filter @colony/core...
+COPY tsconfig.base.json ./
+COPY core core
+RUN pnpm --filter @colony/core build \
+ && pnpm --filter @colony/core deploy --prod --legacy /out
+
+# ---- runtime -------------------------------------------------------------------------
+FROM ${NODE_IMAGE}
+ARG COLONY_VERSION=0.0.0-dev
+# pg_dump/pg_restore for pre-migration and scheduled backups; tini reaps child processes
+# (module workers) and forwards signals.
+RUN apk add --no-cache postgresql18-client tini \
+ && mkdir -p /data && chown node:node /data
+WORKDIR /app
+COPY --from=build --chown=node:node /out /app
+COPY --chmod=755 deploy/colony-cli.sh /usr/local/bin/colony
+ENV NODE_ENV=production \
+    COLONY_BUILD_VERSION=${COLONY_VERSION} \
+    COLONY_DATA_DIR=/data \
+    COLONY_LISTEN_PORT=8080
+USER node
+VOLUME /data
+EXPOSE 8080
+HEALTHCHECK --interval=10s --timeout=3s --start-period=60s --retries=3 \
+  CMD node -e "fetch('http://127.0.0.1:8080/readyz').then(r=>process.exit(r.ok?0:1),()=>process.exit(1))"
+ENTRYPOINT ["/sbin/tini", "--"]
+CMD ["node", "/app/dist/main.js"]
