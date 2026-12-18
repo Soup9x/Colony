@@ -57,7 +57,7 @@ modules/   official modules, one folder each
 agent/     Go agent + collectors
 registry/  registry.json
 deploy/    install.sh, docker-compose.yml, .env.example, Dockerfiles
-docs/      SPEC, PLAN, PROGRESS, ARCHITECTURE, INSTALL, MODULES, AGENT, THEMING, REVERSE_PROXY
+docs/      SPEC, PLAN, PROGRESS, ARCHITECTURE, INSTALL, MODULES, AGENT, THEMING, REVERSE_PROXY, API
 e2e/       Playwright tests (incl. the 5-minute first-run test)
 ```
 
@@ -95,6 +95,13 @@ e2e/       Playwright tests (incl. the 5-minute first-run test)
   (also `freebsd/amd64`, `linux/arm64`); `deploy/build-agents.sh` builds them all.
 - Throwaway instances: stop them and drop their DB before the DB tests (module roles are
   server-wide).
+
+## API keys (details: ARCHITECTURE.md §5.12, docs/API.md)
+
+- API keys work on every `user`/`admin` route within their scope unless the route matches
+  `API_KEY_DENIED` in `core/src/auth/apiKeys.ts`. A new route that hands out credentials,
+  changes accounts or settings, or installs code must be added there.
+- `/api/v1` only grows; breaking changes need `/api/v2` (deprecation policy in docs/API.md).
 
 ## Naming
 

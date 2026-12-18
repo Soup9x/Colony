@@ -7,11 +7,38 @@ A new session should read `docs/SPEC.md` (source of truth), this file, `docs/PLA
 
 **Phases 1–7** are done and merged (Phase 7, the Docker module: PR #15). **Phase 8
 (hardening) is in progress** on `phase-8-hardening`, in four PRs that are merged once CI
-passes (the maintainer's choice, 2026-12-18): 1) notifications + alert rules (PR #16); 2) self-heartbeat, observability, scheduled backups + restore from the UI; 3) API keys,
+passes (the maintainer's choice, 2026-12-18): 1) notifications + alert rules (PR #16); 2) self-heartbeat, observability, scheduled backups + restore from the UI (PR #17); 3) API keys,
 webhooks, YAML export/import; 4) passkeys, test hardening, README, v1 checklist. Stop for
 review after the last. **Maintainer to do:** run `deploy/agent-signing-key.sh` (see
 "Signed agent updates" below); until then agents refuse every self-update and the release
 workflow stops at the signing check.
+
+### Phase 8, part 3: API keys, webhooks, OpenAPI, YAML
+
+- **API keys** (Admin → API): scopes read / write / actions, optional expiry, shown once,
+  hashed, act as the admin who made them; every change made with one is in the activity log.
+  `/api/v1/openapi.json` describes the API; `docs/API.md` explains keys, webhooks and the
+  deprecation policy.
+- **Incoming webhooks:** `POST /api/v1/hooks/<id>` with the token in a header →
+  `webhook.received`, which event alert rules can turn into notifications.
+- **Configuration as YAML** (Admin → Backups → Configuration): export, then preview and
+  apply an import that merges by name/slug and never deletes. No secrets either way.
+- **Fixes found on the way:** after any restore (including an update rollback) modules lost
+  access to their own tables, because `pg_restore --no-owner` gave them to Colony's role;
+  `provision()` now hands them back at every start. Pruning could delete the backup just
+  made when several were made in the same second. The e2e `apiOf` helper sent a JSON
+  content-type on bodyless DELETEs, so spec cleanups silently failed.
+- **Decisions:**
+  - Which routes refuse keys is one list (`API_KEY_DENIED`) rather than a flag on each
+    route: it's reviewable in one place, and a test checks every rule matches real routes.
+    The default for new routes is to allow keys within their scope; anything that hands out
+    credentials or installs code goes on the list.
+  - Webhook tokens only in headers: URLs end up in proxy and access logs.
+  - Import merges and never deletes: a file from another Colony shouldn't be able to wipe
+    this one, and secrets have to be entered here anyway.
+  - Not in the YAML: users, keys, webhooks, channels, alert rules, agents (credentials or
+    install-specific). Channels and rules could follow later.
+- **Known limits:** widget options that point at a device by id keep the old id on import.
 
 ### Phase 8, part 2: backups, heartbeat, Colony's own health
 
