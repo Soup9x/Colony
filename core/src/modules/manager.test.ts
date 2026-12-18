@@ -45,7 +45,21 @@ describe.runIf(TEST_DB_URL)('module lifecycle (integration)', () => {
       ${extra.backend?.top ?? ''}
       export default {
         async onInstall(sdk) { await sdk.kv.set('installed', true); ${extra.backend?.onInstall ?? ''} },
-        async onEnable(sdk) { await sdk.kv.set('enabled-' + sdk.module.version, true); },
+        async onEnable(sdk) {
+          await sdk.kv.set('enabled-' + sdk.module.version, true);
+          if (sdk.module.id.startsWith('listener-')) {
+            sdk.events.subscribe('thing.*', async (e) => {
+              const seen = (await sdk.kv.get('seen')) ?? [];
+              await sdk.kv.set('seen', [...seen, [e.type, e.source, e.payload]]);
+            });
+          }
+        },
+        jobs: {
+          count: async (data, ctx) => {
+            await ctx.progress(0.5, 'counting');
+            return { counted: data.n * 2, jobId: ctx.jobId };
+          },
+        },
         async onDisable(sdk) { await sdk.kv.set('disabled', true); },
         async onUpgrade(sdk, v) { await sdk.kv.set('upgraded', v); ${extra.backend?.onUpgrade ?? ''} },
         ${extra.backend?.migrateSettings ? `migrateSettings(from, to, s) { ${extra.backend.migrateSettings} },` : ''}
@@ -55,6 +69,12 @@ describe.runIf(TEST_DB_URL)('module lifecycle (integration)', () => {
           kv: async (o, { sdk }) => sdk.kv.get(o.key),
           settings: async (o, { sdk }) => sdk.settings.get(),
           version: async (o, { sdk }) => sdk.module.version,
+          call: async (o, { sdk }) => {
+            try {
+              const [area, fn] = o.fn.split('.');
+              return { ok: (await sdk[area][fn](...o.args)) ?? null };
+            } catch (e) { return { error: e.code, message: e.message }; }
+          },
           svc: async (o, { sdk }) => {
             try { return await sdk.services.call(o.ref, o.method, o.args); }
             catch (e) { return { error: e.code, message: e.message }; }
@@ -428,4 +448,75 @@ describe.runIf(TEST_DB_URL)('module lifecycle (integration)', () => {
       `Needs the "docker" collector (>=1.0.0) on an agent; agents aren't connected yet.`,
     ]);
   });
+
+  it('lets modules report status, exchange declared events and run jobs', async () => {
+    const pub = `talker-${uid}`;
+    const sub = `listener-${uid}`;
+    const sdk = (id: string, fn: string, ...args: unknown[]) => call(id, 'call', { fn, args });
+    await h.manager.install(pkg(sub, '1.0.0'), { source: 'upload', approve: false, actor: SYS });
+    await h.manager.install(
+      pkg(pub, '1.0.0', {
+        manifest: {
+          events: [{ type: 'thing.happened', schema: { type: 'object', required: ['n'] } }],
+          jobs: [{ id: 'count', name: 'Count things', retries: 0 }],
+        },
+      }),
+      { source: 'upload', approve: false, actor: SYS },
+    );
+
+    // The core reports the worker's state on the module's own subject.
+    await expect.poll(async () => (await h.status.get(`module:${pub}`)).state).toBe('up');
+    expect(await sdk(pub, 'status.set', { state: 'degraded', reason: 'API slow' })).toEqual({
+      ok: null,
+    });
+    expect(await h.status.get(`module:${pub}`)).toMatchObject({
+      state: 'degraded',
+      reason: 'API slow',
+    });
+    expect(
+      await sdk(pub, 'status.set', { subject: 'device:7', state: 'down', reason: 'No ping' }),
+    ).toEqual({ ok: null });
+    expect((await h.status.get('device:7')).reports[0]).toMatchObject({
+      source: `module:${pub}`,
+      state: 'down',
+    });
+    expect(await sdk(pub, 'status.set', { subject: `module:${sub}`, state: 'down' })).toMatchObject(
+      { error: 'ERR_PERMISSION' },
+    );
+    expect(await sdk(pub, 'status.set', { subject: 'core', state: 'down' })).toMatchObject({
+      error: 'ERR_PERMISSION',
+    });
+
+    expect(await sdk(pub, 'events.publish', 'thing.happened', { n: 1 })).toEqual({ ok: null });
+    expect(await sdk(pub, 'events.publish', 'thing.happened', { wrong: true })).toMatchObject({
+      error: 'ERR_INVALID',
+    });
+    expect(await sdk(pub, 'events.publish', 'thing.undeclared', {})).toMatchObject({
+      error: 'ERR_INVALID',
+      message: expect.stringMatching(/not declared/),
+    });
+    await expect
+      .poll(() => call(sub, 'kv', { key: 'seen' }))
+      .toEqual([['thing.happened', `module:${pub}`, { n: 1 }]]);
+
+    const queued = (await sdk(pub, 'jobs.enqueue', 'count', { n: 21 })) as { ok: string };
+    expect(typeof queued.ok).toBe('string');
+    await expect
+      .poll(async () => (await h.jobs.get(queued.ok))?.state, { timeout: 15_000 })
+      .toBe('completed');
+    expect(await h.jobs.get(queued.ok)).toMatchObject({
+      owner: `module:${pub}`,
+      title: 'Count things',
+      message: 'counting',
+      result: { counted: 42, jobId: queued.ok },
+    });
+    expect(await sdk(pub, 'jobs.enqueue', 'nope', {})).toMatchObject({ error: 'ERR_INVALID' });
+
+    // Disabling clears what the module reported; uninstalling removes its queues.
+    await h.manager.disable(pub, SYS);
+    expect((await h.status.get('device:7')).state).toBe('unknown');
+    expect((await h.status.get(`module:${pub}`)).state).toBe('unknown');
+    await h.manager.uninstall(pub, { exportData: false, actor: SYS });
+    await expect(h.jobs.enqueue(`module.${pub}.count`, null)).rejects.toThrow(/Unknown job queue/);
+  }, 60_000);
 });

@@ -5,7 +5,7 @@ import { eq } from 'drizzle-orm';
 import type pg from 'pg';
 import semver from 'semver';
 import { z } from 'zod';
-import type { FormatPrefs, Json, Manifest, ManifestPermissions } from '@colony/sdk';
+import type { FormatPrefs, Json, Manifest, ManifestPermissions, StatusState } from '@colony/sdk';
 import { RpcError } from '@colony/sdk/ipc';
 import { recordActivity, type ActivityEntry } from '../activity/activity.js';
 import type { Db } from '../db/client.js';
@@ -13,6 +13,9 @@ import { moduleKv, moduleLogs, modules, secrets } from '../db/schema/index.js';
 import type { Scheduler } from '../scheduler/scheduler.js';
 import type { SecretBox } from '../secrets/secretBox.js';
 import type { AllSettings, SettingsStore } from '../settings/settings.js';
+import type { EventBus } from '../hub/events.js';
+import type { JobService } from '../hub/jobs.js';
+import { SUBJECT, type StatusService } from '../hub/status.js';
 import { ModuleDb } from './moduleDb.js';
 import { sha256Hex, validateManifest, type ModulePackage } from './package.js';
 import { addedPermissions, describePermissions, type PermissionItem } from './permissions.js';
@@ -66,6 +69,9 @@ export interface ModuleManagerDeps {
   settings: SettingsStore;
   scheduler: Scheduler;
   store: PackageStore;
+  bus: EventBus;
+  status: StatusService;
+  jobs: JobService;
   policy?: Partial<CrashPolicy>;
   resolver?: SdkHostDeps['resolver'];
   log: {
@@ -154,13 +160,18 @@ export class ModuleManager {
       (ctx, p) => this.moduleDb.query(ctx.id, p.sql, p.params),
     );
     this.registerServices();
+    this.registerHub();
     this.supervisor = new Supervisor({
       safeMode: deps.safeMode,
       ...(deps.policy ? { policy: deps.policy } : {}),
       onSdkCall: (id, method, params) => this.host.handle(id, method, params),
       onLog: (id, e) => this.writeLog(id, e),
       onState: (id, info) => {
-        if (info.state !== 'running') this.host.cleanup(id);
+        if (info.state !== 'running') {
+          this.host.cleanup(id);
+          this.dropSubscriptions(id);
+        }
+        this.reportRunState(id, info.state, info.reason);
         if (info.state === 'failed' || info.state === 'backoff') {
           deps.log.warn(
             { module: id, state: info.state, reason: info.reason },
@@ -259,6 +270,7 @@ export class ModuleManager {
     this.prefs = prefsOf(await this.deps.settings.get());
     for (const row of await this.deps.db.select().from(modules)) {
       this.rows.set(row.id, row);
+      await this.defineJobs(row);
       if (row.pendingVersion && this.deps.store.has(row.id, row.pendingVersion)) {
         const m = await this.readStoredManifest(row.id, row.pendingVersion).catch(() => null);
         if (m) this.pendingManifests.set(row.id, m);
@@ -350,6 +362,183 @@ export class ModuleManager {
     await new Promise((r) => setTimeout(r, ms));
     const info = this.supervisor.info(id);
     if (info.state !== 'running') throw new Error(info.reason ?? `Module is ${info.state}.`);
+  }
+
+  // ---- status, events, jobs -------------------------------------------------------------
+
+  /** Event subscriptions per module: subId → unsubscribe. */
+  private readonly subscriptions = new Map<string, Map<string, () => void>>();
+
+  private dropSubscriptions(id: string) {
+    for (const off of this.subscriptions.get(id)?.values() ?? []) off();
+    this.subscriptions.delete(id);
+  }
+
+  /** The module's own `module:<id>` subject reflects its worker (reported by the core). */
+  private reportRunState(id: string, state: string, reason: string | null) {
+    const map: Record<string, StatusState | undefined> = {
+      running: 'up',
+      backoff: 'degraded',
+      failed: 'down',
+    };
+    const s = map[state];
+    const row = this.rows.get(id);
+    if (!row) return;
+    const set = s
+      ? this.deps.status.set({
+          subject: `module:${id}`,
+          source: 'core',
+          state: s,
+          reason: s === 'up' ? null : reason,
+        })
+      : row.state === 'enabled'
+        ? Promise.resolve(false) // stopping for a restart/upgrade: no news yet
+        : this.deps.status.clear({ subject: `module:${id}` });
+    void set.catch((err: unknown) =>
+      this.deps.log.error({ module: id, err }, 'status update failed'),
+    );
+  }
+
+  private registerHub() {
+    this.host.register(
+      'status.set',
+      z.object({
+        state: z.enum(['up', 'degraded', 'down', 'unknown']),
+        reason: z.string().max(500).nullish(),
+        subject: z.string().max(200).optional(),
+      }),
+      async (ctx, p) => {
+        const subject = p.subject ?? `module:${ctx.id}`;
+        const own = `module:${ctx.id}`;
+        if (
+          !SUBJECT.test(subject) ||
+          subject === 'core' ||
+          subject === 'backup' ||
+          (subject.startsWith('module:') && subject !== own)
+        ) {
+          throw new RpcError(`A module can't report status for "${subject}".`, 'ERR_PERMISSION');
+        }
+        await this.deps.status.set({
+          subject,
+          source: own,
+          state: p.state,
+          reason: p.reason ?? null,
+        });
+        return null;
+      },
+    );
+    this.host.register(
+      'events.publish',
+      z.object({
+        type: z.string().min(3).max(100),
+        payload: z.unknown(),
+        subject: z.string().max(200).optional(),
+      }),
+      (ctx, p) => {
+        try {
+          this.deps.bus.publish({
+            type: p.type,
+            source: `module:${ctx.id}`,
+            payload: (p.payload ?? null) as Json,
+            ...(p.subject ? { subject: p.subject } : {}),
+          });
+        } catch (err) {
+          throw new RpcError((err as Error).message, 'ERR_INVALID');
+        }
+        return null;
+      },
+    );
+    this.host.register(
+      'events.subscribe',
+      z.object({ subId: z.string().min(1).max(50), type: z.string().min(1).max(100) }),
+      (ctx, p) => {
+        const subs = this.subscriptions.get(ctx.id) ?? new Map<string, () => void>();
+        if (subs.size >= 100)
+          throw new RpcError('Too many event subscriptions (max 100).', 'ERR_LIMIT');
+        subs.get(p.subId)?.();
+        subs.set(
+          p.subId,
+          this.deps.bus.subscribe(p.type, (event) => {
+            // A module doesn't receive its own events back.
+            if (event.source === `module:${ctx.id}`) return;
+            this.supervisor.worker(ctx.id)?.notify('event', { subId: p.subId, event });
+          }),
+        );
+        this.subscriptions.set(ctx.id, subs);
+        return null;
+      },
+    );
+    this.host.register(
+      'jobs.enqueue',
+      z.object({
+        type: z.string().min(1).max(100),
+        data: z.unknown(),
+        delaySec: z
+          .number()
+          .int()
+          .min(0)
+          .max(7 * 86400)
+          .optional(),
+      }),
+      async (ctx, p) => {
+        const decl = ctx.manifest.jobs?.find((j) => j.id === p.type);
+        if (!decl)
+          throw new RpcError(`Job "${p.type}" is not declared in manifest.jobs.`, 'ERR_INVALID');
+        const data = (p.data ?? null) as Json;
+        if (JSON.stringify(data).length > 256 * 1024)
+          throw new RpcError('Job data is larger than 256 KB.', 'ERR_LIMIT');
+        return this.deps.jobs.enqueue(jobQueue(ctx.id, p.type), data, {
+          title: decl.name,
+          ...(p.delaySec ? { delaySec: p.delaySec } : {}),
+          actor: { type: 'module', id: ctx.id },
+        });
+      },
+    );
+    this.host.register(
+      'jobs.progress',
+      z.object({
+        jobId: z.string().max(100),
+        fraction: z.number(),
+        message: z.string().max(500).optional(),
+      }),
+      async (ctx, p) => {
+        const job = await this.deps.jobs.get(p.jobId);
+        if (!job || job.owner !== `module:${ctx.id}`)
+          throw new RpcError("Not this module's job.", 'ERR_PERMISSION');
+        await this.deps.jobs.progress(p.jobId, p.fraction, p.message);
+        return null;
+      },
+    );
+  }
+
+  /** (Re)declare a module's job queues; jobs run in its worker. */
+  private async defineJobs(row: ModuleRow, previous?: Manifest) {
+    for (const j of previous?.jobs ?? []) {
+      if (!row.manifest.jobs?.some((n) => n.id === j.id))
+        await this.deps.jobs.undefine(jobQueue(row.id, j.id));
+    }
+    for (const j of row.manifest.jobs ?? []) {
+      await this.deps.jobs.define(
+        jobQueue(row.id, j.id),
+        {
+          owner: `module:${row.id}`,
+          title: j.name,
+          ...(j.retries !== undefined ? { retries: j.retries } : {}),
+          ...(j.timeoutSec ? { timeoutSec: j.timeoutSec } : {}),
+        },
+        async (data, ctx) => {
+          const worker = this.supervisor.worker(row.id);
+          if (!worker)
+            throw new Error(`${row.manifest.name} isn't running; the job will be retried.`);
+          const timeoutMs = (j.timeoutSec ?? 600) * 1000;
+          return worker.call('job', { id: j.id, jobId: ctx.jobId, data }, timeoutMs);
+        },
+      );
+    }
+  }
+
+  private async undefineJobs(m: Manifest) {
+    for (const j of m.jobs ?? []) await this.deps.jobs.undefine(jobQueue(m.id, j.id));
   }
 
   // ---- requirements ----------------------------------------------------------------------
@@ -495,6 +684,7 @@ export class ModuleManager {
           })
           .returning();
         this.rows.set(m.id, row!);
+        await this.defineJobs(row!);
         if (approved) await this.firstStart(m.id);
       } catch (err) {
         await this.purge(m.id).catch(() => {});
@@ -594,6 +784,8 @@ export class ModuleManager {
       await this.stopWorker(id);
       await this.supervisor.stop(id, 'Disabled.');
       await this.setRow(id, { state: 'disabled' });
+      await this.deps.status.clear({ subject: `module:${id}` });
+      await this.deps.status.clear({ source: `module:${id}` });
       await this.audit(actor, 'module.disable', id, 'ok');
       return this.view(id);
     });
@@ -750,6 +942,7 @@ export class ModuleManager {
         ...(opts.approve ? { approvedPermissions: pkg.manifest.permissions ?? {} } : {}),
       });
       this.pendingManifests.delete(id);
+      await this.defineJobs(this.require(id), row.manifest);
       await this.deps.store.prune(id, [to, from]);
       await this.pruneSnapshots(id, snapshot);
       await this.audit(opts.actor, 'module.upgrade', id, 'ok', { from, to });
@@ -823,6 +1016,7 @@ export class ModuleManager {
         await this.moduleDb.provision(id);
         await this.startWorker(this.require(id)).catch(() => {});
       }
+      await this.defineJobs(this.require(id), row.manifest);
       await this.deps.store.prune(id, [prev]);
       await this.audit(actor, 'module.rollback', id, 'ok', { from: row.version, to: prev });
       return this.view(id);
@@ -891,7 +1085,11 @@ export class ModuleManager {
 
   /** Remove every trace of a module (uninstall, or a failed install). */
   private async purge(id: string) {
+    const row = this.rows.get(id);
     await this.supervisor.remove(id);
+    if (row) await this.undefineJobs(row.manifest);
+    await this.deps.status.clear({ subject: `module:${id}` });
+    await this.deps.status.clear({ source: `module:${id}` });
     await this.moduleDb.drop(id);
     await this.deps.db.delete(moduleKv).where(eq(moduleKv.moduleId, id));
     await this.deps.db.delete(secrets).where(eq(secrets.owner, `module:${id}`));
@@ -955,6 +1153,15 @@ export class ModuleManager {
     result: 'ok' | 'error',
     details?: Record<string, unknown>,
   ) {
+    const event = LIFECYCLE_EVENTS[action];
+    if (event && result === 'ok' && !details?.waitingForApproval) {
+      this.deps.bus.publish({
+        type: event,
+        source: 'core',
+        subject: `module:${id}`,
+        payload: { id, ...(details as Record<string, Json>) },
+      });
+    }
     return recordActivity(this.deps.db, {
       ...actor,
       action,
@@ -963,6 +1170,19 @@ export class ModuleManager {
       ...(details ? { details } : {}),
     });
   }
+}
+
+const LIFECYCLE_EVENTS: Record<string, string> = {
+  'module.install': 'module.installed',
+  'module.uninstall': 'module.uninstalled',
+  'module.upgrade': 'module.upgraded',
+  'module.rollback': 'module.upgraded',
+  'module.enable': 'module.enabled',
+  'module.disable': 'module.disabled',
+};
+
+function jobQueue(moduleId: string, jobId: string) {
+  return `module.${moduleId}.${jobId}`;
 }
 
 function migrationsOf(pkg: ModulePackage) {

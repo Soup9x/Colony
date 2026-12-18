@@ -50,6 +50,20 @@
       "when": 1797564063052,
       "tag": "0006_module_rollback",
       "breakpoints": true
+    },
+    {
+      "idx": 7,
+      "version": "7",
+      "when": 1797564555774,
+      "tag": "0007_hub",
+      "breakpoints": true
+    },
+    {
+      "idx": 8,
+      "version": "7",
+      "when": 1797564556379,
+      "tag": "0008_activity_search",
+      "breakpoints": true
     }
   ]
 }

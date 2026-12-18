@@ -8,11 +8,13 @@ import type pg from 'pg';
 import { authPlugin } from '../auth/plugin.js';
 import type { Limiters } from '../auth/rateLimit.js';
 import type { Config } from '../config.js';
+import type { Hub } from '../hub/hub.js';
 import type { Db } from '../db/client.js';
 import type { SecretBox } from '../secrets/secretBox.js';
 import type { SettingsStore } from '../settings/settings.js';
 import { CORE_VERSION } from '../version.js';
 import { HttpError } from './errors.js';
+import { activityRoutes } from './routes/activity.js';
 import { authRoutes } from './routes/auth.js';
 import { healthRoutes } from './routes/health.js';
 import { settingsRoutes } from './routes/settings.js';
@@ -34,6 +36,7 @@ export type AppDeps = {
   secretBox: SecretBox;
   settings: SettingsStore;
   limiters: Limiters;
+  hub: Hub;
 };
 
 /**
@@ -101,6 +104,7 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
   await app.register(authRoutes, { ...deps, prefix: '/api/v1/auth' });
   await app.register(setupRoutes, { ...deps, prefix: '/api/v1/setup' });
   await app.register(settingsRoutes, { ...deps, prefix: '/api/v1/settings' });
+  await app.register(activityRoutes, { ...deps, prefix: '/api/v1/activity' });
   await serveWeb(app, deps.config.webDir);
   return app;
 }

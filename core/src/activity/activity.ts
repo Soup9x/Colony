@@ -1,3 +1,4 @@
+import { and, desc, eq, gte, like, lt, sql, type SQL } from 'drizzle-orm';
 import type { Db } from '../db/client.js';
 import { activityLog } from '../db/schema/index.js';
 
@@ -33,4 +34,73 @@ export async function recordActivity(
   } catch (err) {
     log?.error({ err, action: entry.action }, 'failed to write activity log');
   }
+}
+
+export interface ActivityQuery {
+  /** Free text: words must all match (action, subject, actor, details). */
+  q?: string;
+  actorType?: ActivityEntry['actorType'];
+  actorId?: string;
+  /** Exact subject, or a kind prefix ending in ':' ("module:"). */
+  subject?: string;
+  /** Exact action, or a prefix ending in '.' ("module."). */
+  action?: string;
+  result?: ActivityEntry['result'];
+  since?: Date;
+  until?: Date;
+  /** Keyset cursor: only entries with a smaller id. */
+  before?: number;
+  limit?: number;
+}
+
+export type ActivityRow = typeof activityLog.$inferSelect;
+
+/** Newest first, keyset-paginated. Returns the rows and the cursor for the next page. */
+export async function searchActivity(
+  db: Db,
+  f: ActivityQuery,
+): Promise<{ items: ActivityRow[]; next: number | null }> {
+  const limit = Math.min(Math.max(f.limit ?? 50, 1), 200);
+  const conds: SQL[] = [];
+  const words = (f.q ?? '')
+    .toLowerCase()
+    .split(/[^\p{L}\p{N}_]+/u)
+    .filter(Boolean)
+    .slice(0, 10);
+  if (words.length) {
+    // Prefix match on each word; words are sanitized above so the tsquery can't be malformed.
+    const tsq = words.map((w) => `${w}:*`).join(' & ');
+    conds.push(sql`search @@ to_tsquery('simple', ${tsq})`);
+  }
+  if (f.actorType) conds.push(eq(activityLog.actorType, f.actorType));
+  if (f.actorId) conds.push(eq(activityLog.actorId, f.actorId));
+  if (f.subject)
+    conds.push(
+      f.subject.endsWith(':')
+        ? like(activityLog.subject, `${escapeLike(f.subject)}%`)
+        : eq(activityLog.subject, f.subject),
+    );
+  if (f.action)
+    conds.push(
+      f.action.endsWith('.')
+        ? like(activityLog.action, `${escapeLike(f.action)}%`)
+        : eq(activityLog.action, f.action),
+    );
+  if (f.result) conds.push(eq(activityLog.result, f.result));
+  if (f.since) conds.push(gte(activityLog.time, f.since));
+  if (f.until) conds.push(lt(activityLog.time, f.until));
+  if (f.before) conds.push(lt(activityLog.id, f.before));
+  const items = await db
+    .select()
+    .from(activityLog)
+    .where(conds.length ? and(...conds) : undefined)
+    .orderBy(desc(activityLog.id))
+    .limit(limit + 1);
+  const more = items.length > limit;
+  if (more) items.pop();
+  return { items, next: more ? (items.at(-1)?.id ?? null) : null };
+}
+
+function escapeLike(s: string): string {
+  return s.replace(/[\\%_]/g, (c) => `\\${c}`);
 }

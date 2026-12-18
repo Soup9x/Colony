@@ -11,3 +11,4 @@ minimumReleaseAgeExclude:
   - '@tanstack/react-query@5.108.8'
   - react-grid-layout@3.1.0
   - croner@11.2.0
+  - pg-boss@12.43.0

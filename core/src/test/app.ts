@@ -7,6 +7,7 @@ import { createLimiters } from '../auth/rateLimit.js';
 import { loadConfig } from '../config.js';
 import { createDb } from '../db/client.js';
 import { runMigrations } from '../db/migrate.js';
+import { Hub } from '../hub/hub.js';
 import { SecretBox } from '../secrets/secretBox.js';
 import { buildApp, type AppDeps } from '../server/app.js';
 import { SettingsStore } from '../settings/settings.js';
@@ -20,15 +21,25 @@ export async function createTestApp(env: Record<string, string> = {}) {
   await runMigrations({ databaseUrl: t.url, dataDir, coreVersion: '1.0.0', log: { info() {} } });
   const { db, pool } = createDb(t.url);
   const masterKey = randomBytes(32);
+  const config = {
+    ...loadConfig({ COLONY_LOG_LEVEL: 'silent', ...env }),
+    dataDir,
+    databaseUrl: t.url,
+  };
+  const secretBox = new SecretBox(masterKey);
+  const settings = new SettingsStore(db);
+  const quiet = { info() {}, warn() {}, error() {} };
+  const hub = new Hub({ config, db, pool, secretBox, settings, log: quiet });
   const deps: AppDeps = {
-    config: { ...loadConfig({ COLONY_LOG_LEVEL: 'silent', ...env }), dataDir, databaseUrl: t.url },
+    config,
     pool,
     db,
     state: { ready: true },
     masterKey,
-    secretBox: new SecretBox(masterKey),
-    settings: new SettingsStore(db),
+    secretBox,
+    settings,
     limiters: createLimiters(),
+    hub,
   };
   const app = await buildApp(deps);
   const setup = await ensureSetupCode(db, dataDir);
@@ -37,8 +48,11 @@ export async function createTestApp(env: Record<string, string> = {}) {
     app,
     deps,
     setupCode: setup.code,
+    /** Start jobs and modules (most route tests don't need them). */
+    startHub: () => hub.start(),
     close: async () => {
       await app.close();
+      await hub.stop();
       await pool.end();
       await t.drop();
     },

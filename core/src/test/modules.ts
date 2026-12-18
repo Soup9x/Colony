@@ -5,6 +5,9 @@ import { join } from 'node:path';
 import { DEFAULT_FORMAT_PREFS, type ManifestPermissions } from '@colony/sdk';
 import { createDb } from '../db/client.js';
 import { runMigrations } from '../db/migrate.js';
+import { EventBus } from '../hub/events.js';
+import { JobService } from '../hub/jobs.js';
+import { StatusService } from '../hub/status.js';
 import { ModuleManager, type ModuleManagerDeps } from '../modules/manager.js';
 import { SdkHost, type ModuleContext, type SdkHostDeps } from '../modules/sdkHost.js';
 import { PackageStore } from '../modules/store.js';
@@ -106,6 +109,17 @@ export async function createManagerHarness(over: Partial<ModuleManagerDeps> = {}
   await runMigrations({ databaseUrl: t.url, dataDir, coreVersion: '1.0.0', log: { info() {} } });
   const { db, pool } = createDb(t.url);
   const settings = new SettingsStore(db);
+  const modulesRef: { current?: ModuleManager } = {};
+  const bus = new EventBus(() => modulesRef.current?.list().map((m) => m.manifest) ?? []);
+  const status = new StatusService(db, bus);
+  const jobs = new JobService(
+    t.url,
+    db,
+    bus,
+    { error() {}, warn() {} },
+    { pollingIntervalSeconds: 0.5 },
+  );
+  await jobs.start();
   const manager = new ModuleManager({
     db,
     pool,
@@ -119,13 +133,20 @@ export async function createManagerHarness(over: Partial<ModuleManagerDeps> = {}
     settings,
     scheduler: new Scheduler(),
     store: new PackageStore(dataDir),
+    bus,
+    status,
+    jobs,
     policy: { backoffBaseMs: 20, backoffMaxMs: 100, maxCrashes: 3 },
     log: { info() {}, warn() {}, error() {} },
     ...over,
   });
+  modulesRef.current = manager;
   await manager.init();
   return {
     manager,
+    bus,
+    status,
+    jobs,
     db,
     pool,
     dataDir,
@@ -137,6 +158,7 @@ export async function createManagerHarness(over: Partial<ModuleManagerDeps> = {}
           .catch(() => {});
       }
       await manager.shutdown();
+      await jobs.stop();
       await pool.end();
       await t.drop();
     },
