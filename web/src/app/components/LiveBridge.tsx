@@ -20,12 +20,18 @@ export function LiveBridge() {
     const offAppearance = live.on('appearance', () => {
       void qc.invalidateQueries({ queryKey: ['appearance'] });
     });
+    // Agents connect, report and update: refresh agent lists and device pages.
+    const offAgents = live.on('agents', () => {
+      void qc.invalidateQueries({ queryKey: ['agents'] });
+      void qc.invalidateQueries({ queryKey: ['devices'] });
+    });
     const offModules = live.on('modules', (m) => {
       const id = (m.data as { id?: string } | undefined)?.id ?? '';
       void qc.invalidateQueries({ queryKey: ['widget-types'] });
       void qc.invalidateQueries({ queryKey: ['pages'] });
       void qc.invalidateQueries({ queryKey: ['modules'] });
       void qc.invalidateQueries({ queryKey: ['module'] });
+      void qc.invalidateQueries({ queryKey: ['device-sections'] });
       if (!frontendRunning(id)) return;
       // Custom elements can't be redefined: new module code needs a fresh page.
       if (reloadHeld()) setOutdated(id);
@@ -33,6 +39,7 @@ export function LiveBridge() {
     });
     return () => {
       offAppearance();
+      offAgents();
       offModules();
     };
   }, [qc]);

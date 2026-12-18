@@ -24,6 +24,7 @@ export interface PageLink {
 /** Places in the app itself, found by name. */
 export const PAGES: PageLink[] = [
   { id: 'dashboard', title: 'nav.dashboard', href: '/', icon: 'grid' },
+  { id: 'devices', title: 'nav.devices', href: '/devices', icon: 'server' },
   {
     id: 'general',
     title: 'search.pages.general',
@@ -40,6 +41,7 @@ export const PAGES: PageLink[] = [
     icon: 'link',
     admin: true,
   },
+  { id: 'agents', title: 'admin.agents', href: '/admin/agents', icon: 'terminal', admin: true },
   { id: 'users', title: 'admin.users', href: '/admin/users', icon: 'user', admin: true },
   {
     id: 'appearance',

@@ -149,8 +149,6 @@ export function CommandPalette({ onClose }: { onClose: () => void }) {
       }
     }
     for (const [i, it] of (server.data?.items ?? []).entries()) {
-      // Device pages arrive with the agent (Phase 5); until then devices aren't listed.
-      if (it.kind === 'device') continue;
       if (!it.href && !it.actionId) continue;
       out.push({
         id: `${it.kind}:${i}:${it.title}`,
@@ -165,7 +163,9 @@ export function CommandPalette({ onClose }: { onClose: () => void }) {
               ? 'layout'
               : it.kind === 'integration'
                 ? 'link'
-                : 'box',
+                : it.kind === 'device'
+                  ? 'server'
+                  : 'box',
         run: () => choose(it),
       });
     }

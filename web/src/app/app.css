@@ -124,6 +124,12 @@
 .callout.warn colony-icon {
   color: var(--colony-color-degraded);
 }
+.callout.ok {
+  background: color-mix(in srgb, var(--colony-color-up) 14%, transparent);
+}
+.callout.ok colony-icon {
+  color: var(--colony-color-up);
+}
 .callout p {
   margin: 0 !important;
 }
@@ -260,6 +266,10 @@
   display: flex;
   gap: var(--colony-space-1);
   flex: 1;
+  /* Scrolls sideways when the links (core pages + modules' pages) don't fit. */
+  min-width: 0;
+  overflow-x: auto;
+  scrollbar-width: none;
 }
 .topnav a,
 .settings-nav a {
@@ -296,6 +306,13 @@
   color: var(--colony-color-text-muted);
 }
 @media (max-width: 640px) {
+  .topbar {
+    gap: var(--colony-space-2);
+    padding-inline: var(--colony-space-2);
+  }
+  .topnav a {
+    padding-inline: var(--colony-space-2);
+  }
   .topnav span,
   .hide-sm,
   .user-chip,
@@ -313,6 +330,11 @@
   gap: var(--colony-space-5);
   align-content: start;
 }
+/* Grid items default to their content's width; let wide tables scroll in their wrapper. */
+.page > *,
+.settings-grid > * {
+  min-width: 0;
+}
 .settings-grid {
   display: grid;
   grid-template-columns: 180px 1fr;
@@ -329,7 +351,7 @@
 }
 @media (max-width: 720px) {
   .settings-grid {
-    grid-template-columns: 1fr;
+    grid-template-columns: minmax(0, 1fr);
   }
   .settings-nav {
     display: flex;
@@ -608,4 +630,39 @@
   padding: var(--colony-space-5) var(--colony-space-4);
   max-width: 1200px;
   margin-inline: auto;
+}
+
+/* Install commands (agents) */
+.command-block {
+  margin: 0;
+  background: var(--colony-color-surface-raised);
+  border: 1px solid var(--colony-color-border);
+  border-radius: var(--colony-radius);
+  padding: var(--colony-space-3);
+  font-size: var(--colony-text-sm);
+  white-space: pre-wrap;
+  word-break: break-all;
+  user-select: all;
+  max-height: 14rem;
+  overflow: auto;
+}
+.agent-installer .waiting::before {
+  content: '';
+  display: inline-block;
+  width: 0.5em;
+  height: 0.5em;
+  margin-right: var(--colony-space-2);
+  border-radius: 50%;
+  background: var(--colony-color-accent);
+  animation: colony-blink 1.4s var(--colony-ease) infinite;
+}
+@keyframes colony-blink {
+  50% {
+    opacity: 0.25;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .agent-installer .waiting::before {
+    animation: none;
+  }
 }
