@@ -10,7 +10,7 @@
  *   time .................... schedule.every, schedule.cron, format
  *   hub ..................... status, events (publish + subscribe), metrics, jobs, notify
  *   inventory ............... devices.list / devices.get
- *   contributions ........... widgets (+ mock), deviceSections, actions, search, integrations,
+ *   contributions ........... widgets (+ mock), deviceSections, actions, search, lookups, integrations,
  *                             services
  */
 import { defineModule, type Json, type Sdk } from '@colony/sdk';
@@ -190,6 +190,21 @@ export default defineModule({
       actionId: 'greet',
       params: { name: r.name },
     }));
+  },
+
+  // Settings lookups: the Greeting widget's "Name" field (x-colony-lookup: "greeted").
+  lookups: {
+    async greeted(query, { sdk }) {
+      const { rows } = await sdk.db.query<{ name: string; n: string }>(
+        'SELECT name, count(*) AS n FROM greetings WHERE name ILIKE $1 GROUP BY name ORDER BY n DESC LIMIT 8',
+        [`%${query.replace(/[%_\\]/g, '\\$&')}%`],
+      );
+      return rows.map((r) => ({
+        label: r.name,
+        detail: r.n === '1' ? 'Greeted once' : `Greeted ${r.n} times`,
+        value: { name: r.name },
+      }));
+    },
   },
 
   jobs: {

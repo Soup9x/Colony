@@ -1,7 +1,7 @@
 {
   "id": "hello",
   "name": "Hello",
-  "version": "1.3.0",
+  "version": "1.4.0",
   "description": "Reference module that uses every SDK feature. Install it to try Colony's module system.",
   "author": "Colony",
   "license": "MIT",
@@ -55,8 +55,10 @@
           "name": {
             "type": "string",
             "title": "Name",
+            "description": "Type to pick someone Hello has greeted before.",
             "default": "world",
-            "maxLength": 40
+            "maxLength": 40,
+            "x-colony-lookup": "greeted"
           }
         }
       },

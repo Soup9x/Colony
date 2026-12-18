@@ -1,7 +1,7 @@
 {
   "id": "essentials",
   "name": "Essentials",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "description": "Everyday widgets: clock, weather, search, bookmarks, notes, iframe, RSS, calendar, image and spacer.",
   "author": "Colony",
   "license": "MIT",
@@ -86,19 +86,24 @@
           "place": {
             "type": "string",
             "title": "Place",
-            "description": "A city, optionally with its country: \"Bergen, Norway\".",
-            "maxLength": 100
+            "description": "Search by city (\"Bergen, Norway\", \"Springfield, IL\") or ZIP/postal code, then pick the place.",
+            "maxLength": 100,
+            "x-colony-lookup": "place",
+            "x-colony-lookup-fills": ["latitude", "longitude"]
           },
           "latitude": {
             "type": "number",
+            "format": "colony-latitude",
             "title": "Latitude",
-            "description": "Instead of a place.",
+            "description": "Filled in by the place search; or type exact coordinates (43.23 N, or -43.23 for south).",
             "minimum": -90,
             "maximum": 90
           },
           "longitude": {
             "type": "number",
+            "format": "colony-longitude",
             "title": "Longitude",
+            "description": "West is negative: -86.25, or 86.25 W.",
             "minimum": -180,
             "maximum": 180
           },

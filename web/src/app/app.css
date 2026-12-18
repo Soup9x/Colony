@@ -666,3 +666,44 @@
     animation: none;
   }
 }
+
+/* Settings lookups (x-colony-lookup): results under the search box. */
+.lookup-results ul {
+  list-style: none;
+  margin: var(--colony-space-1) 0 0;
+  padding: 0;
+  border: 1px solid var(--colony-color-border);
+  border-radius: var(--colony-radius-sm);
+  max-height: 240px;
+  overflow: auto;
+}
+.lookup-results button {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 2px;
+  width: 100%;
+  text-align: start;
+  font: inherit;
+  color: inherit;
+  background: transparent;
+  border: 0;
+  padding: var(--colony-space-2) var(--colony-space-3);
+  cursor: pointer;
+}
+.lookup-results li + li button {
+  border-top: 1px solid var(--colony-color-border);
+}
+.lookup-results button:hover,
+.lookup-results button:focus-visible {
+  background: var(--colony-color-surface-raised);
+}
+.lookup-results button:focus-visible {
+  outline: 2px solid var(--colony-color-focus);
+  outline-offset: -2px;
+}
+.lookup-results > span {
+  display: block;
+  margin-top: var(--colony-space-1);
+  font-size: var(--colony-text-sm);
+}

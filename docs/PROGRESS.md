@@ -5,8 +5,38 @@ A new session should read `docs/SPEC.md` (source of truth), this file, `docs/PLA
 
 ## Current state — 2026-12-18
 
-**Phases 1–4** are done and merged (Phase 4: PR #5). **Phase 5** (Agent + gateway) is done on
-`phase-5-agent` and **waiting for review** (not pushed yet).
+**Phases 1–5** are done and merged (Phase 5: PR #6). Open: agent install fixes (PR #8), the
+dashboard fixes below (`fix-dashboard-layout`), then signed agent updates and the updater
+phase.
+
+### Dashboard fixes (branch `fix-dashboard-layout`, Phase 3 code)
+
+- **Layout "breaks on resize"**: resizing never saved anything (the revision history showed
+  only explicit edits). The board was arranged while it was narrower than 1200 px (a window
+  under ~1230 px, or zoomed in), so every edit went to the tablet layout (`md`) and the desktop
+  layout (`lg`) stayed the generated one-column stack; widening the window showed it. Fixes in
+  `web/src/app/board/BoardGrid.tsx`, `editor.ts`, `pages/BoardPage.tsx`:
+  - the board measures its width before the first render and switches layout both ways,
+    debounced (150 ms); viewing and resizing never write;
+  - editing locks onto one breakpoint, named in a bar (Desktop / Tablet / Phone, with the
+    widths) that also lets the admin pick another one; the grid is shown at that width;
+  - a breakpoint without its own layout is generated from desktop on the fly and is not
+    saved until it's edited; "Use this layout for desktop" copies a tablet/phone arrangement
+    (scaled, no overlaps), and "Go back to the generated layout" drops one;
+  - **History** (toolbar): the board's saved revisions, with a two-step restore.
+  - e2e `board-layout.spec.ts`: wide → phone → wide → reload keeps the layout and saves no
+    revision; the editing lock; restoring a revision.
+- **Weather lost the minus sign**: Chrome's `<input type=number>` silently drops text it can't
+  read (a typographic minus, "86.25° W") and the form saved the rest. Number fields are now
+  text inputs parsed by `components/numberInput.ts` (Unicode minus, decimal comma, `°` and
+  N/S/E/W for `format: colony-latitude|colony-longitude`); unreadable text is an error.
+- **Place search**: new SDK contribution `lookups` + schema hint `x-colony-lookup`
+  (`GET /api/v1/lookups/<module>.<name>`); essentials 1.1.0 searches Open-Meteo geocoding by
+  city or ZIP and saves the place name with its coordinates. Hello 1.4.0 has the reference
+  lookup. SDK change is additive (contract report regenerated).
+- Calendar (any scrolling widget): the scroll area stops short of the card's rounded corner,
+  so the scrollbar isn't clipped. Bookmarks without a favicon (or with a blank 1×1 one) show
+  their first letter.
 
 ### Done (Phase 3)
 

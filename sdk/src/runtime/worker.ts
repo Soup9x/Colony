@@ -254,6 +254,11 @@ async function handle(method: string, params: unknown): Promise<unknown> {
       const p = params as P<'search'>;
       return def.search ? def.search(p.query, ctx(p.actor)) : [];
     }
+    case 'lookup': {
+      const p = params as P<'lookup'>;
+      const fn = def.lookups?.[p.name] ?? notFound(`settings lookup "${p.name}"`);
+      return fn(p.query, ctx(p.actor));
+    }
     case 'integrationTest': {
       const p = params as P<'integrationTest'>;
       const t = def.integrations?.[p.type] ?? notFound(`integration type "${p.type}"`);
@@ -328,6 +333,7 @@ async function start(i: WorkerInit): Promise<WorkerCapabilities> {
       Object.entries(def.services ?? {}).map(([n, m]) => [n, Object.keys(m)]),
     ),
     search: typeof def.search === 'function',
+    lookups: keys(def.lookups),
     migrateSettings: typeof def.migrateSettings === 'function',
   };
 }

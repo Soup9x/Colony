@@ -518,7 +518,10 @@ The settings UI is auto-generated from JSON Schema. We support a documented **su
 `string` (formats `uri`, `email`, `password`/`secret`, `color`, `icon`, `textarea`,
 `markdown`), `number`/`integer` (min/max/step), `boolean`, `enum` (with `enumNames`),
 `array` of primitives or objects, nested `object`, `default`, `description`, plus `x-colony-`
-hints (`x-colony-device`, `x-colony-integration`, `x-colony-timezone`). _Implemented so far
+hints (`x-colony-device`, `x-colony-integration`, `x-colony-timezone`, and
+`x-colony-lookup` + `x-colony-lookup-fills`: a search box answered by the module's
+`lookups.<name>` over IPC, `GET /api/v1/lookups/<module>.<name>?q=`, admins only, results
+sanitized to ≤ 20 flat objects). _Implemented so far
 (Phase 2): strings (enum → select, long → textarea), numbers, booleans, string and enum
 arrays, nested objects, and a JSON editor for anything else; the formats and `x-colony-`
 hints come with the screens that need them._

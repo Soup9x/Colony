@@ -1,4 +1,4 @@
-import { useMemo, type Dispatch } from 'react';
+import { useEffect, useMemo, useState, type Dispatch } from 'react';
 import { useTranslation } from 'react-i18next';
 import GridLayout, {
   GridTransferProvider,
@@ -18,6 +18,31 @@ export const ROW_HEIGHT = 80;
 
 export const breakpointFor = (width: number): Breakpoint =>
   width >= BREAKPOINT_WIDTHS.lg ? 'lg' : width >= BREAKPOINT_WIDTHS.md ? 'md' : 'sm';
+
+/** How long the width must settle before the board switches layouts while resizing. */
+export const BREAKPOINT_DEBOUNCE_MS = 150;
+/** A tablet or phone layout edited in a wider window is shown at most this wide. */
+const PREVIEW_WIDTH: Record<Breakpoint, number> = {
+  lg: Infinity,
+  md: BREAKPOINT_WIDTHS.lg - 1,
+  sm: BREAKPOINT_WIDTHS.md - 1,
+};
+
+/**
+ * The breakpoint for the board's width: right away for the first measurement, then only once
+ * a resize has settled. Choosing a layout never changes or saves one.
+ */
+function useBreakpoint(width: number, mounted: boolean): Breakpoint {
+  const measured = breakpointFor(width);
+  const [settled, setSettled] = useState<Breakpoint | null>(null);
+  useEffect(() => {
+    if (!mounted || measured === settled) return;
+    if (settled === null) return setSettled(measured);
+    const t = setTimeout(() => setSettled(measured), BREAKPOINT_DEBOUNCE_MS);
+    return () => clearTimeout(t);
+  }, [measured, mounted, settled]);
+  return settled ?? measured;
+}
 
 interface Ctx {
   boardId: number;
@@ -42,16 +67,29 @@ const handleClass = (container: string | null) => `drag-${gridId(container)}`;
 
 /** The whole board: the top-level grid and, inside sections, their own grids. */
 export function BoardGrid(
-  props: Omit<Ctx, 'bp' | 'eff' | 'gap'> & { onBreakpoint?: (bp: Breakpoint) => void },
+  props: Omit<Ctx, 'bp' | 'eff' | 'gap'> & {
+    /** Show (and edit) this breakpoint's layout whatever the width: the editor locks it. */
+    bp?: Breakpoint;
+    /** The breakpoint the board's width calls for. */
+    onBreakpoint?: (bp: Breakpoint) => void;
+  },
 ) {
-  const { width, containerRef, mounted } = useContainerWidth();
-  const bp = breakpointFor(width);
+  // Measure first: the default (1280 px until measured) would briefly pick the wrong layout.
+  const { width, containerRef, mounted } = useContainerWidth({ measureBeforeMount: true });
+  const auto = useBreakpoint(width, mounted);
+  const bp = props.bp ?? auto;
+  const { onBreakpoint } = props;
+  useEffect(() => {
+    if (mounted) onBreakpoint?.(auto);
+  }, [auto, mounted, onBreakpoint]);
+  const gridWidth = Math.min(width, PREVIEW_WIDTH[bp]);
   const eff = useMemo(() => effective(props.state), [props.state]);
   const cols = boardColumns(props.state.columns);
   const gap = useThemeTokens().gap ?? DEFAULT_GAP;
   const ctx: Ctx = { ...props, bp, eff, gap };
 
   const onTransfer = (ev: GridTransferEvent) => {
+    if (!props.editing) return;
     const to = ev.toGridId === 'root' ? null : ev.toGridId;
     props.dispatch({
       type: 'transfer',
@@ -71,9 +109,14 @@ export function BoardGrid(
       style={{ ['--board-cols' as string]: cols[bp] }}
     >
       {mounted ? (
-        <GridTransferProvider onTransfer={onTransfer}>
-          <Container ctx={ctx} container={null} width={width} cols={cols[bp]} />
-        </GridTransferProvider>
+        <div
+          className="board-grid-frame"
+          style={{ maxWidth: gridWidth < width ? gridWidth : undefined }}
+        >
+          <GridTransferProvider onTransfer={onTransfer}>
+            <Container ctx={ctx} container={null} width={gridWidth} cols={cols[bp]} />
+          </GridTransferProvider>
+        </div>
       ) : null}
     </div>
   );
@@ -115,8 +158,12 @@ function Container({
       isResizable: !collapsed,
     };
   });
-  const record = (l: Layout) =>
+  // Only a drag or resize by the user in edit mode changes a layout, and only the one being
+  // edited; nothing a resize of the window makes the grid do is ever recorded.
+  const record = (l: Layout) => {
+    if (!ctx.editing) return;
     ctx.dispatch({ type: 'layout', container, bp: ctx.bp, positions: realHeights(ctx, l) });
+  };
 
   return (
     <GridLayout

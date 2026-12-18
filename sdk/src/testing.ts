@@ -399,6 +399,11 @@ export function createFakeCore(def: ModuleDefinition, opts: FakeCoreOptions = {}
       return Promise.resolve(fn(target, params, ctx({ type: 'user', id: 'test-user' })));
     },
     search: (query: string) => Promise.resolve(def.search ? def.search(query, ctx()) : []),
+    /** Run a settings lookup (the name an options field gives in `x-colony-lookup`). */
+    lookup(name: string, query: string) {
+      const fn = need(def.lookups?.[name], `settings lookup "${name}"`);
+      return Promise.resolve(fn(query, ctx({ type: 'user', id: 'test-user' })));
+    },
     job(jobId: string, data: Json = null) {
       const fn = need(def.jobs?.[jobId], `job handler "${jobId}"`);
       const progress: { fraction: number; message?: string }[] = [];

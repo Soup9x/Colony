@@ -1,4 +1,4 @@
-import type { Sdk } from '@colony/sdk';
+import type { LookupResult, Sdk } from '@colony/sdk';
 
 /** Open-Meteo (no API key; https://open-meteo.com). Temperatures are kept in Celsius. */
 
@@ -70,6 +70,47 @@ async function geocode(sdk: Sdk, place: string): Promise<Geo> {
   };
   await sdk.kv.set(key, geo as never, { ttlSec: 30 * 86_400 });
   return geo;
+}
+
+interface GeoHit extends Geo {
+  country_code?: string;
+  postcodes?: string[];
+}
+
+/**
+ * Places for the widget settings' search box: a city ("North Muskegon", "Bergen, Norway",
+ * "Springfield, IL") or a ZIP/postal code. Choosing one stores its name and coordinates, so
+ * the widget shows the name, not the numbers.
+ */
+export async function searchPlaces(sdk: Sdk, query: string): Promise<LookupResult[]> {
+  const q = query.trim();
+  if (q.length < 2) return [];
+  const r = await sdk.http.fetch(
+    `https://geocoding-api.open-meteo.com/v1/search?count=8&language=en&format=json&name=${encodeURIComponent(q)}`,
+    { timeoutMs: 8000 },
+  );
+  if (!r.ok) throw new Error(`The place search answered HTTP ${r.status}.`);
+  const hits = r.json<{ results?: GeoHit[] }>().results ?? [];
+  return hits
+    .filter((h) => Number.isFinite(h.latitude) && Number.isFinite(h.longitude))
+    .map((h) => {
+      const parts = [
+        h.name,
+        h.admin1 && h.admin1 !== h.name ? h.admin1 : null,
+        h.country_code ?? h.country,
+      ];
+      const label = parts.filter(Boolean).join(', ').slice(0, 100);
+      const lat = Math.round(h.latitude * 10_000) / 10_000;
+      const lon = Math.round(h.longitude * 10_000) / 10_000;
+      const postcode = h.postcodes?.find((p) => p.replace(/\s/g, '') === q.replace(/\s/g, ''));
+      return {
+        label,
+        detail: [h.country, `${lat.toFixed(2)}, ${lon.toFixed(2)}`, postcode]
+          .filter(Boolean)
+          .join(' · '),
+        value: { place: label, latitude: lat, longitude: lon },
+      };
+    });
 }
 
 export async function weather(sdk: Sdk, o: WeatherOptions): Promise<WeatherData> {

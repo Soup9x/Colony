@@ -6,6 +6,7 @@ import {
   type BoardItem,
   type Integration,
   type ItemAppearance,
+  type LookupHit,
   type WidgetType,
 } from '../api.js';
 import { Field, SelectField } from '../components/Field.js';
@@ -309,7 +310,17 @@ export function ItemSettingsDialog({
         {!section && schema?.properties && Object.keys(schema.properties).length ? (
           <fieldset className="settings-options">
             <legend>{t('board.itemSettings.options')}</legend>
-            <SchemaForm schema={schema} value={options} onChange={setOptions} errors={errors} />
+            <SchemaForm
+              schema={schema}
+              value={options}
+              onChange={setOptions}
+              errors={errors}
+              lookup={(name, q) =>
+                get<{ items: LookupHit[] }>(
+                  `/lookups/${type!.moduleId}.${name}?q=${encodeURIComponent(q)}`,
+                ).then((r) => r.items)
+              }
+            />
           </fieldset>
         ) : null}
         {!section && !type ? <p className="colony-muted">{t('board.item.unavailable')}</p> : null}

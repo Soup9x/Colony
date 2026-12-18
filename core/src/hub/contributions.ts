@@ -62,7 +62,17 @@ export const CONTRIBUTION_LIMITS = {
   /** Search waits this long for module providers; slower ones are left out (as you type). */
   searchBudgetMs: 750,
   searchResultsPerModule: 20,
+  /** Settings lookups call out (a geocoder, say) while someone waits in a dialog. */
+  lookupTimeoutMs: 10_000,
+  lookupResults: 20,
 };
+
+/** A lookup result as the browser gets it: short strings, a flat value of plain JSON. */
+export interface LookupHit {
+  label: string;
+  detail?: string;
+  value: Record<string, string | number | boolean | null>;
+}
 
 export class ContributionService {
   constructor(private readonly modules: ModuleManager) {}
@@ -252,6 +262,57 @@ export class ContributionService {
     } catch (err) {
       return { state: 'down', reason: (err as Error).message };
     }
+  }
+
+  /** A module's settings lookup (`<module>.<name>`, from `x-colony-lookup`). */
+  async lookup(
+    key: string,
+    query: string,
+    actor?: { type: 'user'; id: string },
+  ): Promise<LookupHit[]> {
+    const [moduleId, name] = key.split('.') as [string, string];
+    const m = this.enabled().find((x) => x.id === moduleId);
+    if (!m || !m.run.capabilities?.lookups?.includes(name)) {
+      throw new ContributionError('not_found', `There's no settings lookup "${key}".`);
+    }
+    const q = query.trim().slice(0, 200);
+    if (q.length < 2) return [];
+    let r: unknown;
+    try {
+      r = await this.worker(m.id).call(
+        'lookup',
+        { name, query: q, ...(actor ? { actor } : {}) },
+        CONTRIBUTION_LIMITS.lookupTimeoutMs,
+      );
+    } catch (err) {
+      throw new ContributionError('failed', (err as Error).message);
+    }
+    if (!Array.isArray(r)) return [];
+    const plain = (v: unknown): v is string | number | boolean | null =>
+      v === null ||
+      typeof v === 'boolean' ||
+      (typeof v === 'number' && Number.isFinite(v)) ||
+      (typeof v === 'string' && v.length <= 1000);
+    return r
+      .filter(
+        (x): x is { label: string; detail?: unknown; value: Record<string, unknown> } =>
+          !!x &&
+          typeof x === 'object' &&
+          typeof (x as { label?: unknown }).label === 'string' &&
+          !!(x as { value?: unknown }).value &&
+          typeof (x as { value?: unknown }).value === 'object' &&
+          !Array.isArray((x as { value?: unknown }).value),
+      )
+      .slice(0, CONTRIBUTION_LIMITS.lookupResults)
+      .map((x) => ({
+        label: x.label.slice(0, 200),
+        ...(typeof x.detail === 'string' ? { detail: x.detail.slice(0, 200) } : {}),
+        value: Object.fromEntries(
+          Object.entries(x.value)
+            .filter(([k, v]) => /^[A-Za-z][A-Za-z0-9_]{0,63}$/.test(k) && plain(v))
+            .slice(0, 20),
+        ) as LookupHit['value'],
+      }));
   }
 
   private worker(id: string) {

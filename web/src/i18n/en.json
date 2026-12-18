@@ -220,7 +220,6 @@
     "redo": "Redo",
     "undoHint": "Undo (Ctrl+Z)",
     "redoHint": "Redo (Ctrl+Shift+Z)",
-    "resetLayouts": "Reset tablet and phone layouts",
     "settings": "Board settings",
     "settingsTitle": "{{name}} settings",
     "name": "Name",
@@ -230,7 +229,7 @@
     "delete": "Delete board",
     "deleteConfirm": "Delete {{name}} and everything on it? Its history goes too.",
     "create": "Create",
-    "editHint": "Drag the handle to move, the corner to resize. Changes save automatically; layouts you change on a tablet or phone are kept separately.",
+    "editHint": "Drag the handle to move, the corner to resize. Changes save automatically, to the layout chosen above only.",
     "conflict": "This board was changed somewhere else, so your latest changes weren't saved.",
     "reload": "Load the latest version",
     "copyTitle": "Copy to another board",
@@ -358,6 +357,32 @@
       "copy": "Copy link",
       "copied": "Copied",
       "open": "Open kiosk"
+    },
+    "layout": {
+      "editing": "Editing the layout for",
+      "lg": "Desktop",
+      "md": "Tablet",
+      "sm": "Phone",
+      "lgHint": "Boards 1200 px wide and up.",
+      "mdHint": "Boards 768–1199 px wide.",
+      "smHint": "Boards narrower than 768 px.",
+      "own": "Saved separately from the desktop layout.",
+      "generated": "Made from the desktop layout until you change it here.",
+      "otherWindow": "This window would show the {{layout}} layout.",
+      "copyToDesktop": "Use this layout for desktop",
+      "reset": "Go back to the generated layout"
+    },
+    "history": {
+      "open": "History",
+      "title": "Board history",
+      "intro": "Every saved change is kept. Restoring makes an earlier version current again, as a new version, so it can be undone the same way.",
+      "revision": "Version {{n}}",
+      "current": "current",
+      "items_one": "{{count}} item",
+      "items_other": "{{count}} items",
+      "layouts": "layouts: {{layouts}}",
+      "restore": "Restore",
+      "confirm": "Restore version {{n}}"
     }
   },
   "schemaForm": {
@@ -373,7 +398,11 @@
     "max": "At most {{max}}.",
     "minLength": "At least {{n}} characters.",
     "maxLength": "At most {{n}} characters.",
-    "pattern": "Doesn't match the expected format."
+    "pattern": "Doesn't match the expected format.",
+    "lookupPlaceholder": "Type to search",
+    "lookupSearching": "Searching…",
+    "lookupNone": "Nothing found.",
+    "lookupResults": "Results"
   },
   "admin": {
     "title": "Admin",

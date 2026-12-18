@@ -15,6 +15,8 @@ import {
 } from '../api.js';
 import { useMe } from '../auth.js';
 import { BoardGrid } from '../board/BoardGrid.js';
+import type { Breakpoint } from '@colony/sdk/board';
+import { useFormat } from '../useFormat.js';
 import { ItemSettingsDialog, WidgetPicker } from '../board/dialogs.js';
 import { holdReload } from '../board/modules.js';
 import { useLive } from '../live.js';
@@ -48,6 +50,11 @@ function BoardView({ board, queryKey }: { board: BoardDoc; queryKey: unknown[] }
   const me = useMe();
   const isAdmin = me.data?.user.role === 'admin';
   const [editing, setEditing] = useState(false);
+  // The layout for the board's width; while editing, the one being edited stays locked, so
+  // resizing the window can't send edits to another layout.
+  // (null until the board has measured itself.)
+  const [autoBp, setAutoBp] = useState<Breakpoint | null>(null);
+  const [editBp, setEditBp] = useState<Breakpoint | null>(null);
   const editor = useBoardEditor(board, queryKey);
   const { state, dispatch } = editor;
   const boards = useQuery({
@@ -69,6 +76,7 @@ function BoardView({ board, queryKey }: { board: BoardDoc; queryKey: unknown[] }
     | { kind: 'item'; item: BoardItem }
     | { kind: 'board' }
     | { kind: 'new' }
+    | { kind: 'history' }
   >(null);
 
   // Collapsing is remembered per browser; in edit mode it also becomes the board's default.
@@ -129,10 +137,20 @@ function BoardView({ board, queryKey }: { board: BoardDoc; queryKey: unknown[] }
     return () => window.removeEventListener('keydown', onKey);
   }, [editing, dispatch]);
 
+  const startEditing = () => {
+    setEditBp(autoBp);
+    setEditing(true);
+  };
+  // Edit mode opened before the first measurement: lock on the first one.
+  useEffect(() => {
+    if (editing && editBp === null && autoBp) setEditBp(autoBp);
+  }, [editing, editBp, autoBp]);
   const finishEditing = async () => {
     await editor.flush();
     setEditing(false);
+    setEditBp(null);
   };
+  const shownBp = editing ? (editBp ?? autoBp ?? undefined) : undefined;
 
   const empty = state.doc.items.length === 0;
   const list = boards.data?.items ?? [];
@@ -204,15 +222,15 @@ function BoardView({ board, queryKey }: { board: BoardDoc; queryKey: unknown[] }
               >
                 <colony-icon name="redo" size={14}></colony-icon>
               </colony-button>
-              {state.doc.customLayouts.length ? (
-                <colony-button
-                  variant="ghost"
-                  size="sm"
-                  onClick={() => dispatch({ type: 'resetLayouts' })}
-                >
-                  {t('board.resetLayouts')}
-                </colony-button>
-              ) : null}
+              <colony-button
+                variant="ghost"
+                size="sm"
+                label={t('board.history.open')}
+                title={t('board.history.open')}
+                onClick={() => setDialog({ kind: 'history' })}
+              >
+                <colony-icon name="history" size={14}></colony-icon>
+              </colony-button>
               <colony-button
                 variant="ghost"
                 size="sm"
@@ -229,7 +247,7 @@ function BoardView({ board, queryKey }: { board: BoardDoc; queryKey: unknown[] }
               variant={editing ? 'primary' : 'ghost'}
               size="sm"
               aria-pressed={editing}
-              onClick={() => (editing ? void finishEditing() : setEditing(true))}
+              onClick={() => (editing ? void finishEditing() : startEditing())}
             >
               <colony-icon name={editing ? 'check' : 'edit'} size={14}></colony-icon>
               {editing ? t('board.doneEditing') : t('board.edit')}
@@ -251,10 +269,25 @@ function BoardView({ board, queryKey }: { board: BoardDoc; queryKey: unknown[] }
         <ErrorNote error={editor.error} />
       ) : null}
 
+      {editing && shownBp ? (
+        <LayoutBar
+          bp={shownBp}
+          auto={autoBp ?? shownBp}
+          custom={state.doc.customLayouts}
+          onPick={setEditBp}
+          onCopyToDesktop={() => {
+            dispatch({ type: 'copyLayout', from: shownBp, to: 'lg' });
+            setEditBp('lg');
+          }}
+          onReset={() => shownBp !== 'lg' && dispatch({ type: 'resetLayouts', bp: shownBp })}
+        />
+      ) : null}
       {editing ? <p className="board-hint colony-muted">{t('board.editHint')}</p> : null}
 
       <div className="board-area">
         <BoardGrid
+          bp={shownBp}
+          onBreakpoint={setAutoBp}
           state={state}
           dispatch={dispatch}
           editing={editing}
@@ -327,7 +360,149 @@ function BoardView({ board, queryKey }: { board: BoardDoc; queryKey: unknown[] }
         <BoardSettingsDialog board={board} queryKey={queryKey} onClose={() => setDialog(null)} />
       ) : null}
       {dialog?.kind === 'new' ? <NewBoardDialog onClose={() => setDialog(null)} /> : null}
+      {dialog?.kind === 'history' ? (
+        <HistoryDialog
+          board={board}
+          flush={editor.flush}
+          onRestored={(doc) => qc.setQueryData(queryKey, doc)}
+          onClose={() => setDialog(null)}
+        />
+      ) : null}
     </main>
+  );
+}
+
+const BP_LABEL = { lg: 'board.layout.lg', md: 'board.layout.md', sm: 'board.layout.sm' } as const;
+
+/** Which layout is being edited, and switching, copying and resetting layouts. */
+function LayoutBar({
+  bp,
+  auto,
+  custom,
+  onPick,
+  onCopyToDesktop,
+  onReset,
+}: {
+  bp: Breakpoint;
+  auto: Breakpoint;
+  custom: ('md' | 'sm')[];
+  onPick: (bp: Breakpoint) => void;
+  onCopyToDesktop: () => void;
+  onReset: () => void;
+}) {
+  const { t } = useTranslation();
+  const own = bp === 'lg' || custom.includes(bp);
+  return (
+    <div className="board-layout-bar" data-editing-layout={bp}>
+      <span id="board-layout-label">{t('board.layout.editing')}</span>
+      <div className="segmented" role="group" aria-labelledby="board-layout-label">
+        {(['lg', 'md', 'sm'] as const).map((b) => (
+          <button key={b} type="button" aria-pressed={b === bp} onClick={() => onPick(b)}>
+            {t(BP_LABEL[b])}
+          </button>
+        ))}
+      </div>
+      <span className="colony-muted">
+        {t(`board.layout.${bp}Hint`)}{' '}
+        {bp === 'lg' ? null : t(own ? 'board.layout.own' : 'board.layout.generated')}
+        {bp !== auto ? ` ${t('board.layout.otherWindow', { layout: t(BP_LABEL[auto]) })}` : null}
+      </span>
+      {bp !== 'lg' && own ? (
+        <>
+          <colony-button variant="ghost" size="sm" onClick={onCopyToDesktop}>
+            {t('board.layout.copyToDesktop')}
+          </colony-button>
+          <colony-button variant="ghost" size="sm" onClick={onReset}>
+            {t('board.layout.reset')}
+          </colony-button>
+        </>
+      ) : null}
+    </div>
+  );
+}
+
+interface Revision {
+  revision: number;
+  summary: string;
+  createdAt: string;
+  itemCount: number;
+  customLayouts: ('md' | 'sm')[];
+}
+
+/** Earlier versions of the board, any of which can be made current again. */
+function HistoryDialog({
+  board,
+  flush,
+  onRestored,
+  onClose,
+}: {
+  board: BoardDoc;
+  flush: () => Promise<void>;
+  onRestored: (doc: BoardDoc) => void;
+  onClose: () => void;
+}) {
+  const { t } = useTranslation();
+  const fmt = useFormat();
+  const [confirm, setConfirm] = useState<number | null>(null);
+  const revisions = useQuery({
+    queryKey: ['board-revisions', board.id, board.revision],
+    queryFn: () => get<{ items: Revision[] }>(`/boards/${board.id}/revisions`),
+  });
+  const restore = useMutation({
+    mutationFn: async (revision: number) => {
+      await flush(); // the current state becomes a revision too, so this can be undone
+      return post<BoardDoc>(`/boards/${board.id}/revisions/${revision}/restore`, {});
+    },
+    onSuccess: (doc) => {
+      onRestored(doc);
+      onClose();
+    },
+  });
+  const layouts = (r: Revision) =>
+    [t(BP_LABEL.lg), ...r.customLayouts.map((b) => t(BP_LABEL[b]))].join(', ');
+  return (
+    <colony-modal open heading={t('board.history.title')} oncolony-close={onClose}>
+      <p className="colony-muted">{t('board.history.intro')}</p>
+      {revisions.data ? (
+        <ul className="revision-list">
+          {revisions.data.items.map((r) => (
+            <li key={r.revision} data-revision={r.revision}>
+              <span>
+                <strong>{t('board.history.revision', { n: r.revision })}</strong>
+                {r.revision === board.revision ? ` · ${t('board.history.current')}` : null}
+                <br />
+                <span className="colony-muted">
+                  {fmt.dateTime(r.createdAt)} · {t('board.history.items', { count: r.itemCount })} ·{' '}
+                  {t('board.history.layouts', { layouts: layouts(r) })}
+                </span>
+              </span>
+              {r.revision === board.revision ? null : confirm === r.revision ? (
+                <colony-button
+                  size="sm"
+                  variant="primary"
+                  disabled={restore.isPending || undefined}
+                  onClick={() => restore.mutate(r.revision)}
+                >
+                  {t('board.history.confirm', { n: r.revision })}
+                </colony-button>
+              ) : (
+                <colony-button size="sm" variant="ghost" onClick={() => setConfirm(r.revision)}>
+                  {t('board.history.restore')}
+                </colony-button>
+              )}
+            </li>
+          ))}
+        </ul>
+      ) : (
+        <FullPageMessage loading={revisions.isPending} error={revisions.error} />
+      )}
+      {restore.error ? <ErrorNote error={restore.error} /> : null}
+      <div slot="footer" className="colony-row">
+        <colony-button variant="ghost" onClick={onClose}>
+          {t('common.close')}
+        </colony-button>
+      </div>
+    </colony-modal>
   );
 }
 

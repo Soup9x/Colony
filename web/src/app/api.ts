@@ -142,9 +142,19 @@ export type JsonSchema = {
   minLength?: number;
   maxLength?: number;
   pattern?: string;
+  /** A search box backed by the module's settings lookup of this name (SDK `lookups`). */
+  'x-colony-lookup'?: string;
+  /** Other fields a lookup result fills; typing in the box clears them. */
+  'x-colony-lookup-fills'?: string[];
   items?: JsonSchema;
   properties?: Record<string, JsonSchema>;
   required?: string[];
+};
+/** One result of a settings lookup (GET /lookups/<module>.<name>). */
+export type LookupHit = {
+  label: string;
+  detail?: string;
+  value: Record<string, string | number | boolean | null>;
 };
 export type PermissionItem = { key: string; label: string; caution?: string };
 export type ModuleRunState = 'stopped' | 'starting' | 'running' | 'backoff' | 'failed';
