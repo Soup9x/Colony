@@ -132,6 +132,7 @@ export class Hub {
       () => this.contributions.widgets(),
       (id) => this.appearance.themeExists(id),
     );
+    this.modules.widgetHosts = (id) => this.boards.widgetHostsFor(id);
     this.live = new LiveHub({
       bus: this.bus,
       log,
@@ -172,6 +173,7 @@ export class Hub {
     const { db, log } = this.deps;
     await this.jobs.start();
     await this.integrations.init();
+    await this.boards.refreshWidgetHosts();
     await this.modules.init();
     this.checks.start();
     const housekeeping = (name: string, fn: () => Promise<unknown>) => () =>

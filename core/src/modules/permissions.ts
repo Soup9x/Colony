@@ -26,6 +26,13 @@ export function describePermissions(p: ManifestPermissions | undefined): Permiss
       });
       continue;
     }
+    if (host === 'widgets') {
+      out.push({
+        key: 'network:widgets',
+        label: 'Connect to the addresses you enter in its widgets (feeds, calendars)',
+      });
+      continue;
+    }
     const item: PermissionItem = { key: `network:${host}`, label: `Connect to ${host}` };
     if (LOOPBACK.test(host))
       item.caution =

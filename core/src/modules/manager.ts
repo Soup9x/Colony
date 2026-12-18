@@ -171,6 +171,7 @@ export class ModuleManager {
   private readonly secretSet = new Map<string, Set<string>>();
   /** Hosts of the module's integrations (set by the hub; `"integration"` in permissions.network). */
   integrationHosts: (moduleId: string) => string[] = () => [];
+  widgetHosts: (moduleId: string) => string[] = () => [];
 
   constructor(private readonly deps: ModuleManagerDeps) {
     this.moduleDb = new ModuleDb(deps.databaseUrl, deps.db, deps.pool, deps.secretBox);
@@ -261,6 +262,7 @@ export class ModuleManager {
       manifest: row.manifest,
       permissions: row.approvedPermissions ?? {},
       integrationHosts: this.integrationHosts(id),
+      widgetHosts: this.widgetHosts(id),
     };
   }
 

@@ -23,6 +23,8 @@ export interface ModuleContext {
   permissions: ManifestPermissions;
   /** Hosts of integrations bound to this module ("integration" in permissions.network). */
   integrationHosts: string[];
+  /** Hosts of http(s) URLs in this module's widget options on boards (`"widgets"`). */
+  widgetHosts: string[];
 }
 
 export type SdkHandler = (ctx: ModuleContext, params: unknown) => unknown;
@@ -280,7 +282,7 @@ export class SdkHost {
       }),
       async (ctx, p) => {
         const allow = (ctx.permissions.network ?? []).flatMap((h) =>
-          h === 'integration' ? ctx.integrationHosts : [h],
+          h === 'integration' ? ctx.integrationHosts : h === 'widgets' ? ctx.widgetHosts : [h],
         );
         if (!allow.length) throw permissionError('network', 'no hosts approved');
         let bucket = this.buckets.get(ctx.id);

@@ -15,6 +15,7 @@ import {
   type Breakpoint,
   type Pos,
 } from '@colony/sdk/board';
+import { integrationHosts } from '@colony/sdk';
 import { recordActivity, type ActivityEntry } from '../activity/activity.js';
 import type { Db } from '../db/client.js';
 import { boardItems, boardRevisions, boards, integrations } from '../db/schema/index.js';
@@ -219,6 +220,7 @@ export function slugify(name: string): string {
 export class BoardService {
   private readonly ajv = new Ajv2020({ allErrors: false, strict: false });
   private readonly validators = new Map<string, ValidateFunction>();
+  private optionHosts = new Map<string, string[]>();
 
   constructor(
     private readonly db: Db,
@@ -346,7 +348,7 @@ export class BoardService {
       .returning();
     await this.snapshot(row!, [], actor, 'Created');
     await this.audit(actor, 'board.create', row!.id, { name: row!.name, slug });
-    this.publish('board.created', row!);
+    await this.publish('board.created', row!);
     return this.doc(row!, []);
   }
 
@@ -410,7 +412,7 @@ export class BoardService {
     });
     const keys = Object.keys(patch).filter((k) => k !== 'revision');
     await this.audit(actor, 'board.update', id, { keys });
-    this.publish('board.updated', result.row);
+    await this.publish('board.updated', result.row);
     return this.doc(result.row, result.items);
   }
 
@@ -436,6 +438,7 @@ export class BoardService {
       }
       await this.audit(actor, 'board.delete', id, { name: b.name }, tx);
     });
+    await this.refreshWidgetHosts();
     this.bus.publish({
       type: 'board.deleted',
       source: 'core',
@@ -556,7 +559,7 @@ export class BoardService {
       await this.snapshot(row!, items, actor, input.summary ?? 'Edited', tx);
       return { row: row!, items };
     });
-    this.publish('board.updated', result.row);
+    await this.publish('board.updated', result.row);
     return this.doc(result.row, result.items);
   }
 
@@ -712,7 +715,7 @@ export class BoardService {
       return { row: row!, items: s.items };
     });
     await this.audit(actor, 'board.restore', id, { revision });
-    this.publish('board.updated', result.row);
+    await this.publish('board.updated', result.row);
     return this.doc(result.row, result.items);
   }
 
@@ -809,7 +812,29 @@ export class BoardService {
     );
   }
 
-  private publish(type: 'board.created' | 'board.updated', b: BoardRow) {
+  /** Hosts of URLs in each module's widget options (permissions.network `"widgets"`). */
+  widgetHostsFor(moduleId: string): string[] {
+    return this.optionHosts.get(moduleId) ?? [];
+  }
+
+  async refreshWidgetHosts(): Promise<void> {
+    const rows = await this.db
+      .select({ widget: boardItems.widget, options: boardItems.options })
+      .from(boardItems)
+      .where(eq(boardItems.kind, 'widget'));
+    const next = new Map<string, string[]>();
+    for (const r of rows) {
+      if (!r.widget) continue;
+      const id = r.widget.slice(0, r.widget.indexOf('.'));
+      const hosts = integrationHosts((r.options ?? {}) as Record<string, unknown>);
+      if (hosts.length) next.set(id, [...new Set([...(next.get(id) ?? []), ...hosts])]);
+    }
+    this.optionHosts = next;
+  }
+
+  // Refresh hosts first, so a provider run triggered by the event may reach a new URL.
+  private async publish(type: 'board.created' | 'board.updated', b: BoardRow) {
+    await this.refreshWidgetHosts();
     this.bus.publish({
       type,
       source: 'core',

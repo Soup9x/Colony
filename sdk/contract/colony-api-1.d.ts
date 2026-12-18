@@ -493,6 +493,11 @@ export interface FakeCoreOptions {
     now?: () => number;
     /** Hosts `"integration"` in permissions.network allows (the module's integrations). */
     integrationHosts?: string[];
+    /**
+     * Hosts `"widgets"` in permissions.network allows, besides those of the options passed to
+     * `widget()` (as in Colony: URLs in this module's widget options on boards).
+     */
+    widgetHosts?: string[];
     /** Results for sdk.checks by URL. Default: up, HTTP 200, 12 ms, ping 1 ms. */
     checks?: (url: string) => Partial<Omit<CheckResult, 'key' | 'url' | 'intervalSec'>>;
 }
@@ -918,9 +923,9 @@ export declare class RpcPeer {
           ]
         },
         "network": {
-          "description": "Hosts the backend may call through sdk.http.fetch. Exact hostnames, *.wildcards, optional :port, or \"integration\" for the hosts of bound integrations.",
+          "description": "Hosts the backend may call through sdk.http.fetch. Exact hostnames, *.wildcards, optional :port, \"integration\" for the hosts of bound integrations, or \"widgets\" for the hosts of URLs in this module's widget options on boards.",
           "items": {
-            "pattern": "^(integration|(\\*\\.)?[a-z0-9]([a-z0-9-]*[a-z0-9])?(\\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)*(:[0-9]{1,5})?)$",
+            "pattern": "^(integration|widgets|(\\*\\.)?[a-z0-9]([a-z0-9-]*[a-z0-9])?(\\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)*(:[0-9]{1,5})?)$",
             "type": "string"
           },
           "maxItems": 50,

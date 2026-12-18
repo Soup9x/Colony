@@ -53,13 +53,13 @@
       "additionalProperties": false,
       "properties": {
         "network": {
-          "description": "Hosts the backend may call through sdk.http.fetch. Exact hostnames, *.wildcards, optional :port, or \"integration\" for the hosts of bound integrations.",
+          "description": "Hosts the backend may call through sdk.http.fetch. Exact hostnames, *.wildcards, optional :port, \"integration\" for the hosts of bound integrations, or \"widgets\" for the hosts of URLs in this module's widget options on boards.",
           "type": "array",
           "uniqueItems": true,
           "maxItems": 50,
           "items": {
             "type": "string",
-            "pattern": "^(integration|(\\*\\.)?[a-z0-9]([a-z0-9-]*[a-z0-9])?(\\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)*(:[0-9]{1,5})?)$"
+            "pattern": "^(integration|widgets|(\\*\\.)?[a-z0-9]([a-z0-9-]*[a-z0-9])?(\\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)*(:[0-9]{1,5})?)$"
           }
         },
         "secrets": {

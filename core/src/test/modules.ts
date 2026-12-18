@@ -67,6 +67,7 @@ export async function createModuleHarness(opts: Partial<Pick<SdkHostDeps, 'resol
     backend: string,
     permissions: ManifestPermissions = {},
     integrationHosts: string[] = [],
+    widgetHosts: string[] = [],
   ) {
     const dir = join(root, 'modules', id, '1.0.0');
     await mkdir(dir, { recursive: true });
@@ -77,6 +78,7 @@ export async function createModuleHarness(opts: Partial<Pick<SdkHostDeps, 'resol
       manifest: testManifest({ id, permissions }),
       permissions,
       integrationHosts,
+      widgetHosts,
     });
     await supervisor.start({
       moduleId: id,
