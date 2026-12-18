@@ -105,8 +105,10 @@ docker compose --project-directory "$DIR" -f "$DIR/docker-compose.yml" up -d >/d
 
 # ---- the API, as the browser uses it ---------------------------------------------------------
 api() { # api METHOD PATH [JSON]
+  local body=("${@:3}")
+  [ "$1" = GET ] || [ "${#body[@]}" -gt 0 ] || body=('{}')
   curl -sS -b "$JAR" -c "$JAR" -X "$1" "$URL/api/v1$2" -H "origin: $URL" -H "x-colony-csrf: $CSRF" \
-    -H 'content-type: application/json' ${3:+--data "$3"}
+    -H 'content-type: application/json' ${body:+--data "${body[0]}"}
 }
 wait_for() { # wait_for SECONDS DESCRIPTION COMMAND...
   local limit="$1" what="$2"; shift 2
