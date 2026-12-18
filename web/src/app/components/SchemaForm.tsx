@@ -1,9 +1,10 @@
 import { useQuery } from '@tanstack/react-query';
-import { useId } from 'react';
+import { useEffect, useId, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import type { TFunction } from 'i18next';
-import { get, type JsonSchema } from '../api.js';
+import { get, type JsonSchema, type LookupHit } from '../api.js';
 import { IconField } from '../icons/IconPicker.js';
+import { coordinateOf, parseNumberInput, type Coordinate } from './numberInput.js';
 
 /**
  * Renders a settings form from a module's JSON Schema (object at the top). Supports strings
@@ -25,6 +26,8 @@ type Props = {
   /** Secret fields that already have a stored value. */
   secretSet?: Record<string, boolean>;
   disabled?: boolean;
+  /** Runs a settings lookup (`x-colony-lookup`); without it those fields are plain text. */
+  lookup?: (name: string, query: string) => Promise<LookupHit[]>;
 };
 
 /** `oneOf` of `{const, title}` as labelled choices; plain `enum` stays as it is. */
@@ -85,6 +88,7 @@ export function SchemaForm({
   errors = {},
   secretSet = {},
   disabled,
+  lookup,
 }: Props) {
   return (
     <div className="colony-stack schema-form">
@@ -96,6 +100,7 @@ export function SchemaForm({
         errors={errors}
         secretSet={secretSet}
         disabled={disabled}
+        lookup={lookup}
       />
     </div>
   );
@@ -106,9 +111,19 @@ type FieldsProps = Required<
 > & {
   path: string;
   disabled: boolean | undefined;
+  lookup: Props['lookup'];
 };
 
-function ObjectFields({ schema, value, onChange, path, errors, secretSet, disabled }: FieldsProps) {
+function ObjectFields({
+  schema,
+  value,
+  onChange,
+  path,
+  errors,
+  secretSet,
+  disabled,
+  lookup,
+}: FieldsProps) {
   const required = new Set(schema.required ?? []);
   return (
     <>
@@ -125,10 +140,16 @@ function ObjectFields({ schema, value, onChange, path, errors, secretSet, disabl
             else next[key] = v;
             onChange(next);
           }}
+          onMerge={(patch) => {
+            const next = { ...value, ...patch };
+            for (const [k, v] of Object.entries(patch)) if (v === undefined) delete next[k];
+            onChange(next);
+          }}
           path={path ? `${path}/${key}` : `/${key}`}
           errors={errors}
           secretSet={path === '' ? secretSet : {}}
           disabled={disabled}
+          lookup={lookup}
         />
       ))}
     </>
@@ -145,6 +166,9 @@ type FieldProps = {
   errors: FormErrors;
   secretSet: Record<string, boolean>;
   disabled: boolean | undefined;
+  /** Change several fields of the enclosing object at once (undefined removes one). */
+  onMerge: (patch: Record<string, unknown>) => void;
+  lookup: Props['lookup'];
 };
 
 function SchemaField({
@@ -153,10 +177,12 @@ function SchemaField({
   required,
   value,
   onChange,
+  onMerge,
   path,
   errors,
   secretSet,
   disabled,
+  lookup,
 }: FieldProps) {
   const { t } = useTranslation();
   const id = useId();
@@ -193,6 +219,7 @@ function SchemaField({
           errors={errors}
           secretSet={secretSet}
           disabled={disabled}
+          lookup={lookup}
         />
       </fieldset>
     );
@@ -210,6 +237,25 @@ function SchemaField({
           />
           <span>{label}</span>
         </label>
+        {note}
+      </div>
+    );
+  }
+
+  const lookupName = schema['x-colony-lookup'];
+  if (type === 'string' && lookupName && lookup) {
+    return (
+      <div className="field">
+        <label htmlFor={id}>{label}</label>
+        <LookupField
+          common={common}
+          name={name}
+          lookupName={lookupName}
+          fills={schema['x-colony-lookup-fills'] ?? []}
+          value={value}
+          lookup={lookup}
+          onMerge={onMerge}
+        />
         {note}
       </div>
     );
@@ -336,15 +382,12 @@ function SchemaField({
     );
   } else if (type === 'number' || type === 'integer') {
     control = (
-      <input
-        {...common}
-        className="colony-input"
-        type="number"
-        step={type === 'integer' ? 1 : 'any'}
-        min={schema.minimum}
-        max={schema.maximum}
-        value={typeof value === 'number' ? value : ''}
-        onChange={(e) => onChange(e.target.value === '' ? undefined : Number(e.target.value))}
+      <NumberField
+        common={common}
+        integer={type === 'integer'}
+        coordinate={coordinateOf(schema.format)}
+        value={value}
+        onChange={onChange}
       />
     );
   } else if (type === 'array' && schema.items?.enum) {
@@ -408,6 +451,143 @@ function SchemaField({
 }
 
 /** Fallback for shapes the form doesn't know: edit as JSON. */
+/**
+ * A search box backed by a module's settings lookup. Typing changes the field (free text
+ * still works) and clears what an earlier pick filled in, so the name and the values it came
+ * with never disagree; picking a result fills in the field and those values.
+ */
+function LookupField({
+  common,
+  name,
+  lookupName,
+  fills,
+  value,
+  lookup,
+  onMerge,
+}: {
+  common: Record<string, unknown> & { id: string };
+  name: string;
+  lookupName: string;
+  fills: string[];
+  value: unknown;
+  lookup: NonNullable<Props['lookup']>;
+  onMerge: (patch: Record<string, unknown>) => void;
+}) {
+  const { t } = useTranslation();
+  const [query, setQuery] = useState<string | null>(null); // null: not searching
+  const [debounced, setDebounced] = useState('');
+  useEffect(() => {
+    const id = setTimeout(() => setDebounced(query?.trim() ?? ''), 300);
+    return () => clearTimeout(id);
+  }, [query]);
+  const searching = query !== null && debounced.length >= 2;
+  const results = useQuery({
+    queryKey: ['lookup', lookupName, debounced],
+    queryFn: () => lookup(lookupName, debounced),
+    enabled: searching,
+    staleTime: 60_000,
+  });
+  const listId = `${common.id}-results`;
+  const items = searching ? (results.data ?? []) : [];
+  return (
+    <div className="lookup">
+      <input
+        {...common}
+        className="colony-input"
+        type="search"
+        role="combobox"
+        autoComplete="off"
+        aria-autocomplete="list"
+        aria-expanded={items.length > 0}
+        aria-controls={listId}
+        placeholder={t('schemaForm.lookupPlaceholder')}
+        value={query ?? (typeof value === 'string' ? value : '')}
+        onChange={(e) => {
+          setQuery(e.target.value);
+          onMerge({
+            [name]: e.target.value === '' ? undefined : e.target.value,
+            ...Object.fromEntries(fills.map((f) => [f, undefined])),
+          });
+        }}
+        onKeyDown={(e) => {
+          if (e.key === 'Escape') setQuery(null);
+        }}
+      />
+      {searching ? (
+        <div className="lookup-results" role="status" aria-live="polite">
+          {results.isPending ? (
+            <span className="colony-muted">{t('schemaForm.lookupSearching')}</span>
+          ) : results.error ? (
+            <span className="colony-error">{(results.error as Error).message}</span>
+          ) : items.length === 0 ? (
+            <span className="colony-muted">{t('schemaForm.lookupNone')}</span>
+          ) : null}
+          {items.length ? (
+            <ul id={listId} role="listbox" aria-label={t('schemaForm.lookupResults')}>
+              {items.map((r, i) => (
+                <li key={`${r.label}-${i}`} role="option" aria-selected={false}>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      onMerge({
+                        ...Object.fromEntries(fills.map((f) => [f, undefined])),
+                        ...r.value,
+                      });
+                      setQuery(null);
+                    }}
+                  >
+                    <strong>{r.label}</strong>
+                    {r.detail ? <span className="colony-muted">{r.detail}</span> : null}
+                  </button>
+                </li>
+              ))}
+            </ul>
+          ) : null}
+        </div>
+      ) : null}
+    </div>
+  );
+}
+
+/**
+ * A number as text: what was typed stays as typed (a lone "-" included) and is parsed by
+ * parseNumberInput. Unreadable text becomes NaN, which validateForm reports.
+ */
+function NumberField({
+  common,
+  integer,
+  coordinate,
+  value,
+  onChange,
+}: {
+  common: Record<string, unknown>;
+  integer: boolean;
+  coordinate: Coordinate | undefined;
+  value: unknown;
+  onChange: (v: unknown) => void;
+}) {
+  const shown = typeof value === 'number' && !Number.isNaN(value) ? String(value) : '';
+  const [text, setText] = useState(shown);
+  // Follow changes from outside (defaults, a place search), not our own parse of `text`.
+  // (Object.is: NaN, our own "unreadable", equals itself.)
+  if (!Object.is(parseNumberInput(text, coordinate), value)) setText(shown);
+  return (
+    <input
+      {...common}
+      className="colony-input"
+      type="text"
+      inputMode={integer ? 'numeric' : 'decimal'}
+      autoComplete="off"
+      spellCheck={false}
+      value={text}
+      onChange={(e) => {
+        setText(e.target.value);
+        onChange(parseNumberInput(e.target.value, coordinate));
+      }}
+    />
+  );
+}
+
 function JsonField({
   common,
   value,

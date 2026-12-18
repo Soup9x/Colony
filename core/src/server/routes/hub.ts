@@ -109,6 +109,18 @@ export const hubRoutes: FastifyPluginAsyncZod<AppDeps> = async (app, { hub }) =>
     },
   );
 
+  // A settings lookup (x-colony-lookup), for the widget settings editor: admins only.
+  app.get(
+    '/lookups/:key',
+    {
+      config: { access: 'admin' },
+      schema: { params: Key, querystring: z.object({ q: z.string().max(200).default('') }) },
+    },
+    async (req) => ({
+      items: await hub.contributions.lookup(req.params.key, req.query.q, user(req)).catch(mapError),
+    }),
+  );
+
   // Pages marked `admin` (tools such as bulk import) aren't listed for viewers.
   app.get('/pages', { config: { access: 'user' } }, async (req) => ({
     items: hub.contributions.pages().filter((p) => !p.admin || req.auth!.user.role === 'admin'),

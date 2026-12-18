@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.4.0
+
+- The Greeting widget's Name field suggests people Hello has greeted (a settings lookup,
+  `lookups`).
+
 ## 1.3.0
 
 - A "Hello" section on device pages (`deviceSections`): greets the device and says whether

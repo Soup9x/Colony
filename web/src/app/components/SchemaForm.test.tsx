@@ -1,8 +1,9 @@
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { act, useState } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeAll, describe, expect, it } from 'vitest';
 import i18n from '../../i18n/index.js';
-import type { JsonSchema } from '../api.js';
+import type { JsonSchema, LookupHit } from '../api.js';
 import { SchemaForm, validateForm, withDefaults, type FormErrors } from './SchemaForm.js';
 
 // React's act() environment flag for jsdom.
@@ -38,16 +39,20 @@ function Harness({
   initial,
   errors,
   secretSet,
+  form = schema,
+  lookup,
 }: {
   initial: Record<string, unknown>;
   errors?: FormErrors;
   secretSet?: Record<string, boolean>;
+  form?: JsonSchema;
+  lookup?: (name: string, q: string) => Promise<LookupHit[]>;
 }) {
   const [value, setValue] = useState(initial);
   latest = value;
   return (
     <SchemaForm
-      schema={schema}
+      schema={form}
       value={value}
       onChange={(v) => {
         latest = v;
@@ -55,6 +60,7 @@ function Harness({
       }}
       errors={errors ?? {}}
       secretSet={secretSet ?? {}}
+      lookup={lookup}
     />
   );
 }
@@ -107,7 +113,7 @@ describe('SchemaForm', () => {
     render(<Harness initial={withDefaults(schema, {})} />);
     expect(byLabel('Host name *')).toBeInstanceOf(HTMLInputElement);
     expect(container().textContent).toContain('Where it runs');
-    expect(byLabel('Port *').type).toBe('number');
+    expect(byLabel('Port *').inputMode).toBe('numeric');
     expect(byLabel('Use tls').type).toBe('checkbox');
     expect(byLabel('Mode')).toBeInstanceOf(HTMLSelectElement);
     expect(byLabel('Api key').type).toBe('password');
@@ -115,6 +121,94 @@ describe('SchemaForm', () => {
     expect([...container().querySelectorAll('legend')].map((l) => l.textContent)).toContain(
       'Advanced',
     );
+  });
+
+  it('keeps the minus sign of a negative longitude, however it is typed or pasted', () => {
+    const geo: JsonSchema = {
+      type: 'object',
+      properties: {
+        latitude: { type: 'number', format: 'colony-latitude', minimum: -90, maximum: 90 },
+        longitude: { type: 'number', format: 'colony-longitude', minimum: -180, maximum: 180 },
+        offset: { type: 'number' },
+      },
+    };
+    render(<Harness form={geo} initial={{ latitude: 43.2342, longitude: 86.2484 }} />);
+    const lon = byLabel('Longitude');
+    expect(lon.value).toBe('86.2484');
+    // Typed over the old value one key at a time: the lone "-" stays.
+    type(lon, '-');
+    expect(lon.value).toBe('-');
+    type(lon, '-86.2484');
+    expect(latest.longitude).toBe(-86.2484);
+    // Pasted from a map (typographic minus) or with a hemisphere.
+    type(lon, '\u221286.2484');
+    expect(latest.longitude).toBe(-86.2484);
+    type(lon, '86.2484° W');
+    expect(latest.longitude).toBe(-86.2484);
+    expect(lon.value).toBe('86.2484° W');
+    type(byLabel('Latitude'), '43.2342 N');
+    expect(latest).toEqual({ latitude: 43.2342, longitude: -86.2484 });
+    // Unreadable text is an error, never a silently changed number.
+    type(lon, '86.2484 N');
+    expect(latest.longitude).toBeNaN();
+    expect(validateForm(i18n.t, geo, latest)).toEqual({ '/longitude': 'Enter a number.' });
+    type(byLabel('Offset'), '\u22125');
+    expect(latest.offset).toBe(-5);
+  });
+
+  it('searches a lookup field, clears stale values while typing and fills them on a pick', async () => {
+    const geo: JsonSchema = {
+      type: 'object',
+      properties: {
+        place: {
+          type: 'string',
+          'x-colony-lookup': 'place',
+          'x-colony-lookup-fills': ['latitude', 'longitude'],
+        },
+        latitude: { type: 'number', format: 'colony-latitude' },
+        longitude: { type: 'number', format: 'colony-longitude' },
+      },
+    };
+    const asked: string[] = [];
+    const lookup = (name: string, q: string) => {
+      asked.push(`${name}:${q}`);
+      return Promise.resolve([
+        {
+          label: 'North Muskegon, Michigan, US',
+          detail: 'United States · 43.26, -86.27 · 49445',
+          value: { place: 'North Muskegon, Michigan, US', latitude: 43.2561, longitude: -86.2676 },
+        },
+      ]);
+    };
+    const client = new QueryClient();
+    render(
+      <QueryClientProvider client={client}>
+        <Harness
+          form={geo}
+          lookup={lookup}
+          initial={{ place: 'Muskegon', latitude: 43.2342, longitude: 86.2484 }}
+        />
+      </QueryClientProvider>,
+    );
+    const box = byLabel('Place');
+    expect(box.getAttribute('role')).toBe('combobox');
+    type(box, '49445');
+    // The old coordinates went with the old name.
+    expect(latest).toEqual({ place: '49445' });
+    await act(() => new Promise((r) => setTimeout(r, 400)));
+    expect(asked).toEqual(['place:49445']);
+    await act(() => new Promise((r) => setTimeout(r, 20))); // the query settles
+    const option = container().querySelector('[role=option] button') as HTMLButtonElement;
+    expect(option.textContent).toContain('North Muskegon, Michigan, US');
+    act(() => option.click());
+    expect(latest).toEqual({
+      place: 'North Muskegon, Michigan, US',
+      latitude: 43.2561,
+      longitude: -86.2676,
+    });
+    expect(byLabel('Longitude').value).toBe('-86.2676');
+    expect(container().querySelector('[role=listbox]')).toBeNull();
+    client.clear();
   });
 
   it('edits values with the right types', () => {

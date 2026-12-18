@@ -256,6 +256,16 @@ export interface SearchResult {
   target?: string;
 }
 
+/**
+ * One answer of a settings lookup (`x-colony-lookup` on an options field): shown as `label`
+ * with `detail` below it; choosing it merges `value` into the options being edited.
+ */
+export interface LookupResult {
+  label: string;
+  detail?: string;
+  value: Record<string, Json>;
+}
+
 export interface JobContext extends HandlerContext {
   jobId: string;
   /** Report progress 0..1 with an optional message (shown in Admin → Jobs). */
@@ -280,6 +290,15 @@ export interface ModuleDefinition {
     (target: string | null, params: Record<string, Json>, ctx: HandlerContext) => unknown
   >;
   search?(query: string, ctx: HandlerContext): SearchResult[] | Promise<SearchResult[]>;
+  /**
+   * Settings lookups, keyed by the name an options field gives in `x-colony-lookup`: the
+   * field becomes a search box (a place by name or postal code, say), and the chosen result
+   * fills in that field and others (`x-colony-lookup-fills`).
+   */
+  lookups?: Record<
+    string,
+    (query: string, ctx: HandlerContext) => LookupResult[] | Promise<LookupResult[]>
+  >;
   integrations?: Record<
     string,
     {
