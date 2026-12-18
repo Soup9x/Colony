@@ -2,10 +2,11 @@ import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { post } from '../../api.js';
 import { ErrorNote } from '../../components/ErrorNote.js';
+import { AgentInstaller } from '../admin/AgentsPage.js';
 
 /**
- * Optional first agent. The agent and its enrollment arrive in Phase 5; until then this
- * step explains what's coming and lets the user finish.
+ * Optional first agent (SPEC: the wizard's agent step suggests installing one on the Colony
+ * host itself). The same command generator as Admin → Agents; skipping is fine.
  */
 export function AgentStep({
   starterBoard,
@@ -19,6 +20,7 @@ export function AgentStep({
   const { t } = useTranslation();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<unknown>(null);
+  const [show, setShow] = useState(false);
 
   const finish = async () => {
     setBusy(true);
@@ -42,7 +44,17 @@ export function AgentStep({
         <colony-icon name="server" size={18}></colony-icon>
         <p>{t('setup.agent.suggestHost')}</p>
       </div>
-      <p className="colony-muted">{t('setup.agent.notYet')}</p>
+      {show ? (
+        <AgentInstaller />
+      ) : (
+        <div>
+          <colony-button onClick={() => setShow(true)}>
+            <colony-icon name="terminal" size={14}></colony-icon>
+            {t('setup.agent.install')}
+          </colony-button>
+        </div>
+      )}
+      <p className="colony-muted">{t('setup.agent.later')}</p>
       <ErrorNote error={error} />
       <div className="wizard-actions">
         <colony-button variant="ghost" onClick={onBack}>

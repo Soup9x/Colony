@@ -198,6 +198,25 @@ describe.runIf(TEST_DB_URL)('contract: hello reference module (colonyApi 1)', ()
     expect(r.body).toMatchObject({ status: 'ok', message: 'Lamp (hello.gadget) at 10.0.0.7.' });
   });
 
+  it('adds a section with data to device pages', async () => {
+    expect((await admin.get('/api/v1/device-sections')).body.items).toEqual([
+      expect.objectContaining({
+        key: 'hello.hello',
+        element: 'colony-hello-device',
+        provider: 'device',
+      }),
+    ]);
+    const lamp = (await admin.get('/api/v1/devices')).body.items[0] as { id: number };
+    const r = await admin.get(`/api/v1/device-sections/hello.hello/data?deviceId=${lamp.id}`);
+    expect(r.body).toEqual({ data: { greeting: 'Hello', greetings: 1 } });
+    expect(
+      (await admin.get('/api/v1/device-sections/hello.hello/data?deviceId=999999')).status,
+    ).toBe(404);
+    expect(
+      (await admin.get(`/api/v1/device-sections/hello.nope/data?deviceId=${lamp.id}`)).status,
+    ).toBe(404);
+  });
+
   it('contributes search results', async () => {
     const r = await admin.get('/api/v1/search?q=ad');
     expect(r.body.items).toEqual(

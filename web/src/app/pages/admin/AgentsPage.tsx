@@ -1,0 +1,461 @@
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { useTranslation } from 'react-i18next';
+import { Link } from 'react-router';
+import { del, get, patch, post, put } from '../../api.js';
+import { CopyButton } from '../../components/CopyButton.js';
+import { ErrorNote } from '../../components/ErrorNote.js';
+import { Field } from '../../components/Field.js';
+import {
+  agentCommands,
+  useAgents,
+  useDevices,
+  type Agent,
+  type AgentConnection,
+} from '../../devices/data.js';
+import { useFormat } from '../../useFormat.js';
+
+export const useAgentConnection = () =>
+  useQuery({
+    queryKey: ['agents', 'connection'],
+    queryFn: () => get<AgentConnection>('/agents/connection'),
+  });
+
+/** Online / offline / revoked, as a status dot with a label. */
+export function AgentState({ agent }: { agent: Agent }) {
+  const { t } = useTranslation();
+  if (agent.revokedAt) return <colony-status state="unknown" label={t('agents.revoked')} />;
+  if (!agent.online) return <colony-status state="down" label={t('agents.offline')} />;
+  if (!agent.compatible) return <colony-status state="degraded" label={t('agents.needsUpdate')} />;
+  return <colony-status state="up" label={t('agents.online')} />;
+}
+
+/**
+ * Admin → Agents: enrolled agents, their state, updates, revoke; and the install-command
+ * generator (SPEC: install one-liners in the UI for each OS).
+ */
+export function AgentsPage() {
+  const { t } = useTranslation();
+  const fmt = useFormat();
+  const qc = useQueryClient();
+  const agents = useAgents();
+  const conn = useAgentConnection();
+  const refresh = () => void qc.invalidateQueries({ queryKey: ['agents'] });
+  const [adding, setAdding] = useState(false);
+  const [renaming, setRenaming] = useState<Agent | null>(null);
+  const [removing, setRemoving] = useState<Agent | null>(null);
+
+  const update = useMutation({
+    mutationFn: (id: string) => post(`/agents/${id}/update`),
+    onSuccess: refresh,
+  });
+  const revoke = useMutation({
+    mutationFn: (id: string) => post(`/agents/${id}/revoke`),
+    onSuccess: () => {
+      setRemoving(null);
+      refresh();
+    },
+  });
+  const remove = useMutation({
+    mutationFn: (id: string) => del(`/agents/${id}`),
+    onSuccess: () => {
+      setRemoving(null);
+      refresh();
+      void qc.invalidateQueries({ queryKey: ['devices'] });
+    },
+  });
+  const autoUpdate = useMutation({
+    mutationFn: (on: boolean) => put('/agents/settings', { autoUpdate: on }),
+    onSuccess: () => void qc.invalidateQueries({ queryKey: ['agents', 'connection'] }),
+  });
+
+  const items = agents.data?.items ?? [];
+  return (
+    <div className="colony-stack">
+      <div className="colony-row page-head">
+        <h2>{t('agents.title')}</h2>
+        <colony-button variant="primary" size="sm" onClick={() => setAdding(true)}>
+          <colony-icon name="plus" size={14}></colony-icon>
+          {t('agents.add')}
+        </colony-button>
+      </div>
+      <p className="colony-muted">{t('agents.intro')}</p>
+      <ErrorNote error={agents.error ?? update.error} />
+
+      {items.length ? (
+        <div className="table-wrap">
+          <table className="data-table">
+            <thead>
+              <tr>
+                <th>{t('agents.name')}</th>
+                <th>{t('agents.state')}</th>
+                <th>{t('agents.system')}</th>
+                <th>{t('agents.version')}</th>
+                <th>{t('agents.lastSeen')}</th>
+                <th className="end">{t('users.actions')}</th>
+              </tr>
+            </thead>
+            <tbody>
+              {items.map((a) => (
+                <tr key={a.id} data-agent={a.name}>
+                  <td>
+                    {a.deviceId ? (
+                      <Link to={`/devices/${a.deviceId}`}>
+                        <strong>{a.name}</strong>
+                      </Link>
+                    ) : (
+                      <strong>{a.name}</strong>
+                    )}
+                    {a.hostname && a.hostname !== a.name ? (
+                      <small className="colony-muted"> · {a.hostname}</small>
+                    ) : null}
+                  </td>
+                  <td>
+                    <AgentState agent={a} />
+                  </td>
+                  <td>
+                    {a.osName ?? a.os ?? '—'}
+                    {a.arch ? <small className="colony-muted"> · {a.arch}</small> : null}
+                    {a.container ? (
+                      <small className="colony-muted"> · {t('agents.docker')}</small>
+                    ) : null}
+                  </td>
+                  <td>
+                    {a.version ?? '—'}
+                    {a.update?.state === 'failed' ? (
+                      <div>
+                        <small className="colony-error">
+                          {t('agents.updateFailed', { version: a.update.version })}
+                        </small>
+                      </div>
+                    ) : null}
+                  </td>
+                  <td>
+                    {a.online
+                      ? a.uptimeSec != null
+                        ? t('agents.upFor', { time: fmt.duration(a.uptimeSec * 1000) })
+                        : t('agents.now')
+                      : a.lastSeenAt
+                        ? fmt.relative(a.lastSeenAt)
+                        : t('agents.never')}
+                  </td>
+                  <td className="end">
+                    <div className="colony-row row-end">
+                      {a.updateAvailable && a.online ? (
+                        <colony-button
+                          size="sm"
+                          loading={(update.isPending && update.variables === a.id) || undefined}
+                          onClick={() => update.mutate(a.id)}
+                        >
+                          {t('agents.updateTo', { version: a.updateAvailable })}
+                        </colony-button>
+                      ) : null}
+                      {!a.revokedAt ? (
+                        <colony-button size="sm" variant="ghost" onClick={() => setRenaming(a)}>
+                          {t('agents.rename')}
+                        </colony-button>
+                      ) : null}
+                      <colony-button size="sm" variant="ghost" onClick={() => setRemoving(a)}>
+                        {a.revokedAt ? t('agents.delete') : t('agents.revoke')}
+                      </colony-button>
+                    </div>
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      ) : agents.isSuccess ? (
+        <div className="callout">
+          <colony-icon name="server" size={18}></colony-icon>
+          <p>{t('agents.empty')}</p>
+        </div>
+      ) : null}
+
+      {conn.data ? (
+        <label className="check">
+          <input
+            type="checkbox"
+            checked={conn.data.autoUpdate}
+            disabled={autoUpdate.isPending}
+            onChange={(e) => autoUpdate.mutate(e.target.checked)}
+          />
+          <span>
+            {t('agents.autoUpdate')}
+            <small className="colony-muted">
+              {' '}
+              {conn.data.builds
+                ? t('agents.autoUpdateHint', { version: conn.data.builds.version })
+                : t('agents.noBuilds')}
+            </small>
+          </span>
+        </label>
+      ) : null}
+
+      {adding ? <AddAgentDialog onClose={() => setAdding(false)} /> : null}
+      {renaming ? (
+        <RenameDialog
+          agent={renaming}
+          onClose={() => setRenaming(null)}
+          onDone={() => {
+            setRenaming(null);
+            refresh();
+          }}
+        />
+      ) : null}
+      {removing ? (
+        <colony-modal
+          open
+          heading={t(removing.revokedAt ? 'agents.deleteTitle' : 'agents.revokeTitle', {
+            name: removing.name,
+          })}
+          oncolony-close={() => setRemoving(null)}
+        >
+          <div className="colony-stack">
+            <p>{t(removing.revokedAt ? 'agents.deleteBody' : 'agents.revokeBody')}</p>
+            <ErrorNote error={revoke.error ?? remove.error} />
+            <div className="colony-row">
+              {removing.revokedAt ? (
+                <colony-button
+                  variant="danger"
+                  loading={remove.isPending || undefined}
+                  onClick={() => remove.mutate(removing.id)}
+                >
+                  {t('agents.delete')}
+                </colony-button>
+              ) : (
+                <colony-button
+                  variant="danger"
+                  loading={revoke.isPending || undefined}
+                  onClick={() => revoke.mutate(removing.id)}
+                >
+                  {t('agents.revoke')}
+                </colony-button>
+              )}
+              <colony-button variant="ghost" onClick={() => setRemoving(null)}>
+                {t('common.cancel')}
+              </colony-button>
+            </div>
+          </div>
+        </colony-modal>
+      ) : null}
+    </div>
+  );
+}
+
+function RenameDialog({
+  agent,
+  onClose,
+  onDone,
+}: {
+  agent: Agent;
+  onClose: () => void;
+  onDone: () => void;
+}) {
+  const { t } = useTranslation();
+  const [name, setName] = useState(agent.name);
+  const save = useMutation({
+    mutationFn: () => patch(`/agents/${agent.id}`, { name }),
+    onSuccess: onDone,
+  });
+  return (
+    <colony-modal open heading={t('agents.renameTitle')} oncolony-close={onClose}>
+      <form
+        className="colony-stack"
+        onSubmit={(e) => {
+          e.preventDefault();
+          save.mutate();
+        }}
+      >
+        <Field
+          label={t('agents.name')}
+          value={name}
+          maxLength={100}
+          required
+          onChange={(e) => setName(e.target.value)}
+        />
+        <ErrorNote error={save.error} />
+        <div className="colony-row">
+          <colony-button type="submit" variant="primary" loading={save.isPending || undefined}>
+            {t('common.save')}
+          </colony-button>
+          <colony-button variant="ghost" onClick={onClose}>
+            {t('common.cancel')}
+          </colony-button>
+        </div>
+      </form>
+    </colony-modal>
+  );
+}
+
+type Platform = 'linux' | 'windows' | 'docker';
+
+/** Generates a one-time token and shows the install commands; reused by device pages. */
+export function AddAgentDialog({
+  deviceId,
+  onClose,
+}: {
+  /** Link the new agent to this device instead of creating one. */
+  deviceId?: number;
+  onClose: () => void;
+}) {
+  const { t } = useTranslation();
+  return (
+    <colony-modal open heading={t('agents.addTitle')} oncolony-close={onClose}>
+      <AgentInstaller deviceId={deviceId} />
+      <div slot="footer" className="colony-row">
+        <colony-button variant="ghost" onClick={onClose}>
+          {t('common.close')}
+        </colony-button>
+      </div>
+    </colony-modal>
+  );
+}
+
+/** The command generator itself (also used inline by the first-run wizard). */
+export function AgentInstaller({
+  deviceId,
+  onConnected,
+}: {
+  deviceId?: number;
+  onConnected?: (agent: Agent) => void;
+}) {
+  const { t } = useTranslation();
+  const qc = useQueryClient();
+  const conn = useAgentConnection();
+  const devices = useDevices();
+  const agents = useAgents();
+  const [platform, setPlatform] = useState<Platform>('linux');
+  const [allowActions, setAllowActions] = useState(false);
+  const [linkTo, setLinkTo] = useState<number | ''>(deviceId ?? '');
+  const token = useMutation({
+    mutationFn: () =>
+      post<{ token: string; expiresAt: string }>('/agents/tokens', {
+        deviceId: linkTo === '' ? null : linkTo,
+      }),
+  });
+  const known = useRef<Set<string> | null>(null);
+
+  // Remember who was there when the token was made; the newcomer is "ours".
+  useEffect(() => {
+    if (token.data && agents.data && !known.current) {
+      known.current = new Set(agents.data.items.map((a) => a.id));
+    }
+  }, [token.data, agents.data]);
+  const joined = useMemo(
+    () =>
+      known.current && agents.data
+        ? (agents.data.items.find((a) => !known.current!.has(a.id)) ?? null)
+        : null,
+    [agents.data],
+  );
+  useEffect(() => {
+    if (joined) {
+      void qc.invalidateQueries({ queryKey: ['devices'] });
+      onConnected?.(joined);
+    }
+    // onConnected is a prop callback; only a new agent should fire it.
+  }, [joined]);
+
+  const cmds =
+    conn.data && token.data
+      ? agentCommands(window.location.origin, conn.data, token.data.token, allowActions)
+      : null;
+  const free = (devices.data?.items ?? []).filter((d) => !d.agentId || d.id === deviceId);
+
+  if (conn.data && !conn.data.builds) {
+    return (
+      <div className="colony-stack">
+        <p className="colony-muted">{t('agents.noBuilds')}</p>
+      </div>
+    );
+  }
+  return (
+    <div className="colony-stack agent-installer">
+      {!token.data ? (
+        <>
+          <p className="colony-muted">{t('agents.addIntro')}</p>
+          <label className="check">
+            <input
+              type="checkbox"
+              checked={allowActions}
+              onChange={(e) => setAllowActions(e.target.checked)}
+            />
+            <span>
+              {t('agents.allowActions')}
+              <small className="colony-muted"> {t('agents.allowActionsHint')}</small>
+            </span>
+          </label>
+          {deviceId === undefined ? (
+            <div className="colony-field">
+              <label htmlFor="agent-link-device">{t('agents.linkDevice')}</label>
+              <select
+                id="agent-link-device"
+                className="colony-select"
+                value={linkTo}
+                onChange={(e) => setLinkTo(e.target.value ? Number(e.target.value) : '')}
+              >
+                <option value="">{t('agents.newDevice')}</option>
+                {free.map((d) => (
+                  <option key={d.id} value={d.id}>
+                    {d.name}
+                  </option>
+                ))}
+              </select>
+            </div>
+          ) : null}
+          <ErrorNote error={conn.error ?? token.error} />
+          <div className="colony-row">
+            <colony-button
+              variant="primary"
+              loading={token.isPending || conn.isPending || undefined}
+              onClick={() => token.mutate()}
+            >
+              {t('agents.showCommands')}
+            </colony-button>
+          </div>
+        </>
+      ) : cmds ? (
+        <>
+          <div className="tab-row" role="tablist">
+            {(['linux', 'windows', 'docker'] as const).map((k) => (
+              <button
+                key={k}
+                type="button"
+                role="tab"
+                aria-selected={platform === k}
+                onClick={() => setPlatform(k)}
+              >
+                {t(`agents.platforms.${k}`)}
+              </button>
+            ))}
+          </div>
+          <p className="colony-muted">{t(`agents.howTo.${platform}`)}</p>
+          <pre className="command-block" aria-label={t('agents.command')}>
+            <code>{cmds[platform]}</code>
+          </pre>
+          <div className="colony-row">
+            <CopyButton text={cmds[platform]} />
+            <small className="colony-muted">{t('agents.tokenExpires')}</small>
+          </div>
+          {joined ? (
+            <div className="callout ok" role="status">
+              <colony-icon name="check" size={18}></colony-icon>
+              <p>
+                {t('agents.connected', { name: joined.name })}{' '}
+                {joined.deviceId ? (
+                  <Link to={`/devices/${joined.deviceId}`}>{t('agents.openDevice')}</Link>
+                ) : null}
+              </p>
+            </div>
+          ) : (
+            <p className="colony-muted waiting" role="status">
+              {t('agents.waiting')}
+            </p>
+          )}
+          {!cmds.pinned ? null : <small className="colony-muted">{t('agents.pinnedHint')}</small>}
+        </>
+      ) : null}
+    </div>
+  );
+}

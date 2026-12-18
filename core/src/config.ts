@@ -40,6 +40,8 @@ const EnvSchema = z.object({
   /** Default memory cap per module worker (MB); a manifest may ask for up to 1024. */
   /** Where icon sets are downloaded from (a jsDelivr-compatible mirror). Cached under data. */
   COLONY_ICON_CDN: z.string().url().default('https://cdn.jsdelivr.net'),
+  /** Folder with bundled agent binaries and builds.json (in the image: /app/agent). */
+  COLONY_AGENT_DIR: z.string().optional(),
   COLONY_MODULE_MEMORY_MB: z.coerce.number().int().min(32).max(1024).default(128),
   /** 1 = module widgets use their mock fixtures (module development). */
   COLONY_MODULE_MOCK: bool.default(false),
@@ -67,6 +69,7 @@ export type Config = {
   iconCdn: string;
   moduleMock: boolean;
   moduleDevDir: string | undefined;
+  agentDir: string | undefined;
 };
 
 export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
@@ -99,5 +102,6 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
     iconCdn: e.COLONY_ICON_CDN,
     moduleMock: e.COLONY_MODULE_MOCK,
     moduleDevDir: e.COLONY_MODULE_DEV_DIR,
+    agentDir: e.COLONY_AGENT_DIR,
   };
 }

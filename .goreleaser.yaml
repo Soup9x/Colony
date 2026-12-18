@@ -1,6 +1,7 @@
-# Agent release (skeleton; the agent itself is Phase 5). Run by .github/workflows/release.yml
-# on version tags. Static binaries for the platforms the agent targets; Colony serves them
-# to hosts during enrollment, so they're also attached to the GitHub release for reference.
+# Agent release. Run by .github/workflows/release.yml on version tags. Static binaries for
+# every platform the agent supports. The core image builds and serves the same targets
+# (deploy/Dockerfile), so hosts install and update from Colony itself; the release assets
+# are for reference and manual installs.
 version: 2
 
 project_name: colony-agent
@@ -13,9 +14,14 @@ builds:
     env: [CGO_ENABLED=0]
     flags: [-trimpath]
     ldflags: ['-s -w -X main.version={{ .Version }}']
-    goos: [linux]
+    goos: [linux, windows, freebsd]
     goarch: [amd64, arm64, arm]
     goarm: ['7']
+    ignore:
+      - { goos: windows, goarch: arm64 }
+      - { goos: windows, goarch: arm }
+      - { goos: freebsd, goarch: arm64 }
+      - { goos: freebsd, goarch: arm }
 
 archives:
   - formats: [binary]

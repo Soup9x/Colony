@@ -1,0 +1,243 @@
+// Package update replaces the agent binary with a build offered by Colony: download from
+// Colony itself, verify the SHA-256, swap the file (rename-in-place also works on Windows),
+// then exit so the service manager starts the new binary. A marker file next to the binary
+// records the pending update. If the new build doesn't reconnect to Colony within the grace
+// period, or keeps crashing on start, the old binary is put back.
+package update
+
+import (
+	"context"
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"log/slog"
+	"net/http"
+	"os"
+	"path/filepath"
+	"strings"
+	"sync"
+	"time"
+
+	"github.com/soup9x/colony/agent/internal/protocol"
+)
+
+const (
+	// Grace is how long a new build has to reconnect before it is rolled back.
+	Grace = 2 * time.Minute
+	// maxStarts: a build that starts this many times without reconnecting is rolled back.
+	maxStarts = 3
+	maxSize   = 100 << 20
+)
+
+// Updater swaps the running executable.
+type Updater struct {
+	log *slog.Logger
+	// exe overrides the executable path (tests).
+	exe string
+}
+
+// New returns an Updater for the running executable.
+func New(log *slog.Logger) *Updater { return &Updater{log: log} }
+
+type marker struct {
+	From   string    `json:"from"`
+	To     string    `json:"to"`
+	At     time.Time `json:"at"`
+	Starts int       `json:"starts"`
+}
+
+func executable(override string) (string, error) {
+	if override != "" {
+		return override, nil
+	}
+	exe, err := os.Executable()
+	if err != nil {
+		return "", err
+	}
+	return filepath.EvalSymlinks(exe)
+}
+
+func markerPath(exe string) string { return exe + ".update" }
+
+// Apply implements agent.Updater.
+func (u *Updater) Apply(ctx context.Context, client *http.Client, server string, offer protocol.UpdateOffer) error {
+	if !strings.HasPrefix(offer.URL, "/agent/download/") {
+		return fmt.Errorf("refusing an update from %q: updates only come from Colony's /agent/download", offer.URL)
+	}
+	want := strings.ToLower(offer.SHA256)
+	if len(want) != 64 {
+		return errors.New("the update offer has no valid SHA-256")
+	}
+	exe, err := executable(u.exe)
+	if err != nil {
+		return err
+	}
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, server+offer.URL, nil)
+	if err != nil {
+		return err
+	}
+	res, err := client.Do(req)
+	if err != nil {
+		return err
+	}
+	defer res.Body.Close()
+	if res.StatusCode != http.StatusOK {
+		return fmt.Errorf("download failed: %s", res.Status)
+	}
+
+	next := exe + ".new"
+	f, err := os.OpenFile(next, os.O_CREATE|os.O_TRUNC|os.O_WRONLY, 0o755)
+	if err != nil {
+		return err
+	}
+	h := sha256.New()
+	n, err := io.Copy(io.MultiWriter(f, h), io.LimitReader(res.Body, maxSize+1))
+	if cerr := f.Close(); err == nil {
+		err = cerr
+	}
+	if err == nil && n > maxSize {
+		err = errors.New("the download is too large")
+	}
+	if err == nil {
+		if got := hex.EncodeToString(h.Sum(nil)); got != want {
+			err = fmt.Errorf("checksum mismatch (got %s, expected %s)", got, want)
+		}
+	}
+	if err != nil {
+		_ = os.Remove(next)
+		return err
+	}
+	if err := os.Chmod(next, 0o755); err != nil {
+		_ = os.Remove(next)
+		return err
+	}
+	return swap(exe, next, marker{From: currentVersion(), To: offer.Version, At: time.Now().UTC()})
+}
+
+// swap moves exe to exe.old and next to exe, and writes the marker.
+func swap(exe, next string, m marker) error {
+	old := exe + ".old"
+	_ = os.Remove(old)
+	if err := os.Rename(exe, old); err != nil {
+		_ = os.Remove(next)
+		return fmt.Errorf("couldn't move the current binary aside: %w", err)
+	}
+	if err := os.Rename(next, exe); err != nil {
+		_ = os.Rename(old, exe)
+		return fmt.Errorf("couldn't put the new binary in place: %w", err)
+	}
+	b, _ := json.Marshal(m)
+	if err := os.WriteFile(markerPath(exe), b, 0o600); err != nil {
+		// Without a marker there's no automatic rollback; undo instead.
+		_ = os.Rename(exe, next)
+		_ = os.Rename(old, exe)
+		_ = os.Remove(next)
+		return err
+	}
+	return nil
+}
+
+// Rollback puts exe.old back in place and removes the marker.
+func rollback(exe string) error {
+	old := exe + ".old"
+	if _, err := os.Stat(old); err != nil {
+		_ = os.Remove(markerPath(exe))
+		return fmt.Errorf("no previous binary to roll back to: %w", err)
+	}
+	failed := exe + ".failed"
+	_ = os.Remove(failed)
+	if err := os.Rename(exe, failed); err != nil {
+		return err
+	}
+	if err := os.Rename(old, exe); err != nil {
+		_ = os.Rename(failed, exe)
+		return err
+	}
+	return os.Remove(markerPath(exe))
+}
+
+var (
+	versionMu sync.Mutex
+	version   = ""
+	watch     struct {
+		sync.Mutex
+		timer *time.Timer
+		exe   string
+	}
+)
+
+// SetVersion records the running version for the marker.
+func SetVersion(v string) { versionMu.Lock(); version = v; versionMu.Unlock() }
+
+func currentVersion() string { versionMu.Lock(); defer versionMu.Unlock(); return version }
+
+// Watch is called at startup. If an update is pending it counts the start; too many starts,
+// or no Confirm within Grace, roll back and call restart.
+func Watch(log *slog.Logger, restart func()) {
+	exe, err := executable("")
+	if err != nil {
+		return
+	}
+	watchAt(log, exe, Grace, restart)
+}
+
+func watchAt(log *slog.Logger, exe string, grace time.Duration, restart func()) {
+	b, err := os.ReadFile(markerPath(exe))
+	if err != nil {
+		return
+	}
+	var m marker
+	if json.Unmarshal(b, &m) != nil {
+		_ = os.Remove(markerPath(exe))
+		return
+	}
+	m.Starts++
+	if m.Starts > maxStarts {
+		log.Error("the new version keeps failing to start; rolling back", "from", m.To, "to", m.From)
+		if err := rollback(exe); err != nil {
+			log.Error("rollback failed", "err", err)
+			return
+		}
+		restart()
+		return
+	}
+	b, _ = json.Marshal(m)
+	_ = os.WriteFile(markerPath(exe), b, 0o600)
+	log.Info("running a fresh update; waiting for Colony to confirm it", "version", m.To, "grace", grace)
+
+	watch.Lock()
+	defer watch.Unlock()
+	watch.exe = exe
+	watch.timer = time.AfterFunc(grace, func() {
+		watch.Lock()
+		pending := watch.timer != nil
+		watch.timer = nil
+		watch.Unlock()
+		if !pending {
+			return
+		}
+		log.Error("the new version didn't reconnect to Colony in time; rolling back", "from", m.To, "to", m.From)
+		if err := rollback(exe); err != nil {
+			log.Error("rollback failed", "err", err)
+			return
+		}
+		restart()
+	})
+}
+
+// Confirm is called once connected: the update worked, so drop the marker and old binary.
+func Confirm(log *slog.Logger) {
+	watch.Lock()
+	defer watch.Unlock()
+	if watch.timer == nil {
+		return
+	}
+	watch.timer.Stop()
+	watch.timer = nil
+	_ = os.Remove(markerPath(watch.exe))
+	_ = os.Remove(watch.exe + ".old")
+	log.Info("update confirmed")
+}

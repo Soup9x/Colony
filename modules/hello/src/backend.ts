@@ -10,7 +10,8 @@
  *   time .................... schedule.every, schedule.cron, format
  *   hub ..................... status, events (publish + subscribe), metrics, jobs, notify
  *   inventory ............... devices.list / devices.get
- *   contributions ........... widgets (+ mock), actions, search, integrations, services
+ *   contributions ........... widgets (+ mock), deviceSections, actions, search, integrations,
+ *                             services
  */
 import { defineModule, type Json, type Sdk } from '@colony/sdk';
 
@@ -28,6 +29,12 @@ export interface GreetingData {
   gadgets: number;
   /** Name of the bound Hello endpoint, if any. */
   endpoint: string | null;
+}
+
+/** What the device page section shows. */
+export interface DeviceData {
+  greeting: string;
+  greetings: number;
 }
 
 async function greet(sdk: Sdk, name: string) {
@@ -99,6 +106,15 @@ export default defineModule({
   migrateSettings(_from, _to, settings) {
     const { word, ...rest } = settings;
     return word !== undefined && rest.greeting === undefined ? { ...rest, greeting: word } : rest;
+  },
+
+  // Data for the device page section (manifest deviceSections[].provider = "device").
+  deviceSections: {
+    async device(_device, { sdk }): Promise<DeviceData> {
+      const { greeting } = await sdk.settings.get<HelloSettings>();
+      const { rows } = await sdk.db.query<{ count: string }>('SELECT count(*) FROM greetings');
+      return { greeting, greetings: Number(rows[0]?.count ?? 0) };
+    },
   },
 
   widgets: {

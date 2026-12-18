@@ -5,8 +5,8 @@ A new session should read `docs/SPEC.md` (source of truth), this file, `docs/PLA
 
 ## Current state — 2026-12-18
 
-**Phases 1–3** are done and merged (Phase 3: PR #4). **Phase 4** (Apps + Essentials) is done
-on `phase-4-apps-essentials` and **waiting for review** (merge not pre-approved).
+**Phases 1–4** are done and merged (Phase 4: PR #5). **Phase 5** (Agent + gateway) is done on
+`phase-5-agent` and **waiting for review** (not pushed yet).
 
 ### Done (Phase 3)
 
@@ -111,7 +111,42 @@ CI runs them.
 **Acceptance test** (`./e2e/first-run.sh`): fresh install with `--build` → wizard in a browser
 → dashboard, then 2FA on, sign out, sign in with TOTP. 39 s locally (limit 300 s).
 
-### Done (Phase 4, awaiting review)
+### Done (Phase 5, awaiting review)
+
+Done when (SPEC): "enrollment, heartbeat, the device inventory linked to agents, self-update".
+
+- **Go agent** (`agent/`): config (`/etc/colony-agent/agent.json`, 0600), pinned TLS,
+  enrollment, WebSocket session with backoff, `heartbeat` collector (hostname, OS name, uptime
+  on Linux/FreeBSD/Windows; reports the host when run in Docker), read-only refusal of actions
+  unless installed with `--allow-actions`, service install/uninstall via kardianos/service
+  (custom systemd unit with `RestartSec=5`), self-update with rollback. Builds: linux
+  amd64/arm64/armv7, windows/amd64, freebsd/amd64; Docker image `agent/Dockerfile`
+  (release job pushes `ghcr.io/<owner>/colony-agent`).
+- **Gateway** (`core/src/agents/`): self-signed P-256 cert in `<data>/certs`, TLS sniffed on the
+  web port, `/agent/enroll`, `/agent/connect`, `/agent/download/<os>/<arch>`,
+  `/agent/install.sh|ps1` (binary checksums built in). One-time tokens (15 min), hashed
+  credentials, revoke (4001), capability negotiation from modules' `requires.collectors`,
+  protocol range, `agent:<id>` status under its device, `agent.*` events + `agents` live topic,
+  update offers (auto by default, or per agent). The image builds the agents into `/app/agent`.
+- **UI**: Devices list and device pages (status, agent card, module sections, timeline, add /
+  edit / delete), Admin → Agents (install commands for Linux/FreeBSD, Windows, Docker; live
+  "connected"; update, rename, revoke, remove; auto-update switch), wizard agent step live,
+  Ctrl+K finds devices. Top nav scrolls on phones.
+- **SDK (additive, colonyApi 1)**: `deviceSections` in the manifest with an optional data
+  `provider` (backend `deviceSections` handlers, fake core `deviceSection()`); Hello 1.3.0
+  adds a section. Core: `/devices/status`, `/device-sections`, `/device-sections/:key/data`.
+- Fixed: a device with no status reports of its own didn't roll up its children's.
+- Docs: `docs/AGENT.md`, `docs/REVERSE_PROXY.md` (agents, NPM, Cloudflare Tunnel),
+  MODULES.md (device sections), ARCHITECTURE §8.
+- Checks: lint/typecheck clean; tests core 234, web 35, sdk 20, hello 12, apps 8, essentials
+  9; Go tests + vet + cross-builds; e2e 42/42 on a throwaway instance (new `agents.spec.ts`).
+  By hand on that instance: the `install.sh` one-liner with curl's pin in an Alpine container
+  (download, checksum, enrollment; a wrong pin is refused), a 0.9.0 agent auto-updating to
+  1.0.0 and confirming, revoke, and the device page with a real agent.
+
+Next: Phase 6 (Docker module), after review.
+
+### Done (Phase 4)
 
 Done when: "a realistic Homarr board can be rebuilt": tiles with status, sections, clock,
 weather, search, bookmarks, notes, iframe, RSS, calendar, images, and a Homarr importer.
@@ -150,55 +185,60 @@ weather, search, bookmarks, notes, iframe, RSS, calendar, images, and a Homarr i
   11, apps 8, essentials 9; e2e 39/39 against a throwaway instance with the bundled registry;
   a local image build contains both zips with matching hashes.
 
-Next: Phase 5 (agent), after review.
-
 ### Decisions (and why)
 
-| Date       | Decision                                                                                           | Why                                                                                                   |
-| ---------- | -------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------- |
-| 2026-12-17 | Fastify 5 over Hono                                                                                | First-party plugins for WS, cookies, rate limit, static, OpenAPI on Node.                             |
-| 2026-12-17 | Drizzle + drizzle-kit, SQL migrations committed                                                    | Typed schema, reviewable SQL, custom SQL for Timescale DDL.                                           |
-| 2026-12-17 | TimescaleDB non-OSS image (`2.32.x-pg18`)                                                          | The OSS build lacks retention policies, compression and continuous aggregates. Free for self-hosting. |
-| 2026-12-17 | pg-boss for the job queue, croner for the scheduler                                                | Postgres-backed, no extra service. Matches the spec's split between scheduler and durable queue.      |
-| 2026-12-17 | Module workers sandboxed with Node's permission model (no net/fs-write/child-process)              | Enforces "modules only talk through the core", not just by convention.                                |
-| 2026-12-17 | Per-module Postgres schema + role (see 2026-12-18 change: login role, not `SET LOCAL ROLE`)        | The DB itself enforces isolation between modules.                                                     |
-| 2026-12-17 | Design system as framework-free custom elements                                                    | The same components work in the React shell and in module web components. Tokens pierce shadow DOM.   |
-| 2026-12-17 | Official modules bundled in the image and installed through the loader                             | Same path the marketplace will use. Works offline and while the repo is private.                      |
-| 2026-12-17 | Agent binaries served by Colony itself                                                             | Install and self-update work on LANs without internet and while GHCR/releases are private.            |
-| 2026-12-17 | All builds run in containers via the `./dev` wrapper                                               | Owner's decision: nothing gets installed on the host.                                                 |
-| 2026-12-17 | MIT license                                                                                        | Owner's decision.                                                                                     |
-| 2026-12-17 | Commits use the GitHub noreply address                                                             | Keeps personal email out of history before the repo goes public.                                      |
-| 2026-12-17 | Setup code expires when the admin account is created; wizard steps 2–5 then need the admin session | The code exists to stop someone else claiming the instance. Once the admin exists it has no purpose.  |
-| 2026-12-17 | One admin enforced by a unique partial index                                                       | SPEC says single admin. This also closes the race of two browsers finishing setup at once.            |
-| 2026-12-17 | Default route access is "user" (closed); routes opt into public                                    | A forgotten route is safe by default.                                                                 |
-| 2026-12-17 | CSRF = same-origin check on every write + per-session token header                                 | Covers login/setup (no session yet) and signed-in writes.                                             |
-| 2026-12-17 | `@fastify/type-provider-zod` for route schemas                                                     | Validation + types now, and the OpenAPI spec in Phase 7 without rewriting routes.                     |
-| 2026-12-17 | Recovery code wraps the master key (scrypt + AES-GCM) in `core.meta`                               | A restore can unlock secrets with either the master key or the recovery code.                         |
-| 2026-12-17 | Own JSON-Schema form renderer (documented subset)                                                  | `@rjsf` is heavy and React-only. The subset keeps module settings predictable.                        |
-| 2026-12-17 | TypeScript 6.0.x, not 7                                                                            | typescript-eslint supports TS < 6.1 only. Revisit when it supports 7.                                 |
-| 2026-12-17 | Drizzle 0.45 (stable), `pg` driver                                                                 | Drizzle 1.0 is still an RC. `pg` is the boring, widely used driver; postgres.js just changed majors.  |
-| 2026-12-17 | Non-`/api/` paths default to public access; `/api/` defaults to "user"                             | Static assets and the SPA must load before sign-in. Every API route stays closed by default.          |
-| 2026-12-17 | `<colony-button>` keeps a hidden native submit button                                              | Enter-to-submit and form submission work in all browsers (and jsdom) despite the shadow DOM.          |
-| 2026-12-17 | Service worker caches the app shell only, registered only in secure contexts                       | Live data must never be stale. Browsers refuse SWs on plain-HTTP LAN addresses anyway.                |
-| 2026-12-17 | CI runs the same `./dev` containers as local development                                           | One toolchain definition; CI can't drift from what developers run.                                    |
-| 2026-12-17 | GitHub releases are created as drafts                                                              | A human reviews before anything is published.                                                         |
-| 2026-12-18 | Per-module LOGIN role with its own connection pool (not `SET LOCAL ROLE`)                          | Module SQL could `RESET ROLE` back to the core's role. A separate login can't escape.                 |
-| 2026-12-18 | Module SQL forced onto the extended protocol                                                       | node-pg falls back to the simple protocol (multiple statements) when there are no parameters.         |
-| 2026-12-18 | Device types come from the core list + manifests (no table)                                        | One source of truth; a device keeps its type and fields if the module goes away.                      |
-| 2026-12-18 | Secret module settings (`writeOnly`/`password`) sealed in `core.secrets`                           | SPEC: secrets encrypted at rest and never returned to the frontend.                                   |
-| 2026-12-18 | The web reuses `@colony/sdk`'s formatter via the `colony-source` condition                         | Modules and the shell format dates and units identically, with no SDK build step for the web.         |
-| 2026-12-18 | `colony module dev` writes to a folder the core watches (`COLONY_MODULE_DEV_DIR`), not the API     | No credentials in the CLI (API keys are Phase 7); works through a volume mount; opt-in.               |
-| 2026-12-18 | Contract report = generated `.d.ts` + manifest schema, compared by a test                          | Same protection as API Extractor without the dependency.                                              |
-| 2026-12-18 | Package validation and `hostAllowed` live in the SDK; the core re-exports them                     | The CLI, the fake core and the core can't drift apart.                                                |
-| 2026-12-18 | `integrations.<type>.test(config, secrets, ctx)` gets the handler context                          | Without `sdk.http` a connection test couldn't reach anything. Additive, so still colonyApi 1.         |
-| 2026-12-18 | esbuild is an optional peer of the SDK                                                             | Only the CLI needs it; keeps 11 MB out of the image.                                                  |
-| 2026-12-18 | Bundling official modules + auto-install on first boot left for Phase 4.3                          | That's where PLAN.md puts it, with the first official modules (Apps, Essentials).                     |
-| 2026-12-18 | App "ping" = TCP connect time from a core-run HTTP check                                           | ICMP needs privileges a container shouldn't have; connect time is what users mean by "ping".          |
-| 2026-12-18 | `"widgets"` network permission instead of "any host" for feeds/calendars                           | The module reaches only what admins typed into its widgets; no open SSRF.                             |
-| 2026-12-18 | Homarr import reads the classic (0.x) board JSON, in the browser                                   | The common export; 1.x keeps boards in its database. Unknown widgets are listed, not guessed.         |
-| 2026-12-18 | Own small RSS/Atom and iCal parsers in Essentials                                                  | Module bundles stay small and dependency-free; recurrences cover what calendars export.               |
-| 2026-12-18 | Notes edited in place save through an admin action into the module's kv                            | Modules can't write boards; the action is logged and admin-only like every write.                     |
-| 2026-12-18 | Bundled modules auto-install once (recorded in settings), with permissions approved                | They ship with Colony; an admin who removes one isn't overruled on the next restart.                  |
+| Date       | Decision                                                                                           | Why                                                                                                            |
+| ---------- | -------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------- |
+| 2026-12-17 | Fastify 5 over Hono                                                                                | First-party plugins for WS, cookies, rate limit, static, OpenAPI on Node.                                      |
+| 2026-12-17 | Drizzle + drizzle-kit, SQL migrations committed                                                    | Typed schema, reviewable SQL, custom SQL for Timescale DDL.                                                    |
+| 2026-12-17 | TimescaleDB non-OSS image (`2.32.x-pg18`)                                                          | The OSS build lacks retention policies, compression and continuous aggregates. Free for self-hosting.          |
+| 2026-12-17 | pg-boss for the job queue, croner for the scheduler                                                | Postgres-backed, no extra service. Matches the spec's split between scheduler and durable queue.               |
+| 2026-12-17 | Module workers sandboxed with Node's permission model (no net/fs-write/child-process)              | Enforces "modules only talk through the core", not just by convention.                                         |
+| 2026-12-17 | Per-module Postgres schema + role (see 2026-12-18 change: login role, not `SET LOCAL ROLE`)        | The DB itself enforces isolation between modules.                                                              |
+| 2026-12-17 | Design system as framework-free custom elements                                                    | The same components work in the React shell and in module web components. Tokens pierce shadow DOM.            |
+| 2026-12-17 | Official modules bundled in the image and installed through the loader                             | Same path the marketplace will use. Works offline and while the repo is private.                               |
+| 2026-12-17 | Agent binaries served by Colony itself                                                             | Install and self-update work on LANs without internet and while GHCR/releases are private.                     |
+| 2026-12-17 | All builds run in containers via the `./dev` wrapper                                               | Owner's decision: nothing gets installed on the host.                                                          |
+| 2026-12-17 | MIT license                                                                                        | Owner's decision.                                                                                              |
+| 2026-12-17 | Commits use the GitHub noreply address                                                             | Keeps personal email out of history before the repo goes public.                                               |
+| 2026-12-17 | Setup code expires when the admin account is created; wizard steps 2–5 then need the admin session | The code exists to stop someone else claiming the instance. Once the admin exists it has no purpose.           |
+| 2026-12-17 | One admin enforced by a unique partial index                                                       | SPEC says single admin. This also closes the race of two browsers finishing setup at once.                     |
+| 2026-12-17 | Default route access is "user" (closed); routes opt into public                                    | A forgotten route is safe by default.                                                                          |
+| 2026-12-17 | CSRF = same-origin check on every write + per-session token header                                 | Covers login/setup (no session yet) and signed-in writes.                                                      |
+| 2026-12-17 | `@fastify/type-provider-zod` for route schemas                                                     | Validation + types now, and the OpenAPI spec in Phase 7 without rewriting routes.                              |
+| 2026-12-17 | Recovery code wraps the master key (scrypt + AES-GCM) in `core.meta`                               | A restore can unlock secrets with either the master key or the recovery code.                                  |
+| 2026-12-17 | Own JSON-Schema form renderer (documented subset)                                                  | `@rjsf` is heavy and React-only. The subset keeps module settings predictable.                                 |
+| 2026-12-17 | TypeScript 6.0.x, not 7                                                                            | typescript-eslint supports TS < 6.1 only. Revisit when it supports 7.                                          |
+| 2026-12-17 | Drizzle 0.45 (stable), `pg` driver                                                                 | Drizzle 1.0 is still an RC. `pg` is the boring, widely used driver; postgres.js just changed majors.           |
+| 2026-12-17 | Non-`/api/` paths default to public access; `/api/` defaults to "user"                             | Static assets and the SPA must load before sign-in. Every API route stays closed by default.                   |
+| 2026-12-17 | `<colony-button>` keeps a hidden native submit button                                              | Enter-to-submit and form submission work in all browsers (and jsdom) despite the shadow DOM.                   |
+| 2026-12-17 | Service worker caches the app shell only, registered only in secure contexts                       | Live data must never be stale. Browsers refuse SWs on plain-HTTP LAN addresses anyway.                         |
+| 2026-12-17 | CI runs the same `./dev` containers as local development                                           | One toolchain definition; CI can't drift from what developers run.                                             |
+| 2026-12-17 | GitHub releases are created as drafts                                                              | A human reviews before anything is published.                                                                  |
+| 2026-12-18 | Per-module LOGIN role with its own connection pool (not `SET LOCAL ROLE`)                          | Module SQL could `RESET ROLE` back to the core's role. A separate login can't escape.                          |
+| 2026-12-18 | Module SQL forced onto the extended protocol                                                       | node-pg falls back to the simple protocol (multiple statements) when there are no parameters.                  |
+| 2026-12-18 | Device types come from the core list + manifests (no table)                                        | One source of truth; a device keeps its type and fields if the module goes away.                               |
+| 2026-12-18 | Secret module settings (`writeOnly`/`password`) sealed in `core.secrets`                           | SPEC: secrets encrypted at rest and never returned to the frontend.                                            |
+| 2026-12-18 | The web reuses `@colony/sdk`'s formatter via the `colony-source` condition                         | Modules and the shell format dates and units identically, with no SDK build step for the web.                  |
+| 2026-12-18 | `colony module dev` writes to a folder the core watches (`COLONY_MODULE_DEV_DIR`), not the API     | No credentials in the CLI (API keys are Phase 7); works through a volume mount; opt-in.                        |
+| 2026-12-18 | Contract report = generated `.d.ts` + manifest schema, compared by a test                          | Same protection as API Extractor without the dependency.                                                       |
+| 2026-12-18 | Package validation and `hostAllowed` live in the SDK; the core re-exports them                     | The CLI, the fake core and the core can't drift apart.                                                         |
+| 2026-12-18 | `integrations.<type>.test(config, secrets, ctx)` gets the handler context                          | Without `sdk.http` a connection test couldn't reach anything. Additive, so still colonyApi 1.                  |
+| 2026-12-18 | esbuild is an optional peer of the SDK                                                             | Only the CLI needs it; keeps 11 MB out of the image.                                                           |
+| 2026-12-18 | Bundling official modules + auto-install on first boot left for Phase 4.3                          | That's where PLAN.md puts it, with the first official modules (Apps, Essentials).                              |
+| 2026-12-18 | App "ping" = TCP connect time from a core-run HTTP check                                           | ICMP needs privileges a container shouldn't have; connect time is what users mean by "ping".                   |
+| 2026-12-18 | `"widgets"` network permission instead of "any host" for feeds/calendars                           | The module reaches only what admins typed into its widgets; no open SSRF.                                      |
+| 2026-12-18 | Homarr import reads the classic (0.x) board JSON, in the browser                                   | The common export; 1.x keeps boards in its database. Unknown widgets are listed, not guessed.                  |
+| 2026-12-18 | Own small RSS/Atom and iCal parsers in Essentials                                                  | Module bundles stay small and dependency-free; recurrences cover what calendars export.                        |
+| 2026-12-18 | Notes edited in place save through an admin action into the module's kv                            | Modules can't write boards; the action is logged and admin-only like every write.                              |
+| 2026-12-18 | Bundled modules auto-install once (recorded in settings), with permissions approved                | They ship with Colony; an admin who removes one isn't overruled on the next restart.                           |
+| 2026-12-18 | Self-signed agent cert built by hand (DER) instead of an X.509 library                             | ~150 lines vs. a library with ~10 dependencies; tests parse it back with Node's `X509Certificate`.             |
+| 2026-12-18 | Agent protocol is an integer with a min/max range in the core                                      | Simpler than semver for a wire format; out-of-range agents stay visible as "needs update".                     |
+| 2026-12-18 | `agent` access level for `/agent/*` (no session, no CSRF check), own rate limits                   | Agents send no cookies or Origin; they authenticate with their own bearer credential.                          |
+| 2026-12-18 | Install scripts carry the binaries' SHA-256; the script itself comes over pinned TLS               | The binary can be fetched with `-k` and still be verified; no CA needed on plain-HTTP LANs.                    |
+| 2026-12-18 | Colony bundles the agent builds of its own version and serves them                                 | Works offline and while the repo/GHCR are private; updates come from the Colony you trust.                     |
+| 2026-12-18 | Device sections get data from a per-device backend provider (like widget data)                     | Without it a module section couldn't reach its backend; the Docker module needs it in Phase 6.                 |
+| 2026-12-18 | `first-run.sh` times install + the first-run spec only; other specs run after, untimed             | The clock also covered the Playwright pull and 41 other tests (248 s on CI); now ~200 s, image build included. |
 
 ### Known issues / risks
 
@@ -211,6 +251,19 @@ Next: Phase 5 (agent), after review.
   call.
 - The note-saving action shows up in the command palette's action search (described as "Used
   by the Notes widget"). Harmless; a "hidden from search" flag could come later.
+
+- **The agent Docker image isn't public while the repo is private** (GHCR inherits it). The
+  generated Docker command points at `ghcr.io/soup9x/colony-agent:<version>`; until then build
+  it from a clone (`docker build -f agent/Dockerfile -t ghcr.io/soup9x/colony-agent:latest .`).
+  `docs/AGENT.md` says so.
+- The agent service runs as root (as the Docker collector needs the socket, which is
+  root-equivalent anyway). The pinned Windows one-liner needs .NET Framework 4.8 (current
+  Windows has it).
+- `services install` isn't exercised end-to-end in CI (containers have no init); the Linux
+  service path was tested up to that point and the unit is unit-tested. Try it on a real host
+  (and Windows/FreeBSD) during review.
+- A device section's data provider gets only the device's id, type and agent id; a module
+  that wants more uses `sdk.devices` (needs `devices: read`).
 
 - **Module database roles are per Postgres server, not per database.** Two Colony databases
   on one server (e.g. a throwaway e2e instance next to the DB tests on `colony-dev-db`) share
@@ -240,6 +293,4 @@ Next: Phase 5 (agent), after review.
   because this host has no arm64 emulation.
 - The web bundle is ~200 KB gzipped (React, router, Query, i18n, grid). That's fine on a LAN.
   Revisit with route-level splitting when module UIs land.
-- The wizard's "starter board" choice is stored but has no effect until Phase 3/4 (boards and
-  the first widgets). The agent step is a placeholder until Phase 5.
 - Only English strings exist. The i18n plumbing is in place.

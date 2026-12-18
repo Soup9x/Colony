@@ -14,6 +14,7 @@ import type { Manifest } from './manifest.ts';
 import type {
   ColonyEvent,
   Device,
+  DeviceSectionTarget,
   HandlerContext,
   HttpRequest,
   HttpResponse,
@@ -381,6 +382,16 @@ export function createFakeCore(def: ModuleDefinition, opts: FakeCoreOptions = {}
           widgetId: 'test-widget',
           ...(integration ? { integration, integrationId: integration.id } : {}),
         }),
+      );
+    },
+    /** Run a device section's data provider (manifest deviceSections[].provider). */
+    deviceSection(
+      provider: string,
+      device: Partial<DeviceSectionTarget> & { id: number } = { id: 1 },
+    ) {
+      const fn = need(def.deviceSections?.[provider], `device section provider "${provider}"`);
+      return Promise.resolve(
+        fn({ typeId: null, agentId: null, ...device }, ctx({ type: 'user', id: 'test-user' })),
       );
     },
     action(actionId: string, target: string | null = null, params: Record<string, Json> = {}) {

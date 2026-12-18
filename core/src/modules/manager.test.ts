@@ -475,7 +475,7 @@ describe.runIf(TEST_DB_URL)('module lifecycle (integration)', () => {
     );
     expect(v.state).toBe('enabled');
     expect(v.warnings).toEqual([
-      `Needs the "docker" collector (>=1.0.0) on an agent; agents aren't connected yet.`,
+      `Needs the "docker" collector (>=1.0.0) on an agent; it has data once an agent with it connects.`,
     ]);
   });
 

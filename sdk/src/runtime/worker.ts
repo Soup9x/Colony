@@ -239,6 +239,12 @@ async function handle(method: string, params: unknown): Promise<unknown> {
         ...(p.integration ? { integration: p.integration, integrationId: p.integration.id } : {}),
       });
     }
+    case 'deviceSection': {
+      const p = params as P<'deviceSection'>;
+      const fn =
+        def.deviceSections?.[p.provider] ?? notFound(`device section provider "${p.provider}"`);
+      return fn(p.device, ctx(p.actor));
+    }
     case 'action': {
       const p = params as P<'action'>;
       const fn = def.actions?.[p.id] ?? notFound(`action "${p.id}"`);
@@ -314,6 +320,7 @@ async function start(i: WorkerInit): Promise<WorkerCapabilities> {
     hooks: HOOKS.filter((h) => typeof def[h] === 'function'),
     widgets: keys(def.widgets),
     mockWidgets: keys(def.mock?.widgets),
+    deviceSections: keys(def.deviceSections),
     actions: keys(def.actions),
     jobs: keys(def.jobs),
     integrations: keys(def.integrations),

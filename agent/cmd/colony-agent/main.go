@@ -1,19 +1,382 @@
-// Command colony-agent is the Colony host agent. Implemented in Phase 5.
+// Command colony-agent is the Colony host agent. It connects outbound to Colony over a
+// WebSocket, reports what its compiled-in collectors see, and never runs arbitrary commands.
+//
+//	colony-agent install --server https://host:8080 --token <one-time> [--fingerprint <sha256>] [--allow-actions]
+//	colony-agent uninstall [--purge]
+//	colony-agent run                  # foreground, or under the service manager
+//	colony-agent enroll ...           # save credentials only
+//	colony-agent status | version
 package main
 
 import (
+	"context"
+	"errors"
+	"flag"
 	"fmt"
+	"io"
+	"log/slog"
 	"os"
+	"path/filepath"
+	"time"
+
+	"github.com/kardianos/service"
+
+	"github.com/soup9x/colony/agent/internal/agent"
+	"github.com/soup9x/colony/agent/internal/collectors"
+	"github.com/soup9x/colony/agent/internal/config"
+	"github.com/soup9x/colony/agent/internal/update"
 )
 
-// version is set at build time by goreleaser (-ldflags "-X main.version=...").
+// version is set at build time (-ldflags "-X main.version=...").
 var version = "0.0.0-dev"
 
+// Environment for the Docker image (and unattended installs): enroll on first start.
+const (
+	envServer       = "COLONY_SERVER"
+	envToken        = "COLONY_TOKEN"
+	envFingerprint  = "COLONY_FINGERPRINT"
+	envAllowActions = "COLONY_ALLOW_ACTIONS"
+	envContainer    = "COLONY_AGENT_CONTAINER"
+)
+
+const usage = `colony-agent %s — reports this host to Colony.
+
+Usage:
+  colony-agent install --server URL --token TOKEN [--fingerprint SHA256] [--allow-actions]
+      Enroll with Colony, install the agent as a system service and start it.
+  colony-agent uninstall [--purge]
+      Stop and remove the service. --purge also deletes the saved credentials.
+  colony-agent run [--config PATH]
+      Run in the foreground (the service runs this).
+  colony-agent enroll --server URL --token TOKEN [--fingerprint SHA256] [--allow-actions]
+      Enroll and save the credentials without installing a service.
+  colony-agent status
+  colony-agent version
+
+Install commands with the right values are shown in Colony under Admin → Agents.
+`
+
 func main() {
-	if len(os.Args) > 1 && os.Args[1] == "version" {
-		fmt.Println(version)
-		return
+	if len(os.Args) < 2 {
+		fmt.Fprintf(os.Stderr, usage, version)
+		os.Exit(2)
 	}
-	fmt.Fprintln(os.Stderr, "colony-agent", version, "- not implemented yet (Phase 5)")
-	os.Exit(1)
+	var err error
+	switch os.Args[1] {
+	case "version", "--version", "-v":
+		fmt.Println(version)
+	case "run":
+		err = cmdRun(os.Args[2:])
+	case "install":
+		err = cmdInstall(os.Args[2:])
+	case "uninstall":
+		err = cmdUninstall(os.Args[2:])
+	case "enroll":
+		err = cmdEnroll(os.Args[2:])
+	case "status":
+		err = cmdStatus(os.Args[2:])
+	case "help", "--help", "-h":
+		fmt.Printf(usage, version)
+	default:
+		fmt.Fprintf(os.Stderr, "unknown command %q\n\n", os.Args[1])
+		fmt.Fprintf(os.Stderr, usage, version)
+		os.Exit(2)
+	}
+	if err != nil {
+		fmt.Fprintln(os.Stderr, "colony-agent:", err)
+		os.Exit(1)
+	}
+}
+
+type enrollFlags struct {
+	server, token, fingerprint, configPath string
+	allowActions                           bool
+}
+
+func parseEnroll(name string, args []string) (*enrollFlags, error) {
+	f := &enrollFlags{}
+	fs := flag.NewFlagSet(name, flag.ContinueOnError)
+	fs.StringVar(&f.server, "server", "", "Colony's address, e.g. https://192.168.1.5:8080")
+	fs.StringVar(&f.token, "token", "", "one-time enrollment token from Colony")
+	fs.StringVar(&f.fingerprint, "fingerprint", "", "SHA-256 of Colony's certificate (self-signed installs)")
+	fs.BoolVar(&f.allowActions, "allow-actions", false, "let Colony run actions (like restarting a container) after you confirm them")
+	fs.StringVar(&f.configPath, "config", config.DefaultPath(), "config file")
+	if err := fs.Parse(args); err != nil {
+		return nil, err
+	}
+	return f, nil
+}
+
+func enroll(f *enrollFlags) error {
+	if f.server == "" || f.token == "" {
+		return errors.New("--server and --token are required (copy the command from Colony → Admin → Agents)")
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
+	defer cancel()
+	cfg, err := agent.Enroll(ctx, f.server, f.fingerprint, f.token, version, f.allowActions, inContainer())
+	if err != nil {
+		return err
+	}
+	if err := cfg.Save(f.configPath); err != nil {
+		return fmt.Errorf("couldn't save %s: %w", f.configPath, err)
+	}
+	fmt.Printf("Enrolled with %s as agent %s. Credentials saved in %s.\n", cfg.Server, cfg.AgentID, f.configPath)
+	return nil
+}
+
+func cmdEnroll(args []string) error {
+	f, err := parseEnroll("enroll", args)
+	if err != nil {
+		return err
+	}
+	return enroll(f)
+}
+
+func cmdInstall(args []string) error {
+	f, err := parseEnroll("install", args)
+	if err != nil {
+		return err
+	}
+	if f.token != "" {
+		if err := enroll(f); err != nil {
+			return err
+		}
+	} else if _, err := config.Load(f.configPath); err != nil {
+		return err
+	}
+	s, err := newService(f.configPath, nil)
+	if err != nil {
+		return err
+	}
+	// Reinstalling (a new token, a moved binary) replaces the old service.
+	if st, err := s.Status(); err == nil {
+		if st == service.StatusRunning {
+			_ = s.Stop()
+		}
+		_ = s.Uninstall()
+	}
+	if err := s.Install(); err != nil {
+		return fmt.Errorf("couldn't install the service: %w", err)
+	}
+	if err := s.Start(); err != nil {
+		return fmt.Errorf("installed, but couldn't start the service: %w", err)
+	}
+	fmt.Println("The Colony agent is installed and running. It should appear in Colony within a few seconds.")
+	return nil
+}
+
+func cmdUninstall(args []string) error {
+	fs := flag.NewFlagSet("uninstall", flag.ContinueOnError)
+	purge := fs.Bool("purge", false, "also delete the saved credentials")
+	cfgPath := fs.String("config", config.DefaultPath(), "config file")
+	if err := fs.Parse(args); err != nil {
+		return err
+	}
+	s, err := newService(*cfgPath, nil)
+	if err != nil {
+		return err
+	}
+	_ = s.Stop()
+	if err := s.Uninstall(); err != nil && !errors.Is(err, service.ErrNotInstalled) {
+		return err
+	}
+	if *purge {
+		_ = os.Remove(*cfgPath)
+	}
+	fmt.Println("The Colony agent service is removed. Revoke the agent in Colony if you won't reinstall it.")
+	return nil
+}
+
+func cmdStatus(args []string) error {
+	fs := flag.NewFlagSet("status", flag.ContinueOnError)
+	cfgPath := fs.String("config", config.DefaultPath(), "config file")
+	if err := fs.Parse(args); err != nil {
+		return err
+	}
+	fmt.Println("version:", version)
+	cfg, err := config.Load(*cfgPath)
+	if err != nil {
+		fmt.Println("enrolled: no (", err, ")")
+	} else {
+		fmt.Println("server:", cfg.Server)
+		fmt.Println("agent id:", cfg.AgentID)
+		fmt.Println("pinned certificate:", cfg.Fingerprint != "")
+		fmt.Println("actions allowed:", cfg.AllowActions)
+	}
+	s, err := newService(*cfgPath, nil)
+	if err != nil {
+		return err
+	}
+	st, err := s.Status()
+	switch {
+	case errors.Is(err, service.ErrNotInstalled):
+		fmt.Println("service: not installed")
+	case err != nil:
+		fmt.Println("service:", err)
+	case st == service.StatusRunning:
+		fmt.Println("service: running")
+	default:
+		fmt.Println("service: stopped")
+	}
+	return nil
+}
+
+// program adapts the runner to the service manager.
+type program struct {
+	runner *agent.Runner
+	cancel context.CancelFunc
+	done   chan struct{}
+}
+
+func (p *program) Start(service.Service) error {
+	ctx, cancel := context.WithCancel(context.Background())
+	p.cancel, p.done = cancel, make(chan struct{})
+	go func() {
+		defer close(p.done)
+		p.runner.Run(ctx)
+	}()
+	return nil
+}
+
+func (p *program) Stop(service.Service) error {
+	p.cancel()
+	select {
+	case <-p.done:
+	case <-time.After(5 * time.Second):
+	}
+	return nil
+}
+
+func cmdRun(args []string) error {
+	fs := flag.NewFlagSet("run", flag.ContinueOnError)
+	cfgPath := fs.String("config", config.DefaultPath(), "config file")
+	if err := fs.Parse(args); err != nil {
+		return err
+	}
+	container := inContainer()
+	log, closeLog := newLogger(*cfgPath)
+	defer closeLog()
+
+	cfg, err := config.Load(*cfgPath)
+	if errors.Is(err, config.ErrNotEnrolled) && os.Getenv(envToken) != "" {
+		// Docker / unattended: enroll from the environment on first start.
+		err = enroll(&enrollFlags{
+			server:       os.Getenv(envServer),
+			token:        os.Getenv(envToken),
+			fingerprint:  os.Getenv(envFingerprint),
+			allowActions: truthy(os.Getenv(envAllowActions)),
+			configPath:   *cfgPath,
+		})
+		if err == nil {
+			cfg, err = config.Load(*cfgPath)
+		}
+	}
+	if err != nil {
+		return err
+	}
+
+	update.SetVersion(version)
+	var updater agent.Updater
+	platform := "docker"
+	if !container {
+		platform = service.Platform()
+		updater = update.New(log)
+	}
+	runner := &agent.Runner{
+		Config:     cfg,
+		Version:    version,
+		Platform:   platform,
+		Container:  container,
+		Collectors: []collectors.Collector{&collectors.Heartbeat{AgentVersion: version, Started: time.Now(), Container: container}},
+		Updater:    updater,
+		Log:        log,
+		// Exit non-zero so the service manager starts the new binary.
+		Restart:     func() { log.Info("restarting into the new version"); os.Exit(3) },
+		OnConnected: func() { update.Confirm(log) },
+	}
+	if updater != nil {
+		// A fresh update must reconnect within the grace period, or the old binary comes back.
+		update.Watch(log, func() { os.Exit(3) })
+	}
+	s, err := newService(*cfgPath, &program{runner: runner})
+	if err != nil {
+		return err
+	}
+	log.Info("colony-agent starting", "version", version, "platform", platform, "server", cfg.Server)
+	return s.Run()
+}
+
+func newService(cfgPath string, p service.Interface) (service.Service, error) {
+	if p == nil {
+		p = &program{}
+	}
+	abs, err := filepath.Abs(cfgPath)
+	if err != nil {
+		return nil, err
+	}
+	return service.New(p, &service.Config{
+		Name:        "colony-agent",
+		DisplayName: "Colony Agent",
+		Description: "Reports this host to Colony (outbound connection only).",
+		Arguments:   []string{"run", "--config", abs},
+		Dependencies: []string{
+			"Wants=network-online.target",
+			"After=network-online.target",
+		},
+		Option: service.KeyValue{
+			"Restart":                "always",
+			"SystemdScript":          systemdUnit,
+			"OnFailure":              "restart",
+			"OnFailureDelayDuration": "5s",
+			"OnFailureResetPeriod":   60,
+		},
+	})
+}
+
+// systemdUnit is kardianos' default unit with a short restart delay (the default waits two
+// minutes, which is too slow after a self-update).
+const systemdUnit = `[Unit]
+Description={{Description}}
+ConditionFileIsExecutable={{Path | cmdEscape}}
+{{range Dependencies}}{{.}}
+{{end}}
+[Service]
+StartLimitInterval=60
+StartLimitBurst=10
+ExecStart={{Path | cmdEscape}}{{range Arguments}} {{. | cmd}}{{end}}
+Restart=always
+RestartSec=5
+NoNewPrivileges=yes
+
+[Install]
+WantedBy=multi-user.target
+`
+
+func inContainer() bool { return truthy(os.Getenv(envContainer)) }
+
+func truthy(s string) bool {
+	switch s {
+	case "1", "true", "yes", "on":
+		return true
+	}
+	return false
+}
+
+// newLogger writes to stderr (journald, rc.d, docker logs). A Windows service has no
+// console, so there the log also goes to agent.log next to the config (truncated past 5 MB).
+func newLogger(cfgPath string) (*slog.Logger, func()) {
+	var w io.Writer = os.Stderr
+	closeFn := func() {}
+	if isWindowsService() {
+		p := filepath.Join(filepath.Dir(cfgPath), "agent.log")
+		if st, err := os.Stat(p); err == nil && st.Size() > 5<<20 {
+			_ = os.Truncate(p, 0)
+		}
+		_ = os.MkdirAll(filepath.Dir(p), 0o700)
+		if f, err := os.OpenFile(p, os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0o600); err == nil {
+			w = f
+			closeFn = func() { _ = f.Close() }
+		}
+	}
+	return slog.New(slog.NewTextHandler(w, &slog.HandlerOptions{Level: slog.LevelInfo})), closeFn
 }

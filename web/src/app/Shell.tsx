@@ -30,6 +30,10 @@ export function Shell() {
             <colony-icon name="grid" size={16}></colony-icon>
             <span>{t('nav.dashboard')}</span>
           </NavLink>
+          <NavLink to="/devices">
+            <colony-icon name="server" size={16}></colony-icon>
+            <span>{t('nav.devices')}</span>
+          </NavLink>
           {(pages.data?.items ?? [])
             .filter((p) => p.nav)
             .map((p) => (

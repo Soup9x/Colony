@@ -159,6 +159,11 @@ describe.runIf(TEST_DB_URL)('hub services (integration)', () => {
     await expect(
       h.status.set({ subject: 'bad subject', source: 'core', state: 'up' }),
     ).rejects.toThrow(/Invalid status subject/);
+
+    // A subject with no reports of its own still rolls up its children (a device whose
+    // only report comes from its agent).
+    await h.status.set({ subject: 'agent:x', source: 'core', state: 'up', parent: 'device:7' });
+    expect((await h.status.get('device:7')).state).toBe('up');
   });
 
   it('runs jobs with progress, retries and failure events', async () => {

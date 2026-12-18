@@ -8,7 +8,8 @@ it by name with HTTPS (`https://colony.example.lan`), put a reverse proxy in fro
 1. **Pass the original host and scheme.** Send `Host` (or `X-Forwarded-Host`) and
    `X-Forwarded-Proto`. Colony blocks state-changing requests whose `Origin` doesn't match the
    host it sees. It also marks the session cookie `Secure` only when the request was HTTPS.
-2. **Allow WebSocket upgrades** on `/api/`. Live dashboard updates use them (from Phase 3).
+2. **Allow WebSocket upgrades** on `/api/` (live dashboard updates) and `/agent/` (agents
+   behind the proxy, see [Agents](#agents)). Proxy the whole site, not just some paths.
 3. **Not cache `/api/`.** Colony sends the right `Cache-Control` headers. Don't override them.
 
 Then tell Colony to trust the proxy's `X-Forwarded-*` headers. In the install folder's `.env`:
@@ -81,9 +82,44 @@ labels:
   `COLONY_TRUST_PROXY`.
 - In the browser's dev tools, the `colony_sid` cookie should be marked `Secure`.
 
-## Agents (from Phase 5)
+## Nginx Proxy Manager
 
-Agents connect to the same port as the web UI using their own TLS (mutual TLS with
-certificates Colony issues). A proxy that terminates TLS would break that. Point agents at
-Colony's own address and port, not at the proxy, or use TCP/TLS passthrough for them. Phase 5
-will expand this section.
+Add a Proxy Host: your domain, scheme `http`, forward hostname/IP and port of Colony (`8080`),
+and turn on **Websockets Support**. On the SSL tab pick or request a certificate and turn on
+**Force SSL**. NPM passes the host and forwarded headers by default.
+
+## Cloudflare Tunnel
+
+Point a public hostname at `http://<colony-host>:8080` (or `http://colony:8080` when
+`cloudflared` runs on Colony's Docker network). WebSockets work through tunnels without extra
+settings. `cloudflared` connects from inside your network, so `COLONY_TRUST_PROXY=1` is right
+as long as Colony's port isn't reachable from elsewhere.
+
+If you protect the hostname with Cloudflare Access, agents can't sign in to it: exclude the
+`/agent/` path (for example a separate Access application for `colony.example.com/agent` with a
+Bypass policy). Agents authenticate themselves with their own credential. Or have LAN agents
+connect to Colony's LAN address directly (below).
+
+## Agents
+
+Agents connect to Colony over TLS in one of two ways. Colony picks one when it generates the
+install command, based on the address you opened Colony with:
+
+- **You opened Colony over plain HTTP** (`http://colony.lan:8080`): the agent connects with TLS
+  to that same host and port. Colony answers TLS there itself with its own self-signed
+  certificate, which the agent pins. The proxy isn't involved, so the host needs to reach
+  Colony's port directly.
+- **You opened Colony over HTTPS through the proxy** (`https://colony.example.lan`): the agent
+  connects to the proxy and checks its certificate the normal way (it must be valid, e.g. from
+  Let's Encrypt or a CA the host trusts). The proxy forwards `/agent/` to Colony like any other
+  path, including the WebSocket upgrade on `/agent/connect`. No pin is used.
+
+Pick whichever address the host you're installing on can reach. You can mix them: generate the
+command for LAN hosts from the LAN address and for remote hosts from the public one.
+
+Don't point a pinned agent at the proxy: the proxy shows its own certificate, which doesn't
+match the pin, and the agent refuses it (this is the point of the pin). Reinstall with a
+command generated from the proxy's HTTPS address instead.
+
+Agents keep one WebSocket open and send a ping every 30 seconds, so idle timeouts of a minute
+or more are fine.

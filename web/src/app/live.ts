@@ -25,7 +25,7 @@ interface Entry {
 }
 
 /** Topics the server sends to everyone, without a subscription. */
-const BROADCAST = new Set(['modules', 'appearance']);
+const BROADCAST = new Set(['modules', 'appearance', 'agents']);
 const MAX_BACKOFF_MS = 30_000;
 
 export class LiveClient {

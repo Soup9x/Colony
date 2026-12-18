@@ -27,6 +27,8 @@ import { MetricsService } from './metrics.js';
 import { NotifyService } from './notify.js';
 import { JobService } from './jobs.js';
 import { StatusService } from './status.js';
+import { AgentService } from '../agents/service.js';
+import { loadBuilds, type AgentBuilds } from '../agents/builds.js';
 
 type Log = {
   info(o: object, m?: string): void;
@@ -57,6 +59,9 @@ export class Hub {
   readonly registry: RegistryService;
   readonly store: PackageStore;
   readonly modules: ModuleManager;
+  readonly agents: AgentService;
+  /** Agent binaries bundled in the image (null in dev unless COLONY_AGENT_DIR is set). */
+  agentBuilds: AgentBuilds | null = null;
   private started = false;
 
   constructor(
@@ -133,6 +138,20 @@ export class Hub {
       (id) => this.appearance.themeExists(id),
     );
     this.modules.widgetHosts = (id) => this.boards.widgetHostsFor(id);
+    this.agents = new AgentService({
+      db,
+      bus: this.bus,
+      status: this.status,
+      devices: this.devices,
+      enabledManifests: () =>
+        this.modules
+          .list()
+          .filter((m) => m.state === 'enabled')
+          .map((m) => m.manifest),
+      builds: () => this.agentBuilds,
+      autoUpdate: async () => (await deps.settings.get()).agentAutoUpdate,
+      log,
+    });
     this.live = new LiveHub({
       bus: this.bus,
       log,
@@ -211,6 +230,8 @@ export class Hub {
   async start(): Promise<void> {
     const { db, log } = this.deps;
     await this.jobs.start();
+    this.agentBuilds = await loadBuilds(this.deps.config.agentDir);
+    await this.agents.init();
     await this.integrations.init();
     await this.boards.refreshWidgetHosts();
     await this.modules.init();
@@ -252,6 +273,7 @@ export class Hub {
     if (!this.started) return;
     this.started = false;
     this.live.stop();
+    this.agents.stop();
     this.checks.stop();
     this.scheduler.cancelAll('core');
     await this.modules.shutdown();

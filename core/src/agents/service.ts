@@ -1,0 +1,726 @@
+import { createHash, randomBytes, timingSafeEqual } from 'node:crypto';
+import { and, eq, gt, isNull, lt } from 'drizzle-orm';
+import semver from 'semver';
+import { z } from 'zod';
+import type { Manifest } from '@colony/sdk';
+import { recordActivity, type ActivityEntry } from '../activity/activity.js';
+import type { Db } from '../db/client.js';
+import { agents, agentTokens, devices } from '../db/schema/index.js';
+import type { DeviceService } from '../hub/devices.js';
+import type { EventBus } from '../hub/events.js';
+import type { StatusService } from '../hub/status.js';
+import type { AgentBuilds } from './builds.js';
+
+/**
+ * The agent gateway (ARCHITECTURE §8): enrollment tokens, credentials, live sessions,
+ * collector configuration from installed modules, and self-update offers.
+ */
+
+export type AgentRow = typeof agents.$inferSelect;
+type Actor = Pick<ActivityEntry, 'actorType' | 'actorId' | 'ip'>;
+type Log = { info(o: object, m?: string): void; warn(o: object, m?: string): void };
+
+/** Protocol versions this core speaks. Agents outside connect in a limited mode. */
+export const AGENT_PROTOCOL = { min: 1, max: 1 } as const;
+export const TOKEN_TTL_MS = 15 * 60_000;
+const HEARTBEAT_SEC = 30;
+/** Default sampling interval for collectors modules ask for. */
+const COLLECTOR_INTERVAL_SEC: Record<string, number> = { docker: 15 };
+const HELLO_TIMEOUT_MS = 10_000;
+const PING_MS = 30_000;
+/** Don't offer the same version again for this long after a failed update. */
+const UPDATE_RETRY_MS = 3600_000;
+export const AGENT_MAX_MESSAGE = 1024 * 1024;
+
+export class AgentError extends Error {
+  constructor(
+    readonly code: 'invalid_token' | 'not_found' | 'invalid' | 'not_connected' | 'no_update',
+    message: string,
+  ) {
+    super(message);
+  }
+}
+
+/** The part of a `ws` WebSocket a session uses (fake in tests). */
+export interface AgentSocket {
+  readonly readyState: number;
+  send(data: string): void;
+  close(code?: number, reason?: string): void;
+  ping?(): void;
+  terminate?(): void;
+  on(event: 'message', fn: (data: unknown) => void): unknown;
+  on(event: 'close' | 'pong', fn: () => void): unknown;
+}
+
+const sha256 = (s: string) => createHash('sha256').update(s).digest('hex');
+const token = (bytes: number) => randomBytes(bytes).toString('base64url');
+
+export const EnrollInput = z.object({
+  token: z.string().min(10).max(200),
+  hostname: z.string().trim().max(253).default(''),
+  os: z.string().max(32).default(''),
+  arch: z.string().max(32).default(''),
+  version: z.string().max(64).default(''),
+  allowActions: z.boolean().default(false),
+  container: z.boolean().default(false),
+});
+
+const CollectorInfo = z.object({
+  name: z.string().regex(/^[a-z][a-z0-9-]{0,31}$/),
+  version: z.number().int().min(0).max(1000),
+  actions: z.array(z.string().max(64)).max(50).optional(),
+});
+const Hello = z.object({
+  type: z.literal('hello'),
+  protocol: z.number().int(),
+  version: z.string().max(64),
+  os: z.string().max(32),
+  arch: z.string().max(32),
+  hostname: z.string().max(253),
+  platform: z.string().max(64).default(''),
+  container: z.boolean().default(false),
+  allowActions: z.boolean().default(false),
+  canUpdate: z.boolean().default(false),
+  collectors: z.array(CollectorInfo).max(50),
+});
+type Hello = z.infer<typeof Hello>;
+const Sample = z.object({
+  type: z.literal('sample'),
+  collector: z.string().max(32),
+  at: z.string().max(40),
+  data: z.unknown().optional(),
+  error: z.string().max(2000).optional(),
+});
+const UpdateStatus = z.object({
+  type: z.literal('update.status'),
+  state: z.enum(['downloading', 'installed', 'failed', 'skipped']),
+  version: z.string().max(64),
+  error: z.string().max(2000).optional(),
+});
+const ActionResult = z.object({
+  type: z.literal('action.result'),
+  id: z.string().max(100),
+  ok: z.boolean(),
+  error: z.string().max(2000).optional(),
+  data: z.unknown().optional(),
+});
+
+/** What the API returns for an agent (never the credential hash). */
+export interface AgentView {
+  id: string;
+  name: string;
+  hostname: string | null;
+  os: string | null;
+  osName: string | null;
+  arch: string | null;
+  version: string | null;
+  platform: string | null;
+  container: boolean;
+  allowActions: boolean;
+  canUpdate: boolean;
+  compatible: boolean;
+  online: boolean;
+  collectors: { name: string; version: number; actions?: string[] }[];
+  uptimeSec: number | null;
+  deviceId: number | null;
+  createdAt: string;
+  connectedAt: string | null;
+  lastSeenAt: string | null;
+  revokedAt: string | null;
+  update: AgentRow['update'];
+  /** The version Colony would update it to, when newer than its own. */
+  updateAvailable: string | null;
+}
+
+interface Session {
+  socket: AgentSocket;
+  agentId: string;
+  hello: Hello | null;
+  compatible: boolean;
+  alive: boolean;
+  timers: NodeJS.Timeout[];
+  pending: Map<
+    string,
+    { resolve: (r: z.infer<typeof ActionResult>) => void; timer: NodeJS.Timeout }
+  >;
+}
+
+export class AgentService {
+  private readonly sessions = new Map<string, Session>();
+  private stopped = false;
+
+  constructor(
+    private readonly deps: {
+      db: Db;
+      bus: EventBus;
+      status: StatusService;
+      devices: DeviceService;
+      /** Manifests of enabled modules (their requires.collectors). */
+      enabledManifests: () => Manifest[];
+      builds: () => AgentBuilds | null;
+      autoUpdate: () => Promise<boolean>;
+      log: Log;
+      now?: () => number;
+    },
+  ) {
+    deps.bus.subscribe('module.*', () => this.reconfigureAll());
+  }
+
+  private now() {
+    return this.deps.now?.() ?? Date.now();
+  }
+
+  // ---- enrollment ------------------------------------------------------------------------
+
+  async createToken(opts: { deviceId?: number | null; userId: string | null }) {
+    if (opts.deviceId != null && !(await this.deps.devices.get(opts.deviceId))) {
+      throw new AgentError('not_found', `Device ${opts.deviceId} doesn't exist.`);
+    }
+    const value = `cet_${token(24)}`;
+    const expiresAt = new Date(this.now() + TOKEN_TTL_MS);
+    await this.deps.db.insert(agentTokens).values({
+      tokenHash: sha256(value),
+      deviceId: opts.deviceId ?? null,
+      createdBy: opts.userId,
+      expiresAt,
+    });
+    // Old tokens are only clutter.
+    await this.deps.db
+      .delete(agentTokens)
+      .where(lt(agentTokens.expiresAt, new Date(this.now() - 86_400_000)));
+    return { token: value, expiresAt: expiresAt.toISOString() };
+  }
+
+  /** Trade a one-time token for a new agent and its credential. */
+  async enroll(input: z.infer<typeof EnrollInput>, ip: string | null) {
+    const credential = token(32);
+    const id = `ag_${randomBytes(8).toString('hex')}`;
+    const hostname = input.hostname || 'agent';
+    const result = await this.deps.db.transaction(async (tx) => {
+      const [t] = await tx
+        .update(agentTokens)
+        .set({ usedAt: new Date(this.now()) })
+        .where(
+          and(
+            eq(agentTokens.tokenHash, sha256(input.token)),
+            isNull(agentTokens.usedAt),
+            gt(agentTokens.expiresAt, new Date(this.now())),
+          ),
+        )
+        .returning();
+      if (!t) return null;
+      await tx.insert(agents).values({
+        id,
+        name: hostname,
+        credentialHash: sha256(credential),
+        hostname: input.hostname || null,
+        os: input.os || null,
+        arch: input.arch || null,
+        version: input.version || null,
+        container: input.container,
+        allowActions: input.allowActions,
+      });
+      await tx.update(agentTokens).set({ agentId: id }).where(eq(agentTokens.id, t.id));
+      return t;
+    });
+    if (!result) {
+      throw new AgentError(
+        'invalid_token',
+        'That enrollment token is invalid, used or expired. Create a new one in Colony.',
+      );
+    }
+    const deviceId = await this.linkDevice(id, hostname, result.deviceId, ip, input.os);
+    await recordActivity(this.deps.db, {
+      actorType: 'agent',
+      actorId: id,
+      action: 'agent.enroll',
+      subject: `agent:${id}`,
+      result: 'ok',
+      details: { hostname, os: input.os, deviceId, allowActions: input.allowActions },
+      ip,
+    });
+    this.publish('agent.enrolled', id, { deviceId });
+    return { agentId: id, credential };
+  }
+
+  /** Link to the device the token named, else to a new device named after the host. */
+  private async linkDevice(
+    agentId: string,
+    hostname: string,
+    deviceId: number | null,
+    ip: string | null,
+    os: string,
+  ): Promise<number> {
+    const actor: Actor = { actorType: 'agent', actorId: agentId, ip };
+    if (deviceId != null) {
+      await this.deps.db.update(devices).set({ agentId: null }).where(eq(devices.agentId, agentId));
+      await this.deps.db
+        .update(devices)
+        .set({ agentId, updatedAt: new Date() })
+        .where(eq(devices.id, deviceId));
+      this.deps.bus.publish({
+        type: 'device.updated',
+        source: 'core',
+        subject: `device:${deviceId}`,
+        payload: { id: deviceId, changed: ['agentId'] },
+      });
+      return deviceId;
+    }
+    const address = ip && !isLoopback(ip) ? ip : null;
+    const row = await this.deps.devices.create(
+      {
+        name: hostname.slice(0, 100),
+        address,
+        typeId: os === 'windows' ? 'core.desktop' : 'core.server',
+        tags: [],
+      },
+      actor,
+    );
+    await this.deps.db.update(devices).set({ agentId }).where(eq(devices.id, row.id));
+    return row.id;
+  }
+
+  /** The agent for an `Authorization: Bearer <id>.<secret>` header, if valid and not revoked. */
+  async authenticate(header: string | undefined): Promise<AgentRow | null> {
+    const m = /^Bearer (ag_[0-9a-f]{16})\.([A-Za-z0-9_-]{20,100})$/.exec(header ?? '');
+    if (!m) return null;
+    const [row] = await this.deps.db.select().from(agents).where(eq(agents.id, m[1]!));
+    if (!row || row.revokedAt) return null;
+    const a = Buffer.from(sha256(m[2]!));
+    const b = Buffer.from(row.credentialHash);
+    return a.length === b.length && timingSafeEqual(a, b) ? row : null;
+  }
+
+  // ---- sessions --------------------------------------------------------------------------
+
+  attach(agent: AgentRow, socket: AgentSocket, ip: string | null) {
+    if (this.stopped) return socket.close(1012, 'restarting');
+    // One connection per agent: a reconnect replaces a half-dead old one.
+    this.sessions.get(agent.id)?.socket.close(4000, 'replaced by a new connection');
+    const s: Session = {
+      socket,
+      agentId: agent.id,
+      hello: null,
+      compatible: false,
+      alive: true,
+      timers: [],
+      pending: new Map(),
+    };
+    this.sessions.set(agent.id, s);
+    s.timers.push(
+      setTimeout(() => s.hello || socket.close(1008, 'no hello'), HELLO_TIMEOUT_MS),
+      setInterval(() => {
+        if (!s.alive) return socket.terminate?.();
+        s.alive = false;
+        socket.ping?.();
+      }, PING_MS),
+    );
+    socket.on('pong', () => (s.alive = true));
+    socket.on('message', (raw) => {
+      s.alive = true;
+      void this.onMessage(s, raw, ip).catch((err: unknown) =>
+        this.deps.log.warn({ err, agent: s.agentId }, 'agent message failed'),
+      );
+    });
+    socket.on('close', () => void this.onClose(s));
+  }
+
+  private async onMessage(s: Session, raw: unknown, ip: string | null) {
+    const text = typeof raw === 'string' ? raw : Buffer.isBuffer(raw) ? raw.toString('utf8') : '';
+    let msg: unknown;
+    try {
+      msg = JSON.parse(text);
+    } catch {
+      return s.socket.close(1003, 'bad message');
+    }
+    const type = (msg as { type?: unknown })?.type;
+    if (!s.hello && type !== 'hello') return s.socket.close(1008, 'hello first');
+    switch (type) {
+      case 'hello':
+        return this.onHello(s, Hello.parse(msg), ip);
+      case 'sample':
+        return this.onSample(s, Sample.parse(msg));
+      case 'update.status':
+        return this.onUpdateStatus(s, UpdateStatus.parse(msg));
+      case 'action.result': {
+        const r = ActionResult.parse(msg);
+        const p = s.pending.get(r.id);
+        if (p) {
+          clearTimeout(p.timer);
+          s.pending.delete(r.id);
+          p.resolve(r);
+        }
+        return;
+      }
+      default:
+        return; // newer agents may send things this core doesn't know yet
+    }
+  }
+
+  private async onHello(s: Session, h: Hello, ip: string | null) {
+    if (s.hello) return;
+    s.hello = h;
+    s.compatible = h.protocol >= AGENT_PROTOCOL.min && h.protocol <= AGENT_PROTOCOL.max;
+    const now = new Date(this.now());
+    const [row] = await this.deps.db
+      .update(agents)
+      .set({
+        hostname: h.hostname,
+        os: h.os,
+        arch: h.arch,
+        version: h.version,
+        platform: h.platform,
+        protocol: h.protocol,
+        container: h.container,
+        allowActions: h.allowActions,
+        canUpdate: h.canUpdate,
+        collectors: h.collectors,
+        connectedAt: now,
+        lastSeenAt: now,
+      })
+      .where(eq(agents.id, s.agentId))
+      .returning();
+    this.send(s, this.configFor(s));
+    await this.reportStatus(
+      row!,
+      'up',
+      s.compatible ? null : 'Needs an update to work with this Colony.',
+    );
+    if (!s.compatible) {
+      this.deps.log.warn(
+        { agent: s.agentId, protocol: h.protocol },
+        'agent protocol outside the supported range',
+      );
+    }
+    this.deps.log.info({ agent: s.agentId, version: h.version, ip }, 'agent connected');
+    this.publish('agent.connected', s.agentId);
+    if (await this.deps.autoUpdate()) await this.maybeOffer(s, row!, false);
+  }
+
+  private async onSample(s: Session, m: z.infer<typeof Sample>) {
+    const now = new Date(this.now());
+    if (m.collector === 'heartbeat' && m.data && typeof m.data === 'object') {
+      const d = m.data as Record<string, unknown>;
+      await this.deps.db
+        .update(agents)
+        .set({
+          info: d,
+          lastSeenAt: now,
+          ...(typeof d.osName === 'string' ? { osName: d.osName.slice(0, 200) } : {}),
+          ...(typeof d.hostname === 'string' ? { hostname: d.hostname.slice(0, 253) } : {}),
+        })
+        .where(eq(agents.id, s.agentId));
+      this.publish('agent.updated', s.agentId);
+      return;
+    }
+    await this.deps.db.update(agents).set({ lastSeenAt: now }).where(eq(agents.id, s.agentId));
+    // Other collectors (docker, Phase 6) go to the modules that asked for them.
+    this.deps.bus.publish({
+      type: 'agent.sample',
+      source: 'core',
+      subject: `agent:${s.agentId}`,
+      payload: {
+        agentId: s.agentId,
+        collector: m.collector,
+        at: m.at,
+        ...(m.error ? { error: m.error } : { data: (m.data ?? null) as never }),
+      },
+    });
+  }
+
+  private async onUpdateStatus(s: Session, m: z.infer<typeof UpdateStatus>) {
+    const update = {
+      version: m.version,
+      state: m.state,
+      at: new Date(this.now()).toISOString(),
+      ...(m.error ? { error: m.error } : {}),
+    };
+    await this.deps.db.update(agents).set({ update }).where(eq(agents.id, s.agentId));
+    if (m.state === 'failed' || m.state === 'installed') {
+      await recordActivity(this.deps.db, {
+        actorType: 'agent',
+        actorId: s.agentId,
+        action: 'agent.update',
+        subject: `agent:${s.agentId}`,
+        result: m.state === 'failed' ? 'error' : 'ok',
+        details: { version: m.version, ...(m.error ? { error: m.error } : {}) },
+      });
+    }
+    this.publish('agent.updated', s.agentId);
+  }
+
+  private async onClose(s: Session) {
+    for (const t of s.timers) clearTimeout(t);
+    for (const p of s.pending.values()) {
+      clearTimeout(p.timer);
+      p.resolve({ type: 'action.result', id: '', ok: false, error: 'The agent disconnected.' });
+    }
+    if (this.sessions.get(s.agentId) !== s) return; // replaced
+    this.sessions.delete(s.agentId);
+    if (this.stopped || !s.hello) return;
+    const [row] = await this.deps.db
+      .update(agents)
+      .set({ lastSeenAt: new Date(this.now()) })
+      .where(eq(agents.id, s.agentId))
+      .returning();
+    if (row && !row.revokedAt) await this.reportStatus(row, 'down', 'The agent is offline.');
+    this.deps.log.info({ agent: s.agentId }, 'agent disconnected');
+    this.publish('agent.disconnected', s.agentId);
+  }
+
+  private async reportStatus(row: AgentRow, state: 'up' | 'down', reason: string | null) {
+    const [dev] = await this.deps.db
+      .select({ id: devices.id })
+      .from(devices)
+      .where(eq(devices.agentId, row.id));
+    await this.deps.status.set({
+      subject: `agent:${row.id}`,
+      source: 'core',
+      state: state === 'up' && reason ? 'degraded' : state,
+      reason,
+      parent: dev ? `device:${dev.id}` : null,
+    });
+  }
+
+  private send(s: Session, msg: object) {
+    if (s.socket.readyState === 1) s.socket.send(JSON.stringify(msg));
+  }
+
+  /** Heartbeat always; other collectors when an enabled module requires them. */
+  private configFor(s: Session) {
+    const have = new Set(s.hello?.collectors.map((c) => c.name));
+    const collectors: Record<string, { intervalSec: number }> = {};
+    if (have.has('heartbeat')) collectors.heartbeat = { intervalSec: HEARTBEAT_SEC };
+    if (s.compatible) {
+      for (const m of this.deps.enabledManifests()) {
+        for (const [name, range] of Object.entries(m.requires?.collectors ?? {})) {
+          const c = s.hello?.collectors.find((x) => x.name === name);
+          if (c && semver.satisfies(`${c.version}.0.0`, range)) {
+            collectors[name] = { intervalSec: COLLECTOR_INTERVAL_SEC[name] ?? 30 };
+          }
+        }
+      }
+    }
+    return { type: 'config', agentId: s.agentId, compatible: s.compatible, collectors };
+  }
+
+  private reconfigureAll() {
+    for (const s of this.sessions.values()) if (s.hello) this.send(s, this.configFor(s));
+  }
+
+  // ---- updates ---------------------------------------------------------------------------
+
+  /** The newer bundled version for this agent, if any. */
+  updateFor(row: Pick<AgentRow, 'version' | 'os' | 'arch' | 'canUpdate'>): string | null {
+    const builds = this.deps.builds();
+    if (!builds || !row.canUpdate || !row.version || !row.os || !row.arch) return null;
+    if (!builds.files.some((f) => f.os === row.os && f.arch === row.arch)) return null;
+    const have = semver.valid(row.version);
+    const next = semver.valid(builds.version);
+    if (!have || !next) return null;
+    return semver.gt(next, have) ? next : null;
+  }
+
+  private async maybeOffer(s: Session, row: AgentRow, manual: boolean): Promise<boolean> {
+    const version = this.updateFor(row);
+    if (!version) return false;
+    const last = row.update;
+    if (
+      !manual &&
+      last?.version === version &&
+      last.state === 'failed' &&
+      this.now() - Date.parse(last.at) < UPDATE_RETRY_MS
+    ) {
+      return false;
+    }
+    const file = this.deps.builds()!.files.find((f) => f.os === row.os && f.arch === row.arch)!;
+    this.send(s, {
+      type: 'update.offer',
+      version,
+      url: `/agent/download/${file.os}/${file.arch}`,
+      sha256: file.sha256,
+    });
+    this.deps.log.info(
+      { agent: s.agentId, from: row.version, to: version },
+      'offered agent update',
+    );
+    return true;
+  }
+
+  async requestUpdate(id: string, actor: Actor) {
+    const s = this.sessions.get(id);
+    const row = await this.row(id);
+    if (!s?.hello) throw new AgentError('not_connected', 'The agent is offline.');
+    if (!(await this.maybeOffer(s, row, true))) {
+      throw new AgentError('no_update', 'There is no newer agent build for this host.');
+    }
+    await recordActivity(this.deps.db, {
+      ...actor,
+      action: 'agent.update.request',
+      subject: `agent:${id}`,
+      result: 'ok',
+      details: { from: row.version },
+    });
+  }
+
+  // ---- admin -----------------------------------------------------------------------------
+
+  private async row(id: string): Promise<AgentRow> {
+    const [row] = await this.deps.db.select().from(agents).where(eq(agents.id, id));
+    if (!row) throw new AgentError('not_found', `Agent ${id} doesn't exist.`);
+    return row;
+  }
+
+  isOnline(id: string) {
+    return Boolean(this.sessions.get(id)?.hello);
+  }
+
+  private view(row: AgentRow, deviceId: number | null): AgentView {
+    const s = this.sessions.get(row.id);
+    const uptime = (row.info as { uptimeSec?: unknown }).uptimeSec;
+    return {
+      id: row.id,
+      name: row.name,
+      hostname: row.hostname,
+      os: row.os,
+      osName: row.osName,
+      arch: row.arch,
+      version: row.version,
+      platform: row.platform,
+      container: row.container,
+      allowActions: row.allowActions,
+      canUpdate: row.canUpdate,
+      compatible:
+        row.protocol == null ||
+        (row.protocol >= AGENT_PROTOCOL.min && row.protocol <= AGENT_PROTOCOL.max),
+      online: Boolean(s?.hello),
+      collectors: row.collectors,
+      uptimeSec: typeof uptime === 'number' ? uptime : null,
+      deviceId,
+      createdAt: row.createdAt.toISOString(),
+      connectedAt: row.connectedAt?.toISOString() ?? null,
+      lastSeenAt: row.lastSeenAt?.toISOString() ?? null,
+      revokedAt: row.revokedAt?.toISOString() ?? null,
+      update: row.update,
+      updateAvailable: row.revokedAt ? null : this.updateFor(row),
+    };
+  }
+
+  async list(): Promise<AgentView[]> {
+    const rows = await this.deps.db
+      .select({ a: agents, deviceId: devices.id })
+      .from(agents)
+      .leftJoin(devices, eq(devices.agentId, agents.id))
+      .orderBy(agents.name);
+    return rows.map((r) => this.view(r.a, r.deviceId));
+  }
+
+  async get(id: string): Promise<AgentView> {
+    const [r] = await this.deps.db
+      .select({ a: agents, deviceId: devices.id })
+      .from(agents)
+      .leftJoin(devices, eq(devices.agentId, agents.id))
+      .where(eq(agents.id, id));
+    if (!r) throw new AgentError('not_found', `Agent ${id} doesn't exist.`);
+    return this.view(r.a, r.deviceId);
+  }
+
+  async rename(id: string, name: string, actor: Actor) {
+    await this.row(id);
+    await this.deps.db.update(agents).set({ name }).where(eq(agents.id, id));
+    await recordActivity(this.deps.db, {
+      ...actor,
+      action: 'agent.rename',
+      subject: `agent:${id}`,
+      result: 'ok',
+      details: { name },
+    });
+    this.publish('agent.updated', id);
+    return this.get(id);
+  }
+
+  /** Refuse the credential from now on and drop the connection. */
+  async revoke(id: string, actor: Actor) {
+    const row = await this.row(id);
+    if (!row.revokedAt) {
+      await this.deps.db
+        .update(agents)
+        .set({ revokedAt: new Date(this.now()) })
+        .where(eq(agents.id, id));
+      await recordActivity(this.deps.db, {
+        ...actor,
+        action: 'agent.revoke',
+        subject: `agent:${id}`,
+        result: 'ok',
+        details: { name: row.name },
+      });
+    }
+    const s = this.sessions.get(id);
+    this.sessions.delete(id);
+    s?.socket.close(4001, 'revoked');
+    await this.deps.status.clear({ subject: `agent:${id}` });
+    this.publish('agent.revoked', id);
+  }
+
+  /** Revoke and forget. The device stays (unlinked). */
+  async delete(id: string, actor: Actor) {
+    const row = await this.row(id);
+    await this.revoke(id, actor);
+    await this.deps.db.delete(agents).where(eq(agents.id, id));
+    await recordActivity(this.deps.db, {
+      ...actor,
+      action: 'agent.delete',
+      subject: `agent:${id}`,
+      result: 'ok',
+      details: { name: row.name },
+    });
+    this.publish('agent.deleted', id);
+  }
+
+  /**
+   * Send an action to an agent and wait for its answer. Callers check the module's
+   * `actions` permission and the user's confirmation first (ActionService).
+   */
+  async act(id: string, collector: string, action: string, params: unknown, timeoutMs = 120_000) {
+    const s = this.sessions.get(id);
+    if (!s?.hello) throw new AgentError('not_connected', 'The agent is offline.');
+    const reqId = token(9);
+    return new Promise<{ ok: boolean; error?: string; data?: unknown }>((resolve) => {
+      const timer = setTimeout(() => {
+        s.pending.delete(reqId);
+        resolve({ ok: false, error: 'The agent didn’t answer in time.' });
+      }, timeoutMs);
+      s.pending.set(reqId, { resolve, timer });
+      this.send(s, { type: 'action.request', id: reqId, collector, action, params });
+    });
+  }
+
+  /** At startup: nothing is connected yet, so every active agent is offline. */
+  async init() {
+    const rows = await this.deps.db.select().from(agents).where(isNull(agents.revokedAt));
+    for (const r of rows) {
+      if (!this.sessions.has(r.id) && r.connectedAt) {
+        await this.reportStatus(r, 'down', 'The agent is offline.');
+      }
+    }
+  }
+
+  stop() {
+    this.stopped = true;
+    for (const s of this.sessions.values()) s.socket.close(1012, 'Colony is restarting');
+    this.sessions.clear();
+  }
+
+  private publish(type: string, id: string, extra: Record<string, unknown> = {}) {
+    this.deps.bus.publish({
+      type,
+      source: 'core',
+      subject: `agent:${id}`,
+      payload: { id, ...extra } as never,
+    });
+  }
+}
+
+function isLoopback(ip: string) {
+  return ip === '::1' || ip.startsWith('127.') || ip.startsWith('::ffff:127.');
+}

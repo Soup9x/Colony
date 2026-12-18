@@ -9,6 +9,9 @@ import { JobsPage } from './pages/admin/JobsPage.js';
 import { ModulePage } from './pages/admin/ModulePage.js';
 import { ModulesPage } from './pages/admin/ModulesPage.js';
 import { UsersPage } from './pages/admin/UsersPage.js';
+import { AgentsPage } from './pages/admin/AgentsPage.js';
+import { DevicePage } from './pages/devices/DevicePage.js';
+import { DevicesPage } from './pages/devices/DevicesPage.js';
 import { BoardPage } from './pages/BoardPage.js';
 import { KioskPage } from './pages/KioskPage.js';
 import { ModuleRoutePage } from './pages/ModuleRoutePage.js';
@@ -49,6 +52,8 @@ export const router = createBrowserRouter([
           { index: true, Component: BoardPage },
           { path: '/b/:slug', Component: BoardPage },
           { path: '/m/:moduleId/:pageId', Component: ModuleRoutePage },
+          { path: '/devices', Component: DevicesPage },
+          { path: '/devices/:id', Component: DevicePage },
           {
             path: '/admin',
             Component: AdminLayout,
@@ -58,6 +63,7 @@ export const router = createBrowserRouter([
               { path: 'modules/:id', Component: ModulePage },
               { path: 'jobs', Component: JobsPage },
               { path: 'integrations', Component: IntegrationsPage },
+              { path: 'agents', Component: AgentsPage },
               { path: 'appearance', Component: AppearancePage },
               { path: 'users', Component: UsersPage },
               { path: 'activity', Component: ActivityPage },

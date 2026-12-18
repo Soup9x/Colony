@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.3.0
+
+- A "Hello" section on device pages (`deviceSections`): greets the device and says whether
+  it has an agent.
+
 ## 1.2.0
 
 - Search results greet the name again when chosen (`params` on search results).

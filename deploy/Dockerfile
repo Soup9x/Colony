@@ -3,6 +3,17 @@
 # Multi-arch (CI): docker buildx build --platform linux/amd64,linux/arm64 ...
 
 ARG NODE_IMAGE=node:26-alpine
+ARG GO_IMAGE=golang:1.27-alpine
+
+# ---- agents: every agent build Colony serves to hosts (install + self-update) ----------
+FROM --platform=$BUILDPLATFORM ${GO_IMAGE} AS agents
+ARG COLONY_VERSION=0.0.0-dev
+WORKDIR /src
+COPY agent/go.mod agent/go.sum agent/
+RUN cd agent && go mod download
+COPY agent agent
+COPY deploy/build-agents.sh deploy/
+RUN sh deploy/build-agents.sh /out/agent "$COLONY_VERSION"
 
 # ---- build: install deps, compile TypeScript, build the web UI --------------------------
 FROM ${NODE_IMAGE} AS build
@@ -43,12 +54,14 @@ RUN apk add --no-cache postgresql18-client tini \
  && mkdir -p /data && chown node:node /data
 WORKDIR /app
 COPY --from=build --chown=node:node /out /app
+COPY --from=agents /out/agent /app/agent
 COPY --chmod=755 deploy/colony-cli.sh /usr/local/bin/colony
 ENV NODE_ENV=production \
     COLONY_BUILD_VERSION=${COLONY_VERSION} \
     COLONY_DATA_DIR=/data \
     COLONY_WEB_DIR=/app/web \
     COLONY_REGISTRY_DIR=/app/registry \
+    COLONY_AGENT_DIR=/app/agent \
     COLONY_LISTEN_PORT=8080
 USER node
 VOLUME /data

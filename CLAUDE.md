@@ -73,6 +73,21 @@ e2e/       Playwright tests (incl. the 5-minute first-run test)
 - Modules report metrics, events and status. The core owns alerting, notifications and actions
   execution.
 
+## Agent (details: docs/AGENT.md, ARCHITECTURE.md §8)
+
+- Gateway code: `core/src/agents/` (cert, TLS sniffing on the web port, service, builds,
+  install scripts); routes in `core/src/server/routes/agents.ts` (`/agent/*` use access
+  level `agent`). Protocol types live in both `agent/internal/protocol` and
+  `core/src/agents/service.ts`: change them together and bump `AGENT_PROTOCOL` only when
+  old agents can't cope.
+- Collectors are compiled into the agent. Never add a way to run commands or ship code to
+  agents. Actions need the agent's `--allow-actions` opt-in plus the user's confirmation.
+- Cross-compile check (the Go image of `./dev` builds for the host only):
+  `docker run --rm -v "$PWD:/repo" -w /repo/agent -e CGO_ENABLED=0 -e GOOS=windows -e GOARCH=amd64 golang:1.27-alpine go build -o /dev/null ./cmd/colony-agent`
+  (also `freebsd/amd64`, `linux/arm64`); `deploy/build-agents.sh` builds them all.
+- Throwaway instances: stop them and drop their DB before the DB tests (module roles are
+  server-wide).
+
 ## Naming
 
 - Module ids: lowercase kebab (`docker`, `essentials`). Actions: `<moduleId>.<verb>`. Events:

@@ -69,6 +69,20 @@ export function createLimiters() {
       lockMs: 5 * MIN,
       maxLockMs: 60 * MIN,
     }),
+    /** Per ip: bad agent enrollment tokens. */
+    agentEnroll: new FailureLimiter({
+      max: 10,
+      windowMs: 15 * MIN,
+      lockMs: 5 * MIN,
+      maxLockMs: 60 * MIN,
+    }),
+    /** Per ip: bad agent credentials (a revoked agent retries every few minutes). */
+    agentAuth: new FailureLimiter({
+      max: 30,
+      windowMs: 15 * MIN,
+      lockMs: 5 * MIN,
+      maxLockMs: 60 * MIN,
+    }),
     /** Per user: second-factor codes. */
     mfa: new FailureLimiter({ max: 5, windowMs: 15 * MIN, lockMs: MIN, maxLockMs: 15 * MIN }),
   };

@@ -8,6 +8,7 @@ import {
   text,
   timestamp,
 } from 'drizzle-orm/pg-core';
+import { agents } from './agents.js';
 import { core } from './core.js';
 
 /**
@@ -29,8 +30,10 @@ export const devices = core.table(
     parentId: integer('parent_id').references((): AnyPgColumn => devices.id, {
       onDelete: 'set null',
     }),
-    /** Linked agent (Phase 5). */
-    agentId: text('agent_id'),
+    /** The agent running on this device, if any. */
+    agentId: text('agent_id')
+      .unique()
+      .references((): AnyPgColumn => agents.id, { onDelete: 'set null' }),
     /** `core.<type>` or `<moduleId>.<type>`. */
     typeId: text('type_id'),
     fields: jsonb('fields').$type<Record<string, unknown>>().notNull().default({}),

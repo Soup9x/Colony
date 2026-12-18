@@ -102,7 +102,9 @@ export function validateManifest(input: unknown): Manifest {
   const m = input;
   const problems: string[] = [];
   const prefix = `colony-${m.id}-`;
-  for (const el of [...(m.widgets ?? []), ...(m.pages ?? [])].map((x) => x.element)) {
+  for (const el of [...(m.widgets ?? []), ...(m.pages ?? []), ...(m.deviceSections ?? [])].map(
+    (x) => x.element,
+  )) {
     if (!el.startsWith(prefix)) problems.push(`element "${el}" must start with "${prefix}"`);
   }
   const unique = (what: string, ids: string[]) => {
@@ -119,6 +121,10 @@ export function validateManifest(input: unknown): Manifest {
   unique(
     'page id',
     (m.pages ?? []).map((p) => p.id),
+  );
+  unique(
+    'device section id',
+    (m.deviceSections ?? []).map((d) => d.id),
   );
   unique(
     'action id',

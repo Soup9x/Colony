@@ -208,6 +208,14 @@ export interface HandlerContext {
   actor?: { type: 'user' | 'apiKey' | 'system'; id?: string };
 }
 
+/** The device a device section's data provider is asked about. */
+export interface DeviceSectionTarget {
+  id: number;
+  typeId: string | null;
+  /** The agent on this device, if any (match it with agent data from the core). */
+  agentId: string | null;
+}
+
 /** The integration a widget is bound to, as its data provider receives it. */
 export interface WidgetIntegration {
   id: number;
@@ -264,6 +272,8 @@ export interface ModuleDefinition {
   migrateSettings?(from: string, to: string, settings: Record<string, Json>): Record<string, Json>;
   /** Widget data providers, keyed by manifest widgets[].data.provider. */
   widgets?: Record<string, (options: Record<string, Json>, ctx: WidgetContext) => unknown>;
+  /** Device section data providers, keyed by manifest deviceSections[].provider. */
+  deviceSections?: Record<string, (device: DeviceSectionTarget, ctx: HandlerContext) => unknown>;
   /** Action handlers, keyed by manifest actions[].id. */
   actions?: Record<
     string,
