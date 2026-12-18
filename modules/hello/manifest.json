@@ -1,7 +1,7 @@
 {
   "id": "hello",
   "name": "Hello",
-  "version": "1.2.0",
+  "version": "1.3.0",
   "description": "Reference module that uses every SDK feature. Install it to try Colony's module system.",
   "author": "Colony",
   "license": "MIT",
@@ -13,7 +13,9 @@
     "devices": "read"
   },
   "provides": ["hello-greeter@1"],
-  "resources": { "memoryMb": 64 },
+  "resources": {
+    "memoryMb": 64
+  },
   "settingsSchema": {
     "type": "object",
     "properties": {
@@ -50,13 +52,37 @@
       "optionsSchema": {
         "type": "object",
         "properties": {
-          "name": { "type": "string", "title": "Name", "default": "world", "maxLength": 40 }
+          "name": {
+            "type": "string",
+            "title": "Name",
+            "default": "world",
+            "maxLength": 40
+          }
         }
       },
-      "data": { "provider": "greeting", "intervalSec": 30, "staleAfterSec": 120 }
+      "data": {
+        "provider": "greeting",
+        "intervalSec": 30,
+        "staleAfterSec": 120
+      }
     }
   ],
-  "pages": [{ "id": "overview", "title": "Hello", "element": "colony-hello-page", "nav": true }],
+  "pages": [
+    {
+      "id": "overview",
+      "title": "Hello",
+      "element": "colony-hello-page",
+      "nav": true
+    }
+  ],
+  "deviceSections": [
+    {
+      "id": "hello",
+      "title": "Hello",
+      "element": "colony-hello-device",
+      "icon": "info"
+    }
+  ],
   "integrationTypes": [
     {
       "id": "endpoint",
@@ -65,7 +91,11 @@
         "type": "object",
         "required": ["url"],
         "properties": {
-          "url": { "type": "string", "title": "URL", "format": "uri" },
+          "url": {
+            "type": "string",
+            "title": "URL",
+            "format": "uri"
+          },
           "token": {
             "type": "string",
             "title": "Token",
@@ -82,7 +112,12 @@
       "name": "Hello gadget",
       "fieldsSchema": {
         "type": "object",
-        "properties": { "color": { "type": "string", "enum": ["red", "green", "blue"] } }
+        "properties": {
+          "color": {
+            "type": "string",
+            "enum": ["red", "green", "blue"]
+          }
+        }
       }
     }
   ],
@@ -93,7 +128,14 @@
       "schema": {
         "type": "object",
         "required": ["name", "count"],
-        "properties": { "name": { "type": "string" }, "count": { "type": "integer" } }
+        "properties": {
+          "name": {
+            "type": "string"
+          },
+          "count": {
+            "type": "integer"
+          }
+        }
       }
     }
   ],
@@ -106,7 +148,13 @@
       "paramsSchema": {
         "type": "object",
         "required": ["name"],
-        "properties": { "name": { "type": "string", "minLength": 1, "maxLength": 40 } }
+        "properties": {
+          "name": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 40
+          }
+        }
       }
     },
     {
@@ -123,6 +171,13 @@
       "target": "device"
     }
   ],
-  "jobs": [{ "id": "tally", "name": "Tally greetings", "timeoutSec": 60, "retries": 1 }],
+  "jobs": [
+    {
+      "id": "tally",
+      "name": "Tally greetings",
+      "timeoutSec": 60,
+      "retries": 1
+    }
+  ],
   "search": true
 }

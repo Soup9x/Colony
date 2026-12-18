@@ -36,6 +36,18 @@ export interface ManifestPage {
   admin?: boolean;
 }
 
+/** A section on device pages (Devices → a device). The element gets `deviceId` and `context`. */
+export interface ManifestDeviceSection {
+  id: string;
+  title: string;
+  element: string;
+  icon?: string;
+  /** Only on devices of these types (`core.server`, `<moduleId>.<type>`). Default: all. */
+  deviceTypes?: string[];
+  /** Only on devices that have an agent. */
+  agentOnly?: boolean;
+}
+
 export interface ManifestAction {
   id: string;
   name: string;
@@ -68,6 +80,7 @@ export interface Manifest {
   settingsSchema?: JsonSchemaObject;
   widgets?: ManifestWidget[];
   pages?: ManifestPage[];
+  deviceSections?: ManifestDeviceSection[];
   integrationTypes?: { id: string; name: string; icon?: string; configSchema: JsonSchemaObject }[];
   deviceTypes?: { id: string; name: string; icon?: string; fieldsSchema?: JsonSchemaObject }[];
   events?: { type: string; description?: string; schema?: Record<string, unknown> }[];

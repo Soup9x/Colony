@@ -97,7 +97,39 @@ class HelloPage extends HTMLElement {
   }
 }
 
+/** A device page section (manifest.deviceSections): gets `deviceId` and `context.device`. */
+class HelloDevice extends HTMLElement {
+  readonly #root = this.attachShadow({ mode: 'open' });
+  #context: { device?: { name: string; agentId: string | null } } = {};
+
+  get context() {
+    return this.#context;
+  }
+  set context(c: { device?: { name: string; agentId: string | null } }) {
+    this.#context = c;
+    this.#render();
+  }
+
+  connectedCallback() {
+    this.#render();
+  }
+
+  #render() {
+    const style = document.createElement('style');
+    style.textContent = STYLE;
+    const d = this.#context.device;
+    const wrap = el('div', 'wrap');
+    wrap.append(el('p', 'text', d ? `Hello, ${d.name}!` : 'Hello!'));
+    if (d)
+      wrap.append(
+        el('span', 'meta', d.agentId ? 'This device has an agent.' : 'No agent on this device.'),
+      );
+    this.#root.replaceChildren(style, wrap);
+  }
+}
+
 export function register() {
   customElements.define('colony-hello-greeting', HelloGreeting);
   customElements.define('colony-hello-page', HelloPage);
+  customElements.define('colony-hello-device', HelloDevice);
 }

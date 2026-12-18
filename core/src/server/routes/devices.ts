@@ -46,6 +46,18 @@ export const deviceRoutes: FastifyPluginAsyncZod<AppDeps> = async (app, { hub })
     },
   );
 
+  /** Rolled-up status of every device (its own reports, its agent's, its children's). */
+  app.get('/devices/status', { config: { access: 'user' } }, async () => {
+    const rows = await hub.devices.list();
+    const map = await hub.status.getMany(rows.map((d) => `device:${d.id}`));
+    return {
+      items: rows.map((d) => {
+        const s = map.get(`device:${d.id}`)!;
+        return { id: d.id, state: s.state, reason: s.reason, changedAt: s.changedAt };
+      }),
+    };
+  });
+
   app.get('/devices/:id', { config: { access: 'user' }, schema: { params: Id } }, async (req) => {
     const d = await hub.devices.get(req.params.id);
     if (!d) throw new HttpError(404, 'device_not_found', `Device ${req.params.id} doesn't exist.`);

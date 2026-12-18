@@ -54,6 +54,17 @@ export interface ManifestPage {
     /** Only admins see it (tools such as bulk import). */
     admin?: boolean;
 }
+/** A section on device pages (Devices → a device). The element gets `deviceId` and `context`. */
+export interface ManifestDeviceSection {
+    id: string;
+    title: string;
+    element: string;
+    icon?: string;
+    /** Only on devices of these types (`core.server`, `<moduleId>.<type>`). Default: all. */
+    deviceTypes?: string[];
+    /** Only on devices that have an agent. */
+    agentOnly?: boolean;
+}
 export interface ManifestAction {
     id: string;
     name: string;
@@ -87,6 +98,7 @@ export interface Manifest {
     settingsSchema?: JsonSchemaObject;
     widgets?: ManifestWidget[];
     pages?: ManifestPage[];
+    deviceSections?: ManifestDeviceSection[];
     integrationTypes?: {
         id: string;
         name: string;
@@ -737,6 +749,49 @@ export declare class RpcPeer {
     "description": {
       "maxLength": 300,
       "type": "string"
+    },
+    "deviceSections": {
+      "description": "Sections this module adds to device pages. The element gets `deviceId` and `context`.",
+      "items": {
+        "additionalProperties": false,
+        "properties": {
+          "agentOnly": {
+            "description": "Only on devices that have an agent.",
+            "type": "boolean"
+          },
+          "deviceTypes": {
+            "description": "Only on devices of these types (`core.server`, `<moduleId>.<type>`). Default: every device.",
+            "items": {
+              "maxLength": 100,
+              "type": "string"
+            },
+            "maxItems": 50,
+            "type": "array"
+          },
+          "element": {
+            "$ref": "#/$defs/element"
+          },
+          "icon": {
+            "type": "string"
+          },
+          "id": {
+            "$ref": "#/$defs/localId"
+          },
+          "title": {
+            "maxLength": 60,
+            "minLength": 1,
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "title",
+          "element"
+        ],
+        "type": "object"
+      },
+      "maxItems": 10,
+      "type": "array"
     },
     "deviceTypes": {
       "items": {

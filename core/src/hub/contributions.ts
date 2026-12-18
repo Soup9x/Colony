@@ -1,6 +1,7 @@
 import type {
   Json,
   JsonSchemaObject,
+  ManifestDeviceSection,
   ManifestPage,
   ManifestWidget,
   SearchResult,
@@ -22,6 +23,12 @@ export interface WidgetType extends ManifestWidget {
 }
 
 export interface PageInfo extends ManifestPage {
+  key: string;
+  moduleId: string;
+  script: string;
+}
+
+export interface DeviceSectionInfo extends ManifestDeviceSection {
   key: string;
   moduleId: string;
   script: string;
@@ -86,6 +93,17 @@ export class ContributionService {
       (m.manifest.pages ?? []).map((p) => ({
         ...p,
         key: `${m.id}.${p.id}`,
+        moduleId: m.id,
+        script: this.script(m.id, m.version),
+      })),
+    );
+  }
+
+  deviceSections(): DeviceSectionInfo[] {
+    return this.enabled().flatMap((m) =>
+      (m.manifest.deviceSections ?? []).map((d) => ({
+        ...d,
+        key: `${m.id}.${d.id}`,
         moduleId: m.id,
         script: this.script(m.id, m.version),
       })),

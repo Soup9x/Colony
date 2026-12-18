@@ -56,6 +56,20 @@ export interface BoardSummaryInfo {
 }
 
 /** A page element's `context` (manifest.pages; `/m/<module>/<page>`). */
+/** What a device section element (manifest.deviceSections) gets as `context`. */
+export interface DeviceSectionContext extends ElementContext {
+  deviceId: number;
+  /** The device as the core stores it. */
+  device: {
+    id: number;
+    name: string;
+    typeId: string | null;
+    address: string | null;
+    agentId: string | null;
+    tags: string[];
+  };
+}
+
 export interface PageElementContext extends ElementContext {
   /** Admins only: boards, in the admin's own session. */
   boards?: {

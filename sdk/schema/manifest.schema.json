@@ -241,6 +241,45 @@
         }
       }
     },
+    "deviceSections": {
+      "description": "Sections this module adds to device pages. The element gets `deviceId` and `context`.",
+      "type": "array",
+      "maxItems": 10,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["id", "title", "element"],
+        "properties": {
+          "id": {
+            "$ref": "#/$defs/localId"
+          },
+          "title": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 60
+          },
+          "element": {
+            "$ref": "#/$defs/element"
+          },
+          "icon": {
+            "type": "string"
+          },
+          "deviceTypes": {
+            "description": "Only on devices of these types (`core.server`, `<moduleId>.<type>`). Default: every device.",
+            "type": "array",
+            "maxItems": 50,
+            "items": {
+              "type": "string",
+              "maxLength": 100
+            }
+          },
+          "agentOnly": {
+            "description": "Only on devices that have an agent.",
+            "type": "boolean"
+          }
+        }
+      }
+    },
     "integrationTypes": {
       "type": "array",
       "items": {
