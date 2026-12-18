@@ -1,0 +1,34 @@
+import { useTranslation } from 'react-i18next';
+import { Navigate, NavLink, Outlet } from 'react-router';
+import { useMe } from '../../auth.js';
+import './admin.css';
+
+export function AdminLayout() {
+  const { t } = useTranslation();
+  const me = useMe();
+  if (me.data && me.data.user.role !== 'admin') return <Navigate to="/" replace />;
+  return (
+    <main className="page admin-page">
+      <h1>{t('admin.title')}</h1>
+      <div className="settings-grid admin-grid">
+        <nav className="settings-nav" aria-label={t('admin.title')}>
+          <NavLink to="/admin/modules">
+            <colony-icon name="box" size={16}></colony-icon>
+            {t('admin.modules')}
+          </NavLink>
+          <NavLink to="/admin/jobs">
+            <colony-icon name="clock" size={16}></colony-icon>
+            {t('admin.jobs')}
+          </NavLink>
+          <NavLink to="/admin/activity">
+            <colony-icon name="activity" size={16}></colony-icon>
+            {t('admin.activity')}
+          </NavLink>
+        </nav>
+        <div className="admin-content">
+          <Outlet />
+        </div>
+      </div>
+    </main>
+  );
+}

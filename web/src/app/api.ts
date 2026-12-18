@@ -45,6 +45,36 @@ export async function api<T = unknown>(method: string, path: string, body?: unkn
 export const get = <T>(path: string) => api<T>('GET', path);
 export const post = <T>(path: string, body: unknown = {}) => api<T>('POST', path, body);
 export const patch = <T>(path: string, body: unknown) => api<T>('PATCH', path, body);
+export const put = <T>(path: string, body: unknown) => api<T>('PUT', path, body);
+export const del = <T>(path: string) => api<T>('DELETE', path);
+
+/** Send a file as the raw request body (module zips). */
+export async function upload<T>(
+  path: string,
+  file: Blob,
+  contentType = 'application/zip',
+): Promise<T> {
+  const res = await fetch(`/api/v1${path}`, {
+    method: 'POST',
+    headers: {
+      accept: 'application/json',
+      'content-type': contentType,
+      'x-colony-csrf': csrfToken,
+    },
+    credentials: 'same-origin',
+    body: file,
+  });
+  const text = await res.text();
+  const json = text ? (JSON.parse(text) as Record<string, unknown>) : {};
+  if (!res.ok) {
+    throw new ApiError(
+      res.status,
+      String(json.error ?? 'unknown'),
+      String(json.message ?? res.statusText),
+    );
+  }
+  return json as T;
+}
 
 // ---- API types (mirrors of the core's responses) ---------------------------------------
 
@@ -65,4 +95,95 @@ export type Settings = {
   temperatureUnit: 'C' | 'F';
   dataUnit: 'iec' | 'si';
   require2fa: boolean;
+};
+
+export type Status = 'up' | 'degraded' | 'down' | 'unknown';
+export type JsonSchema = {
+  type?: string | string[];
+  title?: string;
+  description?: string;
+  default?: unknown;
+  enum?: unknown[];
+  format?: string;
+  writeOnly?: boolean;
+  minimum?: number;
+  maximum?: number;
+  minLength?: number;
+  maxLength?: number;
+  pattern?: string;
+  items?: JsonSchema;
+  properties?: Record<string, JsonSchema>;
+  required?: string[];
+};
+export type PermissionItem = { key: string; label: string; caution?: string };
+export type ModuleRunState = 'stopped' | 'starting' | 'running' | 'backoff' | 'failed';
+export type ModuleView = {
+  id: string;
+  name: string;
+  version: string;
+  previousVersion: string | null;
+  pendingVersion: string | null;
+  state: 'enabled' | 'disabled' | 'pending_approval';
+  source: 'registry' | 'upload' | 'dev';
+  manifest: {
+    id: string;
+    name: string;
+    description: string;
+    author?: string;
+    repo?: string;
+    license?: string;
+    settingsSchema?: JsonSchema;
+  } & Record<string, unknown>;
+  permissions: PermissionItem[];
+  pendingPermissions: PermissionItem[];
+  run: { state: ModuleRunState; reason: string | null; pid?: number; recentCrashes: number };
+  canRollback: boolean;
+  warnings: string[];
+  settings: Record<string, unknown>;
+  secretSettings: Record<string, boolean>;
+  installedAt: string;
+  updatedAt: string;
+};
+export type CatalogEntry = {
+  id: string;
+  name: string;
+  description: string;
+  icon?: string;
+  repo?: string;
+  official: boolean;
+  latest: string;
+  installedVersion: string | null;
+  updateAvailable: boolean;
+};
+export type ModuleLog = {
+  id: number;
+  time: string;
+  level: 'debug' | 'info' | 'warn' | 'error';
+  message: string;
+  data: Record<string, unknown> | null;
+};
+export type Job = {
+  id: string;
+  queue: string;
+  owner: string;
+  title: string;
+  state: 'queued' | 'active' | 'retry' | 'completed' | 'failed' | 'cancelled';
+  progress: number | null;
+  message: string | null;
+  attempts: number;
+  error: string | null;
+  createdAt: string;
+  startedAt: string | null;
+  finishedAt: string | null;
+};
+export type ActivityItem = {
+  id: number;
+  time: string;
+  actorType: string;
+  actorId: string | null;
+  action: string;
+  subject: string | null;
+  result: 'ok' | 'error' | 'denied';
+  details: Record<string, unknown>;
+  ip: string | null;
 };

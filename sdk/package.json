@@ -20,6 +20,11 @@
       "types": "./dist/ipc.d.ts",
       "default": "./dist/ipc.js"
     },
+    "./format": {
+      "colony-source": "./src/format.ts",
+      "types": "./dist/format.d.ts",
+      "default": "./dist/format.js"
+    },
     "./schema/manifest.schema.json": "./schema/manifest.schema.json",
     "./package.json": "./package.json"
   },

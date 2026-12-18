@@ -1,6 +1,11 @@
 import { createBrowserRouter, Navigate } from 'react-router';
 import { Gate } from './Gate.js';
 import { Shell } from './Shell.js';
+import { ActivityPage } from './pages/admin/ActivityPage.js';
+import { AdminLayout } from './pages/admin/AdminLayout.js';
+import { JobsPage } from './pages/admin/JobsPage.js';
+import { ModulePage } from './pages/admin/ModulePage.js';
+import { ModulesPage } from './pages/admin/ModulesPage.js';
 import { DashboardPage } from './pages/DashboardPage.js';
 import { LoginPage } from './pages/LoginPage.js';
 import { PasswordPage } from './pages/PasswordPage.js';
@@ -35,6 +40,17 @@ export const router = createBrowserRouter([
         Component: Shell,
         children: [
           { index: true, Component: DashboardPage },
+          {
+            path: '/admin',
+            Component: AdminLayout,
+            children: [
+              { index: true, element: <Navigate to="/admin/modules" replace /> },
+              { path: 'modules', Component: ModulesPage },
+              { path: 'modules/:id', Component: ModulePage },
+              { path: 'jobs', Component: JobsPage },
+              { path: 'activity', Component: ActivityPage },
+            ],
+          },
           {
             path: '/settings',
             Component: SettingsLayout,

@@ -7,6 +7,8 @@ const api = process.env.COLONY_DEV_API ?? 'http://localhost:8080';
 
 export default defineConfig({
   plugins: [react()],
+  // Use the SDK's TypeScript sources directly (no SDK build step for the web).
+  resolve: { conditions: ['colony-source'] },
   server: {
     host: true,
     port: 5173,
