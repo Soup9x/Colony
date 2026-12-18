@@ -338,6 +338,11 @@ export class ModuleManager {
     };
   }
 
+  /** Module worker crashes since start (core metrics). */
+  get crashCount(): number {
+    return this.supervisor.totalCrashes;
+  }
+
   list(): ModuleView[] {
     return [...this.rows.keys()].sort().map((id) => this.view(id));
   }

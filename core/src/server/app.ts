@@ -29,6 +29,7 @@ import { userRoutes } from './routes/users.js';
 import { liveRoutes } from './routes/live.js';
 import { agentApiRoutes, agentEndpointRoutes } from './routes/agents.js';
 import { alertRoutes } from './routes/alerts.js';
+import { systemRoutes } from './routes/system.js';
 import { updateRoutes } from './routes/updates.js';
 import { AGENT_MAX_MESSAGE } from '../agents/service.js';
 import type { AgentCert } from '../agents/cert.js';
@@ -202,6 +203,7 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
   await app.register(agentApiRoutes, { ...deps, prefix: '/api/v1' });
   await app.register(updateRoutes, { ...deps, prefix: '/api/v1' });
   await app.register(alertRoutes, { ...deps, prefix: '/api/v1' });
+  await app.register(systemRoutes, { ...deps, prefix: '/api/v1' });
   await app.register(agentEndpointRoutes, deps);
   await serveWeb(app, deps.config.webDir);
   return app;

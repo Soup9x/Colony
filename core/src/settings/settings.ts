@@ -1,3 +1,4 @@
+import { eq } from 'drizzle-orm';
 import { z } from 'zod';
 import type { Db } from '../db/client.js';
 import { settings } from '../db/schema/index.js';
@@ -56,6 +57,19 @@ export const UpdateSettings = z.object({
     .max(24 * 30),
 });
 
+/** Scheduled backups and the self-heartbeat (Admin → Backups, Admin → System). */
+export const SystemSettings = z.object({
+  backupSchedule: z.enum(['off', 'daily', 'weekly']),
+  /** Hour of day (Colony's time zone) the scheduled backup runs; weekly = Sundays. */
+  backupHour: z.number().int().min(0).max(23),
+  /** Scheduled backups kept (here and in the copy folder). */
+  backupKeep: z.number().int().min(1).max(90),
+  /** Also copy each backup into this folder (a mounted share under /backups, /mnt or /media). */
+  backupCopyDir: z.string().max(200).nullable(),
+  /** Seconds between self-heartbeat pings (the URL itself is a sealed secret). */
+  heartbeatIntervalSec: z.number().int().min(30).max(3600),
+});
+
 /** Internal flags set by the first-run wizard. */
 export const WizardSettings = z.object({
   wizardComplete: z.boolean(),
@@ -69,6 +83,7 @@ export const AllSettings = z.object({
   ...SecuritySettings.shape,
   ...AgentSettings.shape,
   ...UpdateSettings.shape,
+  ...SystemSettings.shape,
   ...WizardSettings.shape,
 });
 export type AllSettings = z.infer<typeof AllSettings>;
@@ -89,6 +104,11 @@ export const DEFAULT_SETTINGS: AllSettings = {
   require2fa: false,
   agentAutoUpdate: true,
   updateCheckHours: 6,
+  backupSchedule: 'daily',
+  backupHour: 3,
+  backupKeep: 7,
+  backupCopyDir: null,
+  heartbeatIntervalSec: 60,
   wizardComplete: false,
   starterBoard: null,
   bundledInstalled: [],
@@ -147,6 +167,11 @@ export async function getSettings(db: Db): Promise<AllSettings> {
 export async function updateSettings(db: Db, patch: Partial<AllSettings>): Promise<AllSettings> {
   const entries = Object.entries(patch).filter(([k]) => k in DEFAULT_SETTINGS);
   for (const [key, value] of entries) {
+    if (value === null && DEFAULT_SETTINGS[key as keyof AllSettings] === null) {
+      // The column can't hold SQL NULL; the default is null anyway.
+      await db.delete(settings).where(eq(settings.key, key));
+      continue;
+    }
     await db
       .insert(settings)
       .values({ key, value })

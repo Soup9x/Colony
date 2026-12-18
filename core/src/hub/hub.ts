@@ -27,6 +27,8 @@ import { MetricsService } from './metrics.js';
 import { NotifyService } from './notify.js';
 import { AlertService } from './alerts.js';
 import { SubjectGraph } from './subjects.js';
+import { SelfMonitor } from './selfmon.js';
+import { BackupService } from '../backup/service.js';
 import { JobService } from './jobs.js';
 import { StatusService } from './status.js';
 import { AgentService } from '../agents/service.js';
@@ -67,6 +69,8 @@ export class Hub {
   readonly agents: AgentService;
   readonly updates: UpdateService;
   readonly installer: UpdateInstaller;
+  readonly backups: BackupService;
+  readonly selfmon: SelfMonitor;
   #firstUpdateCheck: NodeJS.Timeout | null = null;
   /** Agent binaries bundled in the image (null in dev unless COLONY_AGENT_DIR is set). */
   agentBuilds: AgentBuilds | null = null;
@@ -203,6 +207,31 @@ export class Hub {
       updaterToken: config.updaterToken,
       log,
     });
+    this.backups = new BackupService({
+      db,
+      databaseUrl: config.databaseUrl,
+      dataDir: config.dataDir,
+      coreVersion: config.build.version || CORE_VERSION,
+      settings: deps.settings,
+      jobs: this.jobs,
+      status: this.status,
+      scheduler: this.scheduler,
+      log,
+    });
+    this.selfmon = new SelfMonitor({
+      db,
+      pool: deps.pool,
+      secretBox: deps.secretBox,
+      settings: deps.settings,
+      writeMetrics: (samples) => this.metrics.write('core', samples),
+      counters: () => ({
+        events: this.bus.published,
+        crashes: this.modules.crashCount,
+        wsClients: this.live.stats.sockets,
+        notifyQueue: this.notify.queued,
+      }),
+      log,
+    });
     this.live = new LiveHub({
       bus: this.bus,
       log,
@@ -289,6 +318,8 @@ export class Hub {
     await this.installBundled();
     this.checks.start();
     await this.alerts.start();
+    await this.backups.start();
+    this.selfmon.start();
     const housekeeping = (name: string, fn: () => Promise<unknown>) => () =>
       fn().catch((err: unknown) => log.warn({ err, task: name }, 'housekeeping failed'));
     this.scheduler.every(
@@ -298,6 +329,11 @@ export class Hub {
         owner: 'core',
         name: 'purge-sessions',
       },
+    );
+    this.scheduler.every(
+      '1h',
+      housekeeping('backup-status', () => this.backups.reportStatus()),
+      { owner: 'core', name: 'backup-status' },
     );
     this.scheduler.every(
       '30s',
@@ -348,6 +384,8 @@ export class Hub {
     this.checks.stop();
     this.alerts.stop();
     this.notify.stop();
+    this.backups.stop();
+    this.selfmon.stop();
     this.scheduler.cancelAll('core');
     await this.modules.shutdown();
     await this.jobs.stop();
