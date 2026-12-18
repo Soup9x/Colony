@@ -3,6 +3,7 @@ import { loadConfig } from './config.js';
 import { createDb, waitForDb } from './db/client.js';
 import { runMigrations } from './db/migrate.js';
 import { Hub } from './hub/hub.js';
+import { DevModuleWatcher } from './modules/devWatch.js';
 import { resolveMasterKey } from './secrets/masterKey.js';
 import { SecretBox } from './secrets/secretBox.js';
 import { SettingsStore } from './settings/settings.js';
@@ -89,6 +90,15 @@ async function main() {
 
   await hub.start();
   if (config.safeMode) log.warn('safe mode: modules are not started');
+  const devWatcher =
+    config.moduleDevDir && !config.safeMode
+      ? new DevModuleWatcher({
+          dir: config.moduleDevDir,
+          modules: hub.modules,
+          log: log.child({ component: 'module-dev' }),
+        })
+      : null;
+  await devWatcher?.start();
 
   state.ready = true;
   log.info('colony ready');
@@ -97,6 +107,7 @@ async function main() {
     log.info({ signal }, 'shutting down');
     state.ready = false;
     await app.close();
+    await devWatcher?.stop();
     await hub.stop().catch((err: unknown) => log.error({ err }, 'hub shutdown failed'));
     await pool.end();
     process.exit(0);

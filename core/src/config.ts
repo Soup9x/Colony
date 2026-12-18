@@ -41,6 +41,11 @@ const EnvSchema = z.object({
   COLONY_MODULE_MEMORY_MB: z.coerce.number().int().min(32).max(1024).default(128),
   /** 1 = module widgets use their mock fixtures (module development). */
   COLONY_MODULE_MOCK: bool.default(false),
+  /**
+   * Module development: install every built module in this folder as a `dev` module (with
+   * its permissions approved) and reload it when it changes. Unset in normal use.
+   */
+  COLONY_MODULE_DEV_DIR: z.string().optional(),
 });
 
 export type Config = {
@@ -58,6 +63,7 @@ export type Config = {
   githubToken: string | undefined;
   moduleMemoryMb: number;
   moduleMock: boolean;
+  moduleDevDir: string | undefined;
 };
 
 export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
@@ -88,5 +94,6 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
     githubToken: e.COLONY_GITHUB_TOKEN,
     moduleMemoryMb: e.COLONY_MODULE_MEMORY_MB,
     moduleMock: e.COLONY_MODULE_MOCK,
+    moduleDevDir: e.COLONY_MODULE_DEV_DIR,
   };
 }
