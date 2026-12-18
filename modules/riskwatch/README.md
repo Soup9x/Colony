@@ -10,7 +10,9 @@ player.
    admin's key shows server health and allows the admin actions; any user's key shows games and
    RedZone (spoiler-free mode and followed teams are that user's).
 2. In Colony, **Admin → Integrations → Add integration → Riskwatch server**: Riskwatch's address
-   as your browser opens it (e.g. `http://riskwatch.lan:9191`) and the key. **Test connection**.
+   where Colony reaches it (e.g. `http://192.168.1.20:9191`) and the key. If your browser
+   opens Riskwatch at another address (a domain, a reverse proxy), put that in **Address for
+   links**: Watch and game links use it. **Test connection**.
 3. Add the widgets to a board and choose the server in each widget's settings.
 
 ## What it adds

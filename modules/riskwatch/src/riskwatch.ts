@@ -7,9 +7,11 @@ import type { Json, Sdk } from '@colony/sdk';
 
 /** A Riskwatch server as an integration of type `server` holds it. */
 export interface Server {
-  /** Origin without a trailing slash, e.g. `http://riskwatch.lan:9191`. */
+  /** Where Colony calls the API, without a trailing slash, e.g. `http://riskwatch.lan:9191`. */
   url: string;
   apiKey: string;
+  /** Where the browser opens Riskwatch (Watch and details links): `linkUrl`, else `url`. */
+  links: string;
 }
 
 export class RiskwatchError extends Error {
@@ -32,7 +34,9 @@ export function baseUrl(raw: unknown): string {
 export function serverOf(config: Record<string, Json>, secrets: Record<string, string>): Server {
   const apiKey = secrets.apiKey ?? '';
   if (!apiKey) throw new RiskwatchError('No API key is set.', 0, 'no_key');
-  return { url: baseUrl(config.url), apiKey };
+  const url = baseUrl(config.url);
+  const link = typeof config.linkUrl === 'string' ? config.linkUrl.trim() : '';
+  return { url, apiKey, links: link ? baseUrl(link) : url };
 }
 
 /** One API call. Errors carry Riskwatch's `{error:{code,message}}` when it sent one. */
@@ -242,8 +246,8 @@ export function toGame(e: SportsEvent, server: Server, now: number, spoilerFree:
     detail: live ? e.status_detail : '',
     // Away first, like the title.
     score: scored && !spoilerFree ? `${e.away_score}–${e.home_score}` : null,
-    watchUrl: ch ? `${server.url}/watch/${ch.channel_id}` : null,
-    detailsUrl: `${server.url}/?event=${e.id}`,
+    watchUrl: ch ? `${server.links}/watch/${ch.channel_id}` : null,
+    detailsUrl: `${server.links}/?event=${e.id}`,
     ways: e.channels.length + e.streams.filter((s) => !s.alternate).length,
     waiting: events.length > 0 && events.every((c) => c.waiting),
   };
@@ -366,7 +370,7 @@ export function summarize(
   if (staleGuides.length) reasons.push(`Guide running out: ${staleGuides.join(', ')}`);
   return {
     server: hostOf(server.url),
-    url: server.url,
+    url: server.links,
     admin: true,
     version,
     viewers: dash.counts.viewers,
@@ -406,7 +410,7 @@ export function redzone(
       .filter((c) => c.enabled)
       .map((c) => ({
         name: c.name,
-        watchUrl: `${server.url}/watch/${c.channel_id}`,
+        watchUrl: `${server.links}/watch/${c.channel_id}`,
         playing: c.playing,
         onAir: c.games.find((g) => g.event_id === c.on_air_event_id)?.name ?? null,
         locked: c.locked_event_id !== 0,
