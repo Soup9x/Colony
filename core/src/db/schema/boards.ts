@@ -1,3 +1,4 @@
+import type { Background, BoardTheme } from '../../hub/appearance.js';
 import { sql } from 'drizzle-orm';
 import {
   type AnyPgColumn,
@@ -34,9 +35,9 @@ export const boards = core.table(
     /** Title, favicon, columns, header, clock, which breakpoint layouts were customized. */
     options: jsonb('options').$type<Record<string, unknown>>().notNull().default({}),
     /** Theme override (Phase 3.5). */
-    theme: jsonb('theme').$type<Record<string, unknown> | null>(),
+    theme: jsonb('theme').$type<BoardTheme | null>(),
     /** Background (Phase 3.5). */
-    background: jsonb('background').$type<Record<string, unknown> | null>(),
+    background: jsonb('background').$type<Background | null>(),
     customCss: text('custom_css').notNull().default(''),
     createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
     updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),

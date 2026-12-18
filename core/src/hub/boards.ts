@@ -19,6 +19,7 @@ import { recordActivity, type ActivityEntry } from '../activity/activity.js';
 import type { Db } from '../db/client.js';
 import { boardItems, boardRevisions, boards, integrations } from '../db/schema/index.js';
 import type { WidgetType } from './contributions.js';
+import { Background, BoardTheme } from './appearance.js';
 import type { EventBus } from './events.js';
 
 /**
@@ -137,9 +138,9 @@ export const BoardPatch = z
     isDefault: z.literal(true),
     public: z.boolean(),
     options: BoardOptions,
-    // Shapes are defined with the theme editor (Phase 3.5); kept small and opaque until then.
-    theme: z.record(z.string(), z.unknown()).nullable().refine(jsonSize(16_384)),
-    background: z.record(z.string(), z.unknown()).nullable().refine(jsonSize(16_384)),
+    /** Theme override (see hub/appearance.ts); null = the global theme. */
+    theme: BoardTheme.nullable(),
+    background: Background.nullable(),
     customCss: z.string().max(65_536),
     /** If given, the update is refused when someone else changed the board since. */
     revision: z.number().int().positive(),
@@ -163,8 +164,8 @@ export interface BoardSummary {
 
 export interface BoardDoc extends BoardSummary {
   options: BoardOptions;
-  theme: Record<string, unknown> | null;
-  background: Record<string, unknown> | null;
+  theme: BoardTheme | null;
+  background: Background | null;
   customCss: string;
   columns: Record<Breakpoint, number>;
   items: (BoardItem & { effective: Record<Breakpoint, Pos> })[];
@@ -217,6 +218,8 @@ export class BoardService {
     private readonly bus: EventBus,
     /** Widget types of enabled modules, for options validation. */
     private readonly widgets: () => WidgetType[],
+    /** Whether a theme id exists (built-in or saved), for board theme overrides. */
+    private readonly themeExists: (id: string) => Promise<boolean> = async () => true,
   ) {}
 
   async list(): Promise<BoardSummary[]> {
@@ -320,6 +323,9 @@ export class BoardService {
   }
 
   async update(id: number, patch: BoardPatch, actor: Actor): Promise<BoardDoc> {
+    if (patch.theme?.use && !(await this.themeExists(patch.theme.use))) {
+      throw new BoardError('invalid', `There's no theme "${patch.theme.use}".`);
+    }
     const result = await this.db.transaction(async (tx) => {
       const [b] = await tx.select().from(boards).where(eq(boards.id, id)).for('update');
       if (!b) throw new BoardError('not_found', `Board ${id} doesn't exist.`);
@@ -663,8 +669,9 @@ export class BoardService {
         .update(boards)
         .set({
           options: s.options,
-          theme: s.theme,
-          background: s.background,
+          // Snapshots from before 3.5 (or of a theme since deleted) may not validate: drop those.
+          theme: BoardTheme.nullable().safeParse(s.theme).data ?? null,
+          background: Background.nullable().safeParse(s.background).data ?? null,
           customCss: s.customCss,
           icon: s.icon,
           revision: b.revision + 1,

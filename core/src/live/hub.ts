@@ -377,6 +377,11 @@ export class LiveHub {
       for (const c of this.clients) if (c.topics.has(topic)) c.send(msg);
     }
 
+    if (e.type === 'appearance.updated' && e.source === 'core') {
+      const msg: LivePayload = { topic: 'appearance', status: 'ok', data: {} };
+      for (const c of this.clients) c.send(msg);
+    }
+
     if (e.type.startsWith('module.') && e.source === 'core') {
       const id = String(payload.id ?? '');
       const msg: LivePayload = { topic: 'modules', status: 'ok', data: { id, event: e.type } };
