@@ -33,8 +33,10 @@ COPY sdk/package.json sdk/
 COPY web/package.json web/
 COPY modules/apps/package.json modules/apps/
 COPY modules/essentials/package.json modules/essentials/
+COPY modules/riskwatch/package.json modules/riskwatch/
 RUN pnpm install --frozen-lockfile --filter @colony/core... --filter @colony/web... \
-      --filter colony-module-apps... --filter colony-module-essentials...
+      --filter colony-module-apps... --filter colony-module-essentials... \
+      --filter colony-module-riskwatch...
 COPY tsconfig.base.json ./
 COPY sdk sdk
 COPY core core
@@ -42,6 +44,7 @@ COPY web web
 COPY registry registry
 COPY modules/apps modules/apps
 COPY modules/essentials modules/essentials
+COPY modules/riskwatch modules/riskwatch
 COPY deploy/bundle-modules.mjs deploy/
 # "@colony/core..." builds core's workspace dependencies (the SDK) first. The official
 # modules are packed into the bundled registry and installed on first boot.

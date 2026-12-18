@@ -1,0 +1,548 @@
+import { defineModule, type Json, type Sdk } from '@colony/sdk';
+import {
+  api,
+  gamesOptions,
+  hostOf,
+  isLive,
+  pickGames,
+  redzone,
+  RiskwatchError,
+  serverOf,
+  summarize,
+  title,
+  toGame,
+  type Dashboard,
+  type GamesData,
+  type RedZoneData,
+  type RedZoneStatus,
+  type Server,
+  type ServerData,
+  type SportsEvent,
+  type UpdateStatus,
+} from './riskwatch.ts';
+
+/**
+ * Riskwatch: a self-hosted sports IPTV server, seen from Colony. Everything goes through
+ * Riskwatch's REST API with an API key held by an integration of type `server`.
+ *
+ * Widgets get their integration from the core. Actions, search and the metrics schedule don't,
+ * so the module remembers each server it has seen in a bound widget or a health check: the
+ * address in kv and the key in its own encrypted secrets. A server whose integration is gone
+ * drops out on its own: its host leaves permissions.network ("integration"), so the next call
+ * is refused and the server is forgotten.
+ */
+
+interface Known {
+  url: string;
+  secret: string;
+  /** Last time this key was refused admin routes (skip them for an hour). */
+  notAdminAt?: number;
+}
+
+const HOUR = 3_600_000;
+const MAX_SERVERS = 10;
+
+async function secretName(url: string): Promise<string> {
+  const d = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(url));
+  const hex = [...new Uint8Array(d).slice(0, 12)].map((b) => b.toString(16).padStart(2, '0'));
+  return `server-${hex.join('')}`;
+}
+
+async function knownList(sdk: Sdk): Promise<Known[]> {
+  return (await sdk.kv.get<Known[]>('servers')) ?? [];
+}
+
+async function saveKnown(sdk: Sdk, list: Known[]) {
+  await sdk.kv.set('servers', list as unknown as Json);
+}
+
+/** Remember a server seen with its integration's settings. */
+export async function remember(sdk: Sdk, server: Server) {
+  const list = await knownList(sdk);
+  const secret = await secretName(server.url);
+  if ((await sdk.secrets.get(secret)) !== server.apiKey)
+    await sdk.secrets.set(secret, server.apiKey);
+  if (list.some((k) => k.url === server.url)) return;
+  list.push({ url: server.url, secret });
+  // Oldest first out, with its key.
+  for (const old of list.splice(0, Math.max(0, list.length - MAX_SERVERS))) {
+    await sdk.secrets.delete(old.secret);
+    await sdk.kv.delete(`events:${old.secret}`);
+  }
+  await saveKnown(sdk, list);
+}
+
+async function forget(sdk: Sdk, url: string) {
+  const list = await knownList(sdk);
+  const gone = list.filter((k) => k.url === url);
+  for (const k of gone) {
+    await sdk.secrets.delete(k.secret);
+    await sdk.kv.delete(`events:${k.secret}`);
+  }
+  await saveKnown(
+    sdk,
+    list.filter((k) => k.url !== url),
+  );
+  if (gone.length) sdk.log.info('forgot a Riskwatch server', { server: hostOf(url) });
+}
+
+async function servers(sdk: Sdk): Promise<(Server & { known: Known })[]> {
+  const out: (Server & { known: Known })[] = [];
+  for (const k of await knownList(sdk)) {
+    const apiKey = await sdk.secrets.get(k.secret);
+    if (apiKey) out.push({ url: k.url, apiKey, known: k });
+  }
+  return out;
+}
+
+async function markNotAdmin(sdk: Sdk, url: string, notAdmin: boolean) {
+  const list = await knownList(sdk);
+  const k = list.find((x) => x.url === url);
+  if (!k || Boolean(k.notAdminAt) === notAdmin) return;
+  if (notAdmin) k.notAdminAt = Date.now();
+  else delete k.notAdminAt;
+  await saveKnown(sdk, list);
+}
+
+/** The core refused the host: its integration was deleted or its address changed. */
+const refusedHost = (e: unknown) => (e as { code?: string }).code === 'ERR_PERMISSION';
+const isForbidden = (e: unknown) => e instanceof RiskwatchError && e.status === 403;
+const isUnauthorized = (e: unknown) => e instanceof RiskwatchError && e.status === 401;
+
+/** Spoiler-free mode of the key's user, cached for 10 minutes (on by default, like Riskwatch). */
+async function spoilerFree(sdk: Sdk, server: Server): Promise<boolean> {
+  const key = `spoiler:${await secretName(server.url)}`;
+  const cached = await sdk.kv.get<boolean>(key);
+  if (cached !== undefined) return cached;
+  let v = true;
+  try {
+    v = (await api<{ spoiler_free: boolean }>(sdk, server, '/me/sports')).spoiler_free !== false;
+  } catch (e) {
+    if (refusedHost(e) || isUnauthorized(e)) throw e;
+  }
+  await sdk.kv.set(key, v, { ttlSec: 600 });
+  return v;
+}
+
+function eventsPath(fromMs: number, toMs: number, extra: Record<string, string> = {}) {
+  const q = new URLSearchParams({
+    from: new Date(fromMs).toISOString(),
+    to: new Date(toMs).toISOString(),
+    limit: '1000',
+    ...extra,
+  });
+  return `/sports/events?${q}`;
+}
+
+async function games(sdk: Sdk, server: Server, raw: Record<string, Json>): Promise<GamesData> {
+  const o = gamesOptions(raw);
+  const now = Date.now();
+  // Live games started up to 12 h ago (Riskwatch's own window for "live now").
+  const from = now - 12 * HOUR;
+  const to = now + Math.max(o.hours, 1) * HOUR;
+  const extra: Record<string, string> = {};
+  // Riskwatch only looks up guide channels when the window spans at most 4 days.
+  if (to - from <= 96 * HOUR) extra.watch = 'true';
+  if (o.followed) extra.followed = 'true';
+  const page = await api<{ items: SportsEvent[] }>(sdk, server, eventsPath(from, to, extra));
+  return pickGames(page.items, server, o, now, await spoilerFree(sdk, server));
+}
+
+async function serverData(sdk: Sdk, server: Server): Promise<ServerData> {
+  const info = await api<{ version: string }>(sdk, server, '/system/info');
+  let dash: Dashboard;
+  try {
+    dash = await api<Dashboard>(sdk, server, '/dashboard?events=1');
+  } catch (e) {
+    if (!isForbidden(e)) throw e;
+    return {
+      server: hostOf(server.url),
+      url: server.url,
+      admin: false,
+      version: info.version,
+      viewers: 0,
+      eventChannels: 0,
+      openIssues: 0,
+      providers: [],
+      staleGuides: [],
+      updateAvailable: false,
+      state: 'up',
+      reasons: [],
+    };
+  }
+  let update: UpdateStatus | null = null;
+  try {
+    update = await api<UpdateStatus>(sdk, server, '/system/update');
+  } catch {
+    // Updates may be off on that server; health doesn't depend on it.
+  }
+  return summarize(server, dash, update, info.version, Date.now());
+}
+
+// ---- Search cache ----------------------------------------------------------------------
+
+/** Just enough of an event to search and link it. */
+interface Cached {
+  id: number;
+  t: string;
+  /** Lowercase words to match: teams, league, meeting. */
+  k: string;
+  l: string;
+  s: string;
+  e: string;
+  st: SportsEvent['status'];
+  w: string | null;
+  d: string;
+}
+
+async function refreshEvents(sdk: Sdk, server: Server) {
+  const now = Date.now();
+  const page = await api<{ items: SportsEvent[] }>(
+    sdk,
+    server,
+    eventsPath(now - 12 * HOUR, now + 7 * 24 * HOUR),
+  );
+  const items: Cached[] = page.items
+    .filter((e) => !e.removed && e.status !== 'final' && e.status !== 'canceled')
+    .slice(0, 800)
+    .map((e) => {
+      const g = toGame(e, server, now, true);
+      const words = [
+        e.name,
+        e.short_name,
+        e.league_name,
+        e.league_abbreviation,
+        e.meeting,
+        e.session_label,
+        e.home?.name,
+        e.home?.abbreviation,
+        e.away?.name,
+        e.away?.abbreviation,
+      ];
+      return {
+        id: e.id,
+        t: title(e),
+        k: words.filter(Boolean).join(' ').toLowerCase(),
+        l: g.league,
+        s: e.start_at,
+        e: e.estimated_end,
+        st: e.status,
+        w: g.watchUrl,
+        d: g.detailsUrl,
+      };
+    });
+  await sdk.kv.set(`events:${await secretName(server.url)}`, items as unknown as Json, {
+    ttlSec: 24 * 3_600,
+  });
+}
+
+/** Runs a background task against every known server; forgets servers that are gone. */
+async function eachServer(sdk: Sdk, fn: (s: Server & { known: Known }) => Promise<void>) {
+  for (const s of await servers(sdk)) {
+    try {
+      await fn(s);
+    } catch (e) {
+      if (refusedHost(e)) await forget(sdk, s.url);
+      else sdk.log.debug('Riskwatch call failed', { server: hostOf(s.url), error: String(e) });
+    }
+  }
+}
+
+async function writeMetrics(sdk: Sdk) {
+  await eachServer(sdk, async (s) => {
+    if (s.known.notAdminAt && Date.now() - s.known.notAdminAt < HOUR) return;
+    let dash: Dashboard;
+    try {
+      dash = await api<Dashboard>(sdk, s, '/dashboard?events=1');
+    } catch (e) {
+      if (isForbidden(e)) return markNotAdmin(sdk, s.url, true);
+      throw e;
+    }
+    await markNotAdmin(sdk, s.url, false);
+    const server = hostOf(s.url);
+    await sdk.metrics.write([
+      { key: 'riskwatch.viewers', value: dash.counts.viewers, tags: { server } },
+      { key: 'riskwatch.event_channels', value: dash.counts.event_channels, tags: { server } },
+      { key: 'riskwatch.open_issues', value: dash.counts.open_issues, tags: { server } },
+      ...dash.providers
+        .filter((p) => p.enabled)
+        .map((p) => ({
+          key: 'riskwatch.provider.in_use',
+          value: p.in_use,
+          tags: { server, provider: p.name },
+        })),
+    ]);
+  });
+}
+
+/** One server for an admin action: the only one, else every one that answers. */
+async function adminAction(
+  sdk: Sdk,
+  run: (s: Server) => Promise<string>,
+): Promise<{ ok: boolean; message: string }> {
+  const list = await servers(sdk);
+  if (!list.length)
+    return {
+      ok: false,
+      message:
+        'No Riskwatch server yet: add one in Admin → Integrations and press Test connection.',
+    };
+  const messages: string[] = [];
+  let ok = true;
+  for (const s of list) {
+    const prefix = list.length > 1 ? `${hostOf(s.url)}: ` : '';
+    try {
+      messages.push(prefix + (await run(s)));
+    } catch (e) {
+      if (refusedHost(e)) {
+        await forget(sdk, s.url);
+        continue;
+      }
+      ok = false;
+      messages.push(prefix + (e instanceof Error ? e.message : String(e)));
+    }
+  }
+  if (!messages.length) return { ok: false, message: 'No Riskwatch server answered.' };
+  return { ok, message: messages.join(' ') };
+}
+
+const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
+
+// ---- Mock data (COLONY_MODULE_MOCK=1) --------------------------------------------------
+
+const MOCK_URL = 'http://riskwatch.example:9191';
+
+function mockGames(): GamesData {
+  const t = (h: number) => new Date(Date.now() + h * HOUR).toISOString();
+  const g = (id: number, title: string, league: string, h: number, live: boolean) => ({
+    id,
+    title,
+    league,
+    start: t(h),
+    timeTbd: false,
+    live,
+    detail: live ? 'Q3 4:12' : '',
+    score: null,
+    watchUrl: `${MOCK_URL}/watch/${9000 + id}`,
+    detailsUrl: `${MOCK_URL}/?event=${id}`,
+    ways: 3,
+    waiting: false,
+  });
+  return {
+    server: 'riskwatch.example:9191',
+    live: [g(1, 'Hawks @ Lakers', 'NBA', -1.5, true), g(2, 'Bears @ Lions', 'NFL', -0.5, true)],
+    upcoming: [
+      g(3, 'Rangers @ Bruins', 'NHL', 1, false),
+      g(4, 'Abu Dhabi GP · Race', 'F1', 5, false),
+    ],
+    more: 0,
+  };
+}
+
+function mockServer(): ServerData {
+  return {
+    server: 'riskwatch.example:9191',
+    url: MOCK_URL,
+    admin: true,
+    version: '1.0.0',
+    viewers: 3,
+    eventChannels: 12,
+    openIssues: 2,
+    providers: [
+      { name: 'Main provider', inUse: 2, max: 4, error: '', expiresAt: null },
+      { name: 'Backup', inUse: 1, max: 1, error: '', expiresAt: null },
+    ],
+    staleGuides: [],
+    updateAvailable: true,
+    state: 'up',
+    reasons: [],
+  };
+}
+
+function mockRedZone(): RedZoneData {
+  return {
+    server: 'riskwatch.example:9191',
+    channels: [
+      {
+        name: 'RedZone',
+        watchUrl: `${MOCK_URL}/watch/8000`,
+        playing: true,
+        onAir: 'Bears @ Lions',
+        locked: false,
+        games: [
+          { name: 'Bears @ Lions', league: 'NFL', clock: '4th 2:31', why: 'Red zone', hot: true },
+          { name: 'Jets @ Bills', league: 'NFL', clock: '3rd 8:02', why: 'One score', hot: false },
+        ],
+      },
+    ],
+  };
+}
+
+// ---- The module ------------------------------------------------------------------------
+
+export default defineModule({
+  async onEnable(sdk) {
+    sdk.schedule.every('1m', () => writeMetrics(sdk), { name: 'metrics' });
+    sdk.schedule.every('10m', () => eachServer(sdk, (s) => refreshEvents(sdk, s)), {
+      name: 'search-cache',
+    });
+    await sdk.status.set({ state: 'up' });
+  },
+
+  async onUninstall(sdk) {
+    for (const k of await knownList(sdk)) await sdk.secrets.delete(k.secret);
+  },
+
+  widgets: {
+    async games(options, { sdk, integration }) {
+      if (!integration) throw new Error('Choose a Riskwatch server in the widget settings.');
+      const server = serverOf(integration.config, integration.secrets);
+      await remember(sdk, server);
+      return (await games(sdk, server, options)) as unknown as Json;
+    },
+    async server(_options, { sdk, integration }) {
+      if (!integration) throw new Error('Choose a Riskwatch server in the widget settings.');
+      const server = serverOf(integration.config, integration.secrets);
+      await remember(sdk, server);
+      return (await serverData(sdk, server)) as unknown as Json;
+    },
+    async redzone(options, { sdk, integration }) {
+      if (!integration) throw new Error('Choose a Riskwatch server in the widget settings.');
+      const server = serverOf(integration.config, integration.secrets);
+      await remember(sdk, server);
+      const per =
+        typeof options.games === 'number'
+          ? Math.min(10, Math.max(0, Math.round(options.games)))
+          : 3;
+      const { items } = await api<{ items: RedZoneStatus[] }>(sdk, server, '/redzone');
+      return redzone(server, items, per, await spoilerFree(sdk, server)) as unknown as Json;
+    },
+  },
+
+  mock: {
+    widgets: {
+      games: mockGames,
+      server: mockServer,
+      redzone: mockRedZone,
+    },
+  },
+
+  integrations: {
+    server: {
+      // "Test connection" and Colony's 5-minute health check: the integration's health is
+      // Riskwatch's (degraded when a provider fails, an account is about to expire or the
+      // guide is running out; that part needs an admin's key).
+      async test(config, secrets, { sdk }) {
+        let server: Server;
+        try {
+          server = serverOf(config, secrets);
+        } catch (e) {
+          return { state: 'down', reason: (e as Error).message };
+        }
+        let data: ServerData;
+        try {
+          data = await serverData(sdk, server);
+        } catch (e) {
+          return { state: 'down', reason: (e as Error).message };
+        }
+        await remember(sdk, server);
+        try {
+          await refreshEvents(sdk, server);
+        } catch (e) {
+          sdk.log.debug('search cache refresh failed', { error: String(e) });
+        }
+        if (data.state === 'degraded')
+          return { state: 'degraded', reason: data.reasons.join('; ') };
+        return { state: 'up' };
+      },
+    },
+  },
+
+  actions: {
+    async 'refresh-providers'(_target, _params, { sdk }) {
+      return adminAction(sdk, async (s) => {
+        const providers = await api<{ id: number; enabled: boolean; refreshing: boolean }[]>(
+          sdk,
+          s,
+          '/providers',
+        );
+        let started = 0;
+        for (const p of providers.filter((x) => x.enabled && !x.refreshing)) {
+          await api(sdk, s, `/providers/${p.id}/refresh`, { method: 'POST' });
+          started++;
+        }
+        return started
+          ? `Refreshing ${plural(started, 'provider')} in the background.`
+          : 'No enabled provider to refresh (or they are refreshing already).';
+      });
+    },
+    async 'run-auto'(_target, _params, { sdk }) {
+      return adminAction(sdk, async (s) => {
+        const r = await api<{
+          channels_created: number;
+          channels_updated: number;
+          channels_removed: number;
+          event_channels: number;
+          issues: number;
+        }>(sdk, s, '/auto/run', { method: 'POST', timeoutMs: 60_000 });
+        return (
+          `Done: ${plural(r.channels_created, 'channel')} created, ${r.channels_updated} updated, ` +
+          `${r.channels_removed} removed; ${plural(r.event_channels, 'event channel')}, ` +
+          `${plural(r.issues, 'issue')} to fix.`
+        );
+      });
+    },
+    async 'check-updates'(_target, _params, { sdk }) {
+      return adminAction(sdk, async (s) => {
+        const u = await api<UpdateStatus>(sdk, s, '/system/update/check', {
+          method: 'POST',
+          timeoutMs: 30_000,
+        });
+        return u.update_available
+          ? `An update is available (${plural(u.changelog.length, 'change')}). Install it from Riskwatch's Admin → Updates.`
+          : 'Riskwatch is up to date.';
+      });
+    },
+  },
+
+  // Answers from the cache the health check and a 10-minute schedule keep (the search budget
+  // is shared by every module, so no remote calls here).
+  async search(query, { sdk }) {
+    const words = query
+      .toLowerCase()
+      .split(/[^\p{L}\p{N}]+/u)
+      .filter(Boolean);
+    if (!words.length) return [];
+    const now = Date.now();
+    const out: { at: string; live: boolean; title: string; subtitle: string; href: string }[] = [];
+    for (const k of await knownList(sdk)) {
+      const items = (await sdk.kv.get<Cached[]>(`events:${k.secret}`)) ?? [];
+      for (const c of items) {
+        if (!words.every((w) => c.k.includes(w) || c.t.toLowerCase().includes(w))) continue;
+        const live = isLive(
+          {
+            status: c.st,
+            start_at: c.s,
+            estimated_end: c.e,
+            time_tbd: false,
+          } as SportsEvent,
+          now,
+        );
+        if (!live && Date.parse(c.e) < now) continue;
+        out.push({
+          at: c.s,
+          live,
+          title: c.t,
+          subtitle: live
+            ? `Live now · ${c.l}${c.w ? ' · Watch in Riskwatch' : ''}`
+            : `${c.l} · ${sdk.format.dateTime(c.s)}`,
+          href: c.w && live ? c.w : c.d,
+        });
+      }
+    }
+    out.sort((a, b) => Number(b.live) - Number(a.live) || a.at.localeCompare(b.at));
+    return out
+      .slice(0, 5)
+      .map(({ title, subtitle, href }) => ({ title, subtitle, href, icon: 'monitor' }));
+  },
+});

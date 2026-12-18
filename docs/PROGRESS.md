@@ -5,9 +5,21 @@ A new session should read `docs/SPEC.md` (source of truth), this file, `docs/PLA
 
 ## Current state — 2026-12-18
 
-**Phases 1–5** are done and merged (Phase 5: PR #6). Open: agent install fixes (PR #8), the
-dashboard fixes below (`fix-dashboard-layout`), then signed agent updates and the updater
-phase.
+**Phases 1–5** are done and merged (Phase 5: PR #6), and so are the agent install fixes
+(PR #8), the dashboard fixes (PR #10), signed agent updates (PR #11) and the Riskwatch module
+(PR #9). Next: Phase 6, the GUI updater. **Maintainer to do:** run
+`deploy/agent-signing-key.sh` (see "Signed agent updates" below); until then agents refuse
+every self-update and the release workflow stops at the signing check.
+
+### Riskwatch module (PR #9)
+
+- `modules/riskwatch` 1.0.0: a Riskwatch IPTV server as an integration (address + API key),
+  widgets `games`, `server`, `redzone`, metrics, three admin actions and search; details in
+  its README and the PR. Bundled as an **optional** module (`OPTIONAL_MODULES` in
+  `deploy/bundle-modules.mjs`): listed in Admin → Modules, not installed on first boot.
+- Known gap: actions, search and schedules don't get `ctx.integration`, so the module keeps
+  the servers it has seen (address in kv, key in its own secrets) and forgets one when its
+  integration is deleted. A core API that hands modules their integrations would remove that.
 
 ### Dashboard fixes (branch `fix-dashboard-layout`, Phase 3 code)
 
