@@ -5,3 +5,4 @@ core/src/db/migrations
 docs/SPEC.md
 playwright-report/
 test-results/
+sdk/contract/
