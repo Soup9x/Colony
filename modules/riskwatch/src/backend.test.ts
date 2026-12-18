@@ -1,0 +1,405 @@
+import type { Manifest, WidgetIntegration } from '@colony/sdk';
+import { createFakeCore, type FakeHttpRequest } from '@colony/sdk/testing';
+import { describe, expect, it } from 'vitest';
+import manifestJson from '../manifest.json' with { type: 'json' };
+import mod from './backend.ts';
+import type { GamesData, RedZoneData, ServerData, SportsEvent } from './riskwatch.ts';
+
+// JSON imports widen literals (colonyApi: number); the manifest is checked when packed.
+const manifest = manifestJson as Manifest;
+
+const URL_ = 'http://rw.lan:9191';
+const HOST = 'rw.lan:9191';
+const KEY = 'rwk_test_admin_key';
+const H = 3_600_000;
+const iso = (offsetH: number) => new Date(Date.now() + offsetH * H).toISOString();
+
+const integration = (key = KEY): WidgetIntegration => ({
+  id: 7,
+  type: 'server',
+  name: 'Riskwatch',
+  config: { url: `${URL_}/` },
+  secrets: { apiKey: key },
+});
+
+function event(id: number, over: Partial<SportsEvent> = {}): SportsEvent {
+  return {
+    id,
+    league_name: 'National Basketball Association',
+    league_abbreviation: 'NBA',
+    sport: 'basketball',
+    kind: 'team',
+    name: 'Atlanta Hawks at Los Angeles Lakers',
+    short_name: 'ATL @ LAL',
+    start_at: iso(1),
+    time_tbd: false,
+    status: 'scheduled',
+    status_detail: '',
+    home: { name: 'Los Angeles Lakers', short_name: 'Lakers', abbreviation: 'LAL' },
+    away: { name: 'Atlanta Hawks', short_name: 'Hawks', abbreviation: 'ATL' },
+    meeting: '',
+    session_label: '',
+    removed: false,
+    home_score: '',
+    away_score: '',
+    estimated_end: iso(3.5),
+    streams: [],
+    channels: [
+      { channel_id: 9001, name: 'NBA: Hawks @ Lakers', kind: 'event', feed: '', waiting: false },
+    ],
+    ...over,
+  };
+}
+
+const EVENTS: SportsEvent[] = [
+  event(1, {
+    start_at: iso(-1),
+    estimated_end: iso(1.5),
+    status: 'live',
+    status_detail: 'Q3 4:12',
+    home_score: '88',
+    away_score: '91',
+  }),
+  event(2, {
+    name: 'Chicago Bears at Detroit Lions',
+    league_abbreviation: 'NFL',
+    home: { name: 'Detroit Lions', short_name: 'Lions', abbreviation: 'DET' },
+    away: { name: 'Chicago Bears', short_name: 'Bears', abbreviation: 'CHI' },
+    start_at: iso(2),
+    estimated_end: iso(5),
+    channels: [
+      {
+        channel_id: 9010,
+        name: 'NFL: Bears @ Lions [Away]',
+        kind: 'event',
+        feed: 'Away',
+        waiting: true,
+      },
+      { channel_id: 9002, name: 'NFL: Bears @ Lions', kind: 'event', feed: '', waiting: true },
+    ],
+  }),
+  // Not carried by anything.
+  event(3, {
+    name: 'Utah at Boston',
+    start_at: iso(3),
+    channels: [],
+    home: null,
+    away: null,
+    short_name: 'UTA @ BOS',
+  }),
+  // Too far ahead for the default 12 hours.
+  event(4, { start_at: iso(30), estimated_end: iso(33) }),
+  event(5, { status: 'final', start_at: iso(-5), estimated_end: iso(-2) }),
+];
+
+interface Fake {
+  admin?: boolean;
+  spoilerFree?: boolean;
+  calls?: FakeHttpRequest[];
+}
+
+function riskwatch(o: Fake = {}) {
+  return (req: FakeHttpRequest) => {
+    o.calls?.push(req);
+    const u = new URL(req.url);
+    const auth = req.headers?.authorization;
+    if (auth !== `Bearer ${KEY}` && auth !== 'Bearer rwk_viewer_key')
+      return { status: 401, body: '{"error":{"code":"unauthorized","message":"no"}}' };
+    const admin = auth === `Bearer ${KEY}` && o.admin !== false;
+    const json = (v: unknown) => ({ status: 200, body: JSON.stringify(v) });
+    const forbidden = {
+      status: 403,
+      body: '{"error":{"code":"forbidden","message":"Admins only"}}',
+    };
+    const p = u.pathname.replace('/api/v1', '');
+    const m = req.method ?? 'GET';
+    if (p === '/system/info') return json({ version: '1.4.0' });
+    if (p === '/me/sports') return json({ spoiler_free: o.spoilerFree ?? false });
+    if (p === '/sports/events') return json({ items: EVENTS, total: EVENTS.length });
+    if (p === '/redzone')
+      return json({
+        items: [
+          {
+            channel_id: 8000,
+            name: 'NFL RedZone',
+            enabled: true,
+            playing: true,
+            on_air_event_id: 2,
+            on_air_since: iso(-0.1),
+            locked_event_id: 0,
+            games: [
+              {
+                event_id: 2,
+                name: 'Bears @ Lions',
+                league: 'NFL',
+                score: 80,
+                clock: '4th 2:31',
+                break: false,
+                moment: true,
+                followed: false,
+                reasons: [
+                  { text: 'Red zone', spoiler: false, moment: true },
+                  { text: 'Tied', spoiler: true, moment: false },
+                ],
+              },
+            ],
+          },
+        ],
+      });
+    if (!admin) return forbidden;
+    if (p === '/dashboard')
+      return json({
+        streams: [],
+        providers: [
+          {
+            id: 1,
+            name: 'Main',
+            enabled: true,
+            max_connections: 2,
+            in_use: 1,
+            last_error: '',
+            streams: 900,
+            last_success_at: iso(-1),
+            account_expires_at: iso(24 * 3),
+          },
+          {
+            id: 2,
+            name: 'Off',
+            enabled: false,
+            max_connections: 1,
+            in_use: 0,
+            last_error: 'x',
+            streams: 0,
+            last_success_at: null,
+            account_expires_at: null,
+          },
+        ],
+        guides: [{ name: 'XMLTV', enabled: true, guide_end: iso(24 * 5), last_error: '' }],
+        counts: { viewers: 2, open_issues: 3, event_channels: 4, enabled_channels: 50 },
+        events: [],
+      });
+    if (p === '/system/update') return json({ update_available: true, changelog: [{}, {}] });
+    if (p === '/system/update/check' && m === 'POST')
+      return json({ update_available: false, changelog: [] });
+    if (p === '/providers')
+      return json([
+        { id: 1, enabled: true, refreshing: false },
+        { id: 2, enabled: false, refreshing: false },
+      ]);
+    if (/^\/providers\/\d+\/refresh$/.test(p) && m === 'POST') return json({ status: 'started' });
+    if (p === '/auto/run' && m === 'POST')
+      return json({
+        channels_created: 1,
+        channels_updated: 4,
+        channels_removed: 0,
+        event_channels: 12,
+        issues: 2,
+      });
+    return { status: 404, body: '{"error":{"code":"not_found","message":"no"}}' };
+  };
+}
+
+const core = (o: Fake = {}, hosts = [HOST]) =>
+  createFakeCore(mod, { manifest, integrationHosts: hosts, http: riskwatch(o) });
+
+describe('riskwatch games widget', () => {
+  it('lists live games, then the ones coming up, with Watch links to the main feed', async () => {
+    const calls: FakeHttpRequest[] = [];
+    const c = core({ calls });
+    const d = (await c.widget('games', {}, integration())) as unknown as GamesData;
+    expect(d.server).toBe(HOST);
+    expect(d.live.map((g) => g.id)).toEqual([1]);
+    expect(d.live[0]).toMatchObject({
+      title: 'Hawks @ Lakers',
+      league: 'NBA',
+      live: true,
+      detail: 'Q3 4:12',
+      score: '91–88',
+      watchUrl: `${URL_}/watch/9001`,
+      detailsUrl: `${URL_}/?event=1`,
+    });
+    // Unwatchable (3), too far (4) and final (5) games are left out.
+    expect(d.upcoming.map((g) => g.id)).toEqual([2]);
+    expect(d.upcoming[0]).toMatchObject({
+      watchUrl: `${URL_}/watch/9002`,
+      waiting: true,
+      score: null,
+    });
+    const ev = calls.find((r) => r.url.includes('/sports/events'))!;
+    expect(ev.headers?.authorization).toBe(`Bearer ${KEY}`);
+    expect(new URL(ev.url).searchParams.get('watch')).toBe('true');
+  });
+
+  it('hides scores for spoiler-free users and honours the options', async () => {
+    const calls: FakeHttpRequest[] = [];
+    const c = core({ spoilerFree: true, calls });
+    const d = (await c.widget(
+      'games',
+      { hours: 48, watchable: false, followed: true, limit: 3 },
+      integration(),
+    )) as unknown as GamesData;
+    expect(d.live[0]?.score).toBeNull();
+    expect([...d.live, ...d.upcoming].map((g) => g.id)).toEqual([1, 2, 3]);
+    expect(d.more).toBe(1);
+    const q = new URL(calls.find((r) => r.url.includes('/sports/events'))!.url).searchParams;
+    expect(q.get('followed')).toBe('true');
+  });
+
+  it('asks for a server when the widget is unbound, and reports a refused key', async () => {
+    const c = core();
+    await expect(c.widget('games', {})).rejects.toThrow(/Riskwatch server/);
+    await expect(c.widget('games', {}, integration('rwk_wrong'))).rejects.toThrow(
+      /refused the API key/,
+    );
+  });
+});
+
+describe('riskwatch server widget and health check', () => {
+  it('summarises the dashboard for an admin key', async () => {
+    const d = (await core().widget('server', {}, integration())) as unknown as ServerData;
+    expect(d).toMatchObject({
+      admin: true,
+      version: '1.4.0',
+      viewers: 2,
+      eventChannels: 4,
+      openIssues: 3,
+      updateAvailable: true,
+      state: 'degraded',
+      providers: [{ name: 'Main', inUse: 1, max: 2 }],
+    });
+    expect(d.reasons[0]).toMatch(/Main: account expires/);
+  });
+
+  it("says a viewer's key can't show health", async () => {
+    const d = (await core().widget(
+      'server',
+      {},
+      integration('rwk_viewer_key'),
+    )) as unknown as ServerData;
+    expect(d).toMatchObject({ admin: false, state: 'up', providers: [] });
+  });
+
+  it('tests the connection: down on a bad key, degraded with reasons, and remembers the server', async () => {
+    const c = core();
+    expect(await c.integrationTest('server', { url: URL_ }, { apiKey: 'rwk_wrong' })).toMatchObject(
+      {
+        state: 'down',
+      },
+    );
+    expect(await c.integrationTest('server', { url: URL_ }, {})).toMatchObject({
+      state: 'down',
+      reason: 'No API key is set.',
+    });
+    const ok = await c.integrationTest('server', { url: URL_ }, { apiKey: KEY });
+    expect(ok).toMatchObject({ state: 'degraded' });
+    expect(c.secrets.size).toBe(1);
+    expect([...c.secrets.values()]).toEqual([KEY]);
+  });
+});
+
+describe('riskwatch redzone widget', () => {
+  it('shows what is on screen and drops spoiler reasons when spoiler-free', async () => {
+    const d = (await core({ spoilerFree: true }).widget(
+      'redzone',
+      {},
+      integration(),
+    )) as unknown as RedZoneData;
+    expect(d.channels[0]).toMatchObject({
+      name: 'NFL RedZone',
+      watchUrl: `${URL_}/watch/8000`,
+      onAir: 'Bears @ Lions',
+      games: [{ name: 'Bears @ Lions', clock: '4th 2:31', why: 'Red zone', hot: true }],
+    });
+    const open = (await core().widget(
+      'redzone',
+      { games: 0 },
+      integration(),
+    )) as unknown as RedZoneData;
+    expect(open.channels[0]?.games).toEqual([]);
+  });
+});
+
+describe('riskwatch background work', () => {
+  it('needs a server before actions can run', async () => {
+    expect(await core().action('run-auto')).toMatchObject({
+      ok: false,
+      message: /No Riskwatch server/,
+    });
+  });
+
+  it('runs admin actions against the remembered server', async () => {
+    const calls: FakeHttpRequest[] = [];
+    const c = core({ calls });
+    await c.widget('games', {}, integration());
+    expect(await c.action('refresh-providers')).toEqual({
+      ok: true,
+      message: 'Refreshing 1 provider in the background.',
+    });
+    expect(calls.filter((r) => r.method === 'POST').map((r) => new URL(r.url).pathname)).toEqual([
+      '/api/v1/providers/1/refresh',
+    ]);
+    expect(await c.action('run-auto')).toMatchObject({ ok: true, message: /1 channel created/ });
+    expect(await c.action('check-updates')).toEqual({
+      ok: true,
+      message: 'Riskwatch is up to date.',
+    });
+  });
+
+  it("explains that a viewer's key can't run admin actions", async () => {
+    const c = core();
+    await c.widget('games', {}, integration('rwk_viewer_key'));
+    expect(await c.action('run-auto')).toEqual({
+      ok: false,
+      message: "This needs an admin's API key.",
+    });
+  });
+
+  it('writes metrics every minute for admin keys', async () => {
+    const c = core();
+    await c.start();
+    await c.widget('server', {}, integration());
+    await c.runSchedules('metrics');
+    expect(c.metrics.map((m) => [m.key, m.value, m.tags])).toEqual([
+      ['riskwatch.viewers', 2, { server: HOST }],
+      ['riskwatch.event_channels', 4, { server: HOST }],
+      ['riskwatch.open_issues', 3, { server: HOST }],
+      ['riskwatch.provider.in_use', 1, { server: HOST, provider: 'Main' }],
+    ]);
+  });
+
+  it('searches the cached schedule and links live games to the player', async () => {
+    const c = core();
+    await c.start();
+    await c.integrationTest('server', { url: URL_ }, { apiKey: KEY });
+    const live = await c.search('lakers');
+    expect(live[0]).toMatchObject({
+      title: 'Hawks @ Lakers',
+      href: `${URL_}/watch/9001`,
+      subtitle: expect.stringMatching(/^Live now · NBA/),
+    });
+    const later = await c.search('bears lions');
+    expect(later).toHaveLength(1);
+    expect(later[0]).toMatchObject({ title: 'Bears @ Lions', href: `${URL_}/?event=2` });
+    expect(await c.search('nobody')).toEqual([]);
+  });
+
+  it('forgets a server whose integration is gone', async () => {
+    const c = createFakeCore(mod, { manifest, integrationHosts: [], http: riskwatch() });
+    await c.start();
+    // Seen while its integration still existed.
+    await c.integrationTest('server', { url: URL_ }, { apiKey: KEY });
+    expect(c.secrets.size).toBe(1);
+    await c.runSchedules('metrics');
+    expect(c.secrets.size).toBe(0);
+    expect(await c.search('lakers')).toEqual([]);
+  });
+
+  it('serves fixtures in mock mode', async () => {
+    const c = createFakeCore(mod, { manifest, mock: true });
+    expect(((await c.widget('games')) as unknown as GamesData).live[0]).toMatchObject({
+      title: 'Hawks @ Lakers',
+    });
+    expect(await c.widget('server')).toMatchObject({ admin: true });
+    expect(await c.widget('redzone')).toMatchObject({ channels: [{ name: 'RedZone' }] });
+  });
+});
