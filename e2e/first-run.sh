@@ -19,6 +19,7 @@ WORK="$(mktemp -d)"
 DIR="$WORK/colony"
 
 cleanup() {
+  "$ROOT/e2e/docker-hosts.sh" down
   [ -f "$DIR/docker-compose.yml" ] &&
     docker compose --project-directory "$DIR" -f "$DIR/docker-compose.yml" down -v >/dev/null 2>&1
   rm -rf "$WORK"
@@ -30,7 +31,7 @@ grep -qx colony <<<"$(docker ps -a --format '{{.Names}}')" &&
 
 # Test fixtures, not part of the timed path: modules packed from source.
 echo "==> Packing the official modules for the module tests"
-"$ROOT/dev" sh -c 'pnpm --filter @colony/sdk build >/dev/null && for m in hello apps essentials; do (cd modules/$m && pnpm run pack >/dev/null) || exit 1; done'
+"$ROOT/dev" sh -c 'pnpm --filter @colony/sdk build >/dev/null && for m in hello apps essentials docker; do (cd modules/$m && pnpm run pack >/dev/null) || exit 1; done'
 
 # The test browser isn't part of a user's first run: fetch it before the clock starts.
 PLAYWRIGHT_IMAGE="$(sed -n 's/^PLAYWRIGHT_IMAGE=//p' "$ROOT/dev")"
@@ -54,5 +55,10 @@ if [ "$total" -ge "$LIMIT" ]; then
 fi
 echo "PASS: nothing -> signed in on a dashboard in ${total}s (limit ${LIMIT}s)"
 
+echo "==> Two Docker hosts (real agents) for the Docker module test"
+"$ROOT/e2e/docker-hosts.sh" up "$PORT" "$WORK"
+
 echo "==> Running the rest of the e2e suite (not timed)"
-"$ROOT/dev" e2e --project desktop --no-deps "$@"
+COLONY_E2E_DOCKER=1 "$ROOT/dev" e2e --project desktop --no-deps "$@"
+# A spec run picked by hand may leave the Docker test out.
+if [ $# -eq 0 ]; then "$ROOT/e2e/docker-hosts.sh" check "$WORK"; fi
