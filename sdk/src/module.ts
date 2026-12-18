@@ -222,7 +222,12 @@ export interface ModuleDefinition {
   integrations?: Record<
     string,
     {
-      test(config: Record<string, Json>, secrets: Record<string, string>): Status | Promise<Status>;
+      /** "Test connection" in the UI. Use ctx.sdk.http.fetch to reach the service. */
+      test(
+        config: Record<string, Json>,
+        secrets: Record<string, string>,
+        ctx: HandlerContext,
+      ): Status | Promise<Status>;
     }
   >;
   /** Job handlers, keyed by manifest jobs[].id. */

@@ -1,0 +1,381 @@
+/**
+ * A fake core for module unit tests: runs a module definition in-process with an in-memory
+ * SDK, so tests don't need Colony, a database or a network. It checks the same permissions
+ * the real core does (network allowlist, secrets, devices, declared events and jobs) and
+ * throws the same error codes, so a module that passes here behaves the same when installed.
+ *
+ *   import { createFakeCore } from '@colony/sdk/testing';
+ *   const core = createFakeCore(module, { manifest, settings: { host: 'nas' } });
+ *   await core.start();                       // onInstall + onEnable
+ *   expect(await core.widget('summary')).toEqual(...);
+ */
+import { createFormat, DEFAULT_FORMAT_PREFS, type FormatPrefs } from './format.ts';
+import type { Manifest } from './manifest.ts';
+import type {
+  ColonyEvent,
+  Device,
+  HandlerContext,
+  HttpRequest,
+  HttpResponse,
+  Json,
+  MetricQuery,
+  MetricSample,
+  ModuleDefinition,
+  Notification,
+  Sdk,
+  Status,
+} from './module.ts';
+import { hostAllowed } from './network.ts';
+import { RpcError } from './rpc.ts';
+
+export interface FakeHttpRequest extends HttpRequest {
+  url: string;
+}
+export type FakeHttpHandler = (
+  req: FakeHttpRequest,
+) =>
+  Partial<Omit<HttpResponse, 'json' | 'ok'>> | Promise<Partial<Omit<HttpResponse, 'json' | 'ok'>>>;
+
+export interface FakeCoreOptions {
+  /** The module's manifest (permissions, events, jobs are enforced from it). */
+  manifest?: Partial<Manifest>;
+  settings?: Record<string, Json>;
+  prefs?: Partial<FormatPrefs>;
+  mock?: boolean;
+  devices?: Device[];
+  /** Answers sdk.http.fetch calls (after the allowlist check). Default: 404. */
+  http?: FakeHttpHandler;
+  /** Answers sdk.db.query. Default: throws (use an integration test for SQL). */
+  db?: (
+    sql: string,
+    params: unknown[],
+  ) => { rows: unknown[]; rowCount?: number } | Promise<{ rows: unknown[]; rowCount?: number }>;
+  /** Answers sdk.services.call. */
+  services?: (ref: string, method: string, args: Json) => unknown;
+  /** Fixed clock for sdk.format and kv TTLs. */
+  now?: () => number;
+}
+
+export interface FakeSchedule {
+  id: string;
+  kind: 'every' | 'cron';
+  spec: string | number;
+  name?: string;
+  fn: () => unknown;
+}
+
+const denied = (what: string) => new RpcError(`Permission denied: ${what}`, 'ERR_PERMISSION');
+const invalid = (msg: string) => new RpcError(msg, 'ERR_INVALID');
+
+export function createFakeCore(def: ModuleDefinition, opts: FakeCoreOptions = {}) {
+  const manifest = opts.manifest ?? {};
+  const perms = manifest.permissions ?? {};
+  const now = opts.now ?? Date.now;
+  const id = manifest.id ?? 'test-module';
+  const version = manifest.version ?? '0.0.0';
+  let settings: Record<string, Json> = structuredClone(opts.settings ?? {});
+  const settingsListeners: ((s: Record<string, Json>) => void)[] = [];
+  const subscriptions: { pattern: string; fn: (e: ColonyEvent) => unknown }[] = [];
+  let seq = 0;
+
+  const state = {
+    kv: new Map<string, { value: Json; expires: number | null }>(),
+    secrets: new Map<string, string>(),
+    logs: [] as { level: string; msg: string; data?: Record<string, unknown> }[],
+    statuses: [] as (Status & { subject: string })[],
+    published: [] as ColonyEvent[],
+    metrics: [] as (MetricSample & { time: string })[],
+    notifications: [] as Notification[],
+    jobs: [] as { type: string; data: Json; delaySec?: number; id: string }[],
+    httpCalls: [] as FakeHttpRequest[],
+    schedules: new Map<string, FakeSchedule>(),
+  };
+
+  const log = (level: string) => (msg: string, data?: Record<string, unknown>) =>
+    void state.logs.push({ level, msg, ...(data ? { data } : {}) });
+
+  const sdk: Sdk = {
+    module: { id, version },
+    mock: opts.mock ?? false,
+    log: { debug: log('debug'), info: log('info'), warn: log('warn'), error: log('error') },
+    settings: {
+      get: async <T>() => structuredClone(settings) as T,
+      onChange: (fn) => void settingsListeners.push(fn),
+    },
+    kv: {
+      async get<T>(key: string) {
+        const e = state.kv.get(key);
+        if (!e || (e.expires !== null && e.expires <= now())) return undefined;
+        return structuredClone(e.value) as T;
+      },
+      async set(key, value, o) {
+        if (JSON.stringify(value).length > 256 * 1024)
+          throw new RpcError('kv values are limited to 256 KB.', 'ERR_TOO_LARGE');
+        state.kv.set(key, {
+          value: structuredClone(value),
+          expires: o?.ttlSec ? now() + o.ttlSec * 1000 : null,
+        });
+      },
+      async delete(key) {
+        state.kv.delete(key);
+      },
+      async list(prefix = '') {
+        return [...state.kv.entries()]
+          .filter(([k, e]) => k.startsWith(prefix) && (e.expires === null || e.expires > now()))
+          .sort(([a], [b]) => a.localeCompare(b))
+          .map(([key, e]) => ({ key, value: structuredClone(e.value) }));
+      },
+    },
+    db: {
+      async query<R>(sql: string, params?: unknown[]) {
+        if (!opts.db)
+          throw new RpcError(
+            'sdk.db is not available in the fake core; pass options.db.',
+            'ERR_NOT_IMPLEMENTED',
+          );
+        const r = await opts.db(sql, params ?? []);
+        return { rows: r.rows as R[], rowCount: r.rowCount ?? r.rows.length };
+      },
+    },
+    secrets: {
+      async get(name) {
+        if (!perms.secrets) throw denied('secrets');
+        return state.secrets.get(name);
+      },
+      async set(name, value) {
+        if (!perms.secrets) throw denied('secrets');
+        state.secrets.set(name, value);
+      },
+      async delete(name) {
+        if (!perms.secrets) throw denied('secrets');
+        state.secrets.delete(name);
+      },
+    },
+    http: {
+      async fetch(url, req) {
+        const allow = (perms.network ?? []).filter((h) => h !== 'integration');
+        const u = new URL(url);
+        if (!/^https?:$/.test(u.protocol)) throw invalid('Only http and https URLs are allowed.');
+        if (!hostAllowed(u, allow))
+          throw denied(`network: ${u.host} is not in permissions.network`);
+        const call: FakeHttpRequest = { url, ...req };
+        state.httpCalls.push(call);
+        const r = opts.http ? await opts.http(call) : { status: 404, body: '' };
+        const status = r.status ?? 200;
+        const body = r.body ?? '';
+        return {
+          status,
+          ok: status >= 200 && status < 300,
+          headers: r.headers ?? {},
+          body,
+          json: <T>() => JSON.parse(body) as T,
+        };
+      },
+    },
+    schedule: {
+      every(interval, fn, o) {
+        const sid = `s${++seq}`;
+        state.schedules.set(sid, {
+          id: sid,
+          kind: 'every',
+          spec: interval,
+          ...(o?.name ? { name: o.name } : {}),
+          fn,
+        });
+        return { cancel: () => void state.schedules.delete(sid) };
+      },
+      cron(expr, fn, o) {
+        const sid = `s${++seq}`;
+        state.schedules.set(sid, {
+          id: sid,
+          kind: 'cron',
+          spec: expr,
+          ...(o?.name ? { name: o.name } : {}),
+          fn,
+        });
+        return { cancel: () => void state.schedules.delete(sid) };
+      },
+    },
+    get format() {
+      return createFormat({ ...DEFAULT_FORMAT_PREFS, ...opts.prefs }, now);
+    },
+    status: {
+      async set(s) {
+        const subject = s.subject ?? `module:${id}`;
+        if (subject.startsWith('module:') && subject !== `module:${id}`)
+          throw denied(`status for ${subject}`);
+        state.statuses.push({ ...s, subject });
+      },
+    },
+    events: {
+      async publish(type, payload, o) {
+        if (!(manifest.events ?? []).some((e) => e.type === type)) {
+          throw invalid(`Event type "${type}" is not declared in ${id}'s manifest.events.`);
+        }
+        state.published.push({
+          id: `evt-${++seq}`,
+          type,
+          source: `module:${id}`,
+          ...(o?.subject ? { subject: o.subject } : {}),
+          time: new Date(now()).toISOString(),
+          payload: payload ?? null,
+        });
+      },
+      subscribe(pattern, fn) {
+        subscriptions.push({ pattern, fn });
+      },
+    },
+    devices: {
+      async list(filter) {
+        if (!perms.devices) throw denied('devices: read');
+        return (opts.devices ?? []).filter(
+          (d) =>
+            (!filter?.tag || d.tags.includes(filter.tag)) &&
+            (!filter?.typeId || d.typeId === filter.typeId),
+        );
+      },
+      async get(deviceId) {
+        if (!perms.devices) throw denied('devices: read');
+        return (opts.devices ?? []).find((d) => d.id === deviceId);
+      },
+    },
+    metrics: {
+      async write(samples) {
+        for (const s of samples) {
+          if (!/^[a-z0-9][a-z0-9_.-]{0,99}$/i.test(s.key)) throw invalid(`invalid key "${s.key}"`);
+          if (!Number.isFinite(s.value)) throw invalid('value must be a finite number');
+          state.metrics.push({ ...s, time: new Date(s.time ?? now()).toISOString() });
+        }
+      },
+      async query(q: MetricQuery) {
+        const from = new Date(q.from).getTime();
+        const to = q.to ? new Date(q.to).getTime() : now();
+        return state.metrics
+          .filter((m) => m.key === q.key && (q.deviceId === undefined || m.deviceId === q.deviceId))
+          .filter((m) => {
+            const t = new Date(m.time).getTime();
+            return t >= from && t < to;
+          })
+          .map((m) => ({ time: m.time, value: m.value }));
+      },
+    },
+    jobs: {
+      async enqueue(type, data, o) {
+        if (!(manifest.jobs ?? []).some((j) => j.id === type))
+          throw invalid(`Job "${type}" is not declared in manifest.jobs.`);
+        const jobId = `job-${++seq}`;
+        state.jobs.push({
+          type,
+          data: data ?? null,
+          ...(o?.delaySec ? { delaySec: o.delaySec } : {}),
+          id: jobId,
+        });
+        return jobId;
+      },
+    },
+    async notify(n) {
+      state.notifications.push(n);
+    },
+    services: {
+      async call<T>(ref: string, method: string, args?: Json) {
+        const name = ref.split('@')[0];
+        if (!(manifest.consumes ?? []).some((c) => c.split('@')[0] === name)) {
+          throw denied(`"${name}" is not in manifest.consumes`);
+        }
+        if (!opts.services)
+          throw new RpcError(`No installed module provides "${ref}".`, 'ERR_NO_PROVIDER');
+        return (await opts.services(ref, method, args ?? null)) as T;
+      },
+    },
+  };
+
+  const ctx = (actor?: HandlerContext['actor']): HandlerContext => ({
+    sdk,
+    ...(actor ? { actor } : {}),
+  });
+  const need = <T>(fn: T | undefined, what: string): T => {
+    if (!fn) throw new RpcError(`This module has no ${what}.`, 'ERR_NOT_IMPLEMENTED');
+    return fn;
+  };
+  const matches = (pattern: string, type: string) =>
+    pattern === '*' ||
+    (pattern.endsWith('.*') ? type.startsWith(pattern.slice(0, -1)) : pattern === type);
+
+  return {
+    sdk,
+    ...state,
+    /** Runs onInstall (unless `installed`) and onEnable, like a fresh install. */
+    async start(o: { installed?: boolean } = {}) {
+      if (!o.installed) await def.onInstall?.(sdk);
+      await def.onEnable?.(sdk);
+    },
+    async stop() {
+      await def.onDisable?.(sdk);
+      state.schedules.clear();
+    },
+    hook: (name: 'onInstall' | 'onEnable' | 'onDisable' | 'onUninstall') => def[name]?.(sdk),
+    upgrade: (from: string, to: string) => def.onUpgrade?.(sdk, { from, to }),
+    widget(provider: string, options: Record<string, Json> = {}) {
+      const mockFn = sdk.mock ? def.mock?.widgets?.[provider] : undefined;
+      if (mockFn) return Promise.resolve(mockFn(options));
+      const fn = need(def.widgets?.[provider], `widget data provider "${provider}"`);
+      return Promise.resolve(
+        fn(options, { ...ctx({ type: 'user', id: 'test-user' }), widgetId: 'test-widget' }),
+      );
+    },
+    action(actionId: string, target: string | null = null, params: Record<string, Json> = {}) {
+      const fn = need(def.actions?.[actionId], `action "${actionId}"`);
+      return Promise.resolve(fn(target, params, ctx({ type: 'user', id: 'test-user' })));
+    },
+    search: (query: string) => Promise.resolve(def.search ? def.search(query, ctx()) : []),
+    job(jobId: string, data: Json = null) {
+      const fn = need(def.jobs?.[jobId], `job handler "${jobId}"`);
+      const progress: { fraction: number; message?: string }[] = [];
+      return Promise.resolve(
+        fn(data, {
+          ...ctx(),
+          jobId: 'test-job',
+          progress: async (fraction, message) =>
+            void progress.push({ fraction, ...(message ? { message } : {}) }),
+        }),
+      ).then((result) => ({ result, progress }));
+    },
+    service(name: string, method: string, args: Json = null) {
+      const fn = need(def.services?.[name]?.[method], `service method ${name}.${method}`);
+      return Promise.resolve(fn(args, ctx()));
+    },
+    integrationTest(
+      type: string,
+      config: Record<string, Json>,
+      secrets: Record<string, string> = {},
+    ) {
+      return Promise.resolve(
+        need(def.integrations?.[type], `integration type "${type}"`).test(config, secrets, ctx()),
+      );
+    },
+    /** Change settings as the admin would; onChange listeners run. */
+    setSettings(next: Record<string, Json>) {
+      settings = structuredClone(next);
+      for (const fn of settingsListeners) fn(structuredClone(settings));
+    },
+    /** Deliver an event to the module's subscriptions (default source: core). */
+    async emit(event: Partial<ColonyEvent> & { type: string }) {
+      const full: ColonyEvent = {
+        id: `evt-${++seq}`,
+        source: 'core',
+        time: new Date(now()).toISOString(),
+        payload: null,
+        ...event,
+      };
+      // Like the core: a module never receives the events it published itself.
+      if (full.source === `module:${id}`) return;
+      for (const s of subscriptions) if (matches(s.pattern, full.type)) await s.fn(full);
+    },
+    /** Run every registered schedule once (or the ones with this name). */
+    async runSchedules(name?: string) {
+      for (const s of [...state.schedules.values()]) if (!name || s.name === name) await s.fn();
+    },
+  };
+}
+
+export type FakeCore = ReturnType<typeof createFakeCore>;

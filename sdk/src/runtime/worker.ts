@@ -244,7 +244,7 @@ async function handle(method: string, params: unknown): Promise<unknown> {
     case 'integrationTest': {
       const p = params as P<'integrationTest'>;
       const t = def.integrations?.[p.type] ?? notFound(`integration type "${p.type}"`);
-      return t.test(p.config, p.secrets);
+      return t.test(p.config, p.secrets, ctx());
     }
     case 'job': {
       const p = params as P<'job'>;
