@@ -111,6 +111,36 @@ CI runs them.
 **Acceptance test** (`./e2e/first-run.sh`): fresh install with `--build` → wizard in a browser
 → dashboard, then 2FA on, sign out, sign in with TOTP. 39 s locally (limit 300 s).
 
+### Fixes after Phase 5 (branch `fix-agent-install`)
+
+Found by installing agents by hand:
+
+- The Docker agent image didn't exist: `install.sh --build` now builds
+  `ghcr.io/soup9x/colony-agent:local` and marks the core as a local build; the UI suggests
+  `:local` there, else the release's own version. Never `latest`.
+- The Docker command lacked the Docker socket: added when an enabled module needs the
+  `docker` collector, with an explanation in the dialog.
+- Commands used the page's address even when hosts can't reach it: the dialog offers the
+  page's address, the LAN address (`COLONY_LAN_URL`, written by the installer) or a typed one,
+  and warns when the server can't resolve or reach it.
+- Commands lacked the fingerprint for HTTPS addresses, so enrollment over the LAN failed with
+  "unknown authority": every command carries it now. The agent and scripts accept Colony's
+  certificate by fingerprint or a CA-verified one (reverse proxy); nothing skips
+  verification. `install.sh` downloads with curl only (pinned or CA-verified); wget/fetch
+  paths without verification are gone. `install.ps1` no longer accepts any certificate.
+- `install.ps1` failed on reruns under Windows PowerShell 5.1 (`uninstall` stderr became a
+  terminating error): it checks `Get-Service` first, handles a service without its exe,
+  retries replacing a just-stopped exe, and confirms the service stays Running.
+  `colony-agent install` keeps a saved enrollment when the same (used) code is run again.
+- The Windows service got systemd dependencies ("The dependency service does not exist"):
+  dependencies are now per service manager (systemd, OpenRC; none on Windows and FreeBSD).
+- `http://host` on port 80 produced `https://host` (port 443) as the agent server.
+- Tests: Windows PowerShell 5.1 CI job (`e2e/windows`: clean install, rerun after two kinds
+  of failed install, reinstall, wrong fingerprint) against a stand-in Colony built from the
+  real cert/sniffing/install-script/command code; enrollment over TLS on a plain-HTTP port
+  with and without the pin (`core/src/agents/plainhttp.test.ts`); pin-or-CA in Go; every
+  generated command for four kinds of address.
+
 ### Done (Phase 5, awaiting review)
 
 Done when (SPEC): "enrollment, heartbeat, the device inventory linked to agents, self-update".

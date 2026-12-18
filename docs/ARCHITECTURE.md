@@ -701,14 +701,20 @@ Light`; admins save named themes. Stored in `core.settings` (`appearance`: mode
   server (`core/src/agents/sniff.ts`). So the browser uses `http://host:8080` and agents use
   `wss://host:8080/agent/connect`, with one port to publish, check and document. Behind a
   reverse proxy, agents use `wss://colony.example.com/agent/connect` and normal CA
-  verification (the UI generates that command when Colony is opened over HTTPS).
+  verification (the command still carries Colony's fingerprint; the agent accepts the pin or a
+  CA-verified certificate).
 - `/agent/*` routes use access level `agent`: no session, and no same-origin/CSRF check
   (agents send no `Origin` or cookies). Enrollment and connect have their own rate limits.
-- The enrollment command embeds the server URL, a one-time token and (for self-signed) the
-  certificate's SHA-256 fingerprint. The agent pins it: it skips CA verification and requires
-  an exact fingerprint match. The install one-liners pin too: curl with `--pinnedpubkey`
-  (SPKI hash), PowerShell with a certificate-hash validation callback. The script then
-  downloads the binary and checks it against the SHA-256 written into the script.
+- The enrollment command embeds the server URL (an address the admin picks: this page's, the
+  LAN address the installer recorded as `COLONY_LAN_URL`, or typed; the server checks DNS and
+  `/readyz` for it), a one-time token and, always, the certificate's SHA-256 fingerprint. The
+  agent accepts the certificate if it is exactly the pinned one, or if its chain verifies
+  against the system CAs for the dialed name (a reverse proxy). No option skips verification.
+  The install one-liners do the same: curl with `--pinnedpubkey` (SPKI hash) on Colony's
+  port, PowerShell with a callback accepting Windows' verification or the fingerprint. The
+  scripts download the binary under the same rule and check its SHA-256 from the script.
+- Service dependencies are per service manager (systemd: `network-online.target`; OpenRC:
+  `need net`; Windows and FreeBSD rc.d: none).
 - Enrollment: the one-time token (15 min TTL) is exchanged for a long-lived agent credential
   (random 256-bit, stored hashed, revocable in the UI). The agent saves it in its config file
   (`0600`) and connects with `Authorization: Bearer <agentId>.<secret>`. Revoking closes the

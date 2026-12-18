@@ -735,7 +735,7 @@
     },
     "command": "Install command",
     "tokenExpires": "The one-time code in this command works once, for 15 minutes.",
-    "pinnedHint": "The command trusts exactly this Colony's certificate, so it works on plain HTTP without setting up HTTPS.",
+    "pinnedHint": "Every command includes the fingerprint of Colony's own certificate, so it works over plain HTTP on the LAN without setting up HTTPS, and through a reverse proxy with a real certificate.",
     "waiting": "Waiting for the agent to connect…",
     "connected": "{{name}} is connected.",
     "openDevice": "Open its device page",
@@ -750,7 +750,14 @@
       "linux-procd": "procd service"
     },
     "dockerSocket": "The command gives the agent the host's Docker socket because a module you installed (such as Docker) shows this host's containers. The agent uses it only to list containers and, if you allowed actions, to start, stop or restart them after you confirm. Anything with the socket can control Docker on this host, so only run this agent image from Colony.",
-    "localImage": "This Colony was built from a clone (install.sh --build), so {{image}} exists only on the machine where that ran. On other hosts, build it first from a clone of the repository: docker build -f agent/Dockerfile -t {{image}} ."
+    "localImage": "This Colony was built from a clone (install.sh --build), so {{image}} exists only on the machine where that ran. On other hosts, build it first from a clone of the repository: docker build -f agent/Dockerfile -t {{image}} .",
+    "address": "Address agents connect to",
+    "addressLan": "LAN address: {{url}}",
+    "addressPage": "This page's address: {{url}}",
+    "addressOther": "Another address…",
+    "addressHint": "The host you install on must reach this address. Agents use TLS on Colony's port and trust Colony's own certificate by its fingerprint, which every command includes.",
+    "addressOk": "Reachable from the Colony server.",
+    "addressProblem": "Hosts probably can’t reach it either. Pick another address, or fix DNS first."
   },
   "devices": {
     "title": "Devices",
