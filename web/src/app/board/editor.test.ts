@@ -177,4 +177,90 @@ describe('board editor', () => {
     });
     expect(effective(s1).get('w')!.md.w).toBe(4);
   });
+
+  describe('copying a layout between breakpoints', () => {
+    // The Home board that started this: arranged on a tablet-width window (md, 8 columns)
+    // while the desktop layout (lg, 12 columns) stayed one stacked column.
+    const md = (x: number, y: number, w: number, h: number) => ({ md: { x, y, w, h } });
+    const home = () =>
+      initialState(
+        {
+          customLayouts: ['md'],
+          items: [
+            item('clock', [0, 0, 2, 1], {
+              layout: { lg: { x: 0, y: 0, w: 2, h: 1 }, ...md(5, 0, 3, 1) },
+            }),
+            item('weather', [0, 1, 2, 2], {
+              layout: { lg: { x: 0, y: 1, w: 2, h: 2 }, ...md(5, 1, 3, 2) },
+            }),
+            item('bookmarks', [0, 4, 2, 2], {
+              layout: { lg: { x: 0, y: 4, w: 2, h: 2 }, ...md(0, 0, 5, 2) },
+            }),
+            item('calendar', [0, 6, 3, 4], {
+              layout: { lg: { x: 0, y: 6, w: 3, h: 4 }, ...md(0, 2, 5, 2) },
+            }),
+            item('tile1', [0, 10, 2, 1], {
+              layout: { lg: { x: 0, y: 10, w: 2, h: 1 }, ...md(0, 4, 1, 1) },
+            }),
+            item('tile2', [0, 11, 2, 1], {
+              layout: { lg: { x: 0, y: 11, w: 2, h: 1 }, ...md(1, 4, 1, 1) },
+            }),
+          ],
+        },
+        12,
+      );
+    const overlapping = (s: EditorState, bp: 'lg' | 'md') => {
+      const ps = s.doc.items.map((it) => it.layout[bp]!);
+      return ps.some((a, i) =>
+        ps.some(
+          (b, j) =>
+            i < j && a.x < b.x + b.w && b.x < a.x + a.w && a.y < b.y + b.h && b.y < a.y + a.h,
+        ),
+      );
+    };
+
+    it('makes the tablet arrangement the desktop layout, scaled to 12 columns', () => {
+      const s0 = home();
+      const s1 = run(s0, { type: 'copyLayout', from: 'md', to: 'lg' });
+      expect(pos(s1, 'bookmarks').lg).toEqual({ x: 0, y: 0, w: 8, h: 2 });
+      expect(pos(s1, 'clock').lg).toEqual({ x: 8, y: 0, w: 4, h: 1 });
+      expect(pos(s1, 'weather').lg).toEqual({ x: 8, y: 1, w: 4, h: 2 });
+      // The row of tiles stays a row of equal tiles.
+      expect([pos(s1, 'tile1').lg, pos(s1, 'tile2').lg]).toEqual([
+        { x: 0, y: 4, w: 2, h: 1 },
+        { x: 2, y: 4, w: 2, h: 1 },
+      ]);
+      expect(overlapping(s1, 'lg')).toBe(false);
+      // The tablet layout itself is untouched; one undo step brings the old desktop back.
+      expect(s1.doc.items.map((it) => it.layout.md)).toEqual(
+        s0.doc.items.map((it) => it.layout.md),
+      );
+      expect(s1.doc.customLayouts).toEqual(['md']);
+      expect(run(s1, { type: 'undo' }).doc).toEqual(s0.doc);
+    });
+
+    it('moves items down rather than overlapping when rounding collides', () => {
+      const s0 = start([item('a', [0, 0, 1, 1]), item('b', [1, 0, 1, 1]), item('c', [2, 0, 1, 1])]);
+      // 12 → 8 columns: 0, 0.67, 1.33 round onto each other.
+      const s1 = run(s0, { type: 'copyLayout', from: 'lg', to: 'md' });
+      expect(overlapping(s1, 'md')).toBe(false);
+      expect(s1.doc.customLayouts).toEqual(['md']);
+    });
+
+    it('scales a section and its contents together', () => {
+      const s0 = start([section('s', [0, 0, 8, 4]), item('in', [4, 0, 4, 2], { parentId: 's' })]);
+      const s1 = run(s0, { type: 'copyLayout', from: 'lg', to: 'md' });
+      expect(pos(s1, 's').md).toEqual({ x: 0, y: 0, w: 5, h: 4 });
+      expect(pos(s1, 'in').md!.x + pos(s1, 'in').md!.w).toBeLessThanOrEqual(5);
+    });
+
+    it('resets one breakpoint without touching the other', () => {
+      const s0 = home();
+      const s1 = run(s0, { type: 'copyLayout', from: 'lg', to: 'sm' });
+      expect(s1.doc.customLayouts).toEqual(['md', 'sm']);
+      const s2 = run(s1, { type: 'resetLayouts', bp: 'sm' });
+      expect(s2.doc.customLayouts).toEqual(['md']);
+      expect(s2.doc.items.every((it) => it.layout.sm === undefined && it.layout.md)).toBe(true);
+    });
+  });
 });

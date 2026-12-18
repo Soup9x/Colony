@@ -116,7 +116,11 @@ describe.runIf(TEST_DB_URL)('boards API (integration)', () => {
     expect(revs.body.items.map((r: { revision: number }) => r.revision)).toEqual([
       home.revision + 1,
     ]);
-    expect(revs.body.items[0]).toMatchObject({ itemCount: 3, summary: 'Edited' });
+    expect(revs.body.items[0]).toMatchObject({
+      itemCount: 3,
+      summary: 'Edited',
+      customLayouts: [],
+    });
   });
 
   it('lets a module reach the URLs in its widget options ("widgets" network permission)', async () => {
