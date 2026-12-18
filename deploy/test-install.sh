@@ -5,7 +5,7 @@
 #   ./deploy/test-install.sh [port] [second-port]
 #
 # Covers: missing Docker, fresh non-interactive install, .env permissions, setup code in the
-# output, re-run changes nothing, port change via --port, port-in-use refusal, teardown.
+# output, build info in the image, re-run changes nothing, port change via --port, port-in-use refusal, teardown.
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
@@ -51,6 +51,16 @@ docker image inspect ghcr.io/soup9x/colony-agent:local >/dev/null 2>&1 ||
 [ "$(docker compose --project-directory "$DIR" -f "$DIR/docker-compose.yml" exec -T colony printenv COLONY_LOCAL_BUILD)" = 1 ] ||
   fail "the --build image doesn't know it's a local build (COLONY_LOCAL_BUILD)"
 pass "--build also builds the agent image, and the core knows it's a local build"
+
+# The image carries what it was built from (Admin -> About, the update check).
+env_of() { docker compose --project-directory "$DIR" -f "$DIR/docker-compose.yml" exec -T colony printenv "$1"; }
+[ "$(env_of COLONY_BUILD_SHA)" = "$(git -C "$ROOT" rev-parse HEAD)" ] ||
+  fail "the image doesn't carry the clone's commit (COLONY_BUILD_SHA)"
+[ "$(env_of COLONY_BUILD_SOURCE_DIR)" = "$ROOT" ] || fail "COLONY_BUILD_SOURCE_DIR isn't the clone"
+[ "$(env_of COLONY_BUILD_INSTALL_DIR)" = "$(cd "$DIR" && pwd)" ] ||
+  fail "COLONY_BUILD_INSTALL_DIR isn't the install folder"
+grep -qE '^[0-9]{4}-[0-9]{2}-[0-9]{2}T' <<<"$(env_of COLONY_BUILD_TIME)" || fail "no build time"
+pass "the image records its commit, build time, clone and install folder"
 
 [ "$(stat -c %a "$DIR/.env")" = 600 ] || fail ".env is not mode 600"
 grep -qE '^COLONY_MASTER_KEY=.{40,}' "$DIR/.env" || fail "master key not generated"
