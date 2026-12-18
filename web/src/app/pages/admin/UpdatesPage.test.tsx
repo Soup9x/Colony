@@ -34,6 +34,14 @@ const base: UpdateView = {
   token: null,
   checking: false,
   updateAvailable: false,
+  install: {
+    available: false,
+    reason: 'not_release',
+    detail: null,
+    updaterVersion: null,
+    job: null,
+    last: null,
+  },
 };
 const behind: UpdateView = {
   ...base,
@@ -162,6 +170,141 @@ describe('Admin → Updates', () => {
     expect(page().querySelector<HTMLInputElement>('#update-token')!.placeholder).toContain(
       'A token is saved',
     );
+  });
+});
+
+/** A published-image install with the updater, and v1.1.0 out. */
+const release: UpdateView = {
+  ...base,
+  build: { ...base.build, version: '1.0.0', installType: 'release' },
+  command:
+    "cd /opt/colony && sed -i 's/^COLONY_VERSION=.*/COLONY_VERSION=1.1.0/' .env && docker compose pull && docker compose up -d",
+  updateAvailable: true,
+  result: {
+    checkedAt: base.attemptAt!,
+    updateAvailable: true,
+    kind: 'release',
+    latestVersion: '1.1.0',
+    release: {
+      tag: 'v1.1.0',
+      name: 'Colony 1.1.0',
+      notes: '## New\n- Update now',
+      url: 'https://github.com/Soup9x/Colony/releases/tag/v1.1.0',
+      publishedAt: null,
+    },
+  },
+  install: { ...base.install, available: true, reason: null, updaterVersion: '1.0.0' },
+};
+
+describe('Update now', () => {
+  it('asks before updating, and says what will happen', () => {
+    render(<UpdatesPage />, release);
+    const button = [...page().querySelectorAll('colony-button')].find(
+      (b) => b.textContent === 'Update now to 1.1.0',
+    ) as HTMLElement;
+    expect(button).toBeTruthy();
+    act(() => button.click());
+    const modal = document.querySelector('colony-modal')!;
+    expect(modal.getAttribute('heading')).toBe('Update Colony to 1.1.0?');
+    expect(modal.textContent).toContain('First it backs up the database');
+    expect(modal.textContent).toContain(
+      'goes back to this version by itself and restores the backup',
+    );
+  });
+
+  it('says why it isn’t offered when the updater isn’t there', () => {
+    render(<UpdatesPage />, {
+      ...release,
+      install: {
+        ...release.install,
+        available: false,
+        reason: 'unreachable',
+        detail: 'fetch failed',
+      },
+    });
+    expect(page().textContent).not.toContain('Update now to');
+    expect(page().textContent).toContain('which doesn’t answer (fetch failed)');
+  });
+
+  it('shows the progress while it runs', () => {
+    render(<UpdatesPage />, {
+      ...release,
+      install: {
+        ...release.install,
+        available: false,
+        reason: 'busy',
+        job: {
+          id: 'j',
+          from: '1.0.0',
+          target: '1.1.0',
+          state: 'installing',
+          startedAt: base.attemptAt!,
+          backup: '20261218T120000Z-pre-update-abc123',
+          steps: [{ at: base.attemptAt!, state: 'pulling', message: 'Downloading Colony 1.1.0.' }],
+        },
+      },
+    });
+    expect(page().querySelector('colony-card')!.getAttribute('heading')).toBe('Updating to 1.1.0');
+    expect(page().textContent).toContain('Downloading Colony 1.1.0.');
+  });
+
+  it('after a rollback, says what happened and shows the log', () => {
+    render(<UpdatesPage />, {
+      ...release,
+      install: {
+        ...release.install,
+        last: {
+          id: 'j',
+          from: '1.0.0',
+          target: '1.1.0',
+          result: 'rolled-back',
+          error: 'Colony 1.1.0 keeps stopping (restarted 3 times).',
+          logs: 'Error: migration failed',
+          backup: '20261218T120000Z-pre-update-abc123',
+          release: null,
+          steps: [],
+          startedAt: base.attemptAt!,
+          finishedAt: base.attemptAt!,
+          seen: false,
+        },
+      },
+    });
+    const card = page().querySelector('colony-card')!;
+    expect(card.getAttribute('heading')).toBe(
+      'The update to 1.1.0 didn’t work: Colony went back to 1.0.0',
+    );
+    expect(card.textContent).toContain('keeps stopping');
+    expect(card.textContent).toContain('the backup was restored');
+    expect(card.querySelector('details')?.textContent).toContain('Error: migration failed');
+  });
+
+  it('after an update, shows the release notes and offers a reload for the new code', () => {
+    render(<UpdatesPage />, {
+      ...release,
+      build: { ...release.build, version: '1.1.0' },
+      install: {
+        ...release.install,
+        last: {
+          id: 'j',
+          from: '1.0.0',
+          target: '1.1.0',
+          result: 'updated',
+          error: null,
+          logs: null,
+          backup: null,
+          release: release.result!.release!,
+          steps: [],
+          startedAt: base.attemptAt!,
+          finishedAt: base.attemptAt!,
+          seen: false,
+        },
+      },
+    });
+    const card = page().querySelector('colony-card')!;
+    expect(card.getAttribute('heading')).toBe('Updated to 1.1.0');
+    expect(card.textContent).toContain('- Update now');
+    // The page was loaded on 0.0.0-dev (useVersion), Colony now runs 1.1.0.
+    expect(card.textContent).toContain('Colony now runs 1.1.0. Reload the page to use it.');
   });
 });
 

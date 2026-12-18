@@ -5,7 +5,8 @@
 # (or run: docker exec colony colony setup-code).
 #
 # Optional settings go in a .env file next to this one (see .env.example).
-# Upgrade: docker compose pull && docker compose up -d
+# Upgrade: Admin -> Updates -> Update now (the updater below), or by hand: set COLONY_VERSION
+# in .env to the new version, then docker compose pull && docker compose up -d
 
 name: colony
 
@@ -30,7 +31,7 @@ services:
       start_period: 30s
 
   colony:
-    image: ghcr.io/soup9x/colony:${COLONY_VERSION:-1}
+    image: ${COLONY_IMAGE:-ghcr.io/soup9x/colony}:${COLONY_VERSION:-1}
     container_name: colony
     restart: unless-stopped
     depends_on:
@@ -50,6 +51,9 @@ services:
       COLONY_ICON_CDN: ${COLONY_ICON_CDN:-}
       COLONY_LAN_URL: ${COLONY_LAN_URL:-}
       COLONY_INSTALL_DIR: ${COLONY_INSTALL_DIR:-}
+      COLONY_GITHUB_API_URL: ${COLONY_GITHUB_API_URL:-}
+      # Shared with the updater; empty = no "Update now" (the updater isn't running).
+      COLONY_UPDATER_TOKEN: ${COLONY_UPDATER_TOKEN:-}
     volumes:
       - colony-data:/data
     healthcheck:
@@ -62,6 +66,25 @@ services:
       timeout: 3s
       retries: 3
       start_period: 60s
+
+  # Upgrades Colony when an admin clicks "Update now", and rolls back if the new version
+  # doesn't come up (docs/INSTALL.md). The only container with the Docker socket; it runs one
+  # fixed procedure and has no published port. On when COMPOSE_PROFILES=updater is in .env
+  # (install.sh adds it); remove that line to turn it off.
+  updater:
+    image: ${COLONY_UPDATER_IMAGE:-ghcr.io/soup9x/colony-updater}:${COLONY_VERSION:-1}
+    container_name: colony-updater
+    profiles: [updater]
+    restart: unless-stopped
+    environment:
+      COLONY_UPDATER_TOKEN: ${COLONY_UPDATER_TOKEN:-}
+      COLONY_INSTALL_DIR: ${COLONY_INSTALL_DIR:-/install}
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock
+      # This folder (docker-compose.yml, .env), at the same path as on the host.
+      - .:${COLONY_INSTALL_DIR:-/install}
+      # Backups, and where a rollback asks Colony to restore one.
+      - colony-data:/colony-data
 
 volumes:
   colony-db:

@@ -56,7 +56,10 @@ describe('build info', () => {
       sourceDir: null,
       buildTime: null,
     });
-    expect(upgradeCommand(b)).toBe('cd /opt/colony && docker compose pull && docker compose up -d');
+    expect(upgradeCommand(b, '1.3.0')).toBe(
+      "cd /opt/colony && sed -i 's/^COLONY_VERSION=.*/COLONY_VERSION=1.3.0/' .env && docker compose pull && docker compose up -d",
+    );
+    expect(upgradeCommand(b, 'v1; rm -rf /')).toContain('COLONY_VERSION=<new version>');
     expect(readBuildInfo({}, '0.0.0-dev').installType).toBe('dev');
     expect(readBuildInfo({ COLONY_BUILD_BRANCH: 'HEAD' }, '0.0.0-dev').branch).toBeNull();
   });

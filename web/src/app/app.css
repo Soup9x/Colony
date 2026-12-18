@@ -740,3 +740,6 @@
 .app-footer a {
   color: inherit;
 }
+.update-badge-alert {
+  background: var(--colony-color-down);
+}

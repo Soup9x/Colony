@@ -29,6 +29,7 @@ import { JobService } from './jobs.js';
 import { StatusService } from './status.js';
 import { AgentService } from '../agents/service.js';
 import { UPDATE_TICK, UpdateService } from '../updates/service.js';
+import { UpdateInstaller } from '../updates/installer.js';
 import { loadBuilds, type AgentBuilds } from '../agents/builds.js';
 
 type Log = {
@@ -62,6 +63,7 @@ export class Hub {
   readonly modules: ModuleManager;
   readonly agents: AgentService;
   readonly updates: UpdateService;
+  readonly installer: UpdateInstaller;
   #firstUpdateCheck: NodeJS.Timeout | null = null;
   /** Agent binaries bundled in the image (null in dev unless COLONY_AGENT_DIR is set). */
   agentBuilds: AgentBuilds | null = null;
@@ -162,6 +164,16 @@ export class Hub {
       build: config.build,
       apiUrl: config.githubApiUrl,
       envToken: config.githubToken,
+      log,
+    });
+    this.installer = new UpdateInstaller({
+      db,
+      build: config.build,
+      databaseUrl: config.databaseUrl,
+      dataDir: config.dataDir,
+      updates: this.updates,
+      updaterUrl: config.updaterUrl,
+      updaterToken: config.updaterToken,
       log,
     });
     this.live = new LiveHub({
@@ -270,6 +282,11 @@ export class Hub {
     this.scheduler.every(UPDATE_TICK, updates, { owner: 'core', name: 'update-check' });
     this.#firstUpdateCheck = setTimeout(updates, 60_000);
     this.#firstUpdateCheck.unref();
+    // An update the previous container handed to the updater: record how it ended. In the
+    // background: after a rollback the updater waits for this core to be ready first.
+    void this.installer
+      .resume()
+      .catch((err: unknown) => log.warn({ err }, 'update follow-up failed'));
     this.scheduler.cron(
       '17 3 * * *',
       housekeeping('jobs', async () => {
@@ -291,6 +308,7 @@ export class Hub {
     if (!this.started) return;
     this.started = false;
     if (this.#firstUpdateCheck) clearTimeout(this.#firstUpdateCheck);
+    this.installer.stop();
     this.live.stop();
     this.agents.stop();
     this.checks.stop();

@@ -37,7 +37,8 @@ Optional: put `COLONY_PORT=9000` (and other settings from
 | --------------------- | ------------------------------------------------------------------------------ |
 | Show the setup code   | `docker exec colony colony setup-code` (also in `/data/setup-code.txt`)        |
 | Change the port       | Edit `COLONY_PORT` in `.env`, then `docker compose up -d`, or re-run installer |
-| Upgrade               | See [Upgrading](#upgrading) below                                              |
+| Upgrade               | Admin → Updates → **Update now**, or see [Upgrading](#upgrading) below         |
+| Back up / restore     | `docker exec colony colony backup create`, see [Backups](#backups)             |
 | Forgot admin password | `docker exec colony colony reset-admin`                                        |
 | Start without modules | Set `COLONY_SAFE_MODE=1` in `.env`, then `docker compose up -d`                |
 | HTTPS / reverse proxy | See [REVERSE_PROXY.md](REVERSE_PROXY.md)                                       |
@@ -56,15 +57,54 @@ While the repository is private, the check needs a **GitHub token**: create a
 with access to only the `Soup9x/Colony` repository and the repository permission
 **Contents: Read-only** (nothing else), and paste it under Admin → Updates. Colony stores it
 encrypted and never shows it again. If a check fails, the page says why (no token, token
-rejected, no access, rate limit, GitHub unreachable). Colony never upgrades itself; you run
-the command.
+rejected, no access, rate limit, GitHub unreachable).
+
+## Updating from the web UI
+
+For installs that run the **published images**, Admin → Updates has **Update now** once a
+newer release is out. After you confirm:
+
+1. Colony backs up its database and data files (see [Backups](#backups)).
+2. The **updater** downloads the new version. If that fails, nothing has changed.
+3. It sets `COLONY_VERSION` in `.env` to the new version and restarts Colony on it. Colony is
+   unavailable for a minute or two, longer if the database needs changes; the page reconnects
+   by itself and then shows the release notes.
+4. If the new version doesn't become healthy (it keeps crashing, or isn't ready within 15
+   minutes), the updater puts the previous `COLONY_VERSION` back, and the previous version
+   restores the backup from step 1 when it starts. The page says what happened and shows the
+   last lines of the log.
+
+Every update and its result are in the activity log (`update.install`, `backup.create`,
+`backup.restore`).
+
+**The updater** is a second, small container (`colony-updater`, in the same
+`docker-compose.yml`). It's the only container with access to Docker (the socket), so
+Colony itself never has it. It has no published port, answers only Colony (with a token they
+share through `.env`), and runs one fixed procedure: download, switch `COLONY_VERSION`, wait
+for health, and roll back. It can't run anything else. It mounts the install folder (to edit
+`COLONY_VERSION` in `.env`) and the data volume (backups and the restore request).
+
+- It's on when `.env` has `COMPOSE_PROFILES=updater` and a `COLONY_UPDATER_TOKEN`; the
+  installer adds both for published-image installs.
+- **Turn it off:** delete the `COMPOSE_PROFILES=updater` line, then
+  `docker compose up -d --remove-orphans`. Admin → Updates then shows only the commands.
+- **Older installs** (before the updater existed): copy the new `docker-compose.yml` into the
+  install folder, add `COMPOSE_PROFILES=updater` and
+  `COLONY_UPDATER_TOKEN=<64 random hex characters, e.g. openssl rand -hex 32>` to `.env`,
+  then `docker compose up -d`.
+- While the images are **private**, the updater can't download them (the registry login lives
+  in your user's Docker config, not in the container): Update now then stops at step 2 with
+  nothing changed, and you upgrade by hand as below.
+- **Builds from a clone** (`install.sh --build`) don't get the updater; they upgrade with the
+  command Admin → Updates shows (`git pull` + `install.sh --build`).
 
 ## Upgrading
 
 Colony keeps everything in its Docker volumes and `.env`; an upgrade only replaces the
 `colony` image. On start, the new version takes its own database backup (`pg_dump`, in the
 data volume under `/data/backups`) before applying any new migrations, and migrates nothing
-if that backup fails. It doesn't restore anything by itself, so take your own backup first.
+if that backup fails. Published-image installs can let the updater do all of this (above);
+by hand:
 
 ### 1. Back up the database
 
@@ -81,10 +121,12 @@ Which command depends on how you installed. Admin → Updates shows the right on
 folders; so does the installer at the end. `COLONY_VERSION=local` in `.env` means you built
 from a clone.
 
-**Published images (GHCR)**, the default:
+**Published images (GHCR):** `.env` pins the exact version (`COLONY_VERSION=1.4.2`; the
+installer pins `1`, "the latest 1.x", to the version it pulled), so an upgrade sets the new
+one first:
 
 ```sh
-cd /opt/colony && docker compose pull && docker compose up -d
+cd /opt/colony && sed -i 's/^COLONY_VERSION=.*/COLONY_VERSION=1.5.0/' .env && docker compose pull && docker compose up -d
 ```
 
 **Built from a clone** (`./deploy/install.sh --build`): there is nothing to pull, so update
@@ -105,6 +147,32 @@ check your boards.
 
 ### If something goes wrong
 
-Keep the dump and the `.env` (or recovery kit) and don't delete any volumes. A tested restore
-procedure comes with the backup and restore feature (Phase 6); until then, ask for help in
-an issue with the `docker logs colony` output.
+Go back to the previous version (`COLONY_VERSION` in `.env`, or `git checkout` the previous
+commit in your clone and `install.sh --build` again) and restore the backup Colony made
+before the update ([Backups](#backups)). Keep the dump and the `.env` (or recovery kit), and
+don't delete any volumes.
+
+## Backups
+
+A Colony backup is a folder in the data volume, `/data/backups/<id>/`: the database
+(`pg_dump`) and the data files that belong with it (installed modules, uploads, the agent
+certificate), with a manifest and checksums. The master key is **not** in it: keep your
+recovery kit (or `.env`) safe separately. Colony makes one before every update from the web
+UI and keeps the last 3 of those.
+
+```sh
+docker exec colony colony backup list               # newest first
+docker exec colony colony backup create             # one now
+docker exec colony colony backup restore <id>       # restored at the next start:
+docker compose up -d --force-recreate colony        #   ...which this is
+```
+
+A restore replaces the database and those files with the backup; anything newer is lost.
+It's done before migrations and before modules start, into a new database that replaces the
+current one only if the restore worked; if it fails, Colony doesn't start (the current
+database is untouched) and `docker logs colony` says why.
+
+If Colony itself doesn't start (so `docker exec` can't reach it), run the command in a
+one-off container from the install folder instead:
+`docker compose run --rm --no-deps colony colony backup restore <id>`. Scheduled backups and
+restoring from the web UI come in Phase 8.

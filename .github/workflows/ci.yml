@@ -46,7 +46,8 @@ jobs:
       - name: Shell scripts (shellcheck)
         run: >
           docker run --rm -v "$PWD:/mnt" -w /mnt koalaman/shellcheck:stable
-          dev deploy/install.sh deploy/test-install.sh deploy/colony-cli.sh deploy/build-agents.sh e2e/first-run.sh
+          dev deploy/install.sh deploy/test-install.sh deploy/test-update.sh deploy/colony-cli.sh
+          deploy/build-agents.sh e2e/first-run.sh
 
   installer:
     name: Installer paths
@@ -55,6 +56,16 @@ jobs:
     steps:
       - uses: actions/checkout@v7
       - run: ./deploy/test-install.sh
+
+  # "Update now" for real: a local registry and a stand-in release feed; an update that works
+  # and one that never comes up and is rolled back (with the backup restored).
+  updates:
+    name: Update now (registry + rollback)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v7
+      - run: ./deploy/test-update.sh
 
   first-run:
     name: First run in under 5 minutes (E2E)

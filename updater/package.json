@@ -1,0 +1,17 @@
+{
+  "name": "@colony/updater",
+  "version": "0.1.0",
+  "private": true,
+  "license": "MIT",
+  "type": "module",
+  "description": "colony-updater: the sidecar that upgrades a Colony install and rolls it back if the new version doesn't come up.",
+  "scripts": {
+    "build": "tsc -p tsconfig.build.json",
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run",
+    "start": "node dist/main.js"
+  },
+  "files": [
+    "dist"
+  ]
+}

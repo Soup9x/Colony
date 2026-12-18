@@ -65,7 +65,15 @@
     "agent_invalid_token": "That enrollment code is invalid, used or expired. Create a new command.",
     "agent_not_found": "That agent doesn't exist (any more).",
     "agent_not_connected": "The agent is offline.",
-    "agent_no_update": "There's no newer agent build for this host."
+    "agent_no_update": "There's no newer agent build for this host.",
+    "stale_target": "That isn’t the version the last check found. Check for updates again.",
+    "busy": "An update is already running.",
+    "no_update": "There’s no newer version to update to.",
+    "not_release": "This install is built from a clone; upgrade it with the command shown.",
+    "not_configured": "The updater isn’t set up on this install.",
+    "unreachable": "The updater doesn’t answer.",
+    "updater_token": "The updater rejected Colony’s token: COLONY_UPDATER_TOKEN must be the same for both containers in .env.",
+    "version_mismatch": "The updater sees another version running than Colony reports. Reload and try again."
   },
   "nav": {
     "main": "Main",
@@ -885,7 +893,7 @@
     "howTo": "How to upgrade",
     "howToIntro": {
       "local": "This Colony was built from a clone with install.sh --build. Upgrading pulls the new code into that clone, rebuilds the image and restarts Colony; your settings and data stay. Run these on the host:",
-      "release": "This Colony runs a published image. Upgrading pulls the new image and restarts Colony; your settings and data stay. Run these on the host, in the install folder:",
+      "release": "This Colony runs a published image. “Update now” above does this for you; by hand, run these on the host. Your settings and data stay.",
       "dev": "This is a development run (./dev). Pull the new code and restart it; for an installed Colony the commands are:"
     },
     "backupFirst": "Back up the database first. Colony also takes its own backup before migrating, but keep one you control.",
@@ -915,7 +923,44 @@
       "offline": "Couldn’t reach GitHub ({{detail}}). Is this host offline, or is api.github.com blocked?",
       "github_error": "GitHub answered with an error: {{detail}}"
     },
-    "couldNotCheck": "Couldn’t check"
+    "couldNotCheck": "Couldn’t check",
+    "badgeUpdating": "Updating to {{version}}…",
+    "badgeUpdatingTitle": "Colony is updating itself: see the progress",
+    "badgeResult": {
+      "updated": "Updated to {{version}}",
+      "rolled-back": "Update to {{version}} failed",
+      "failed": "Update to {{version}} failed"
+    },
+    "badgeResultTitle": "How the last update ended",
+    "now": {
+      "button": "Update now to {{version}}",
+      "confirmTitle": "Update Colony to {{version}}?",
+      "confirmBody": "Colony goes from {{from}} to {{version}}:",
+      "confirmBackup": "First it backs up the database and its files.",
+      "confirmRestart": "Then it restarts on the new version. Colony is unavailable for a minute or two (longer if the database needs changes).",
+      "confirmRollback": "If the new version doesn’t start, Colony goes back to this version by itself and restores the backup.",
+      "confirm": "Update now",
+      "progressTitle": "Updating to {{version}}",
+      "backingUp": "Backing up before the update…",
+      "installing": "Installing. Colony restarts during this.",
+      "away": "Colony is restarting. This page reconnects by itself.",
+      "keepOpen": "You can leave this page: the update goes on without it, and the result shows here and in the activity log.",
+      "result": {
+        "updated": "Updated to {{version}}",
+        "rolled-back": "The update to {{version}} didn’t work: Colony went back to {{from}}",
+        "failed": "The update to {{version}} failed"
+      },
+      "rolledBackHint": "Colony runs {{from}} again, with the data it had just before the update (the backup was restored). Nothing else is needed; the activity log has the details.",
+      "failedHint": "Colony may not be running as it should. Check docker logs colony on the host. The backup made just before the update is {{backup}}; docs/INSTALL.md explains how to restore it.",
+      "logs": "Last lines of Colony’s log",
+      "reloadHint": "Colony now runs {{version}}. Reload the page to use it.",
+      "reload": "Reload",
+      "dismiss": "Dismiss",
+      "unavailable": {
+        "not_configured": "“Update now” needs the updater, which isn’t set up on this install. See docs/INSTALL.md (“Updating from the web UI”), or upgrade with the commands below.",
+        "unreachable": "“Update now” needs the updater, which doesn’t answer ({{detail}}). Is the colony-updater container running? You can also upgrade with the commands below."
+      }
+    }
   },
   "about": {
     "title": "About",

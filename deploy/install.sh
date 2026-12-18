@@ -10,7 +10,8 @@
 #   1. checks Docker + Compose v2 are installed (changes nothing if not)
 #   2. asks for an install folder and a free web port
 #   3. writes docker-compose.yml and .env (generated DB password + master key, mode 600)
-#   4. pulls (or builds) the images and starts the stack, then waits until healthy
+#   4. pulls (or builds) the images and starts the stack, then waits until healthy. A
+#      version alias such as "1" is pinned to the exact version it pulled (e.g. 1.4.2).
 #   5. prints the URL and the one-time setup code
 # Re-running it on an existing install changes nothing unless you pick an option, except:
 #   ./deploy/install.sh --build --dir DIR    on an existing local-build install upgrades it:
@@ -33,7 +34,9 @@ Usage: install.sh [options]
   --yes            don't ask questions; use flags and defaults
   --build          build images from this clone instead of pulling them
                    (on an existing --build install: rebuild and restart = upgrade)
-  --version TAG    image tag to use (default 1 = latest 1.x)
+  --version TAG    version to install (default 1 = the latest 1.x, pinned in .env to
+                   the exact version pulled; or an exact one such as 1.4.2)
+Environment: COLONY_IMAGE / COLONY_UPDATER_IMAGE pull from another registry (a mirror).
   -h, --help       show this help
 EOF
 }
@@ -139,6 +142,26 @@ upgrade_hint() {
 }
 
 compose() { docker compose --project-directory "$DIR" -f "$DIR/docker-compose.yml" "$@"; }
+env_value() { grep -E "^$1=" "$DIR/.env" | tail -1 | cut -d= -f2-; }
+
+# COLONY_VERSION=1 follows the latest 1.x; pin it to the exact version just pulled, so an
+# upgrade is a deliberate change of that one value (Admin -> Updates does it for you).
+pin_version() {
+  local tag image uimage exact
+  tag="$(env_value COLONY_VERSION)"
+  [[ "$tag" =~ ^[0-9]+(\.[0-9]+)?$ ]] || return 0
+  image="$(env_value COLONY_IMAGE)"; image="${image:-ghcr.io/soup9x/colony}"
+  exact="$(docker image inspect -f '{{index .Config.Labels "org.opencontainers.image.version"}}' "$image:$tag" 2>/dev/null || true)"
+  if ! [[ "$exact" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+    warn "Couldn't tell which exact version $image:$tag is; leaving COLONY_VERSION=$tag."
+    return 0
+  fi
+  docker tag "$image:$tag" "$image:$exact"
+  uimage="$(env_value COLONY_UPDATER_IMAGE)"; uimage="${uimage:-ghcr.io/soup9x/colony-updater}"
+  if docker image inspect "$uimage:$tag" >/dev/null 2>&1; then docker tag "$uimage:$tag" "$uimage:$exact"; fi
+  sed -i.bak -e "s/^COLONY_VERSION=.*/COLONY_VERSION=$exact/" "$DIR/.env" && rm -f "$DIR/.env.bak"
+  info "Pinned to Colony $exact (COLONY_VERSION in $DIR/.env)."
+}
 
 wait_healthy() {
   info "Waiting for Colony to report healthy (up to $((HEALTH_TIMEOUT / 60)) minutes)..."
@@ -216,6 +239,7 @@ start_stack() {
     compose pull || die "Couldn't pull the images. While the repository is private, either run
   'docker login ghcr.io' (with a GitHub token that can read packages) and try again, or
   run './deploy/install.sh --build' from a clone of the repository."
+    pin_version
   fi
   info "Starting Colony..."
   compose up -d
@@ -309,6 +333,17 @@ COLONY_INSTALL_DIR=$DIR
 COLONY_DB_PASSWORD=$(random_hex 24)
 COLONY_MASTER_KEY=$(random_b64 32)
 EOF
+  if [ "$BUILD" -eq 0 ]; then
+    cat >>"$DIR/.env" <<EOF
+# The updater: "Update now" in Admin -> Updates, with a backup first and an automatic
+# rollback. Remove the COMPOSE_PROFILES line (then docker compose up -d) to turn it off.
+COMPOSE_PROFILES=updater
+COLONY_UPDATER_TOKEN=$(random_hex 32)
+EOF
+  fi
+  # A registry mirror, if one was asked for (COLONY_IMAGE=... ./install.sh).
+  [ -z "${COLONY_IMAGE:-}" ] || echo "COLONY_IMAGE=$COLONY_IMAGE" >>"$DIR/.env"
+  [ -z "${COLONY_UPDATER_IMAGE:-}" ] || echo "COLONY_UPDATER_IMAGE=$COLONY_UPDATER_IMAGE" >>"$DIR/.env"
 )
 
 # ---- 4. start --------------------------------------------------------------------------------------

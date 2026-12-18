@@ -194,7 +194,7 @@ export class UpdateService {
     return {
       ...state,
       build: { ...this.deps.build, commitUrl: commitUrl(this.deps.build) },
-      command: upgradeCommand(this.deps.build),
+      command: upgradeCommand(this.deps.build, state.result?.latestVersion),
       intervalHours: settings.updateCheckHours,
       token: token.source,
       checking: this.#running !== null,
