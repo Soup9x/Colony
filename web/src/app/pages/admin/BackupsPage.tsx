@@ -1,7 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { del, get, patch, post, type Status } from '../../api.js';
+import { del, get, patch, post, upload, type Status } from '../../api.js';
 import { ErrorNote } from '../../components/ErrorNote.js';
 import { Field, SelectField } from '../../components/Field.js';
 import { useFormat } from '../../useFormat.js';
@@ -158,6 +158,8 @@ export function BackupsPage() {
       ) : data.data ? (
         <p className="colony-muted">{t('backups.none')}</p>
       ) : null}
+
+      <ConfigSection />
 
       {restoring ? <RestoreDialog backup={restoring} onClose={() => setRestoring(null)} /> : null}
       {removing ? (
@@ -333,5 +335,112 @@ function RestoreDialog({ backup, onClose }: { backup: Backup; onClose: () => voi
         <p role="status">{t('backups.restarting')}</p>
       )}
     </colony-modal>
+  );
+}
+
+interface ImportStep {
+  kind: 'appearance' | 'theme' | 'device' | 'integration' | 'module' | 'board';
+  name: string;
+  action: 'create' | 'update' | 'skip' | 'error';
+  note?: string;
+}
+
+const STEP_TONE = { create: 'up', update: 'accent', skip: 'neutral', error: 'down' } as const;
+
+/** Configuration as YAML: export, then preview and apply an import (no secrets either way). */
+function ConfigSection() {
+  const { t } = useTranslation();
+  const qc = useQueryClient();
+  const fileInput = useRef<HTMLInputElement>(null);
+  const [result, setResult] = useState<{ applied: boolean; steps: ImportStep[] } | null>(null);
+  const run = useMutation({
+    mutationFn: ({ file, apply }: { file: File; apply: boolean }) =>
+      upload<{ applied: boolean; steps: ImportStep[] }>(
+        `/import?apply=${apply ? 1 : 0}`,
+        file,
+        'application/yaml',
+      ),
+    onSuccess: (r) => {
+      setResult(r);
+      if (r.applied) void qc.invalidateQueries();
+    },
+  });
+  return (
+    <section className="colony-stack" aria-labelledby="config-title">
+      <h2 id="config-title">{t('config.title')}</h2>
+      <p className="colony-muted">{t('config.intro')}</p>
+      <div>
+        {/* The response is an attachment, so the page stays put and the file downloads. */}
+        <colony-button size="sm" onClick={() => window.location.assign('/api/v1/export')}>
+          <colony-icon name="download" size={14}></colony-icon>
+          {t('config.export')}
+        </colony-button>
+      </div>
+      <div className="colony-row">
+        <colony-button
+          size="sm"
+          loading={(run.isPending && run.variables?.apply === false) || undefined}
+          onClick={() => fileInput.current?.click()}
+        >
+          {t('config.importFile')}
+        </colony-button>
+        <input
+          ref={fileInput}
+          type="file"
+          hidden
+          accept=".yaml,.yml,application/yaml,text/yaml"
+          aria-label={t('config.importFile')}
+          onChange={(e) => {
+            const f = e.target.files?.[0];
+            e.target.value = '';
+            if (!f) return;
+            setResult(null);
+            run.mutate({ file: f, apply: false });
+          }}
+        />
+        {result && !result.applied ? (
+          <colony-button
+            size="sm"
+            variant="primary"
+            loading={(run.isPending && run.variables?.apply === true) || undefined}
+            onClick={() => run.mutate({ file: run.variables!.file, apply: true })}
+          >
+            {t('config.apply', { name: run.variables?.file.name ?? '' })}
+          </colony-button>
+        ) : null}
+      </div>
+      <span className="colony-hint">{t('config.importHint')}</span>
+      <ErrorNote error={run.error} />
+      {result ? (
+        <div className="colony-stack" role="status">
+          <strong>{result.applied ? t('config.applied') : t('config.previewTitle')}</strong>
+          <div className="table-wrap">
+            <table className="data-table" data-import>
+              <thead>
+                <tr>
+                  <th>{t('config.what')}</th>
+                  <th>{t('config.name')}</th>
+                  <th>{t('config.result')}</th>
+                </tr>
+              </thead>
+              <tbody>
+                {result.steps.map((s, i) => (
+                  <tr key={i}>
+                    <td>{t(`config.kinds.${s.kind}`)}</td>
+                    <td>{s.name}</td>
+                    <td>
+                      <colony-badge tone={STEP_TONE[s.action]}>
+                        {t(`config.actions.${s.action}`)}
+                      </colony-badge>
+                      {s.note ? <div className="colony-muted">{s.note}</div> : null}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      ) : null}
+    </section>
   );
 }

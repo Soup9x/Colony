@@ -259,3 +259,17 @@ textarea.colony-input.mono {
   grid-template-columns: repeat(auto-fill, minmax(320px, 1fr));
   gap: var(--colony-space-3);
 }
+
+/* A token or command shown once (Admin → API). */
+.secret-value {
+  font-family: var(--colony-font-mono);
+  font-size: var(--colony-text-sm);
+  word-break: break-all;
+  padding: var(--colony-space-2) var(--colony-space-3);
+  background: var(--colony-color-bg);
+  border-radius: var(--colony-radius-sm);
+  user-select: all;
+  flex: 1;
+  min-width: 0;
+  display: block;
+}

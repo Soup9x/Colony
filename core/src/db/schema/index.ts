@@ -9,3 +9,4 @@ export * from './boards.js';
 export * from './checks.js';
 export * from './agents.js';
 export * from './alerts.js';
+export * from './api.js';

@@ -1,8 +1,10 @@
 import {
   hasZodFastifySchemaValidationErrors,
   serializerCompiler,
+  jsonSchemaTransform,
   validatorCompiler,
 } from '@fastify/type-provider-zod';
+import fastifySwagger from '@fastify/swagger';
 import Fastify, { LogController, type FastifyInstance } from 'fastify';
 import type pg from 'pg';
 import { authPlugin, type Access } from '../auth/plugin.js';
@@ -30,6 +32,7 @@ import { liveRoutes } from './routes/live.js';
 import { agentApiRoutes, agentEndpointRoutes } from './routes/agents.js';
 import { alertRoutes } from './routes/alerts.js';
 import { systemRoutes } from './routes/system.js';
+import { apiRoutes } from './routes/api.js';
 import { updateRoutes } from './routes/updates.js';
 import { AGENT_MAX_MESSAGE } from '../agents/service.js';
 import type { AgentCert } from '../agents/cert.js';
@@ -182,6 +185,30 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
       });
     }
   });
+  // The OpenAPI document of /api/v1 (served at /api/v1/openapi.json), from the routes' zod
+  // schemas. Registered before the routes so it sees them all.
+  await app.register(fastifySwagger, {
+    openapi: {
+      openapi: '3.1.0',
+      info: {
+        title: 'Colony API',
+        version: '1',
+        description:
+          "Colony's REST API, the same one the web UI uses. Authenticate with an API key " +
+          '(Authorization: Bearer colony_…) or a session cookie. See docs/API.md.',
+      },
+      components: {
+        securitySchemes: {
+          apiKey: { type: 'http', scheme: 'bearer', description: 'colony_<id>_<secret>' },
+        },
+      },
+      security: [{ apiKey: [] }],
+    },
+    transform: (input) => {
+      if (!input.url.startsWith('/api/v1/')) return { schema: { hide: true }, url: input.url };
+      return jsonSchemaTransform(input);
+    },
+  });
   await app.register(authPlugin, deps);
   await app.register(healthRoutes, deps);
   await app.register(authRoutes, { ...deps, prefix: '/api/v1/auth' });
@@ -204,6 +231,7 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
   await app.register(updateRoutes, { ...deps, prefix: '/api/v1' });
   await app.register(alertRoutes, { ...deps, prefix: '/api/v1' });
   await app.register(systemRoutes, { ...deps, prefix: '/api/v1' });
+  await app.register(apiRoutes, { ...deps, prefix: '/api/v1' });
   await app.register(agentEndpointRoutes, deps);
   await serveWeb(app, deps.config.webDir);
   return app;

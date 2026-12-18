@@ -18,7 +18,6 @@ export const CORE_EVENT_TYPES: Record<string, string> = {
   'module.disabled': 'A module was disabled.',
   'job.completed': 'A background job finished.',
   'job.failed': 'A background job failed after its retries.',
-  'webhook.received': 'An incoming webhook was received.',
   'action.ran': 'An action was run (ok or error).',
   'device.created': 'A device was added to the inventory.',
   'device.updated': 'A device was changed.',
@@ -41,6 +40,8 @@ export const CORE_EVENT_TYPES: Record<string, string> = {
   'alert.fired':
     'An alert rule started firing for a subject (payload: ruleId, rule, severity, value).',
   'alert.resolved': 'A firing alert cleared (payload: ruleId, rule, value).',
+  'webhook.received':
+    'An incoming webhook was called (payload: hookId, name, contentType, body: parsed JSON or text).',
 };
 
 export class EventError extends Error {}

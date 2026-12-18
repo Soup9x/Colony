@@ -83,6 +83,20 @@ export function createLimiters() {
       lockMs: 5 * MIN,
       maxLockMs: 60 * MIN,
     }),
+    /** Per ip: bad API keys. */
+    apiKey: new FailureLimiter({
+      max: 20,
+      windowMs: 15 * MIN,
+      lockMs: 5 * MIN,
+      maxLockMs: 60 * MIN,
+    }),
+    /** Per ip: bad webhook tokens. */
+    webhook: new FailureLimiter({
+      max: 20,
+      windowMs: 15 * MIN,
+      lockMs: 5 * MIN,
+      maxLockMs: 60 * MIN,
+    }),
     /** Per user: second-factor codes. */
     mfa: new FailureLimiter({ max: 5, windowMs: 15 * MIN, lockMs: MIN, maxLockMs: 15 * MIN }),
   };

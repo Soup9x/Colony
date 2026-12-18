@@ -29,6 +29,8 @@ import { AlertService } from './alerts.js';
 import { SubjectGraph } from './subjects.js';
 import { SelfMonitor } from './selfmon.js';
 import { BackupService } from '../backup/service.js';
+import { ApiKeyService } from '../auth/apiKeys.js';
+import { ConfigService } from './configio.js';
 import { JobService } from './jobs.js';
 import { StatusService } from './status.js';
 import { AgentService } from '../agents/service.js';
@@ -71,6 +73,8 @@ export class Hub {
   readonly installer: UpdateInstaller;
   readonly backups: BackupService;
   readonly selfmon: SelfMonitor;
+  readonly apiKeys: ApiKeyService;
+  readonly configIO: ConfigService;
   #firstUpdateCheck: NodeJS.Timeout | null = null;
   /** Agent binaries bundled in the image (null in dev unless COLONY_AGENT_DIR is set). */
   agentBuilds: AgentBuilds | null = null;
@@ -110,6 +114,7 @@ export class Hub {
         return id ? ((await this.agents.get(id).catch(() => null))?.deviceId ?? null) : null;
       }),
     });
+    this.apiKeys = new ApiKeyService(db);
     this.alerts = new AlertService(db, this.bus, this.status, this.notify, Date.now, log);
     this.store = new PackageStore(config.dataDir);
     this.registry = new RegistryService({
@@ -159,6 +164,14 @@ export class Hub {
       () => this.contributions.widgets(),
       (id) => this.appearance.themeExists(id),
     );
+    this.configIO = new ConfigService({
+      db,
+      boards: this.boards,
+      devices: this.devices,
+      integrations: this.integrations,
+      appearance: this.appearance,
+      modules: this.modules,
+    });
     this.modules.widgetHosts = (id) => this.boards.widgetHostsFor(id);
     this.agents = new AgentService({
       db,
