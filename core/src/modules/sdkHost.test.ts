@@ -296,3 +296,37 @@ describe.runIf(TEST_DB_URL)('SDK host (integration, real sandboxed workers)', ()
     expect(await run()).toMatchObject({ ok: false, code: 'ERR_NOT_IMPLEMENTED' });
   });
 });
+
+describe('isSensitiveAddress, however the address is written', () => {
+  it.each([
+    '127.0.0.1',
+    '127.255.0.9',
+    '0.0.0.0',
+    '169.254.169.254',
+    '::1',
+    '::',
+    '0:0:0:0:0:0:0:1',
+    '[::1]',
+    '::ffff:127.0.0.1',
+    '::ffff:7f00:1',
+    '::FFFF:7F00:0001',
+    '0:0:0:0:0:ffff:a9fe:a9fe',
+    '::127.0.0.1',
+    '64:ff9b::7f00:1',
+    '64:ff9b::169.254.169.254',
+    'fe80::1',
+    'fe80::1%eth0',
+    'febf::1',
+  ])('blocks %s', (a) => expect(isSensitiveAddress(a)).toBe(true));
+
+  it.each([
+    '192.168.1.10',
+    '10.0.0.1',
+    '8.8.8.8',
+    '::ffff:192.168.1.10',
+    'fd00::1',
+    '2001:db8::1',
+    'fec0::1',
+    'example.com',
+  ])('allows %s', (a) => expect(isSensitiveAddress(a)).toBe(false));
+});
