@@ -2,6 +2,8 @@ import { createLimiters } from './auth/rateLimit.js';
 import { loadConfig } from './config.js';
 import { createDb, waitForDb } from './db/client.js';
 import { runMigrations } from './db/migrate.js';
+import { restorePending, takeRestoreRecords } from './backup/backups.js';
+import { recordActivity } from './activity/activity.js';
 import { Hub } from './hub/hub.js';
 import { DevModuleWatcher } from './modules/devWatch.js';
 import { resolveMasterKey } from './secrets/masterKey.js';
@@ -14,8 +16,8 @@ import { loadOrCreateCert } from './agents/cert.js';
 import { createSniffingServer } from './agents/sniff.js';
 
 /**
- * Startup order (ARCHITECTURE §4.3): config → master key → wait for DB → backup + migrate
- * → services → HTTP. HTTP starts listening early so /healthz answers while we migrate;
+ * Startup order (ARCHITECTURE §4.3): config → master key → wait for DB → restore a backup if
+ * one was requested (updater rollback) → backup + migrate → services → HTTP. HTTP starts listening early so /healthz answers while we migrate;
  * /readyz only turns green at the end.
  */
 async function main() {
@@ -88,6 +90,8 @@ async function main() {
   await waitForDb(config.databaseUrl, {
     onRetry: (err, n) => log.warn({ attempt: n, err: err.message }, 'waiting for database'),
   });
+  // Before anything uses the database: a rollback asks for its backup back this way.
+  await restorePending({ databaseUrl: config.databaseUrl, dataDir: config.dataDir, log });
   const migration = await runMigrations({
     databaseUrl: config.databaseUrl,
     dataDir: config.dataDir,
@@ -115,6 +119,19 @@ async function main() {
     );
   }
 
+  for (const r of await takeRestoreRecords(config.dataDir)) {
+    await recordActivity(
+      db,
+      {
+        actorType: 'system',
+        action: 'backup.restore',
+        subject: r.backup,
+        result: 'ok',
+        details: { reason: r.reason, label: r.manifest.label, restoredAt: r.restoredAt },
+      },
+      log,
+    );
+  }
   await hub.start();
   if (config.safeMode) log.warn('safe mode: modules are not started');
   const devWatcher =
