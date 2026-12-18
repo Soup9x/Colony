@@ -5,7 +5,10 @@ import { join } from 'node:path';
 import { DEFAULT_FORMAT_PREFS, type ManifestPermissions } from '@colony/sdk';
 import { createDb } from '../db/client.js';
 import { runMigrations } from '../db/migrate.js';
+import { ModuleManager, type ModuleManagerDeps } from '../modules/manager.js';
 import { SdkHost, type ModuleContext, type SdkHostDeps } from '../modules/sdkHost.js';
+import { PackageStore } from '../modules/store.js';
+import { SettingsStore } from '../settings/settings.js';
 import { Supervisor } from '../modules/supervisor.js';
 import type { LogEntry } from '../modules/worker.js';
 import { Scheduler } from '../scheduler/scheduler.js';
@@ -90,6 +93,50 @@ export async function createModuleHarness(opts: Partial<Pick<SdkHostDeps, 'resol
     start,
     async close() {
       await supervisor.stopAll();
+      await pool.end();
+      await t.drop();
+    },
+  };
+}
+
+/** A full ModuleManager on a throwaway database, for lifecycle tests. */
+export async function createManagerHarness(over: Partial<ModuleManagerDeps> = {}) {
+  const t = await createTestDatabase();
+  const dataDir = await mkdtemp(join(tmpdir(), 'colony-mgr-'));
+  await runMigrations({ databaseUrl: t.url, dataDir, coreVersion: '1.0.0', log: { info() {} } });
+  const { db, pool } = createDb(t.url);
+  const settings = new SettingsStore(db);
+  const manager = new ModuleManager({
+    db,
+    pool,
+    databaseUrl: t.url,
+    dataDir,
+    coreVersion: '1.2.0',
+    safeMode: false,
+    defaultMemoryMb: 64,
+    mock: false,
+    secretBox: new SecretBox(randomBytes(32)),
+    settings,
+    scheduler: new Scheduler(),
+    store: new PackageStore(dataDir),
+    policy: { backoffBaseMs: 20, backoffMaxMs: 100, maxCrashes: 3 },
+    log: { info() {}, warn() {}, error() {} },
+    ...over,
+  });
+  await manager.init();
+  return {
+    manager,
+    db,
+    pool,
+    dataDir,
+    settings,
+    async close() {
+      for (const m of manager.list()) {
+        await manager
+          .uninstall(m.id, { exportData: false, actor: { actorType: 'system' } })
+          .catch(() => {});
+      }
+      await manager.shutdown();
       await pool.end();
       await t.drop();
     },

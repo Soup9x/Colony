@@ -74,6 +74,8 @@ export class PackageStore {
   async prune(id: string, keep: (string | null | undefined)[]): Promise<void> {
     const keepSet = new Set(keep.filter(Boolean));
     for (const v of await readdir(join(this.root, id)).catch(() => [])) {
+      // Dot-folders (.snapshots) belong to the manager; only versions and stale temp dirs go.
+      if (v.startsWith('.') && !v.startsWith('.tmp-')) continue;
       if (!keepSet.has(v)) await rm(join(this.root, id, v), { recursive: true, force: true });
     }
   }

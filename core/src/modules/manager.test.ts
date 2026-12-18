@@ -1,0 +1,356 @@
+import { existsSync } from 'node:fs';
+import { readFile } from 'node:fs/promises';
+import { join } from 'node:path';
+import { eq } from 'drizzle-orm';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import type { Manifest } from '@colony/sdk';
+import { activityLog, moduleKv, modules } from '../db/schema/index.js';
+import { TEST_DB_URL } from '../test/db.js';
+import { createManagerHarness } from '../test/modules.js';
+import { makePackage, testManifest } from '../test/packages.js';
+import { ModuleError } from './manager.js';
+import { readPackage } from './package.js';
+
+const uid = Math.random().toString(36).slice(2, 7);
+const SYS = { actorType: 'system' as const };
+
+interface BackendOpts {
+  onUpgrade?: string;
+  onInstall?: string;
+  top?: string;
+  migrateSettings?: string;
+}
+
+describe.runIf(TEST_DB_URL)('module lifecycle (integration)', () => {
+  let h: Awaited<ReturnType<typeof createManagerHarness>>;
+  beforeAll(async () => {
+    h = await createManagerHarness();
+  });
+  afterAll(async () => h?.close());
+
+  /** Package builder: backend with an `evalBody` widget that runs sdk calls passed as a function body. */
+  const pkg = (
+    id: string,
+    version: string,
+    extra: {
+      manifest?: Partial<Manifest>;
+      files?: Record<string, string>;
+      backend?: BackendOpts;
+    } = {},
+  ) => {
+    // Hooks leave markers in kv; widgets let tests look inside the running module.
+    const code = `
+      ${extra.backend?.top ?? ''}
+      export default {
+        async onInstall(sdk) { await sdk.kv.set('installed', true); ${extra.backend?.onInstall ?? ''} },
+        async onEnable(sdk) { await sdk.kv.set('enabled-' + sdk.module.version, true); },
+        async onDisable(sdk) { await sdk.kv.set('disabled', true); },
+        async onUpgrade(sdk, v) { await sdk.kv.set('upgraded', v); ${extra.backend?.onUpgrade ?? ''} },
+        ${extra.backend?.migrateSettings ? `migrateSettings(from, to, s) { ${extra.backend.migrateSettings} },` : ''}
+        widgets: {
+          sql: async (o, { sdk }) => (await sdk.db.query(o.sql, o.params ?? [])).rows,
+          kv: async (o, { sdk }) => sdk.kv.get(o.key),
+          settings: async (o, { sdk }) => sdk.settings.get(),
+          version: async (o, { sdk }) => sdk.module.version,
+        },
+      };`;
+    return readPackage(
+      makePackage(testManifest({ id, version, ...extra.manifest }), {
+        'backend.js': code,
+        ...extra.files,
+      }),
+    );
+  };
+  const call = (id: string, provider: string, options: Record<string, unknown> = {}) =>
+    h.manager.supervisor
+      .worker(id)!
+      .call('widget', { provider, options: options as never, widgetId: 't' });
+  const state = (id: string) => h.manager.view(id);
+
+  it('installs a module without permissions straight to enabled, running onInstall and onEnable', async () => {
+    const id = `plain-${uid}`;
+    const v = await h.manager.install(
+      pkg(id, '1.0.0', { files: { 'migrations/001_init.sql': 'CREATE TABLE notes (body text);' } }),
+      { source: 'upload', approve: false, actor: SYS },
+    );
+    expect(v.state).toBe('enabled');
+    expect(v.run.state).toBe('running');
+    expect(await call(id, 'kv', { key: 'installed' })).toBe(true);
+    expect(await call(id, 'kv', { key: 'enabled-1.0.0' })).toBe(true);
+    await call(id, 'sql', { sql: 'INSERT INTO notes VALUES ($1)', params: ['first'] });
+    expect(await call(id, 'sql', { sql: 'SELECT body FROM notes' })).toEqual([{ body: 'first' }]);
+
+    await h.manager.disable(id, SYS);
+    expect(state(id).run.state).toBe('stopped');
+    await h.manager.enable(id, SYS);
+    expect(await call(id, 'kv', { key: 'disabled' })).toBe(true);
+    const log = await h.db
+      .select()
+      .from(activityLog)
+      .where(eq(activityLog.subject, `module:${id}`));
+    expect(log.map((l) => l.action)).toEqual(
+      expect.arrayContaining(['module.install', 'module.disable', 'module.enable']),
+    );
+  });
+
+  it('waits for permission approval before running anything', async () => {
+    const id = `perm-${uid}`;
+    const v = await h.manager.install(
+      pkg(id, '1.0.0', {
+        manifest: { permissions: { network: ['api.example.com'], secrets: true } },
+      }),
+      { source: 'upload', approve: false, actor: SYS },
+    );
+    expect(v.state).toBe('pending_approval');
+    expect(v.run.state).toBe('stopped');
+    expect(v.pendingPermissions.map((p) => p.key)).toEqual(['network:api.example.com', 'secrets']);
+    await expect(h.manager.enable(id, SYS)).rejects.toMatchObject({ code: 'not_approved' });
+    expect(h.manager.context(id)?.permissions).toEqual({});
+
+    const after = await h.manager.approve(id, SYS);
+    expect(after.state).toBe('enabled');
+    expect(after.permissions.map((p) => p.key)).toEqual(['network:api.example.com', 'secrets']);
+    expect(await call(id, 'kv', { key: 'installed' })).toBe(true);
+  });
+
+  it('upgrades: migrations, settings migration, onUpgrade, and a rollback that restores data', async () => {
+    const id = `up-${uid}`;
+    const settingsSchema = {
+      type: 'object' as const,
+      properties: { greeting: { type: 'string', default: 'hello' } },
+    };
+    await h.manager.install(
+      pkg(id, '1.0.0', {
+        manifest: { settingsSchema },
+        files: { 'migrations/001_init.sql': 'CREATE TABLE notes (body text);' },
+      }),
+      { source: 'upload', approve: false, actor: SYS },
+    );
+    await h.manager.updateSettings(id, { greeting: 'hi' }, SYS);
+    expect(await call(id, 'settings')).toEqual({ greeting: 'hi' });
+    await call(id, 'sql', { sql: "INSERT INTO notes VALUES ('kept')" });
+
+    const v2Schema = {
+      type: 'object' as const,
+      properties: { salutation: { type: 'string' }, loud: { type: 'boolean', default: false } },
+    };
+    const v = await h.manager.upgrade(
+      pkg(id, '2.0.0', {
+        manifest: { settingsSchema: v2Schema },
+        files: {
+          'migrations/001_init.sql': 'CREATE TABLE notes (body text);',
+          'migrations/002_stars.sql': 'ALTER TABLE notes ADD COLUMN stars int NOT NULL DEFAULT 0;',
+        },
+        backend: { migrateSettings: 'return { salutation: s.greeting };' },
+      }),
+      { source: 'upload', approve: false, actor: SYS },
+    );
+    expect(v.version).toBe('2.0.0');
+    expect(v.previousVersion).toBe('1.0.0');
+    expect(v.canRollback).toBe(true);
+    expect(await call(id, 'version')).toBe('2.0.0');
+    expect(await call(id, 'kv', { key: 'upgraded' })).toEqual({ from: '1.0.0', to: '2.0.0' });
+    expect(await call(id, 'settings')).toEqual({ salutation: 'hi', loud: false });
+    expect(await call(id, 'sql', { sql: 'SELECT body, stars FROM notes' })).toEqual([
+      { body: 'kept', stars: 0 },
+    ]);
+    await call(id, 'sql', { sql: "INSERT INTO notes VALUES ('after upgrade', 5)" });
+
+    const back = await h.manager.rollback(id, SYS);
+    expect(back.version).toBe('1.0.0');
+    expect(back.canRollback).toBe(false);
+    expect(await call(id, 'version')).toBe('1.0.0');
+    expect(await call(id, 'settings')).toEqual({ greeting: 'hi' });
+    // Data is back to the pre-upgrade snapshot (no stars column, no later rows).
+    expect(await call(id, 'sql', { sql: 'SELECT * FROM notes' })).toEqual([{ body: 'kept' }]);
+  });
+
+  describe('a failed upgrade restores the old version and its data', () => {
+    const cases: [string, Parameters<typeof pkg>[2]][] = [
+      [
+        'onUpgrade throws after migrations ran',
+        {
+          backend: {
+            onUpgrade:
+              "await sdk.db.query('INSERT INTO notes VALUES ($1)', ['written by v2']); throw new Error('upgrade hook exploded');",
+          },
+        },
+      ],
+      [
+        'the new version crashes on load',
+        { backend: { top: "throw new Error('v2 cannot load');" } },
+      ],
+      [
+        'a new migration fails',
+        {
+          files: {
+            'migrations/002_bad.sql':
+              'ALTER TABLE notes ADD COLUMN x int; SELECT no_such_function();',
+          },
+        },
+      ],
+    ];
+    for (const [name, extra] of cases) {
+      it(name, async () => {
+        const id = `fail-${cases.findIndex((c) => c[0] === name)}-${uid}`;
+        await h.manager.install(
+          pkg(id, '1.0.0', {
+            files: { 'migrations/001_init.sql': 'CREATE TABLE notes (body text);' },
+          }),
+          { source: 'upload', approve: false, actor: SYS },
+        );
+        await h.manager.updateSettings(id, { mood: 'calm' }, SYS);
+        await call(id, 'sql', { sql: "INSERT INTO notes VALUES ('precious')" });
+
+        const files = {
+          'migrations/001_init.sql': 'CREATE TABLE notes (body text);',
+          'migrations/002_ok.sql': 'ALTER TABLE notes ADD COLUMN v2 int;',
+          ...extra?.files,
+        };
+        if (extra?.files?.['migrations/002_bad.sql'])
+          delete (files as Record<string, string>)['migrations/002_ok.sql'];
+        const err = await h.manager
+          .upgrade(pkg(id, '2.0.0', { ...extra, files }), {
+            source: 'upload',
+            approve: false,
+            actor: SYS,
+          })
+          .catch((e: unknown) => e);
+        expect(err).toBeInstanceOf(ModuleError);
+        expect((err as ModuleError).code).toBe('upgrade_failed');
+        expect((err as Error).message).toMatch(/Version 1\.0\.0 and its data were restored/);
+
+        const v = state(id);
+        expect(v.version).toBe('1.0.0');
+        expect(v.state).toBe('enabled');
+        expect(v.run.state).toBe('running');
+        expect(await call(id, 'version')).toBe('1.0.0');
+        expect(await call(id, 'settings')).toEqual({ mood: 'calm' });
+        expect(await call(id, 'sql', { sql: 'SELECT * FROM notes' })).toEqual([
+          { body: 'precious' },
+        ]);
+        const [row] = await h.db.select().from(modules).where(eq(modules.id, id));
+        expect(row?.version).toBe('1.0.0');
+        const audit = await h.db
+          .select()
+          .from(activityLog)
+          .where(eq(activityLog.subject, `module:${id}`));
+        expect(audit.some((a) => a.action === 'module.upgrade' && a.result === 'error')).toBe(true);
+      });
+    }
+  });
+
+  it('holds an upgrade that adds permissions until approved, keeping the old version running', async () => {
+    const id = `grow-${uid}`;
+    await h.manager.install(pkg(id, '1.0.0'), { source: 'upload', approve: false, actor: SYS });
+    const pending = await h.manager.upgrade(
+      pkg(id, '1.1.0', { manifest: { permissions: { network: ['api.example.com'] } } }),
+      { source: 'upload', approve: false, actor: SYS },
+    );
+    expect(pending.version).toBe('1.0.0');
+    expect(pending.pendingVersion).toBe('1.1.0');
+    expect(pending.pendingPermissions.map((p) => p.key)).toEqual(['network:api.example.com']);
+    expect(await call(id, 'version')).toBe('1.0.0');
+
+    const done = await h.manager.approve(id, SYS);
+    expect(done.version).toBe('1.1.0');
+    expect(done.pendingVersion).toBeNull();
+    expect(h.manager.context(id)?.permissions).toEqual({ network: ['api.example.com'] });
+    expect(await call(id, 'version')).toBe('1.1.0');
+  });
+
+  it('explains unmet requirements, refuses downgrades and protects dependencies', async () => {
+    await expect(
+      h.manager.install(
+        pkg(`needy-${uid}`, '1.0.0', {
+          manifest: { requires: { core: '>=2.0.0', modules: { [`missing-${uid}`]: '^1' } } },
+        }),
+        { source: 'upload', approve: false, actor: SYS },
+      ),
+    ).rejects.toThrow(
+      /Needs Colony >=2\.0\.0; this is Colony 1\.2\.0\. Needs the "missing-.*" module \(\^1\)\. Install it first\./,
+    );
+
+    const base = `base-${uid}`;
+    await h.manager.install(pkg(base, '1.0.0'), { source: 'upload', approve: false, actor: SYS });
+    await h.manager.install(
+      pkg(`dep-${uid}`, '1.0.0', { manifest: { requires: { modules: { [base]: '^1' } } } }),
+      { source: 'upload', approve: false, actor: SYS },
+    );
+    await expect(h.manager.uninstall(base, { exportData: false, actor: SYS })).rejects.toThrow(
+      /Uninstall .* first/,
+    );
+    await expect(
+      h.manager.upgrade(pkg(base, '0.9.0'), { source: 'upload', approve: false, actor: SYS }),
+    ).rejects.toMatchObject({ code: 'downgrade' });
+  });
+
+  it('validates settings against the schema', async () => {
+    const id = `cfg-${uid}`;
+    await h.manager.install(
+      pkg(id, '1.0.0', {
+        manifest: {
+          settingsSchema: {
+            type: 'object',
+            properties: { port: { type: 'integer', minimum: 1, maximum: 65535 } },
+          },
+        },
+      }),
+      { source: 'upload', approve: false, actor: SYS },
+    );
+    await expect(h.manager.updateSettings(id, { port: 99999 }, SYS)).rejects.toMatchObject({
+      code: 'invalid_settings',
+    });
+    await h.manager.updateSettings(id, { port: 8080 }, SYS);
+    expect(await call(id, 'settings')).toEqual({ port: 8080 });
+  });
+
+  it('undoes an install whose onInstall fails', async () => {
+    const id = `bad-${uid}`;
+    await expect(
+      h.manager.install(
+        pkg(id, '1.0.0', {
+          files: { 'migrations/001_init.sql': 'CREATE TABLE t (x int);' },
+          backend: { onInstall: "throw new Error('nope');" },
+        }),
+        { source: 'upload', approve: false, actor: SYS },
+      ),
+    ).rejects.toMatchObject({ code: 'install_failed' });
+    expect(h.manager.get(id)).toBeUndefined();
+    const r = await h.pool.query('SELECT 1 FROM pg_roles WHERE rolname = $1', [
+      `colony_mod_bad_${uid}`,
+    ]);
+    expect(r.rowCount).toBe(0);
+    expect(existsSync(join(h.dataDir, 'modules', id))).toBe(false);
+  });
+
+  it('uninstalls with an export and leaves nothing behind', async () => {
+    const id = `bye-${uid}`;
+    await h.manager.install(
+      pkg(id, '1.0.0', { files: { 'migrations/001_init.sql': 'CREATE TABLE t (x int);' } }),
+      { source: 'upload', approve: false, actor: SYS },
+    );
+    await call(id, 'sql', { sql: 'INSERT INTO t VALUES (42)' });
+    const { exportDir } = await h.manager.uninstall(id, { exportData: true, actor: SYS });
+    expect(exportDir).toBeTruthy();
+    expect(existsSync(join(exportDir!, 'schema.dump'))).toBe(true);
+    expect(
+      JSON.parse(await readFile(join(exportDir!, 'kv.json'), 'utf8')).map(
+        (r: { key: string }) => r.key,
+      ),
+    ).toContain('installed');
+    expect(h.manager.get(id)).toBeUndefined();
+    expect(await h.db.select().from(moduleKv).where(eq(moduleKv.moduleId, id))).toEqual([]);
+    expect(
+      (await h.pool.query('SELECT 1 FROM pg_namespace WHERE nspname = $1', [`mod_bye_${uid}`]))
+        .rowCount,
+    ).toBe(0);
+    // And it can be installed again from scratch.
+    const again = await h.manager.install(
+      pkg(id, '1.0.0', { files: { 'migrations/001_init.sql': 'CREATE TABLE t (x int);' } }),
+      { source: 'upload', approve: false, actor: SYS },
+    );
+    expect(again.state).toBe('enabled');
+    expect(await call(id, 'sql', { sql: 'SELECT * FROM t' })).toEqual([]);
+  });
+});

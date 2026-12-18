@@ -34,22 +34,12 @@ export const modules = core.table(
     settings: jsonb('settings').$type<Record<string, unknown>>().notNull().default({}),
     /** Pending upgrade waiting for permission approval: the version to switch to. */
     pendingVersion: text('pending_version'),
+    /** Schema snapshot taken before the last upgrade, used by a manual rollback. */
+    rollbackSnapshot: text('rollback_snapshot'),
     installedAt: timestamp('installed_at', { withTimezone: true }).notNull().defaultNow(),
     updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
   },
   (t) => [check('modules_id_format', sql`${t.id} ~ '^[a-z][a-z0-9]*(-[a-z0-9]+)*$'`)],
-);
-
-/** Which of a module's own SQL migrations have run (`001_init.sql`, ...). */
-export const moduleMigrations = core.table(
-  'module_migrations',
-  {
-    moduleId: text('module_id').notNull(),
-    name: text('name').notNull(),
-    sha256: text('sha256').notNull(),
-    appliedAt: timestamp('applied_at', { withTimezone: true }).notNull().defaultNow(),
-  },
-  (t) => [primaryKey({ columns: [t.moduleId, t.name] })],
 );
 
 /** sdk.kv storage, scoped by module. */

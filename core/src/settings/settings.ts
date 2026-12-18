@@ -60,7 +60,13 @@ export function isTimeZone(tz: string): boolean {
  */
 export class SettingsStore {
   #cache: AllSettings | null = null;
+  readonly #listeners: ((s: AllSettings) => void)[] = [];
   constructor(private readonly db: Db) {}
+
+  /** Called after every update (e.g. to push new formatting prefs to module workers). */
+  onChange(fn: (s: AllSettings) => void): void {
+    this.#listeners.push(fn);
+  }
 
   async get(): Promise<AllSettings> {
     return (this.#cache ??= await getSettings(this.db));
@@ -68,6 +74,13 @@ export class SettingsStore {
 
   async update(patch: Partial<AllSettings>): Promise<AllSettings> {
     this.#cache = await updateSettings(this.db, patch);
+    for (const fn of this.#listeners) {
+      try {
+        fn(this.#cache);
+      } catch {
+        /* a listener must not break saving settings */
+      }
+    }
     return this.#cache;
   }
 }

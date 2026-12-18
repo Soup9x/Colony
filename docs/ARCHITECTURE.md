@@ -401,12 +401,15 @@ recorded in the status model.
 ### 6.4 Data access
 
 - `sdk.kv.get/set/delete/list`: rows in `core.module_kv` scoped by module id.
-- Module tables: migrations run by the core inside the module's own schema `mod_<id>`, as a
-  per-module Postgres role `colony_mod_<id>` (NOLOGIN, owns only that schema).
-  `sdk.db.query(sql, params)` runs inside a transaction with `SET LOCAL ROLE colony_mod_<id>`
-  and `SET LOCAL search_path = mod_<id>`, so Postgres itself stops a module from reading core
-  tables or other modules' schemas. A module's own schema needs no permission, because it's
-  isolated by construction.
+- Module tables live in the module's own schema `mod_<id>`, owned by a per-module **login**
+  role `colony_mod_<id>` (no other rights; password random, stored encrypted, reset on every
+  start). `sdk.db.query(sql, params)` runs on a connection that logs in as that role, in a
+  transaction where the core sets `statement_timeout`, using the extended protocol (exactly one
+  statement). So Postgres itself stops a module from reading core tables or other modules'
+  schemas. _(Changed in Phase 2: the original plan ran module SQL on the core's connection
+  with `SET LOCAL ROLE`, but module SQL could simply `RESET ROLE` back to the core's
+  superuser.)_ Migrations run as the same role; their bookkeeping table
+  `mod_<id>._colony_migrations` commits atomically with them.
 - Uninstall: an optional export (`pg_dump -n mod_<id>` + kv as JSON) into
   `/data/exports`, then `DROP SCHEMA … CASCADE`, `DROP ROLE`, and delete the kv rows.
 

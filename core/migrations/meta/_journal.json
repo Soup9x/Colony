@@ -43,6 +43,13 @@
       "when": 1797563215230,
       "tag": "0005_modules",
       "breakpoints": true
+    },
+    {
+      "idx": 6,
+      "version": "7",
+      "when": 1797564063052,
+      "tag": "0006_module_rollback",
+      "breakpoints": true
     }
   ]
 }
