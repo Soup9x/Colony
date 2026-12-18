@@ -291,6 +291,38 @@ Modules register device types and typed custom fields (validated with JSON Schem
 contribute **device page sections** (web components that get `deviceId`). Modules attach data
 by device id. They never keep their own host lists.
 
+### 5.10a Integrations
+
+An integration is a configured connection to a service, of a type a module defines in
+`manifest.integrationTypes` (`{id, name, icon?, configSchema}`; full key
+`<moduleId>.<typeId>`). Rows live in `core.integrations(id, type, module_id, name, config
+jsonb, device_id → devices on delete set null)`; at most 200 per module.
+
+- **Secrets.** Top-level `configSchema` fields marked `writeOnly: true` or `format: password`
+  are sealed in `core.secrets` (owner `integration:<id>`, AAD binds owner and name), never kept
+  in `config` and never returned: the API reports `secrets: { field: true }`. On save the
+  same rules as module settings apply (string sets, `null` or `''` clears, absent keeps; the
+  plain fields are replaced as a whole); Ajv validates the merged result.
+- **Health.** "Test connection" calls the module's `integrations.<type>.test(config, secrets,
+ctx)` (30 s). Saved integrations are rechecked every 5 minutes (4 at a time); the result is
+  the status subject `integration:<id>` (parent `device:<id>` when linked). Testing unsaved
+  settings (`POST /integrations/test`, optionally with the `id` whose stored secrets fill in
+  omitted ones) stores nothing.
+- **Network.** `"integration"` in a module's `permissions.network` expands to `hostname:port`
+  of every http(s) URL among the top-level config values of that module's integrations, plus,
+  for the duration of a test, those of the settings under test (`integrationHosts()` in the
+  SDK, shared with the fake core). Loopback rules stay as in §6.3.
+- **Binding.** A widget type lists the types it accepts in `integrationTypes` (own type ids,
+  or `<module>.<type>`). `board_items.integration_id` (on delete set null) binds an item;
+  saving a board checks the type. The data provider receives `ctx.integration = {id, type,
+name, config, secrets}`; `secrets` is filled only when the widget's module defines the type,
+  so another module's widget never sees them. Changing or deleting an integration refreshes
+  the widgets bound to it.
+- **API.** Admin only: `GET/POST /integrations`, `GET/PATCH/DELETE /integrations/:id`,
+  `POST /integrations/:id/test`, `POST /integrations/test`. Errors `integration_not_found`
+  (404), `integration_invalid` (400), `integration_unavailable` (409, module not enabled).
+  Create, update, delete and test are audited; `integration.created|updated|deleted` events.
+
 ### 5.11 Notifications, alerts, backups (Phase 7, designed now)
 
 - Hub: channels (Discord webhook, SMTP email). `sdk.notify({ title, body, severity,

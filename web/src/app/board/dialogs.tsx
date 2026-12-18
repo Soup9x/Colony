@@ -1,7 +1,14 @@
 import { useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import type { BoardItem, ItemAppearance, WidgetType } from '../api.js';
-import { Field } from '../components/Field.js';
+import { useQuery } from '@tanstack/react-query';
+import {
+  get,
+  type BoardItem,
+  type Integration,
+  type ItemAppearance,
+  type WidgetType,
+} from '../api.js';
+import { Field, SelectField } from '../components/Field.js';
 import {
   SchemaForm,
   validateForm,
@@ -134,7 +141,14 @@ export function WidgetPicker({
   );
 }
 
-type Patch = Partial<Pick<BoardItem, 'title' | 'collapsed' | 'appearance' | 'options'>>;
+type Patch = Partial<
+  Pick<BoardItem, 'title' | 'collapsed' | 'appearance' | 'options' | 'integrationId'>
+>;
+
+/** Full integration type keys a widget accepts (own type ids are relative to its module). */
+export function bindingTypes(w: WidgetType): string[] {
+  return (w.integrationTypes ?? []).map((x) => (x.includes('.') ? x : `${w.moduleId}.${x}`));
+}
 
 /** Title, look and (for widgets) the options form generated from the widget's schema. */
 export function ItemSettingsDialog({
@@ -157,7 +171,15 @@ export function ItemSettingsDialog({
     schema ? withDefaults(schema, item.options) : item.options,
   );
   const [errors, setErrors] = useState<FormErrors>({});
+  const [integrationId, setIntegrationId] = useState<number | null>(item.integrationId ?? null);
   const section = item.kind === 'section';
+  const accepts = type && !section ? bindingTypes(type) : [];
+  const integrations = useQuery({
+    queryKey: ['integrations'],
+    queryFn: () => get<{ items: Integration[] }>('/integrations'),
+    enabled: accepts.length > 0,
+  });
+  const choices = (integrations.data?.items ?? []).filter((x) => accepts.includes(x.type));
   const set = (p: Partial<ItemAppearance>) => setAppearance((a) => ({ ...a, ...p }));
 
   return (
@@ -179,7 +201,9 @@ export function ItemSettingsDialog({
           onSave({
             title: title.trim() || null,
             appearance,
-            ...(section ? { collapsed } : { options }),
+            ...(section
+              ? { collapsed }
+              : { options, ...(accepts.length ? { integrationId } : {}) }),
           });
         }}
       >
@@ -227,6 +251,18 @@ export function ItemSettingsDialog({
             </label>
           </>
         )}
+        {accepts.length ? (
+          <SelectField
+            label={t('board.itemSettings.integration')}
+            value={integrationId ? String(integrationId) : ''}
+            onChange={(v) => setIntegrationId(v ? Number(v) : null)}
+            options={[
+              { value: '', label: t('board.itemSettings.noIntegration') },
+              ...choices.map((x) => ({ value: String(x.id), label: x.name })),
+            ]}
+            hint={t('board.itemSettings.integrationHint')}
+          />
+        ) : null}
         {!section && schema?.properties && Object.keys(schema.properties).length ? (
           <fieldset className="settings-options">
             <legend>{t('board.itemSettings.options')}</legend>

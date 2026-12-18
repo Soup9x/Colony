@@ -8,6 +8,20 @@ A new session should read `docs/SPEC.md` (source of truth), this file, `docs/PLA
 **Phase 1** and **Phase 2** are merged to `main` (PRs #1 and #2). **Phase 3** (dashboard
 engine) is in progress on branch `phase-3-dashboard`; its log lands here when it merges.
 
+### In progress (Phase 3, branch `phase-3-dashboard`)
+
+- Done: 3.1 boards (CRUD, revisions, copy), 3.2 board editor (nested grids, sections, undo,
+  debounced save with conflict handling), 3.3 module widgets with live data over the WebSocket
+  hub (no polling), 3.4 integrations (sealed write-only secrets, test connection on saved and
+  draft settings, 5-minute health checks, `"integration"` network hosts, widget binding with
+  `ctx.integration`; Admin → Integrations; hello 1.1.0 binds its Greeting widget to a Hello
+  endpoint). Each step has unit/API tests and Playwright coverage (21 e2e tests pass).
+- Next: 3.5 theme editor (and the cramped edit toolbar on narrow widgets), 3.6 icon picker,
+  3.7 global search, 3.8 viewers / kiosk / board options.
+- Decisions: secrets of an integration reach a widget's provider only when the widget's module
+  defines the type; restored revisions and copies drop bindings to deleted integrations
+  (saved as unbound) instead of failing.
+
 ### Where things run (maintainer's test host)
 
 Three separate copies, so development never touches the running install:

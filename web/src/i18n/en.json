@@ -49,7 +49,10 @@
     "board_not_found": "That board doesn't exist.",
     "board_invalid": "The board couldn't be saved: {{message}}",
     "board_conflict": "This board was changed somewhere else. Load the latest version and try again.",
-    "board_last_board": "You can't delete the last board."
+    "board_last_board": "You can't delete the last board.",
+    "integration_not_found": "That integration doesn't exist any more.",
+    "integration_invalid": "Some settings aren't valid.",
+    "integration_unavailable": "The module for this integration is not enabled."
   },
   "nav": {
     "main": "Main",
@@ -252,7 +255,10 @@
       "collapsedDefault": "Collapsed by default",
       "transparent": "Transparent background",
       "border": "Border",
-      "options": "Options"
+      "options": "Options",
+      "integration": "Integration",
+      "noIntegration": "None",
+      "integrationHint": "Manage integrations in Admin → Integrations."
     }
   },
   "schemaForm": {
@@ -391,7 +397,8 @@
         "anonymous": "Anonymous",
         "cli": "Command line"
       }
-    }
+    },
+    "integrations": "Integrations"
   },
   "live": {
     "moduleUpdated": "The {{id}} module was updated. Reload to use the new version.",
@@ -399,5 +406,39 @@
     "later": "Later",
     "confirmTitle": "Are you sure?",
     "confirm": "Run it"
+  },
+  "status": {
+    "up": "Up",
+    "degraded": "Degraded",
+    "down": "Down",
+    "unknown": "Unknown"
+  },
+  "integrations": {
+    "title": "Integrations",
+    "add": "Add integration",
+    "intro": "Connections to your services, set up once and used by widgets. Secret fields are stored encrypted and never shown again.",
+    "noTypes": "No enabled module offers integrations yet.",
+    "none": "No integrations yet.",
+    "name": "Name",
+    "namePlaceholder": "e.g. Living room NAS",
+    "type": "Type",
+    "health": "Health",
+    "device": "Device",
+    "noDevice": "No device",
+    "actions": "Actions",
+    "usedBy_one": "used by {{count}} widget",
+    "usedBy_other": "used by {{count}} widgets",
+    "moduleOff": "module disabled",
+    "test": "Test",
+    "testConnection": "Test connection",
+    "edit": "Edit",
+    "delete": "Delete",
+    "deleteNamed": "Delete {{name}}",
+    "deleteTitle": "Delete {{name}}?",
+    "deleteBody": "Its settings and stored secrets are removed.",
+    "deleteUsed_one": "{{count}} widget uses it; it will show as not connected. Its settings and stored secrets are removed.",
+    "deleteUsed_other": "{{count}} widgets use it; they will show as not connected. Its settings and stored secrets are removed.",
+    "addTitle": "Add integration",
+    "editTitle": "Edit {{name}}"
   }
 }

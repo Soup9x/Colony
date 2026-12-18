@@ -217,6 +217,8 @@ export interface BoardItem {
   appearance: ItemAppearance;
   layout: { lg: Pos; md?: Pos; sm?: Pos };
   collapsed: boolean;
+  /** Widgets: the bound integration. */
+  integrationId?: number | null;
 }
 
 export interface BoardSummary {
@@ -257,7 +259,42 @@ export interface WidgetType {
   element: string;
   sizes: string[];
   optionsSchema?: JsonSchema;
+  /** Integration types it can bind to: own type ids or `<module>.<type>`. */
+  integrationTypes?: string[];
   /** Has a data provider: the hub pushes data on `widget:<board>:<item>`. */
   data?: { provider: string; intervalSec?: number; staleAfterSec?: number };
   script: string;
+}
+
+// ---- integrations ---------------------------------------------------------------------------
+
+export type StatusState = 'up' | 'degraded' | 'down' | 'unknown';
+
+export interface IntegrationType {
+  key: string;
+  moduleId: string;
+  id: string;
+  name: string;
+  icon: string | null;
+  configSchema: JsonSchema;
+}
+
+export interface Integration {
+  id: number;
+  type: string;
+  typeName: string;
+  moduleId: string;
+  name: string;
+  config: Record<string, unknown>;
+  /** Secret fields → whether a value is stored. */
+  secrets: Record<string, boolean>;
+  deviceId: number | null;
+  available: boolean;
+  status: { state: StatusState; reason: string | null; checkedAt: string | null };
+  usedBy: number;
+}
+
+export interface TestResult {
+  state: StatusState;
+  reason: string | null;
 }

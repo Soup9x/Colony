@@ -182,3 +182,22 @@ textarea.colony-input.mono {
 .secret-row {
   flex-wrap: nowrap;
 }
+
+.page-head {
+  justify-content: space-between;
+}
+.row-end {
+  justify-content: flex-end;
+  flex-wrap: nowrap;
+}
+.integration-reason {
+  font-size: var(--colony-text-sm);
+  max-width: 32ch;
+  overflow-wrap: anywhere;
+}
+.integration-result {
+  display: flex;
+  align-items: center;
+  gap: var(--colony-space-2);
+  margin: 0;
+}

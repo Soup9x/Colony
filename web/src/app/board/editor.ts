@@ -48,7 +48,9 @@ export type Command =
   | {
       type: 'update';
       id: string;
-      patch: Partial<Pick<BoardItem, 'title' | 'collapsed' | 'appearance' | 'options'>>;
+      patch: Partial<
+        Pick<BoardItem, 'title' | 'collapsed' | 'appearance' | 'options' | 'integrationId'>
+      >;
     }
   /** Go back to generated tablet and phone layouts. */
   | { type: 'resetLayouts' }

@@ -8,6 +8,10 @@ import { buttonOf } from './helpers.js';
  * widget with the picker and the options form, then greets through the API: the widget's
  * count changes well before its 30 s data interval, pushed over the live socket, while the
  * page makes no widget requests.
+ *
+ * Phase 3.4 done-when: a Hello endpoint integration is created and tested in the admin UI and
+ * bound to the widget. The endpoint is the core's own /readyz, as the core sees it
+ * (COLONY_E2E_SELF_URL; the installed container listens on 8080).
  */
 test.describe.configure({ mode: 'serial' });
 
@@ -18,6 +22,7 @@ const version = (
   }
 ).version;
 const ZIP = new URL(`hello-${version}.zip`, HELLO_DIR);
+const SELF_URL = process.env.COLONY_E2E_SELF_URL || 'http://localhost:8080/readyz';
 
 let page: Page;
 let button: ReturnType<typeof buttonOf>;
@@ -98,4 +103,45 @@ test('the widget updates live when the module acts, without polling', async () =
 test('the widget survives a reload and keeps its options', async () => {
   await page.reload();
   await expect(page.locator('colony-hello-greeting .text')).toHaveText('Hello, Ada!');
+});
+
+test('an admin adds a Hello endpoint integration and tests it before saving', async () => {
+  await page.goto('/admin/integrations');
+  await button(/Add integration/).click();
+  const modal = page.locator('colony-modal');
+  await modal.getByLabel('Name', { exact: true }).fill('Self');
+  // Unreachable first: the test result says so and nothing is saved.
+  await modal.getByLabel('URL').fill('http://localhost:1/');
+  await modal.getByRole('button', { name: 'Test connection' }).click();
+  await expect(modal.locator('.integration-result colony-status')).toHaveAttribute('state', 'down');
+  await modal.getByLabel('URL').fill(SELF_URL);
+  await modal.getByLabel('Token').fill('e2e-s3cret');
+  await modal.getByRole('button', { name: 'Test connection' }).click();
+  await expect(modal.locator('.integration-result colony-status')).toHaveAttribute('state', 'up');
+  await modal.getByRole('button', { name: 'Save' }).click();
+  await expect(modal).toHaveCount(0);
+
+  const row = page.locator('tr[data-integration="Self"]');
+  await expect(row).toHaveCount(1);
+  await row.getByRole('button', { name: 'Test', exact: true }).click();
+  await expect(row.locator('colony-status')).toHaveAttribute('state', 'up');
+  // The token is write-only: never in what the API returns.
+  const list = JSON.stringify(await api('GET', '/integrations'));
+  expect(list).not.toContain('e2e-s3cret');
+  expect(list).toContain('"token":true');
+});
+
+test('the Greeting widget binds to the endpoint and shows it', async () => {
+  await page.goto('/');
+  await button(/Edit/).click();
+  const card = page.locator('.board-item', { has: page.locator('colony-hello-greeting') });
+  await card.getByRole('button', { name: 'Settings' }).click();
+  const modal = page.locator('colony-modal');
+  await modal.getByLabel('Integration').selectOption({ label: 'Self' });
+  await modal.getByRole('button', { name: 'Save' }).click();
+  await expect(page.locator('.save-status')).toHaveText('Saved');
+  await button(/Done/).click();
+  await expect(card.locator('colony-hello-greeting')).toContainText('Endpoint: Self');
+  await page.reload();
+  await expect(page.locator('colony-hello-greeting')).toContainText('Endpoint: Self');
 });
