@@ -79,6 +79,8 @@ test('restart, stop and start a container, each after confirming', async () => {
 
 test('a container is found with Ctrl+K, and the device page lists its host', async () => {
   await page.goto('/');
+  // The shortcut listens once the app shell is up.
+  await expect(page.getByRole('button', { name: 'Search (Ctrl+K)' })).toBeVisible();
   await page.keyboard.press('Control+k');
   await page.getByRole('combobox').fill('colony-e2e-web');
   await expect(page.getByRole('option', { name: /colony-e2e-web.*e2e-dock-a/ })).toBeVisible();
