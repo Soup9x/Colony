@@ -70,6 +70,7 @@ describe.runIf(TEST_DB_URL)('viewer accounts', () => {
     const routes = t.app.colonyRoutes.filter(
       (r) =>
         r.url.startsWith('/api/') &&
+        r.access !== 'token' &&
         !['GET', 'HEAD', 'OPTIONS'].includes(r.method) &&
         !SELF_SERVICE.has(`${r.method} ${r.url}`),
     );

@@ -3,8 +3,10 @@ import fastifyCookie from '@fastify/cookie';
 import type { FastifyPluginAsync, FastifyReply, FastifyRequest } from 'fastify';
 import fp from 'fastify-plugin';
 import type { AppDeps } from '../server/app.js';
-import { HttpError, forbidden, unauthorized } from '../server/errors.js';
+import { HttpError, forbidden, tooManyAttempts, unauthorized } from '../server/errors.js';
 import type { AllSettings } from '../settings/settings.js';
+import { recordActivity } from '../activity/activity.js';
+import { apiKeyRule, type Scope } from './apiKeys.js';
 import {
   SESSION_COOKIE,
   SESSION_TTL_MS,
@@ -21,13 +23,26 @@ import {
  *             or a password change (the routes that resolve those states)
  *  - user:    a fully signed-in user (admin or viewer)
  *  - admin:   the admin
+ *  - agent:   agents (their routes check a token or credential; no cookies, no Origin)
+ *  - token:   machines calling with their own token (incoming webhooks), same as agent
+ *
+ * API keys (`Authorization: Bearer colony_…`) act as the admin who made them, on 'user' and
+ * 'admin' routes only, limited to their scopes: GET needs `read`, other methods `write`,
+ * action runs need `actions`. Some routes refuse keys whatever their scopes (accounts, keys,
+ * settings, installing code, restores): see `API_KEY_DENIED` in apiKeys.ts.
  */
-export type Access = 'public' | 'session' | 'user' | 'admin' | 'agent';
+export type Access = 'public' | 'session' | 'user' | 'admin' | 'agent' | 'token';
 
 /** What a session still has to do before it's fully signed in. */
 export type SessionState = 'ok' | 'mfa_required' | 'mfa_enroll' | 'password_change';
 
-export type AuthContext = { user: User; session: Session; state: SessionState };
+export type AuthContext = {
+  user: User;
+  session: Session;
+  state: SessionState;
+  /** Set when the request came with an API key instead of a session cookie. */
+  apiKey?: { id: string; name: string; scopes: Scope[] };
+};
 
 declare module 'fastify' {
   interface FastifyRequest {
@@ -84,6 +99,36 @@ const plugin: FastifyPluginAsync<AppDeps> = async (app, deps) => {
   app.decorateRequest('auth', null);
 
   app.addHook('onRequest', async (req) => {
+    const authz = req.headers.authorization;
+    if (authz?.startsWith('Bearer colony_')) {
+      // An API key: the cookie (if any) is ignored, and a bad key is refused outright.
+      const wait = deps.limiters.apiKey.retryAfter(req.ip);
+      if (wait > 0) throw tooManyAttempts(wait);
+      const key = await deps.hub.apiKeys.verify(authz.slice('Bearer '.length).trim(), req.ip);
+      if (!key) {
+        deps.limiters.apiKey.fail(req.ip);
+        throw new HttpError(401, 'invalid_api_key', 'This API key is unknown, revoked or expired.');
+      }
+      const now = new Date();
+      req.auth = {
+        user: key.user,
+        // Keys have no session: this stand-in carries no CSRF token and expires with the request.
+        session: {
+          idHash: `api-key:${key.id}`,
+          userId: key.user.id,
+          csrfToken: '',
+          mfaPassed: true,
+          createdAt: now,
+          lastSeenAt: now,
+          expiresAt: now,
+          ip: req.ip,
+          userAgent: null,
+        } as Session,
+        state: 'ok',
+        apiKey: { id: key.id, name: key.name, scopes: key.scopes },
+      };
+      return;
+    }
     const token = req.cookies[SESSION_COOKIE];
     if (!token) return;
     const found = await loadSession(deps.db, token);
@@ -99,8 +144,24 @@ const plugin: FastifyPluginAsync<AppDeps> = async (app, deps) => {
     const access =
       req.routeOptions.config?.access ?? (req.url.startsWith('/api/') ? 'user' : 'public');
     // Agents aren't browsers: no cookies, no Origin. Their routes check a token or credential.
-    if (access === 'agent') return;
+    if (access === 'agent' || access === 'token') return;
     const mutating = !SAFE_METHODS.has(req.method);
+
+    const key = req.auth?.apiKey;
+    if (key) {
+      // No cookies are involved, so no CSRF checks; the key's limits apply instead.
+      if (access === 'public') return;
+      const rule = apiKeyRule(req.method, req.routeOptions.url ?? '');
+      if (access === 'session' || rule === 'denied' || req.headers.upgrade) {
+        throw new HttpError(403, 'api_key_not_allowed', "API keys can't be used here.");
+      }
+      const need: Scope = rule;
+      if (!key.scopes.includes(need)) {
+        throw new HttpError(403, 'api_key_scope', `This API key lacks the "${need}" scope.`);
+      }
+      if (access === 'admin' && req.auth!.user.role !== 'admin') throw forbidden();
+      return;
+    }
 
     // CSRF layer 1: state-changing requests must come from our own origin. So must WebSocket
     // upgrades: browsers send cookies on cross-site sockets and there's no CSRF header.
@@ -123,6 +184,26 @@ const plugin: FastifyPluginAsync<AppDeps> = async (app, deps) => {
       throw new HttpError(403, req.auth.state, 'Finish signing in first.');
     }
     if (access === 'admin' && req.auth.user.role !== 'admin') throw forbidden();
+  });
+
+  // Every change made with an API key is in the activity log, whatever the route records.
+  app.addHook('onResponse', async (req, reply) => {
+    const key = req.auth?.apiKey;
+    if (!key || SAFE_METHODS.has(req.method)) return;
+    await recordActivity(deps.db, {
+      actorType: 'user',
+      actorId: req.auth!.user.id,
+      action: 'api.request',
+      subject: `api-key:${key.id}`,
+      result: reply.statusCode < 400 ? 'ok' : reply.statusCode === 403 ? 'denied' : 'error',
+      details: {
+        key: key.name,
+        method: req.method,
+        route: req.routeOptions.url ?? req.url.split('?')[0],
+        status: reply.statusCode,
+      },
+      ip: req.ip,
+    });
   });
 };
 
