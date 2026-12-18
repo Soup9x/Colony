@@ -519,4 +519,57 @@ describe.runIf(TEST_DB_URL)('module lifecycle (integration)', () => {
     await h.manager.uninstall(pub, { exportData: false, actor: SYS });
     await expect(h.jobs.enqueue(`module.${pub}.count`, null)).rejects.toThrow(/Unknown job queue/);
   }, 60_000);
+
+  it('keeps secret settings sealed and out of the view', async () => {
+    const id = `sec-${uid}`;
+    const settingsSchema = {
+      type: 'object' as const,
+      required: ['host'],
+      properties: {
+        host: { type: 'string' },
+        apiKey: { type: 'string', writeOnly: true },
+        pin: { type: 'string', format: 'password' },
+      },
+    };
+    await h.manager.install(pkg(id, '1.0.0', { manifest: { settingsSchema } }), {
+      source: 'upload',
+      approve: false,
+      actor: SYS,
+    });
+    const v = await h.manager.updateSettings(
+      id,
+      { host: 'nas.lan', apiKey: 's3cret-key', pin: '1234' },
+      SYS,
+    );
+    expect(v.settings).toEqual({ host: 'nas.lan' });
+    expect(v.secretSettings).toEqual({ apiKey: true, pin: true });
+    expect(await call(id, 'settings')).toEqual({
+      host: 'nas.lan',
+      apiKey: 's3cret-key',
+      pin: '1234',
+    });
+    const [row] = await h.db.select().from(modules).where(eq(modules.id, id));
+    expect(JSON.stringify(row)).not.toContain('s3cret');
+    const stored = await h.pool.query(
+      "SELECT value FROM core.secrets WHERE owner = $1 AND name = '_setting.apiKey'",
+      [`module:${id}`],
+    );
+    expect(stored.rows[0].value).toMatch(/^v1:/);
+    expect(stored.rows[0].value).not.toContain('s3cret');
+
+    // Leaving a secret out keeps it; null clears it.
+    await h.manager.updateSettings(id, { host: 'nas2.lan' }, SYS);
+    expect(await call(id, 'settings')).toEqual({
+      host: 'nas2.lan',
+      apiKey: 's3cret-key',
+      pin: '1234',
+    });
+    const cleared = await h.manager.updateSettings(id, { host: 'nas2.lan', pin: null }, SYS);
+    expect(cleared.secretSettings).toEqual({ apiKey: true, pin: false });
+    expect(await call(id, 'settings')).toEqual({ host: 'nas2.lan', apiKey: 's3cret-key' });
+
+    // A restarted worker still gets them.
+    await h.manager.restart(id, SYS);
+    expect(await call(id, 'settings')).toEqual({ host: 'nas2.lan', apiKey: 's3cret-key' });
+  });
 });

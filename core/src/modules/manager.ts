@@ -1,7 +1,7 @@
 import { mkdir, readdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { Ajv2020 } from 'ajv/dist/2020.js';
-import { eq } from 'drizzle-orm';
+import { and, eq, like } from 'drizzle-orm';
 import type pg from 'pg';
 import semver from 'semver';
 import { z } from 'zod';
@@ -103,6 +103,10 @@ export interface ModuleView {
   canRollback: boolean;
   /** Things that don't block installing but limit what the module can do. */
   warnings: string[];
+  /** Current settings, without secret fields. */
+  settings: Record<string, Json>;
+  /** Secret settings fields → whether a value is stored. */
+  secretSettings: Record<string, boolean>;
   installedAt: Date;
   updatedAt: Date;
 }
@@ -111,6 +115,29 @@ const HOOK_TIMEOUT_MS = 30_000;
 const LOG_LEVEL = { debug: 10, info: 20, warn: 30, error: 40 } as const;
 
 const ajv = new Ajv2020({ allErrors: true, strict: false, useDefaults: true });
+
+/**
+ * Settings fields that hold secrets (`writeOnly: true` or `format: "password"` at the top
+ * level of settingsSchema). They're sealed in core.secrets, never stored in the settings
+ * column and never returned to the browser.
+ */
+export function secretSettingKeys(manifest: Manifest): string[] {
+  const props = (manifest.settingsSchema?.properties ?? {}) as Record<
+    string,
+    { writeOnly?: boolean; format?: string }
+  >;
+  return Object.entries(props)
+    .filter(([, p]) => p && (p.writeOnly === true || p.format === 'password'))
+    .map(([k]) => k);
+}
+
+const SECRET_SETTING_PREFIX = '_setting.';
+
+function stripKeys(settings: Record<string, Json>, keys: string[]): Record<string, Json> {
+  const out = { ...settings };
+  for (const k of keys) delete out[k];
+  return out;
+}
 
 /** Validate module settings against its settingsSchema, filling defaults. */
 export function validateSettings(
@@ -138,6 +165,8 @@ export class ModuleManager {
   /** Modules being started by a lifecycle operation that runs its own hooks. */
   private readonly quietStart = new Set<string>();
   private prefs: FormatPrefs | null = null;
+  /** Which secret settings each module has set (for the UI; values never leave the core). */
+  private readonly secretSet = new Map<string, Set<string>>();
 
   constructor(private readonly deps: ModuleManagerDeps) {
     this.moduleDb = new ModuleDb(deps.databaseUrl, deps.db, deps.pool, deps.secretBox);
@@ -257,6 +286,10 @@ export class ModuleManager {
       run: this.supervisor.info(id),
       canRollback: Boolean(row.previousVersion && row.rollbackSnapshot),
       warnings: this.warnings(row.manifest),
+      settings: stripKeys(row.settings as Record<string, Json>, secretSettingKeys(row.manifest)),
+      secretSettings: Object.fromEntries(
+        secretSettingKeys(row.manifest).map((k) => [k, this.secretSet.get(id)?.has(k) ?? false]),
+      ),
       installedAt: row.installedAt,
       updatedAt: row.updatedAt,
     };
@@ -293,6 +326,7 @@ export class ModuleManager {
     this.prefs = prefsOf(await this.deps.settings.get());
     for (const row of await this.deps.db.select().from(modules)) {
       this.rows.set(row.id, row);
+      await this.loadSecretSettings(row.id);
       await this.defineJobs(row);
       if (row.pendingVersion && this.deps.store.has(row.id, row.pendingVersion)) {
         const m = await this.readStoredManifest(row.id, row.pendingVersion).catch(() => null);
@@ -349,7 +383,13 @@ export class ModuleManager {
   ) {
     if (opts.quiet) this.quietStart.add(row.id);
     try {
-      await this.supervisor.start(this.spec(row, opts.version, opts.settings, opts.manifest));
+      const manifest = opts.manifest ?? row.manifest;
+      const settings = await this.withSecrets(
+        row.id,
+        manifest,
+        (opts.settings ?? row.settings) as Record<string, Json>,
+      );
+      await this.supervisor.start(this.spec(row, opts.version, settings, manifest));
     } finally {
       this.quietStart.delete(row.id);
     }
@@ -385,6 +425,59 @@ export class ModuleManager {
     await new Promise((r) => setTimeout(r, ms));
     const info = this.supervisor.info(id);
     if (info.state !== 'running') throw new Error(info.reason ?? `Module is ${info.state}.`);
+  }
+
+  // ---- secret settings ------------------------------------------------------------------
+
+  private async loadSecretSettings(id: string) {
+    const rows = await this.deps.db
+      .select({ name: secrets.name })
+      .from(secrets)
+      .where(
+        and(eq(secrets.owner, `module:${id}`), like(secrets.name, `${SECRET_SETTING_PREFIX}%`)),
+      );
+    this.secretSet.set(id, new Set(rows.map((r) => r.name.slice(SECRET_SETTING_PREFIX.length))));
+  }
+
+  /** Settings with the module's secret fields filled in (only ever sent to its worker). */
+  private async withSecrets(
+    id: string,
+    manifest: Manifest,
+    settings: Record<string, Json>,
+  ): Promise<Record<string, Json>> {
+    const keys = secretSettingKeys(manifest);
+    if (!keys.length) return settings;
+    const owner = `module:${id}`;
+    const rows = await this.deps.db
+      .select()
+      .from(secrets)
+      .where(and(eq(secrets.owner, owner), like(secrets.name, `${SECRET_SETTING_PREFIX}%`)));
+    const out = { ...settings };
+    for (const r of rows) {
+      const k = r.name.slice(SECRET_SETTING_PREFIX.length);
+      if (keys.includes(k)) out[k] = this.deps.secretBox.open(r.value, `${owner}:${r.name}`);
+    }
+    return out;
+  }
+
+  private async storeSecretSetting(id: string, key: string, value: string | null) {
+    const owner = `module:${id}`;
+    const name = `${SECRET_SETTING_PREFIX}${key}`;
+    if (value === null) {
+      await this.deps.db
+        .delete(secrets)
+        .where(and(eq(secrets.owner, owner), eq(secrets.name, name)));
+    } else {
+      const sealed = this.deps.secretBox.seal(value, `${owner}:${name}`);
+      await this.deps.db
+        .insert(secrets)
+        .values({ owner, name, value: sealed })
+        .onConflictDoUpdate({
+          target: [secrets.owner, secrets.name],
+          set: { value: sealed, updatedAt: new Date() },
+        });
+    }
+    await this.loadSecretSettings(id);
   }
 
   // ---- status, events, jobs -------------------------------------------------------------
@@ -759,6 +852,7 @@ export class ModuleManager {
       } catch {
         settings = {}; // required settings without defaults: the admin fills them in later
       }
+      settings = stripKeys(settings, secretSettingKeys(m));
 
       await this.deps.store.write(pkg);
       try {
@@ -913,10 +1007,29 @@ export class ModuleManager {
   ): Promise<ModuleView> {
     return this.locked(id, async () => {
       const row = this.require(id);
-      const settings = validateSettings(row.manifest, input);
+      const secretKeys = secretSettingKeys(row.manifest);
+      // Secret fields: a string sets it, null clears it, leaving it out keeps the stored value.
+      const current = await this.withSecrets(id, row.manifest, {});
+      const merged: Record<string, unknown> = { ...input };
+      const changes: Record<string, string | null> = {};
+      for (const k of secretKeys) {
+        const v = input[k];
+        if (v === undefined || v === '') {
+          if (current[k] !== undefined) merged[k] = current[k];
+          else delete merged[k];
+        } else if (v === null) {
+          delete merged[k];
+          changes[k] = null;
+        } else if (typeof v === 'string') {
+          changes[k] = v;
+        }
+      }
+      const full = validateSettings(row.manifest, merged);
+      const settings = stripKeys(full, secretKeys);
+      for (const [k, v] of Object.entries(changes)) await this.storeSecretSetting(id, k, v);
       await this.setRow(id, { settings });
-      this.supervisor.worker(id)?.notify('settingsChanged', { settings });
-      await this.audit(actor, 'module.settings', id, 'ok', { keys: Object.keys(settings) });
+      this.supervisor.worker(id)?.notify('settingsChanged', { settings: full });
+      await this.audit(actor, 'module.settings', id, 'ok', { keys: Object.keys(input) });
       return this.view(id);
     });
   }
@@ -1013,7 +1126,8 @@ export class ModuleManager {
       } catch {
         /* keep what we have; the admin can fix settings in the UI */
       }
-      w.notify('settingsChanged', { settings });
+      settings = stripKeys(settings, secretSettingKeys(pkg.manifest));
+      w.notify('settingsChanged', { settings: await this.withSecrets(id, pkg.manifest, settings) });
       step = 'onUpgrade';
       await this.hook(id, 'onUpgrade', { from, to });
       if (wasEnabled) {
