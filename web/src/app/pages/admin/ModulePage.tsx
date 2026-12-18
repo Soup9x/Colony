@@ -65,7 +65,7 @@ export function ModulePage() {
             <dt>{t('admin.mod.status')}</dt>
             <dd>
               <ModuleStateBadge module={m} />
-              {m.run.reason && m.run.state !== 'running' ? (
+              {m.state === 'enabled' && m.run.reason && m.run.state !== 'running' ? (
                 <span className="colony-muted"> {m.run.reason}</span>
               ) : null}
             </dd>

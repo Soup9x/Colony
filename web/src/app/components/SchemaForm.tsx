@@ -195,10 +195,10 @@ function SchemaField({
   } else if (type === 'string' && isSecret(schema)) {
     const stored = secretSet[name] === true;
     control = (
-      <div className="colony-row">
+      <div className="colony-row secret-row">
         <input
           {...common}
-          className="colony-input"
+          className="colony-input grow"
           type="password"
           autoComplete="new-password"
           placeholder={stored ? t('schemaForm.secretStored') : ''}
