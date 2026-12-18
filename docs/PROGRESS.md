@@ -5,13 +5,41 @@ A new session should read `docs/SPEC.md` (source of truth), this file, `docs/PLA
 
 ## Current state — 2026-12-18
 
-**Phases 1–7** are done and merged (Phase 7, the Docker module: PR #15). **Phase 8
-(hardening) is in progress** on `phase-8-hardening`, in four PRs that are merged once CI
-passes (the maintainer's choice, 2026-12-18): 1) notifications + alert rules (PR #16); 2) self-heartbeat, observability, scheduled backups + restore from the UI (PR #17); 3) API keys,
-webhooks, YAML export/import; 4) passkeys, test hardening, README, v1 checklist. Stop for
-review after the last. **Maintainer to do:** run `deploy/agent-signing-key.sh` (see
+**Phases 1–8 are done.** Phase 8 (hardening) went in as four PRs merged once CI passed (the
+maintainer's choice, 2026-12-18): 1) notifications + alert rules (PR #16); 2) self-heartbeat,
+observability, scheduled backups + restore from the UI (PR #17); 3) API keys, webhooks,
+YAML export/import (PR #18); 4) passkeys, test hardening, README, v1 checklist. **Stopped for
+review.** The v1 acceptance checklist is in `docs/V1_CHECKLIST.md`: everything that can be
+automated passes; rebuilding the real Homarr board and the wall display are the
+maintainer's. **Maintainer to do:** run `deploy/agent-signing-key.sh` (see
 "Signed agent updates" below); until then agents refuse every self-update and the release
 workflow stops at the signing check.
+
+### Phase 8, part 4: passkeys, hardening, README, v1 checklist
+
+- **Passkeys** (Settings → Security): a second factor next to TOTP for users who have it
+  on; at sign-in, "Use a passkey instead" replaces the code. Works where browsers allow
+  WebAuthn (HTTPS with a host name, or localhost); the page says so elsewhere.
+- **Release notes after any upgrade:** a `docker compose pull` (or `--build`) upgrade is now
+  noticed at start and shown like an Update now result, with the notes from the update check.
+- **Hardening found and fixed:**
+  - An API key could open the live WebSocket (public for kiosks) as the admin who made it,
+    whatever its scopes: keys are now refused on any upgrade before the public check.
+  - The module network guard missed loopback and metadata addresses written as IPv4-mapped
+    hex (`::ffff:7f00:1`, which is how the URL parser writes `[::ffff:127.0.0.1]`),
+    uncompressed, IPv4-compatible or NAT64. It now parses IPv6 properly.
+- **New tests:** every API route checked for sign-in, CSRF, Origin and API-key handling
+  (`access.test.ts`; a new public route must be added to its list); WebAuthn with a software
+  authenticator (real signature checks, wrong origin refused); the package store; e2e
+  passkeys with Chromium's virtual authenticator.
+- **README** with screenshots from `e2e/tests/readme-shots.spec.ts` (run it on a fresh
+  throwaway with `COLONY_README_SHOTS=/repo/docs/images` to refresh them; it's skipped in CI).
+- **Decisions:**
+  - Passkeys need TOTP on rather than replacing it: `require2fa`, backup codes and
+    `reset-admin` stay as they are, and the default install (plain HTTP on a LAN address)
+    can't use WebAuthn at all, so TOTP has to be there anyway. Passwordless sign-in could
+    come later.
+  - No WebAuthn attestation (`none`): a homelab has no list of approved authenticators.
 
 ### Phase 8, part 3: API keys, webhooks, OpenAPI, YAML
 
