@@ -158,7 +158,19 @@
   "settings": {
     "title": "Settings",
     "general": "General",
-    "security": "Security"
+    "security": "Security",
+    "bangs": {
+      "title": "Search shortcuts",
+      "hint": "In search (Ctrl/Cmd+K), type !key and words to search the web, e.g. !g colony. %s in the URL is replaced by the words.",
+      "key": "Key",
+      "name": "Name",
+      "url": "URL",
+      "keyN": "Key {{n}}",
+      "nameN": "Name {{n}}",
+      "urlN": "URL {{n}}",
+      "remove": "Remove shortcut {{key}}",
+      "add": "Add shortcut"
+    }
   },
   "security": {
     "required": "Your admin requires two-factor authentication. Set it up to continue.",
@@ -572,5 +584,32 @@
     "choose": "Choose icon",
     "change": "Change",
     "remove": "Remove"
+  },
+  "search": {
+    "title": "Search",
+    "open": "Search (Ctrl+K)",
+    "button": "Search",
+    "label": "Search Colony",
+    "placeholder": "Boards, actions, pages… or !g for the web",
+    "results": "Results",
+    "hint": "Find boards, pages and actions. Start with ! for a web search, e.g. !g colony.",
+    "none": "Nothing found.",
+    "run": "Run",
+    "done": "{{name}}: done.",
+    "bangFor": "Search {{name}} for “{{words}}”",
+    "bangOpen": "Open {{name}}",
+    "groups": {
+      "web": "Web",
+      "pages": "Pages",
+      "board": "Boards",
+      "action": "Actions",
+      "integration": "Integrations",
+      "module": "From modules",
+      "device": "Devices"
+    },
+    "pages": {
+      "general": "Settings: general",
+      "security": "Settings: security"
+    }
   }
 }

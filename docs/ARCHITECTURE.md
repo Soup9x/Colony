@@ -517,7 +517,7 @@ export default defineModule({
   async onEnable(sdk) { ... },
   widgets:  { counter: async (opts, ctx) => ({ value: 42 }) },   // data providers
   actions:  { restart: async (target, params, ctx) => ({ ok: true }) },
-  search:   async (query, ctx) => [{ title, subtitle, icon, href | actionId }],
+  search:   async (query, ctx) => [{ title, subtitle, icon, href | actionId (+ params, target) }],
   integrations: { myType: { test: async (cfg, secrets, ctx) => Status } },
 });
 // sdk.*: log, settings, kv, db, secrets, http, devices, metrics, events, schedule,
@@ -645,10 +645,14 @@ Light`; admins save named themes. Stored in `core.settings` (`appearance`: mode
   (`/uploads/<sha256>.<ext>`) or an http(s) URL; boards and items accept only those.
   The picker searches all sets (60 best matches: exact, prefix, then substring) and also
   uploads or takes a URL.
-- **Search (Ctrl/Cmd+K)**: queries core providers (boards, apps, devices, actions) and module
-  `search` handlers in parallel, each with a 300 ms budget. Supports `!bang` web shortcuts
-  (configurable list) and quick actions, which go through the action service with
-  confirmation.
+- **Search (Ctrl/Cmd+K)**: `GET /api/v1/search` queries core providers (boards for everyone;
+  devices; for admins also target-less actions with their params schema and `confirm` flag,
+  and integrations) and module `search` handlers in parallel. Module handlers share a 750 ms
+  budget; a slow one is dropped, not waited for. The palette adds app pages client-side,
+  asks for action params with the schema form, confirms in place, and runs through the
+  action service (`via: search`). Module results may carry `actionId` + `params`/`target`.
+  `!key words` web shortcuts come from the `bangs` setting (Settings → General). Device rows
+  are hidden until device pages exist (Phase 5).
 - **PWA**: a static `manifest.webmanifest` and a small service worker that caches the shell
   (the API is never cached).
 - **Motion**: CSS transitions driven by tokens (`--motion-fast`, etc.), all set to 0 under

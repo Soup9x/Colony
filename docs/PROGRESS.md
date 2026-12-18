@@ -19,13 +19,18 @@ engine) is in progress on branch `phase-3-dashboard`; its log lands here when it
   overrides and backgrounds with image upload, item accent and badge style, global and board
   custom CSS, applied live to open pages; narrow items keep their edit tools), 3.6 icon
   library (Dashboard Icons, selfh.st, Simple Icons; index and icons cached under the data
-  folder so it works offline after first use; uploads and URLs; board and item icons). Each
-  step has unit/API tests and Playwright coverage (26 e2e tests pass).
-- Next: 3.7 global search, 3.8 viewers / kiosk / board options. Then
+  folder so it works offline after first use; uploads and URLs; board and item icons), 3.7
+  global search (Ctrl/Cmd+K palette: pages, boards, actions with a params form and
+  in-place confirm, integrations, module results that carry their action params; `!bang` web
+  shortcuts editable in Settings → General; module search budget 750 ms; hello 1.2.0). Each
+  step has unit/API tests and Playwright coverage (31 e2e tests pass).
+- Next: 3.8 viewers / kiosk / board options. Then
   Phase 3 merges (pre-approved) and Phase 4 starts.
 - Decisions: secrets of an integration reach a widget's provider only when the widget's module
   defines the type; restored revisions and copies drop bindings to deleted integrations
-  (saved as unbound) instead of failing.
+  (saved as unbound) instead of failing. Search hides device rows until device pages exist
+  (Phase 5); the API already returns them. The palette confirms actions in its own dialog
+  instead of stacking the app-wide one over it.
 
 ### Where things run (maintainer's test host)
 
@@ -150,6 +155,11 @@ CI runs them.
 
 ### Known issues / risks
 
+- **Module database roles are per Postgres server, not per database.** Two Colony databases
+  on one server (e.g. a throwaway e2e instance next to the DB tests on `colony-dev-db`) share
+  `colony_mod_<id>` roles, so uninstalling a module in one fails while the other still uses
+  it. Stop throwaway instances before running the DB tests. A production install has its own
+  server, so this only bites in development.
 - **`@colony/sdk` isn't published to npm.** Modules are developed inside a clone (in
   `modules/`, as `docs/MODULES.md` says). `create` outside the repo writes `^0.1.0`, which
   won't install until the SDK is published. Publishing needs the owner's go-ahead, and the

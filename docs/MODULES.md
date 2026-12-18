@@ -198,7 +198,10 @@ than looking for a way around it.
 - **actions**: `(target, params, ctx)` → `{ ok, message?, data? }`. Colony validates `params`
   against `paramsSchema`, checks the target (`device:<id>`, `container:…`, `integration:…`),
   asks for confirmation when `confirm: true`, and logs every run. Only admins can run actions.
-- **search**: `(query, ctx)` → up to a few `{ title, subtitle?, icon?, href?, actionId? }`.
+- **search**: `(query, ctx)` → up to a few `{ title, subtitle?, icon?, href?, actionId?,
+params?, target? }`. Choosing a result with `actionId` runs that action with `params`
+  (checked against its `paramsSchema`) and `target`. All modules share a 750 ms budget per
+  query, so answer from your own tables, not remote calls.
   Results get 2 seconds; `href` must be a relative path or http(s) URL.
 - **jobs**: durable, retried work. Declare in `manifest.jobs`, handle in `jobs:`.
 - **integrations**: `test(config, secrets, ctx)` → status, for "Test connection" and the

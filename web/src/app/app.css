@@ -515,3 +515,90 @@
 .icon-choice img.is-broken {
   display: none;
 }
+
+/* Ctrl/Cmd+K */
+.search-trigger {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--colony-space-2);
+  padding: var(--colony-space-1) var(--colony-space-2);
+  border: 1px solid var(--colony-color-border);
+  border-radius: var(--colony-radius-sm);
+  background: var(--colony-color-surface);
+  color: var(--colony-color-text-muted);
+  font: inherit;
+  font-size: var(--colony-text-sm);
+  cursor: pointer;
+}
+.search-trigger:hover {
+  color: var(--colony-color-text);
+}
+.search-trigger:focus-visible {
+  outline: 2px solid var(--colony-color-focus);
+  outline-offset: 1px;
+}
+.search-trigger kbd {
+  font-family: var(--colony-font-mono);
+  font-size: var(--colony-text-xs);
+  color: var(--colony-color-text-faint);
+}
+@media (max-width: 640px) {
+  .search-trigger span,
+  .search-trigger kbd {
+    display: none;
+  }
+}
+.palette-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  max-height: 55vh;
+  overflow: auto;
+}
+.palette-group {
+  padding: var(--colony-space-2) var(--colony-space-2) var(--colony-space-1);
+  font-size: var(--colony-text-xs);
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: var(--colony-color-text-faint);
+}
+.palette-row {
+  display: flex;
+  align-items: center;
+  gap: var(--colony-space-2);
+  padding: var(--colony-space-2);
+  border-radius: var(--colony-radius-sm);
+  cursor: pointer;
+}
+.palette-row.is-active {
+  background: color-mix(in srgb, var(--colony-color-accent) 14%, transparent);
+}
+.palette-title {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.palette-result {
+  display: flex;
+  align-items: center;
+  gap: var(--colony-space-2);
+  margin: 0;
+  color: var(--colony-color-up);
+}
+.palette-result.is-error {
+  color: var(--colony-color-down);
+}
+.bang-table td {
+  padding: var(--colony-space-1);
+}
+.bang-table td:first-child {
+  width: 90px;
+}
+.bang-table input {
+  width: 100%;
+}
+.bang-table td:nth-child(3) {
+  width: 55%;
+}

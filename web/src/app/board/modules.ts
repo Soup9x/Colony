@@ -87,13 +87,16 @@ export async function runAction(
   key: string,
   target: string | null,
   params: Record<string, unknown> = {},
+  via: 'widget' | 'search' = 'widget',
+  /** How to ask "are you sure?" (default: the app-wide dialog in LiveBridge). */
+  confirm: (message: string) => Promise<boolean> = askConfirm,
 ): Promise<{ status: string; message: string | null; data?: unknown }> {
   const path = `/actions/${encodeURIComponent(key)}/run`;
-  const body = { target, params, via: 'widget' as const };
+  const body = { target, params, via };
   try {
     let r = await post<RunResult>(path, body);
     if (r.status === 'confirm') {
-      if (!(await askConfirm(r.message))) return { status: 'cancelled', message: null };
+      if (!(await confirm(r.message))) return { status: 'cancelled', message: null };
       r = await post<RunResult>(path, { ...body, confirmToken: r.token });
     }
     if (r.status === 'error') throw new Error(r.message ?? 'The action failed.');

@@ -100,8 +100,31 @@ export type Settings = {
   dateFormat: 'YYYY-MM-DD' | 'DD/MM/YYYY' | 'MM/DD/YYYY' | 'DD.MM.YYYY';
   temperatureUnit: 'C' | 'F';
   dataUnit: 'iec' | 'si';
+  /** Ctrl/Cmd+K `!key words` shortcuts; `%s` in url takes the words. */
+  bangs: Bang[];
   require2fa: boolean;
 };
+
+export interface Bang {
+  key: string;
+  name: string;
+  url: string;
+}
+
+/** One Ctrl/Cmd+K result from GET /search. */
+export interface SearchItem {
+  kind: 'board' | 'action' | 'device' | 'integration' | 'module';
+  title: string;
+  subtitle?: string;
+  icon?: string;
+  href?: string;
+  actionId?: string;
+  params?: Record<string, unknown>;
+  target?: string;
+  confirm?: boolean;
+  paramsSchema?: JsonSchema;
+  moduleId?: string;
+}
 
 export type Status = 'up' | 'degraded' | 'down' | 'unknown';
 export type JsonSchema = {

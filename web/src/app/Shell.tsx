@@ -2,6 +2,7 @@ import { useTranslation } from 'react-i18next';
 import { NavLink, Outlet } from 'react-router';
 import { useLogout, useMe } from './auth.js';
 import { LiveBridge } from './components/LiveBridge.js';
+import { CommandPalette, useCommandPalette } from './search/CommandPalette.js';
 import { getTheme, setTheme, useThemeTokens } from './theme.js';
 
 /** Signed-in chrome: top bar with navigation, theme toggle and the user menu. */
@@ -11,6 +12,7 @@ export function Shell() {
   const logout = useLogout();
   // Re-render when the mode or theme changes (toggle, admin edits, board overrides).
   useThemeTokens();
+  const [palette, setPalette] = useCommandPalette();
   const theme = getTheme();
   const toggleTheme = () => setTheme(theme === 'dark' ? 'light' : 'dark');
 
@@ -38,6 +40,17 @@ export function Shell() {
           </NavLink>
         </nav>
         <div className="topbar-end">
+          <button
+            type="button"
+            className="search-trigger"
+            aria-label={t('search.open')}
+            aria-keyshortcuts="Control+K Meta+K"
+            onClick={() => setPalette(true)}
+          >
+            <colony-icon name="search" size={14}></colony-icon>
+            <span>{t('search.button')}</span>
+            <kbd>{/Mac|iPhone|iPad/.test(navigator.platform) ? '⌘K' : 'Ctrl K'}</kbd>
+          </button>
           <colony-button
             variant="ghost"
             size="sm"
@@ -59,6 +72,7 @@ export function Shell() {
       </header>
       <Outlet />
       <LiveBridge />
+      {palette ? <CommandPalette onClose={() => setPalette(false)} /> : null}
     </div>
   );
 }
