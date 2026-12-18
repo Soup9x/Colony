@@ -257,5 +257,7 @@ export interface WidgetType {
   element: string;
   sizes: string[];
   optionsSchema?: JsonSchema;
+  /** Has a data provider: the hub pushes data on `widget:<board>:<item>`. */
+  data?: { provider: string; intervalSec?: number; staleAfterSec?: number };
   script: string;
 }

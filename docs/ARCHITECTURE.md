@@ -254,13 +254,28 @@ can't run actions.
 
 ### 5.8 Live hub (WebSocket)
 
-`/api/v1/live`, authenticated by the session cookie (or a kiosk board token). Client messages
-are `sub`/`unsub` on topics: `widget:<instanceId>`, `status:*`, `board:<id>`, `jobs`,
-`activity`. The server pushes `{ topic, data, updatedAt, status }`. For widget topics, the hub
-resolves the instance → module + options + bound integration, then asks the module worker to
-produce data on the widget's declared interval **only while at least one client is
-subscribed**, and fans the same payload out to every subscriber. There's one socket per
-browser tab and no per-widget polling.
+`/api/v1/live`, authenticated by the session cookie (or, from Phase 3.8, a kiosk board token).
+The upgrade must come from our own origin (browsers send cookies on cross-site sockets and
+there's no CSRF header), and the session is checked again every minute: signing out or
+expiring closes the socket with `4401`. One socket per browser tab; no per-widget polling.
+
+- Client messages: `{type: 'sub'|'unsub', topics: [...]}` (≤ 500 topics per socket,
+  ≤ 64 KB per message; anything else closes the socket).
+- Server messages: `{ topic, data?, status: ok|loading|error|unavailable, updatedAt?,
+staleAfterSec?, error? }`.
+- **`widget:<boardId>:<itemId>`**: the hub resolves the item → widget type → module and the
+  item's **stored** options (with schema defaults), then calls the module's data provider on
+  the widget's `data.intervalSec` (5 s – 1 h, default 60) **only while someone is
+  subscribed**, and sends the same payload to every subscriber. It refreshes right away (150 ms
+  debounce, at most once a second) when that module publishes an event or one of its actions
+  runs, and re-resolves when the board is saved. On a provider error the last good data is
+  kept and marked `error`. Gone item / disabled module → `unavailable`. The browser shows data
+  older than `staleAfterSec` (default 3 × interval) as stale.
+- **`board:<id>`**: `{revision}` after each save (`{deleted: true}` when deleted), so other
+  tabs reload the board unless they have unsaved changes.
+- **`modules`** goes to every socket without subscribing: `{id, event}` for every
+  `module.*` lifecycle event (installed, upgraded, enabled…).
+- Later phases add `status:*`, `jobs`, `activity`.
 
 ### 5.9 Activity log
 
@@ -485,11 +500,20 @@ without live services.
 ### 6.9 Frontend modules
 
 - `frontend.js` is an ES module, loaded with `import()` from
-  `/modules/<id>/<version>/frontend.js` (immutable URL, long cache). It exports
-  `register(colony)`, which calls `customElements.define()` for the elements its manifest
-  names. Names must start with `colony-<id>-`.
-- The shell sets properties on the element: `data`, `status`, `updatedAt`, `stale`,
-  `options`, `size`, `context` (`{ format, t, runAction, navigate }`). Elements render inside
+  `/modules/<id>/<version>/frontend.js?h=<sha256 prefix>` (signed-in users, enabled modules
+  only; the hash makes dev rebuilds of the same version a new URL, so it's cached for good).
+  It exports `register(colony)` (`colony = { apiVersion: 1 }`), which calls
+  `customElements.define()` for the elements its manifest names. Names must start with
+  `colony-<id>-`. The shell imports a module's code the first time one of its widgets shows.
+- **Module updates:** custom elements can't be redefined, so when a module whose code already
+  ran in the page is upgraded or reinstalled (the `modules` live topic), the page reloads;
+  while the board editor is open it offers a reload instead, so no edit is lost.
+- The shell sets properties on the element: `data`, `status`, `updatedAt`, `stale`, `error`,
+  `options` (stored options with schema defaults), `size` (`"WxH"` at the current
+  breakpoint), `context` (`{ format, t, runAction, navigate, widgetId, boardId }`).
+  `runAction(key, target, params)` asks for confirmation when the action needs it and throws
+  `Error(message)` on failure. The shell draws loading, error, stale and unavailable states
+  around the element, so a module only renders data. Elements render inside
   shadow DOM. CSS custom properties (tokens) inherit through shadow roots, so modules
   re-theme automatically.
 - The design-system components (`<colony-card>`, `<colony-tile>`, `<colony-stat>`,
@@ -500,7 +524,10 @@ without live services.
   (the template uses plain TS + a ~30-line `html` helper).
 - **Trust boundary (Q4):** frontend code runs in the page with the user's session. Manifest
   permissions limit the _backend_ only. For v1 this is mitigated by checksums, a strict CSP
-  (no inline scripts, `connect-src 'self'`), and official modules only. Before a third-party
+  on every page (`script-src 'self'`: no inline scripts or eval; `connect-src 'self'`, so
+  data only goes back to Colony; `object-src 'none'`, `frame-ancestors 'self'`; inline styles
+  allowed for shadow-root `<style>`; images from anywhere for app icons; see `CSP` in
+  `core/src/server/app.ts`), and official modules only. Before a third-party
   marketplace (v2) we decide on signing as a gate and/or sandboxed iframes.
 
 ### 6.10 Developer experience
@@ -517,7 +544,7 @@ without live services.
   and reinstalls it when its files change: same version, new sha256, worker restarted.
   Registry and upload installs are never replaced. (We chose a watched folder over "register
   over the API" so the CLI needs no credentials and it works through a volume mount.) The
-  browser-side `module.reload` push comes with frontend loading in Phase 3.
+  reinstall reaches open pages through the `modules` live topic (§6.9), which reloads them.
 - **Fake core** (`@colony/sdk/testing`): `createFakeCore(definition, { manifest, settings,
 devices, http, db, services, mock, now })` gives an in-memory `sdk` that enforces the
   manifest like the core (shared `hostAllowed`, declared events and jobs, consumes, status

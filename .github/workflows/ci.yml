@@ -67,8 +67,8 @@ jobs:
           path: .cache/home
           key: dev-${{ runner.os }}-${{ hashFiles('pnpm-lock.yaml', 'agent/go.sum', 'deploy/dev/Dockerfile') }}
           restore-keys: dev-${{ runner.os }}-
-      - name: Install e2e dependencies
-        run: ./dev pnpm install --frozen-lockfile --filter @colony/e2e
+      - name: Install dependencies (e2e, and the SDK + hello to pack the test module)
+        run: ./dev pnpm install --frozen-lockfile
       - name: Nothing -> signed in on a dashboard
         run: ./e2e/first-run.sh
       - name: Upload Playwright report

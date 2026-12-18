@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { NavLink, Outlet } from 'react-router';
 import { useLogout, useMe } from './auth.js';
+import { LiveBridge } from './components/LiveBridge.js';
 import { getTheme, setTheme } from './theme.js';
 
 /** Signed-in chrome: top bar with navigation, theme toggle and the user menu. */
@@ -45,7 +46,7 @@ export function Shell() {
             size="sm"
             onClick={toggleTheme}
             title={t('nav.toggleTheme')}
-            aria-label={t('nav.toggleTheme')}
+            label={t('nav.toggleTheme')}
           >
             <colony-icon name={theme === 'dark' ? 'sun' : 'moon'} size={16}></colony-icon>
           </colony-button>
@@ -53,13 +54,14 @@ export function Shell() {
             <colony-icon name="user" size={14}></colony-icon>
             {me.data?.user.username}
           </span>
-          <colony-button variant="ghost" size="sm" onClick={logout} aria-label={t('nav.signOut')}>
+          <colony-button variant="ghost" size="sm" onClick={logout} label={t('nav.signOut')}>
             <colony-icon name="logout" size={16}></colony-icon>
             <span className="hide-sm">{t('nav.signOut')}</span>
           </colony-button>
         </div>
       </header>
       <Outlet />
+      <LiveBridge />
     </div>
   );
 }

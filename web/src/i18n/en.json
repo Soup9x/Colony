@@ -217,7 +217,8 @@
       "duplicate": "Duplicate",
       "copyTo": "Copy to another board",
       "remove": "Remove",
-      "unavailable": "This widget's module isn't enabled."
+      "unavailable": "This widget's module isn't enabled.",
+      "settings": "Settings"
     },
     "section": {
       "name": "Section",
@@ -229,6 +230,29 @@
       "collapse": "Collapse section",
       "empty": "Nothing here yet.",
       "emptyEditing": "Drag widgets here."
+    },
+    "widget": {
+      "loading": "Loading…",
+      "loadFailed": "This widget couldn't load.",
+      "notDefined": "The module didn't define <{{element}}>.",
+      "error": "Not updating",
+      "stale": "Updated {{ago}}"
+    },
+    "picker": {
+      "search": "Search widgets",
+      "size": "Size",
+      "addSize": "Add {{name}} at {{w}}×{{h}}",
+      "noMatch": "No widgets match."
+    },
+    "itemSettings": {
+      "widgetTitle": "{{name}}",
+      "sectionTitle": "Section: {{name}}",
+      "title": "Title",
+      "showTitle": "Show the title",
+      "collapsedDefault": "Collapsed by default",
+      "transparent": "Transparent background",
+      "border": "Border",
+      "options": "Options"
     }
   },
   "schemaForm": {
@@ -368,5 +392,12 @@
         "cli": "Command line"
       }
     }
+  },
+  "live": {
+    "moduleUpdated": "The {{id}} module was updated. Reload to use the new version.",
+    "reload": "Reload",
+    "later": "Later",
+    "confirmTitle": "Are you sure?",
+    "confirm": "Run it"
   }
 }

@@ -15,18 +15,15 @@ import {
 } from '../api.js';
 import { useMe } from '../auth.js';
 import { BoardGrid } from '../board/BoardGrid.js';
+import { ItemSettingsDialog, WidgetPicker } from '../board/dialogs.js';
+import { holdReload } from '../board/modules.js';
+import { useLive } from '../live.js';
 import { newId } from '../board/editor.js';
 import { useBoardEditor, type SaveStatus } from '../board/useBoardEditor.js';
 import { ErrorNote } from '../components/ErrorNote.js';
 import { Field } from '../components/Field.js';
 import { FullPageMessage } from '../components/FullPageMessage.js';
 import './dashboard.css';
-
-/** Default size of a new widget: its manifest's first size ("WxH"), else 4×2. */
-function sizeOf(w: WidgetType | null): { w: number; h: number } {
-  const m = /^(\d+)x(\d+)$/.exec(w?.sizes[0] ?? '');
-  return m ? { w: Number(m[1]), h: Number(m[2]) } : { w: 4, h: 2 };
-}
 
 const COLLAPSED_KEY = (id: number) => `colony.board.${id}.collapsed`;
 
@@ -60,7 +57,12 @@ function BoardView({ board, queryKey }: { board: BoardDoc; queryKey: unknown[] }
     [widgetTypes.data],
   );
   const [dialog, setDialog] = useState<
-    null | { kind: 'add' } | { kind: 'copy'; item: BoardItem } | { kind: 'board' } | { kind: 'new' }
+    | null
+    | { kind: 'add' }
+    | { kind: 'copy'; item: BoardItem }
+    | { kind: 'item'; item: BoardItem }
+    | { kind: 'board' }
+    | { kind: 'new' }
   >(null);
 
   // Collapsing is remembered per browser; in edit mode it also becomes the board's default.
@@ -81,6 +83,17 @@ function BoardView({ board, queryKey }: { board: BoardDoc; queryKey: unknown[] }
     localStorage.setItem(COLLAPSED_KEY(board.id), JSON.stringify(next));
     if (editing) dispatch({ type: 'update', id: it.id, patch: { collapsed: next[it.id] } });
   };
+
+  // Module updates don't reload the page under the editor (see LiveBridge).
+  useEffect(() => (editing ? holdReload() : undefined), [editing]);
+
+  // Saved in another tab or by another admin: load it, unless there are local changes.
+  const boardLive = useLive<{ revision?: number; deleted?: boolean }>(`board:${board.id}`);
+  const qc = useQueryClient();
+  useEffect(() => {
+    const rev = boardLive?.data?.revision;
+    if (rev && rev > board.revision && !state.dirty) void qc.invalidateQueries({ queryKey });
+  }, [boardLive, board.revision, state.dirty, qc, queryKey]);
 
   useEffect(() => {
     document.title = `${board.options.title || board.name} · Colony`;
@@ -221,6 +234,8 @@ function BoardView({ board, queryKey }: { board: BoardDoc; queryKey: unknown[] }
           isCollapsed={isCollapsed}
           toggleCollapsed={toggleCollapsed}
           onCopy={(item) => setDialog({ kind: 'copy', item })}
+          onSettings={(item) => setDialog({ kind: 'item', item })}
+          boardId={board.id}
         />
         {empty ? (
           <div className="board-empty">
@@ -232,29 +247,40 @@ function BoardView({ board, queryKey }: { board: BoardDoc; queryKey: unknown[] }
       </div>
 
       {dialog?.kind === 'add' ? (
-        <AddDialog
+        <WidgetPicker
           widgets={[...widgets.values()]}
           onClose={() => setDialog(null)}
-          onAdd={(w) => {
+          onPick={(w, size) => {
             const base = {
               id: newId(),
               parentId: null,
               options: {},
               appearance: {},
               collapsed: false,
+              size,
             };
             dispatch({
               type: 'add',
               item: w
-                ? { ...base, kind: 'widget', widget: w.key, title: null, size: sizeOf(w) }
+                ? { ...base, kind: 'widget', widget: w.key, title: null }
                 : {
                     ...base,
                     kind: 'section',
                     widget: null,
                     title: t('board.section.defaultTitle'),
-                    size: { w: 12, h: 4 },
                   },
             });
+            setDialog(null);
+          }}
+        />
+      ) : null}
+      {dialog?.kind === 'item' ? (
+        <ItemSettingsDialog
+          item={state.doc.items.find((x) => x.id === dialog.item.id) ?? dialog.item}
+          type={dialog.item.widget ? widgets.get(dialog.item.widget) : undefined}
+          onClose={() => setDialog(null)}
+          onSave={(patch) => {
+            dispatch({ type: 'update', id: dialog.item.id, patch });
             setDialog(null);
           }}
         />
@@ -283,45 +309,6 @@ function SaveIndicator({ status }: { status: SaveStatus }) {
     <span className={`save-status is-${status}`} role="status" aria-live="polite">
       {t(`board.save.${status}`)}
     </span>
-  );
-}
-
-function AddDialog({
-  widgets,
-  onAdd,
-  onClose,
-}: {
-  widgets: WidgetType[];
-  onAdd: (w: WidgetType | null) => void;
-  onClose: () => void;
-}) {
-  const { t } = useTranslation();
-  return (
-    <colony-modal open heading={t('board.addTitle')} oncolony-close={onClose}>
-      <ul className="add-list">
-        <li>
-          <button type="button" className="add-option" onClick={() => onAdd(null)}>
-            <colony-icon name="section" size={18}></colony-icon>
-            <span>
-              <strong>{t('board.section.name')}</strong>
-              <small className="colony-muted">{t('board.section.description')}</small>
-            </span>
-          </button>
-        </li>
-        {widgets.map((w) => (
-          <li key={w.key}>
-            <button type="button" className="add-option" onClick={() => onAdd(w)}>
-              <colony-icon name="grid" size={18}></colony-icon>
-              <span>
-                <strong>{w.name}</strong>
-                <small className="colony-muted">{w.description ?? w.moduleId}</small>
-              </span>
-            </button>
-          </li>
-        ))}
-      </ul>
-      {widgets.length === 0 ? <p className="colony-muted">{t('board.noWidgets')}</p> : null}
-    </colony-modal>
   );
 }
 

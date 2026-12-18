@@ -9,6 +9,7 @@ import GridLayout, {
 import { boardColumns, BREAKPOINT_WIDTHS, type Breakpoint, type Pos } from '@colony/sdk/board';
 import type { BoardItem, WidgetType } from '../api.js';
 import { canMove, effective, type Command, type EditorState, type GridPos } from './editor.js';
+import { WidgetHost } from './WidgetHost.js';
 
 export const ROW_HEIGHT = 80;
 export const MARGIN = 12;
@@ -17,6 +18,7 @@ export const breakpointFor = (width: number): Breakpoint =>
   width >= BREAKPOINT_WIDTHS.lg ? 'lg' : width >= BREAKPOINT_WIDTHS.md ? 'md' : 'sm';
 
 interface Ctx {
+  boardId: number;
   state: EditorState;
   dispatch: Dispatch<Command>;
   editing: boolean;
@@ -26,6 +28,7 @@ interface Ctx {
   isCollapsed: (it: BoardItem) => boolean;
   toggleCollapsed: (it: BoardItem) => void;
   onCopy: (it: BoardItem) => void;
+  onSettings: (it: BoardItem) => void;
 }
 
 const gridId = (container: string | null) => container ?? 'root';
@@ -170,6 +173,15 @@ function ItemTools({
         <button
           type="button"
           className="icon-button"
+          aria-label={t('board.item.settings')}
+          title={t('board.item.settings')}
+          onClick={() => ctx.onSettings(item)}
+        >
+          <colony-icon name="settings" size={14}></colony-icon>
+        </button>
+        <button
+          type="button"
+          className="icon-button"
           aria-label={t('board.item.duplicate')}
           title={t('board.item.duplicate')}
           onClick={() => ctx.dispatch({ type: 'duplicate', id: item.id })}
@@ -228,7 +240,12 @@ function WidgetCard({
       </header>
       <div className="item-body">
         {type ? (
-          <p className="colony-muted">{type.description ?? type.name}</p>
+          <WidgetHost
+            boardId={ctx.boardId}
+            item={item}
+            type={type}
+            size={`${ctx.eff.get(item.id)![ctx.bp].w}x${ctx.eff.get(item.id)![ctx.bp].h}`}
+          />
         ) : (
           <p className="item-missing">
             <colony-icon name="alert" size={14}></colony-icon> {t('board.item.unavailable')}
