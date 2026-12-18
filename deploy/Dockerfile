@@ -56,8 +56,12 @@ WORKDIR /app
 COPY --from=build --chown=node:node /out /app
 COPY --from=agents /out/agent /app/agent
 COPY --chmod=755 deploy/colony-cli.sh /usr/local/bin/colony
+# 1 when built by `install.sh --build`: the UI then points Docker agents at the image that
+# script builds next to it (ghcr.io/soup9x/colony-agent:local) instead of a release tag.
+ARG COLONY_LOCAL_BUILD=0
 ENV NODE_ENV=production \
     COLONY_BUILD_VERSION=${COLONY_VERSION} \
+    COLONY_LOCAL_BUILD=${COLONY_LOCAL_BUILD} \
     COLONY_DATA_DIR=/data \
     COLONY_WEB_DIR=/app/web \
     COLONY_REGISTRY_DIR=/app/registry \

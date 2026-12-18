@@ -431,6 +431,18 @@ export function AgentInstaller({
             ))}
           </div>
           <p className="colony-muted">{t(`agents.howTo.${platform}`)}</p>
+          {platform === 'docker' && cmds.dockerSocket ? (
+            <div className="callout warn">
+              <colony-icon name="alert" size={18}></colony-icon>
+              <p>{t('agents.dockerSocket')}</p>
+            </div>
+          ) : null}
+          {platform === 'docker' && conn.data?.localBuild ? (
+            <div className="callout">
+              <colony-icon name="info" size={18}></colony-icon>
+              <p>{t('agents.localImage', { image: conn.data.dockerImage })}</p>
+            </div>
+          ) : null}
           <pre className="command-block" aria-label={t('agents.command')}>
             <code>{cmds[platform]}</code>
           </pre>

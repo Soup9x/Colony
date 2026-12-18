@@ -62,7 +62,12 @@ export interface AgentConnection {
   fingerprint: string | null;
   spkiPin: string | null;
   builds: { version: string; platforms: { os: string; arch: string }[] } | null;
+  /** Always a pinned tag: the release's version, or `:local` for a local build. */
   dockerImage: string;
+  /** Built by `install.sh --build`: the agent image exists only where that ran. */
+  localBuild: boolean;
+  /** Collectors enabled modules need (e.g. `docker`): what the Docker agent must reach. */
+  collectors: string[];
   autoUpdate: boolean;
 }
 
@@ -106,6 +111,8 @@ export interface AgentCommands {
   server: string;
   /** False when Colony is reached over a real certificate (reverse proxy). */
   pinned: boolean;
+  /** The Docker command mounts the Docker socket (a module needs the docker collector). */
+  dockerSocket: boolean;
   linux: string;
   windows: string;
   docker: string;
@@ -120,7 +127,7 @@ const q = (s: string) => `'${s.replace(/'/g, `'\\''`)}'`;
  */
 export function agentCommands(
   origin: string,
-  conn: Pick<AgentConnection, 'fingerprint' | 'spkiPin' | 'dockerImage'>,
+  conn: Pick<AgentConnection, 'fingerprint' | 'spkiPin' | 'dockerImage' | 'collectors'>,
   token: string,
   allowActions: boolean,
 ): AgentCommands {
@@ -128,6 +135,7 @@ export function agentCommands(
   const pinned = url.protocol === 'http:' && Boolean(conn.fingerprint && conn.spkiPin);
   const server = pinned ? `https://${url.host}` : url.origin;
   const fp = pinned ? conn.fingerprint! : '';
+  const dockerSocket = conn.collectors.includes('docker');
 
   const shArgs = [
     `--server ${q(server)}`,
@@ -160,9 +168,12 @@ export function agentCommands(
     ...(allowActions ? ['-e COLONY_ALLOW_ACTIONS=1'] : []),
     '-e COLONY_AGENT_HOSTNAME="$(hostname)"',
     '-v colony-agent:/var/lib/colony-agent',
+    // The docker collector reads (and, with actions allowed, starts/stops) containers
+    // through the Engine API on the host's socket.
+    ...(dockerSocket ? ['-v /var/run/docker.sock:/var/run/docker.sock'] : []),
     '-v /etc/os-release:/host/etc/os-release:ro',
     conn.dockerImage,
   ].join(' \\\n  ');
 
-  return { server, pinned, linux, windows, docker };
+  return { server, pinned, dockerSocket, linux, windows, docker };
 }

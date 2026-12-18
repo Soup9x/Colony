@@ -486,6 +486,15 @@ export class AgentService {
     if (s.socket.readyState === 1) s.socket.send(JSON.stringify(msg));
   }
 
+  /** Collectors enabled modules ask agents for (besides heartbeat), e.g. `docker`. */
+  requiredCollectors(): string[] {
+    const names = new Set<string>();
+    for (const m of this.deps.enabledManifests())
+      for (const name of Object.keys(m.requires?.collectors ?? {})) names.add(name);
+    names.delete('heartbeat');
+    return [...names].sort();
+  }
+
   /** Heartbeat always; other collectors when an enabled module requires them. */
   private configFor(s: Session) {
     const have = new Set(s.hello?.collectors.map((c) => c.name));

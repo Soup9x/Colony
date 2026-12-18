@@ -46,6 +46,12 @@ grep -q "Upgrade later with: cd $ROOT && git pull && ./deploy/install.sh --build
   fail "fresh --build install should print the build upgrade hint"
 pass "fresh install prints URL and setup code ($code)"
 
+docker image inspect ghcr.io/soup9x/colony-agent:local >/dev/null 2>&1 ||
+  fail "--build didn't build the agent image ghcr.io/soup9x/colony-agent:local"
+[ "$(docker compose --project-directory "$DIR" -f "$DIR/docker-compose.yml" exec -T colony printenv COLONY_LOCAL_BUILD)" = 1 ] ||
+  fail "the --build image doesn't know it's a local build (COLONY_LOCAL_BUILD)"
+pass "--build also builds the agent image, and the core knows it's a local build"
+
 [ "$(stat -c %a "$DIR/.env")" = 600 ] || fail ".env is not mode 600"
 grep -qE '^COLONY_MASTER_KEY=.{40,}' "$DIR/.env" || fail "master key not generated"
 grep -qE '^COLONY_DB_PASSWORD=[0-9a-f]{48}$' "$DIR/.env" || fail "db password not generated"

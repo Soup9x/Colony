@@ -252,10 +252,10 @@ weather, search, bookmarks, notes, iframe, RSS, calendar, images, and a Homarr i
 - The note-saving action shows up in the command palette's action search (described as "Used
   by the Notes widget"). Harmless; a "hidden from search" flag could come later.
 
-- **The agent Docker image isn't public while the repo is private** (GHCR inherits it). The
-  generated Docker command points at `ghcr.io/soup9x/colony-agent:<version>`; until then build
-  it from a clone (`docker build -f agent/Dockerfile -t ghcr.io/soup9x/colony-agent:latest .`).
-  `docs/AGENT.md` says so.
+- **The agent Docker image isn't public while the repo is private** (GHCR inherits it). A
+  release's UI suggests `ghcr.io/soup9x/colony-agent:<version>`; an `install.sh --build` Colony
+  suggests `:local`, which `--build` builds on that machine (other hosts: build it from a
+  clone, as the UI and `docs/AGENT.md` explain). Tags are always pinned, never `latest`.
 - The agent service runs as root (as the Docker collector needs the socket, which is
   root-equivalent anyway). The pinned Windows one-liner needs .NET Framework 4.8 (current
   Windows has it).
