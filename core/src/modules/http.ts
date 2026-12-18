@@ -2,6 +2,7 @@ import { lookup as dnsLookup, type LookupAddress } from 'node:dns';
 import http from 'node:http';
 import https from 'node:https';
 import { isIP } from 'node:net';
+import { hostAllowed } from '@colony/sdk';
 import { RpcError } from '@colony/sdk/ipc';
 
 /**
@@ -33,19 +34,9 @@ export interface ModuleHttpResponse {
   body: string;
 }
 
-const deny = (msg: string) => new RpcError(msg, 'ERR_PERMISSION');
+export { hostAllowed };
 
-/** Does `allow` (manifest permissions.network + integration hosts) permit this URL? */
-export function hostAllowed(url: URL, allow: string[]): boolean {
-  const host = url.hostname.replace(/^\[|\]$/g, '').toLowerCase();
-  const port = url.port || (url.protocol === 'https:' ? '443' : '80');
-  return allow.some((entry) => {
-    const [h = '', p] = entry.toLowerCase().split(/:(?=\d+$)/);
-    if (p && p !== port) return false;
-    if (h.startsWith('*.')) return host.endsWith(h.slice(1)) && host.length > h.length - 1;
-    return host === h;
-  });
-}
+const deny = (msg: string) => new RpcError(msg, 'ERR_PERMISSION');
 
 /** Loopback, link-local (cloud metadata) and unspecified addresses. */
 export function isSensitiveAddress(addr: string): boolean {
