@@ -231,6 +231,9 @@ navigate }`). Render into shadow DOM, use the design-system elements (`<colony-s
 `var(--colony-space-3)`, …) so your widget follows every theme. Put text in with
 `textContent`, never `innerHTML`.
 
+For viewers and on public kiosk boards the context has `readOnly: true` and no `runAction`:
+hide buttons that run actions then (the core refuses them anyway).
+
 ## Testing
 
 `@colony/sdk/testing` runs your module in-process against a fake core:

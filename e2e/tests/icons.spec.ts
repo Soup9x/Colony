@@ -98,7 +98,8 @@ test('a board gets an uploaded icon, shown in the tabs', async () => {
   await page.goto(`/b/${slug}`);
   await buttonOf(page)(/Edit/).click();
   await page.getByRole('button', { name: 'Board settings' }).click();
-  await page.locator('colony-modal').getByRole('button', { name: 'Choose icon' }).click();
+  // The board's icon (the tab icon field below it has the same button).
+  await page.locator('colony-modal').getByRole('button', { name: 'Choose icon' }).first().click();
   const picker = page.locator('colony-modal').last();
   await picker.getByRole('tab', { name: 'Upload' }).click();
   await picker.getByLabel('Upload image').setInputFiles({

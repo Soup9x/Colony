@@ -8,7 +8,9 @@ import { AdminLayout } from './pages/admin/AdminLayout.js';
 import { JobsPage } from './pages/admin/JobsPage.js';
 import { ModulePage } from './pages/admin/ModulePage.js';
 import { ModulesPage } from './pages/admin/ModulesPage.js';
+import { UsersPage } from './pages/admin/UsersPage.js';
 import { BoardPage } from './pages/BoardPage.js';
+import { KioskPage } from './pages/KioskPage.js';
 import { LoginPage } from './pages/LoginPage.js';
 import { PasswordPage } from './pages/PasswordPage.js';
 import { GeneralSettings } from './pages/settings/GeneralSettings.js';
@@ -32,6 +34,8 @@ export const router = createBrowserRouter([
     path: '/design',
     lazy: async () => ({ Component: (await import('./pages/DesignPage.js')).DesignPage }),
   },
+  // Public kiosk boards: signed out, no app chrome.
+  { path: '/k/:slug', Component: KioskPage },
   {
     Component: Gate,
     children: [
@@ -53,6 +57,7 @@ export const router = createBrowserRouter([
               { path: 'jobs', Component: JobsPage },
               { path: 'integrations', Component: IntegrationsPage },
               { path: 'appearance', Component: AppearancePage },
+              { path: 'users', Component: UsersPage },
               { path: 'activity', Component: ActivityPage },
             ],
           },

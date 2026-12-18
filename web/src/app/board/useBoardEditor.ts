@@ -6,7 +6,7 @@ import { initialState, reduce, type EditorDoc } from './editor.js';
 export type SaveStatus = 'idle' | 'saving' | 'saved' | 'error' | 'conflict';
 export const SAVE_DELAY_MS = 700;
 
-const docOf = (b: BoardDoc): EditorDoc => ({
+export const docOf = (b: BoardDoc): EditorDoc => ({
   items: b.items.map(({ effective: _e, ...it }) => it),
   customLayouts: b.options.customLayouts ?? [],
 });

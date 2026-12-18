@@ -58,7 +58,10 @@
     "theme_in_use": "{{message}}",
     "theme_built_in": "Built-in themes can't be changed. Duplicate one instead.",
     "upload_invalid": "Upload a PNG, JPEG, WebP or GIF image.",
-    "icons_offline": "The icon library can't be reached, and it isn't cached yet. Check the internet connection, or upload the icon."
+    "icons_offline": "The icon library can't be reached, and it isn't cached yet. Check the internet connection, or upload the icon.",
+    "user_exists": "That username is taken.",
+    "user_limit": "{{message}}",
+    "user_not_found": "That viewer doesn't exist any more."
   },
   "nav": {
     "main": "Main",
@@ -142,7 +145,7 @@
     "confirm": "Repeat new password",
     "save": "Change password",
     "forcedTitle": "Choose a new password",
-    "forcedIntro": "The password for {{username}} was reset. Sign-in finishes once you pick a new one."
+    "forcedIntro": "{{username}} has a one-time password. Sign-in finishes once you pick your own."
   },
   "prefs": {
     "timezone": "Time zone",
@@ -331,7 +334,25 @@
       "dim": "Dim",
       "needImage": "Upload an image or enter its URL."
     },
-    "icon": "Icon"
+    "icon": "Icon",
+    "display": {
+      "title": "Display",
+      "tabTitle": "Tab title",
+      "tabTitleHint": "Shown in the browser tab. Empty: the board name.",
+      "favicon": "Tab icon",
+      "columns": "Columns",
+      "columnsHint": "Columns on wide screens; narrower screens get fewer.",
+      "header": "Show the board title",
+      "clock": "Show a clock"
+    },
+    "kiosk": {
+      "title": "Kiosk",
+      "public": "Public kiosk board",
+      "publicHint": "Anyone on your network can open this board at its kiosk link without signing in, for a wall display. Read-only: no editing, no actions.",
+      "copy": "Copy link",
+      "copied": "Copied",
+      "open": "Open kiosk"
+    }
   },
   "schemaForm": {
     "none": "—",
@@ -471,7 +492,8 @@
       }
     },
     "integrations": "Integrations",
-    "appearance": "Appearance"
+    "appearance": "Appearance",
+    "users": "Users"
   },
   "live": {
     "moduleUpdated": "The {{id}} module was updated. Reload to use the new version.",
@@ -611,5 +633,41 @@
       "general": "Settings: general",
       "security": "Settings: security"
     }
+  },
+  "users": {
+    "title": "Users",
+    "add": "Add viewer",
+    "intro": "Colony has one admin. Viewers can sign in and see every board, but can't change anything or run actions.",
+    "username": "Username",
+    "usernameHint": "3–32 characters: letters, digits, dot, dash, underscore.",
+    "role": "Role",
+    "lastLogin": "Last sign-in",
+    "actions": "Actions",
+    "never": "Never",
+    "twoFactor": "2FA on",
+    "pending": "must set a password",
+    "roles": {
+      "admin": "Admin",
+      "viewer": "Viewer"
+    },
+    "resetPassword": "Reset password",
+    "remove": "Remove",
+    "adminHint": "Change your own password and 2FA in Settings → Security.",
+    "removeTitle": "Remove {{name}}?",
+    "removeBody": "They're signed out at once and can't sign in again.",
+    "addTitle": "Add a viewer",
+    "addIntro": "You'll get a one-time password to hand over. They choose their own at the first sign-in.",
+    "create": "Create viewer",
+    "issuedTitle": "One-time password",
+    "issuedBody": "Give this password to {{name}}. It's shown only now, and must be changed at the first sign-in.",
+    "issuedHint": "Lost it? Reset the password to get a new one.",
+    "copy": "Copy",
+    "done": "Done"
+  },
+  "kiosk": {
+    "loading": "Loading…",
+    "notFoundTitle": "This board isn't available",
+    "notFound": "It may have been made private or removed. Sign in to Colony to see your boards.",
+    "offline": "Can't reach Colony. Trying again…"
   }
 }

@@ -504,3 +504,65 @@
   inset: 0;
   background: #000;
 }
+
+/* Board options: clock, kiosk */
+.board-clock {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  margin-inline-start: auto;
+  line-height: 1.1;
+  font-variant-numeric: tabular-nums;
+}
+.board-clock-time {
+  font-size: var(--colony-text-xl);
+  font-weight: var(--colony-weight-bold);
+}
+.board-clock-date {
+  font-size: var(--colony-text-sm);
+  color: var(--colony-color-text-muted);
+}
+.board-header .board-clock + colony-button {
+  margin-inline-start: var(--colony-space-3);
+}
+.kiosk {
+  min-height: 100vh;
+  padding: var(--colony-space-4);
+}
+.kiosk-message {
+  display: grid;
+  place-items: center;
+  align-content: center;
+  gap: var(--colony-space-2);
+  min-height: 100vh;
+  padding: var(--colony-space-6);
+  text-align: center;
+}
+.board-options {
+  margin-top: var(--colony-space-4);
+}
+.board-options-heading {
+  margin: var(--colony-space-2) 0 0;
+  font-size: var(--colony-text-sm);
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: var(--colony-color-text-faint);
+}
+.board-options-title {
+  align-items: flex-end;
+}
+.board-options-title .colony-field {
+  flex: 1;
+}
+.kiosk-link code,
+.one-time-password code {
+  padding: var(--colony-space-1) var(--colony-space-2);
+  border-radius: var(--colony-radius-sm);
+  background: var(--colony-color-surface-raised);
+  font-family: var(--colony-font-mono);
+  word-break: break-all;
+}
+.one-time-password code {
+  font-size: var(--colony-text-lg);
+  letter-spacing: 0.05em;
+}

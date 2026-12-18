@@ -22,6 +22,8 @@ import { setBoardLayer } from '../theme.js';
 import { BoardAppearance } from '../board/BoardAppearance.js';
 import { IconField, IconImg } from '../icons/IconPicker.js';
 import { BoardBackground } from '../board/BoardBackground.js';
+import { BoardClock, useBoardTab } from '../board/BoardChrome.js';
+import { BoardOptionsForm } from '../board/BoardOptionsForm.js';
 import { newId } from '../board/editor.js';
 import { useBoardEditor, type SaveStatus } from '../board/useBoardEditor.js';
 import { ErrorNote } from '../components/ErrorNote.js';
@@ -99,9 +101,10 @@ function BoardView({ board, queryKey }: { board: BoardDoc; queryKey: unknown[] }
     if (rev && rev > board.revision && !state.dirty) void qc.invalidateQueries({ queryKey });
   }, [boardLive, board.revision, state.dirty, qc, queryKey]);
 
-  useEffect(() => {
-    document.title = `${board.options.title || board.name} · Colony`;
-  }, [board.name, board.options.title]);
+  useBoardTab(board);
+  // Board options: header (the title row) and clock. The admin's tools stay regardless.
+  const showTitle = board.options.header !== false || editing;
+  const showClock = Boolean(board.options.clock);
 
   // The board's theme override and custom CSS apply while it's shown.
   useEffect(() => {
@@ -162,67 +165,80 @@ function BoardView({ board, queryKey }: { board: BoardDoc; queryKey: unknown[] }
         </nav>
       ) : null}
 
-      <div className="board-header">
-        <h1 className="colony-board-title">{board.name}</h1>
-        {editing ? (
-          <div className="board-toolbar colony-row" role="toolbar" aria-label={t('board.toolbar')}>
-            <SaveIndicator status={editor.status} />
-            <colony-button variant="ghost" size="sm" onClick={() => setDialog({ kind: 'add' })}>
-              <colony-icon name="plus" size={14}></colony-icon>
-              {t('board.add')}
-            </colony-button>
-            <colony-button
-              variant="ghost"
-              size="sm"
-              disabled={state.past.length === 0 || undefined}
-              label={t('board.undo')}
-              title={t('board.undoHint')}
-              onClick={() => dispatch({ type: 'undo' })}
+      {showTitle || showClock || isAdmin ? (
+        <div className="board-header">
+          {showTitle ? (
+            <h1 className="colony-board-title">{board.name}</h1>
+          ) : (
+            <h1 className="colony-visually-hidden">{board.name}</h1>
+          )}
+          {showClock && !editing ? <BoardClock /> : null}
+          {editing ? (
+            <div
+              className="board-toolbar colony-row"
+              role="toolbar"
+              aria-label={t('board.toolbar')}
             >
-              <colony-icon name="undo" size={14}></colony-icon>
-            </colony-button>
-            <colony-button
-              variant="ghost"
-              size="sm"
-              disabled={state.future.length === 0 || undefined}
-              label={t('board.redo')}
-              title={t('board.redoHint')}
-              onClick={() => dispatch({ type: 'redo' })}
-            >
-              <colony-icon name="redo" size={14}></colony-icon>
-            </colony-button>
-            {state.doc.customLayouts.length ? (
+              <SaveIndicator status={editor.status} />
+              <colony-button variant="ghost" size="sm" onClick={() => setDialog({ kind: 'add' })}>
+                <colony-icon name="plus" size={14}></colony-icon>
+                {t('board.add')}
+              </colony-button>
               <colony-button
                 variant="ghost"
                 size="sm"
-                onClick={() => dispatch({ type: 'resetLayouts' })}
+                disabled={state.past.length === 0 || undefined}
+                label={t('board.undo')}
+                title={t('board.undoHint')}
+                onClick={() => dispatch({ type: 'undo' })}
               >
-                {t('board.resetLayouts')}
+                <colony-icon name="undo" size={14}></colony-icon>
               </colony-button>
-            ) : null}
+              <colony-button
+                variant="ghost"
+                size="sm"
+                disabled={state.future.length === 0 || undefined}
+                label={t('board.redo')}
+                title={t('board.redoHint')}
+                onClick={() => dispatch({ type: 'redo' })}
+              >
+                <colony-icon name="redo" size={14}></colony-icon>
+              </colony-button>
+              {state.doc.customLayouts.length ? (
+                <colony-button
+                  variant="ghost"
+                  size="sm"
+                  onClick={() => dispatch({ type: 'resetLayouts' })}
+                >
+                  {t('board.resetLayouts')}
+                </colony-button>
+              ) : null}
+              <colony-button
+                variant="ghost"
+                size="sm"
+                label={t('board.settings')}
+                title={t('board.settings')}
+                onClick={() => setDialog({ kind: 'board' })}
+              >
+                <colony-icon name="settings" size={14}></colony-icon>
+              </colony-button>
+            </div>
+          ) : null}
+          {isAdmin ? (
             <colony-button
-              variant="ghost"
+              variant={editing ? 'primary' : 'ghost'}
               size="sm"
-              label={t('board.settings')}
-              title={t('board.settings')}
-              onClick={() => setDialog({ kind: 'board' })}
+              aria-pressed={editing}
+              onClick={() => (editing ? void finishEditing() : setEditing(true))}
             >
-              <colony-icon name="settings" size={14}></colony-icon>
+              <colony-icon name={editing ? 'check' : 'edit'} size={14}></colony-icon>
+              {editing ? t('board.doneEditing') : t('board.edit')}
             </colony-button>
-          </div>
-        ) : null}
-        {isAdmin ? (
-          <colony-button
-            variant={editing ? 'primary' : 'ghost'}
-            size="sm"
-            aria-pressed={editing}
-            onClick={() => (editing ? void finishEditing() : setEditing(true))}
-          >
-            <colony-icon name={editing ? 'check' : 'edit'} size={14}></colony-icon>
-            {editing ? t('board.doneEditing') : t('board.edit')}
-          </colony-button>
-        ) : null}
-      </div>
+          ) : null}
+        </div>
+      ) : (
+        <h1 className="colony-visually-hidden">{board.name}</h1>
+      )}
 
       {editor.status === 'conflict' ? (
         <div className="error-note board-conflict" role="alert">
@@ -248,6 +264,7 @@ function BoardView({ board, queryKey }: { board: BoardDoc; queryKey: unknown[] }
           onCopy={(item) => setDialog({ kind: 'copy', item })}
           onSettings={(item) => setDialog({ kind: 'item', item })}
           boardId={board.id}
+          readOnly={!isAdmin}
         />
         {empty ? (
           <div className="board-empty">
@@ -479,6 +496,11 @@ function BoardSettingsDialog({
               {save.isSuccess ? <span className="colony-muted">{t('common.saved')}</span> : null}
             </div>
           </form>
+          <BoardOptionsForm
+            board={board}
+            saving={save.isPending}
+            onSave={(body) => save.mutate(body)}
+          />
           <div className="colony-stack board-actions">
             {board.isDefault ? (
               <p className="colony-muted">{t('board.isDefault')}</p>

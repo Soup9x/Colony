@@ -40,6 +40,7 @@ export const PAGES: PageLink[] = [
     icon: 'link',
     admin: true,
   },
+  { id: 'users', title: 'admin.users', href: '/admin/users', icon: 'user', admin: true },
   {
     id: 'appearance',
     title: 'admin.appearance',

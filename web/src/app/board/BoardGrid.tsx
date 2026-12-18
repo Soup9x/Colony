@@ -33,6 +33,8 @@ interface Ctx {
   toggleCollapsed: (it: BoardItem) => void;
   onCopy: (it: BoardItem) => void;
   onSettings: (it: BoardItem) => void;
+  /** Viewers and kiosks: widgets get no way to run actions. */
+  readOnly?: boolean;
 }
 
 const gridId = (container: string | null) => container ?? 'root';
@@ -261,6 +263,7 @@ function WidgetCard({
             boardId={ctx.boardId}
             item={item}
             type={type}
+            readOnly={ctx.readOnly ?? false}
             size={`${ctx.eff.get(item.id)![ctx.bp].w}x${ctx.eff.get(item.id)![ctx.bp].h}`}
           />
         ) : (

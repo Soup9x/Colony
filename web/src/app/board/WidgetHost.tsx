@@ -29,11 +29,14 @@ export function WidgetHost({
   item,
   type,
   size,
+  readOnly = false,
 }: {
   boardId: number;
   item: BoardItem;
   type: WidgetType;
   size: string;
+  /** No `runAction` in the context (viewers, kiosks): widgets hide their action buttons. */
+  readOnly?: boolean;
 }) {
   const { t, i18n } = useTranslation();
   const format = useFormat();
@@ -77,12 +80,13 @@ export function WidgetHost({
     () => ({
       format,
       t: (key: string, vars: Record<string, unknown> = {}) => i18n.t(key, vars),
-      runAction,
+      ...(readOnly ? {} : { runAction }),
+      readOnly,
       navigate: (to: string) => void navigate(to),
       widgetId: item.id,
       boardId,
     }),
-    [format, i18n, navigate, item.id, boardId],
+    [format, i18n, navigate, item.id, boardId, readOnly],
   );
 
   const status = type.data ? (msg?.status ?? 'loading') : 'ok';

@@ -194,8 +194,19 @@ tags jsonb)`. Continuous aggregates `samples_5m` and `samples_1h` (avg/min/max/l
   Phase 7.
 - `colony reset-admin`: sets a random temporary password (printed once), clears the admin's
   2FA, revokes all their sessions, and forces a password change at next sign-in. Logged.
-- Roles: `admin`, `viewer`. Kiosk boards are served to anonymous users read-only through a
-  per-board public flag. Actions and settings are never reachable without a session.
+- Roles: one `admin` and read-only `viewer`s, managed in Admin → Users (`/api/v1/users`). A
+  new or reset viewer gets a one-time password (shown once) and must pick their own at the
+  first sign-in; resetting also turns their 2FA off and signs them out everywhere. Viewers
+  read everything a board needs but can't write: every write route outside their own account
+  (`/auth/*`) is admin-only, which a test checks across the whole route table (`buildApp`
+  records each route's access level). Access is checked in `preValidation`, so a caller
+  without access never gets validation errors about their input.
+- Kiosk boards: a per-board `public` flag. `GET /api/v1/kiosk/:slug` serves a public board
+  signed out, with the widget types it uses and the display settings (time zone, units);
+  anything else is 404 so private slugs can't be probed. Module `frontend.js` is served
+  signed out only for modules with a widget on a public board. The web page `/k/:slug` has no
+  app chrome and gives widgets no `runAction` (`context.readOnly`). Actions and settings are
+  never reachable without a session.
 
 ### 5.3 Secrets and recovery kit
 
@@ -254,7 +265,10 @@ can't run actions.
 
 ### 5.8 Live hub (WebSocket)
 
-`/api/v1/live`, authenticated by the session cookie (or, from Phase 3.8, a kiosk board token).
+`/api/v1/live`, authenticated by the session cookie. Without one the socket is a guest (a
+kiosk): it may subscribe only to topics of boards that are public, checked on every
+subscription and again whenever the board changes (it gets `forbidden` on `board:<id>` and
+loses the topics when the board goes private), and at most 50 guests are served at once.
 The upgrade must come from our own origin (browsers send cookies on cross-site sockets and
 there's no CSRF header), and the session is checked again every minute: signing out or
 expiring closes the socket with `4401`. One socket per browser tab; no per-widget polling.

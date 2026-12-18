@@ -22,15 +22,20 @@ engine) is in progress on branch `phase-3-dashboard`; its log lands here when it
   folder so it works offline after first use; uploads and URLs; board and item icons), 3.7
   global search (Ctrl/Cmd+K palette: pages, boards, actions with a params form and
   in-place confirm, integrations, module results that carry their action params; `!bang` web
-  shortcuts editable in Settings → General; module search budget 750 ms; hello 1.2.0). Each
-  step has unit/API tests and Playwright coverage (31 e2e tests pass).
-- Next: 3.8 viewers / kiosk / board options. Then
-  Phase 3 merges (pre-approved) and Phase 4 starts.
+  shortcuts editable in Settings → General; module search budget 750 ms; hello 1.2.0), 3.8
+  access (viewer accounts with one-time passwords in Admin → Users; viewers can't write,
+  checked across every route; public kiosk boards at `/k/<slug>` with live data over a
+  guest socket that loses a board the moment it goes private; board options tab title,
+  favicon, columns, header and clock). Each step has unit/API tests and Playwright coverage
+  (34 e2e tests pass).
+- Next: Phase 3 merges (pre-approved), then Phase 4 (Apps + Essentials).
 - Decisions: secrets of an integration reach a widget's provider only when the widget's module
   defines the type; restored revisions and copies drop bindings to deleted integrations
   (saved as unbound) instead of failing. Search hides device rows until device pages exist
   (Phase 5); the API already returns them. The palette confirms actions in its own dialog
-  instead of stacking the app-wide one over it.
+  instead of stacking the app-wide one over it. One admin only (SPEC), so the users API
+  manages viewers and never changes roles. Widget preview data (`POST /widgets/:key/data`)
+  became admin-only: it runs a provider with any options, and boards use the live hub.
 
 ### Where things run (maintainer's test host)
 
