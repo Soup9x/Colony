@@ -63,3 +63,25 @@ func TestSaveLoad(t *testing.T) {
 		t.Fatalf("Load = %+v, %v", got, err)
 	}
 }
+
+func TestEffective(t *testing.T) {
+	off, on := false, true
+	for _, c := range []struct {
+		name               string
+		cfg                Config
+		dc                 bool
+		selfUpdate, action bool
+	}{
+		{"defaults", Config{}, false, true, false},
+		{"actions allowed at install", Config{AllowActions: true}, false, true, true},
+		{"self-update off at install", Config{SelfUpdate: &off}, false, false, false},
+		{"domain controller: install flags don't count", Config{AllowActions: true, SelfUpdate: &on}, true, false, false},
+		{"domain controller: set on the host", Config{AllowActions: true, SelfUpdate: &on, SetOnHost: true}, true, true, true},
+		{"domain controller: set on the host, partly", Config{SelfUpdate: &on, SetOnHost: true}, true, true, false},
+	} {
+		su, ac := c.cfg.Effective(c.dc)
+		if su != c.selfUpdate || ac != c.action {
+			t.Errorf("%s: got self-update %v, actions %v", c.name, su, ac)
+		}
+	}
+}

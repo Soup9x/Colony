@@ -23,17 +23,21 @@ type CollectorInfo struct {
 
 // Hello is the agent's first message after connecting.
 type Hello struct {
-	Type         string          `json:"type"` // "hello"
-	Protocol     int             `json:"protocol"`
-	Version      string          `json:"version"`
-	OS           string          `json:"os"`
-	Arch         string          `json:"arch"`
-	Hostname     string          `json:"hostname"`
-	Platform     string          `json:"platform"` // service manager, or "docker"
-	Container    bool            `json:"container"`
-	AllowActions bool            `json:"allowActions"`
-	CanUpdate    bool            `json:"canUpdate"`
-	Collectors   []CollectorInfo `json:"collectors"`
+	Type         string `json:"type"` // "hello"
+	Protocol     int    `json:"protocol"`
+	Version      string `json:"version"`
+	OS           string `json:"os"`
+	Arch         string `json:"arch"`
+	Hostname     string `json:"hostname"`
+	Platform     string `json:"platform"` // service manager, or "docker"
+	Container    bool   `json:"container"`
+	AllowActions bool   `json:"allowActions"`
+	CanUpdate    bool   `json:"canUpdate"`
+	// SelfUpdate is this host's setting (off: Colony never gets this agent to update itself).
+	SelfUpdate bool `json:"selfUpdate"`
+	// DomainController: self-update and actions default to off on domain controllers.
+	DomainController bool            `json:"domainController"`
+	Collectors       []CollectorInfo `json:"collectors"`
 }
 
 // CollectorConfig turns one collector on.
@@ -84,12 +88,15 @@ type UpdateOffer struct {
 	Version string `json:"version"`
 	URL     string `json:"url"` // path on the Colony server, e.g. /agent/download/linux/amd64
 	SHA256  string `json:"sha256"`
+	// Signature is the release signature of the build (base64 Ed25519, see
+	// internal/update/signature.go). The agent refuses builds without a valid one.
+	Signature string `json:"signature,omitempty"`
 }
 
 // UpdateStatus reports progress of a self-update.
 type UpdateStatus struct {
 	Type    string `json:"type"`  // "update.status"
-	State   string `json:"state"` // downloading | installed | failed | skipped
+	State   string `json:"state"` // downloading | installed | failed | skipped | rejected
 	Version string `json:"version"`
 	Error   string `json:"error,omitempty"`
 }

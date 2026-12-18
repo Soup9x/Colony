@@ -42,7 +42,7 @@ func read(t *testing.T, p string) string {
 func TestApplyVerifiesAndSwaps(t *testing.T) {
 	exe, srv, sum := setup(t)
 	u := &Updater{log: quiet(), exe: exe}
-	offer := protocol.UpdateOffer{Version: "2.0.0", URL: "/agent/download/linux/amd64", SHA256: sum}
+	offer := signed(t, protocol.UpdateOffer{Version: "2.0.0", URL: "/agent/download/linux/amd64", SHA256: sum})
 
 	bad := offer
 	bad.SHA256 = "00" + sum[2:]
@@ -72,7 +72,7 @@ func TestApplyVerifiesAndSwaps(t *testing.T) {
 func TestRollbackWithoutConfirm(t *testing.T) {
 	exe, srv, sum := setup(t)
 	u := &Updater{log: quiet(), exe: exe}
-	if err := u.Apply(context.Background(), srv.Client(), srv.URL, protocol.UpdateOffer{Version: "2", URL: "/agent/download/x/y", SHA256: sum}); err != nil {
+	if err := u.Apply(context.Background(), srv.Client(), srv.URL, signed(t, protocol.UpdateOffer{Version: "2.0.0", URL: "/agent/download/x/y", SHA256: sum})); err != nil {
 		t.Fatal(err)
 	}
 	restarted := make(chan struct{})
@@ -93,7 +93,7 @@ func TestRollbackWithoutConfirm(t *testing.T) {
 func TestConfirmKeepsUpdate(t *testing.T) {
 	exe, srv, sum := setup(t)
 	u := &Updater{log: quiet(), exe: exe}
-	if err := u.Apply(context.Background(), srv.Client(), srv.URL, protocol.UpdateOffer{Version: "2", URL: "/agent/download/x/y", SHA256: sum}); err != nil {
+	if err := u.Apply(context.Background(), srv.Client(), srv.URL, signed(t, protocol.UpdateOffer{Version: "2.0.0", URL: "/agent/download/x/y", SHA256: sum})); err != nil {
 		t.Fatal(err)
 	}
 	watchAt(quiet(), exe, 200*time.Millisecond, func() { t.Error("rolled back after confirm") })
@@ -110,7 +110,7 @@ func TestConfirmKeepsUpdate(t *testing.T) {
 func TestCrashLoopRollsBack(t *testing.T) {
 	exe, srv, sum := setup(t)
 	u := &Updater{log: quiet(), exe: exe}
-	if err := u.Apply(context.Background(), srv.Client(), srv.URL, protocol.UpdateOffer{Version: "2", URL: "/agent/download/x/y", SHA256: sum}); err != nil {
+	if err := u.Apply(context.Background(), srv.Client(), srv.URL, signed(t, protocol.UpdateOffer{Version: "2.0.0", URL: "/agent/download/x/y", SHA256: sum})); err != nil {
 		t.Fatal(err)
 	}
 	restarts := 0

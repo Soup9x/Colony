@@ -38,6 +38,16 @@ jobs:
             type=semver,pattern={{version}}
             type=semver,pattern={{major}}.{{minor}}
             type=semver,pattern={{major}}
+      # Agents only self-update to builds signed with this key (docs/AGENT.md#updates); it
+      # is created with deploy/agent-signing-key.sh and exists nowhere else.
+      - name: Check the agent signing key is set
+        env:
+          KEY: ${{ secrets.COLONY_AGENT_SIGNING_KEY }}
+        run: |
+          if [ -z "$KEY" ]; then
+            echo "::error::The COLONY_AGENT_SIGNING_KEY secret isn't set. Create it with deploy/agent-signing-key.sh."
+            exit 1
+          fi
       - uses: docker/build-push-action@v7
         with:
           context: .
@@ -46,7 +56,11 @@ jobs:
           push: true
           tags: ${{ steps.meta.outputs.tags }}
           labels: ${{ steps.meta.outputs.labels }}
-          build-args: COLONY_VERSION=${{ steps.meta.outputs.version }}
+          build-args: |
+            COLONY_VERSION=${{ steps.meta.outputs.version }}
+            COLONY_REQUIRE_SIGNED=1
+          secrets: |
+            agent_signing_key=${{ secrets.COLONY_AGENT_SIGNING_KEY }}
           cache-from: type=gha
           cache-to: type=gha,mode=max
 
