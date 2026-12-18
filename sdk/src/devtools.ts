@@ -25,6 +25,17 @@ const STATIC_FILES = OPTIONAL_PACKAGE_FILES.filter((f) => f !== 'frontend.js');
 
 export class DevToolsError extends Error {}
 
+/** esbuild is an optional peer: module projects install it, the Colony image doesn't ship it. */
+async function loadEsbuild() {
+  try {
+    return await import('esbuild');
+  } catch {
+    throw new DevToolsError(
+      'Building a module needs esbuild: run "pnpm add -D esbuild" in the module folder.',
+    );
+  }
+}
+
 export async function readManifest(dir: string): Promise<Manifest> {
   const file = join(dir, 'manifest.json');
   if (!existsSync(file)) {
@@ -115,7 +126,7 @@ export async function build(opts: BuildOptions): Promise<BuildResult> {
   const dir = resolve(opts.dir);
   const outDir = resolve(opts.outDir ?? join(dir, 'dist'));
   const manifest = await readManifest(dir);
-  const { build: esbuild } = await import('esbuild');
+  const { build: esbuild } = await loadEsbuild();
   await rm(outDir, { recursive: true, force: true });
   await mkdir(outDir, { recursive: true });
   for (const o of await esbuildOptions(dir, outDir, opts.production === true)) {
@@ -167,7 +178,7 @@ export async function watch(
   const dir = resolve(opts.dir);
   const outDir = resolve(opts.outDir ?? join(dir, 'dist'));
   await readManifest(dir);
-  const esbuild = await import('esbuild');
+  const esbuild = await loadEsbuild();
   await mkdir(outDir, { recursive: true });
 
   // esbuild rebuilds the bundles; the static files are copied after each bundle finishes.
