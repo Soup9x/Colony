@@ -15,12 +15,16 @@ COPY sdk/package.json sdk/
 COPY web/package.json web/
 RUN pnpm install --frozen-lockfile --filter @colony/core... --filter @colony/web...
 COPY tsconfig.base.json ./
+COPY sdk sdk
 COPY core core
 COPY web web
-RUN pnpm --filter @colony/core build \
+COPY registry registry
+# "@colony/core..." builds core's workspace dependencies (the SDK) first.
+RUN pnpm --filter "@colony/core..." build \
  && pnpm --filter @colony/web build \
  && pnpm --filter @colony/core deploy --prod --legacy /out \
- && cp -r web/dist /out/web
+ && cp -r web/dist /out/web \
+ && cp -r registry /out/registry
 
 # ---- runtime -------------------------------------------------------------------------
 FROM ${NODE_IMAGE}
@@ -36,6 +40,7 @@ ENV NODE_ENV=production \
     COLONY_BUILD_VERSION=${COLONY_VERSION} \
     COLONY_DATA_DIR=/data \
     COLONY_WEB_DIR=/app/web \
+    COLONY_REGISTRY_DIR=/app/registry \
     COLONY_LISTEN_PORT=8080
 USER node
 VOLUME /data

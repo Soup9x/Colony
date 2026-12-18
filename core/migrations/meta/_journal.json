@@ -36,6 +36,13 @@
       "when": 1797548020175,
       "tag": "0004_single_admin",
       "breakpoints": true
+    },
+    {
+      "idx": 5,
+      "version": "7",
+      "when": 1797563215230,
+      "tag": "0005_modules",
+      "breakpoints": true
     }
   ]
 }

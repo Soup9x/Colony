@@ -1,3 +1,4 @@
 export * from './core.js';
 export * from './auth.js';
 export * from './activity.js';
+export * from './modules.js';

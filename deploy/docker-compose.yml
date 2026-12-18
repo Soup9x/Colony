@@ -45,6 +45,8 @@ services:
       COLONY_SAFE_MODE: ${COLONY_SAFE_MODE:-0}
       COLONY_TRUST_PROXY: ${COLONY_TRUST_PROXY:-0}
       COLONY_LOG_LEVEL: ${COLONY_LOG_LEVEL:-info}
+      COLONY_REGISTRY_URL: ${COLONY_REGISTRY_URL:-}
+      COLONY_GITHUB_TOKEN: ${COLONY_GITHUB_TOKEN:-}
     volumes:
       - colony-data:/data
     healthcheck:
