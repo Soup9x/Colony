@@ -1,13 +1,14 @@
-import { ColonyElement } from './base.js';
+import { ColonyElement, esc } from './base.js';
 
 /**
  * <colony-button variant="primary|secondary|ghost|danger" size="sm|md" type="submit|button"
  *                disabled loading>Save</colony-button>
+ * Icon-only buttons need label="…": it becomes the inner button's accessible name.
  * Form-associated: type="submit" submits the surrounding <form>.
  */
 export class ColonyButton extends ColonyElement {
   static formAssociated = true;
-  static observedAttributes = ['variant', 'size', 'disabled', 'loading', 'type'];
+  static observedAttributes = ['variant', 'size', 'disabled', 'loading', 'type', 'label'];
   static override styles = `
     :host { display: inline-flex; }
     button { all: unset; box-sizing: border-box; display: inline-flex; align-items: center; justify-content: center;
@@ -33,7 +34,8 @@ export class ColonyButton extends ColonyElement {
 
   protected template() {
     const busy = this.hasAttribute('loading');
-    return `<button part="button" type="button" ${this.hasAttribute('disabled') ? 'aria-disabled="true"' : ''} ${busy ? 'aria-busy="true"' : ''}>
+    const label = this.getAttribute('label');
+    return `<button part="button" type="button" ${label ? `aria-label="${esc(label)}"` : ''} ${this.hasAttribute('disabled') ? 'aria-disabled="true"' : ''} ${busy ? 'aria-busy="true"' : ''}>
       ${busy ? '<span class="spin" aria-hidden="true"></span>' : ''}<slot></slot></button>`;
   }
 

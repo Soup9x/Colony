@@ -1,4 +1,5 @@
 import { defineConfig, devices } from '@playwright/test';
+import { AUTH_FILE } from './tests/helpers.js';
 
 /**
  * E2E tests run against a real Colony stack (installed with deploy/install.sh --build).
@@ -17,5 +18,14 @@ export default defineConfig({
     trace: 'retain-on-failure',
     screenshot: 'only-on-failure',
   },
-  projects: [{ name: 'desktop', use: { ...devices['Desktop Chrome'] } }],
+  projects: [
+    // Claims the fresh instance and leaves an admin session in AUTH_FILE for the rest.
+    { name: 'first-run', testMatch: /first-run\.spec\.ts/, use: { ...devices['Desktop Chrome'] } },
+    {
+      name: 'desktop',
+      testIgnore: /first-run\.spec\.ts/,
+      dependencies: ['first-run'],
+      use: { ...devices['Desktop Chrome'], storageState: AUTH_FILE },
+    },
+  ],
 });

@@ -12,3 +12,4 @@ playwright-report/
 test-results/
 *.zip
 !e2e/**/*.zip
+e2e/.auth/

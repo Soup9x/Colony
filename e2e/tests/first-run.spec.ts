@@ -1,5 +1,6 @@
 import { expect, test, type Page } from '@playwright/test';
 import { generate } from 'otplib';
+import { AUTH_FILE } from './helpers.js';
 
 /**
  * The SPEC's first-run promise: from a fresh install to signed in on a dashboard.
@@ -150,4 +151,8 @@ test('the dashboard works at phone width', async () => {
   await expect(page.getByRole('navigation', { name: 'Main' })).toBeVisible();
   await snap('13-phone');
   await page.setViewportSize({ width: 1280, height: 720 });
+});
+
+test('the admin session is kept for the other specs', async () => {
+  await page.context().storageState({ path: AUTH_FILE });
 });

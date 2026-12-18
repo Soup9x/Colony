@@ -1,5 +1,5 @@
 /** Every API error has the same shape: a stable machine code (for i18n) and an English message. */
-export type ApiError = { error: string; message: string; retryAfter?: number };
+export type ApiError = { error: string; message: string; retryAfter?: number; details?: unknown };
 
 export class HttpError extends Error {
   constructor(

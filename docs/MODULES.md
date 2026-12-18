@@ -106,8 +106,8 @@ The admin sees each permission in plain language before installing, and again wh
 asks for more. Ask for as little as you can.
 
 - **network**: hosts the backend may reach with `sdk.http.fetch`, as `host`, `host:port` or
-  `*.domain`. `"integration"` means "the hosts of the integrations the admin links to this
-  module". Loopback (`localhost`, `127.0.0.1`) is allowed only when listed literally, and is
+  `*.domain`. `"integration"` means "the hosts of this module's integrations": each http(s)
+  URL in their settings, as `host:port` (in tests, the fake core's `integrationHosts` option). Loopback (`localhost`, `127.0.0.1`) is allowed only when listed literally, and is
   flagged on the approval screen. A name that _resolves_ to a loopback or link-local address
   is refused, so DNS can't be used to sneak past the list.
 - **secrets**: store values encrypted with `sdk.secrets`.
@@ -198,10 +198,18 @@ than looking for a way around it.
 - **actions**: `(target, params, ctx)` → `{ ok, message?, data? }`. Colony validates `params`
   against `paramsSchema`, checks the target (`device:<id>`, `container:…`, `integration:…`),
   asks for confirmation when `confirm: true`, and logs every run. Only admins can run actions.
-- **search**: `(query, ctx)` → up to a few `{ title, subtitle?, icon?, href?, actionId? }`.
+- **search**: `(query, ctx)` → up to a few `{ title, subtitle?, icon?, href?, actionId?,
+params?, target? }`. Choosing a result with `actionId` runs that action with `params`
+  (checked against its `paramsSchema`) and `target`. All modules share a 750 ms budget per
+  query, so answer from your own tables, not remote calls.
   Results get 2 seconds; `href` must be a relative path or http(s) URL.
 - **jobs**: durable, retried work. Declare in `manifest.jobs`, handle in `jobs:`.
-- **integrations**: `test(config, secrets, ctx)` → status, for "Test connection".
+- **integrations**: `test(config, secrets, ctx)` → status, for "Test connection" and the
+  5-minute health check. Declare types in `manifest.integrationTypes` with a `configSchema`;
+  fields with `format: password` (or `writeOnly`) arrive in `secrets`, never in `config`.
+  A widget that lists `integrationTypes` can be bound to one in its settings; its data
+  provider then gets `ctx.integration` (`{ id, type, name, config, secrets }`). See
+  `modules/hello` (the `endpoint` type and the Greeting widget).
 - **services**: `services: { 'nas-stats': { query(args, ctx) {...} } }` for `provides`.
   Modules never import each other.
 
@@ -222,6 +230,9 @@ navigate }`). Render into shadow DOM, use the design-system elements (`<colony-s
 `<colony-meter>`, `<colony-badge>`, …) and tokens (`var(--colony-color-text)`,
 `var(--colony-space-3)`, …) so your widget follows every theme. Put text in with
 `textContent`, never `innerHTML`.
+
+For viewers and on public kiosk boards the context has `readOnly: true` and no `runAction`:
+hide buttons that run actions then (the core refuses them anyway).
 
 ## Testing
 
@@ -245,7 +256,8 @@ expect(core.statuses.at(-1)).toMatchObject({ state: 'up' });
 It enforces your manifest like Colony does (hosts, secrets, devices, declared events and
 jobs, services) and records what the module did: `statuses`, `published`, `metrics`,
 `notifications`, `jobs`, `httpCalls`, `logs`, `kv`, `secrets`, `schedules`. Drive it with
-`widget()`, `action()`, `search()`, `job()`, `service()`, `integrationTest()`,
+`widget()` (pass an integration as the third argument to test a bound widget), `action()`,
+`search()`, `job()`, `service()`, `integrationTest()`,
 `setSettings()`, `emit(event)` and `runSchedules()`. For SQL, pass a `db` function, or test
 against a real Colony as the contract suite does.
 

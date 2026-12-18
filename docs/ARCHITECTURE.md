@@ -194,8 +194,19 @@ tags jsonb)`. Continuous aggregates `samples_5m` and `samples_1h` (avg/min/max/l
   Phase 7.
 - `colony reset-admin`: sets a random temporary password (printed once), clears the admin's
   2FA, revokes all their sessions, and forces a password change at next sign-in. Logged.
-- Roles: `admin`, `viewer`. Kiosk boards are served to anonymous users read-only through a
-  per-board public flag. Actions and settings are never reachable without a session.
+- Roles: one `admin` and read-only `viewer`s, managed in Admin → Users (`/api/v1/users`). A
+  new or reset viewer gets a one-time password (shown once) and must pick their own at the
+  first sign-in; resetting also turns their 2FA off and signs them out everywhere. Viewers
+  read everything a board needs but can't write: every write route outside their own account
+  (`/auth/*`) is admin-only, which a test checks across the whole route table (`buildApp`
+  records each route's access level). Access is checked in `preValidation`, so a caller
+  without access never gets validation errors about their input.
+- Kiosk boards: a per-board `public` flag. `GET /api/v1/kiosk/:slug` serves a public board
+  signed out, with the widget types it uses and the display settings (time zone, units);
+  anything else is 404 so private slugs can't be probed. Module `frontend.js` is served
+  signed out only for modules with a widget on a public board. The web page `/k/:slug` has no
+  app chrome and gives widgets no `runAction` (`context.readOnly`). Actions and settings are
+  never reachable without a session.
 
 ### 5.3 Secrets and recovery kit
 
@@ -254,13 +265,31 @@ can't run actions.
 
 ### 5.8 Live hub (WebSocket)
 
-`/api/v1/live`, authenticated by the session cookie (or a kiosk board token). Client messages
-are `sub`/`unsub` on topics: `widget:<instanceId>`, `status:*`, `board:<id>`, `jobs`,
-`activity`. The server pushes `{ topic, data, updatedAt, status }`. For widget topics, the hub
-resolves the instance → module + options + bound integration, then asks the module worker to
-produce data on the widget's declared interval **only while at least one client is
-subscribed**, and fans the same payload out to every subscriber. There's one socket per
-browser tab and no per-widget polling.
+`/api/v1/live`, authenticated by the session cookie. Without one the socket is a guest (a
+kiosk): it may subscribe only to topics of boards that are public, checked on every
+subscription and again whenever the board changes (it gets `forbidden` on `board:<id>` and
+loses the topics when the board goes private), and at most 50 guests are served at once.
+The upgrade must come from our own origin (browsers send cookies on cross-site sockets and
+there's no CSRF header), and the session is checked again every minute: signing out or
+expiring closes the socket with `4401`. One socket per browser tab; no per-widget polling.
+
+- Client messages: `{type: 'sub'|'unsub', topics: [...]}` (≤ 500 topics per socket,
+  ≤ 64 KB per message; anything else closes the socket).
+- Server messages: `{ topic, data?, status: ok|loading|error|unavailable, updatedAt?,
+staleAfterSec?, error? }`.
+- **`widget:<boardId>:<itemId>`**: the hub resolves the item → widget type → module and the
+  item's **stored** options (with schema defaults), then calls the module's data provider on
+  the widget's `data.intervalSec` (5 s – 1 h, default 60) **only while someone is
+  subscribed**, and sends the same payload to every subscriber. It refreshes right away (150 ms
+  debounce, at most once a second) when that module publishes an event or one of its actions
+  runs, and re-resolves when the board is saved. On a provider error the last good data is
+  kept and marked `error`. Gone item / disabled module → `unavailable`. The browser shows data
+  older than `staleAfterSec` (default 3 × interval) as stale.
+- **`board:<id>`**: `{revision}` after each save (`{deleted: true}` when deleted), so other
+  tabs reload the board unless they have unsaved changes.
+- **`modules`** goes to every socket without subscribing: `{id, event}` for every
+  `module.*` lifecycle event (installed, upgraded, enabled…).
+- Later phases add `status:*`, `jobs`, `activity`.
 
 ### 5.9 Activity log
 
@@ -275,6 +304,38 @@ runs daily.
 Modules register device types and typed custom fields (validated with JSON Schema), and
 contribute **device page sections** (web components that get `deviceId`). Modules attach data
 by device id. They never keep their own host lists.
+
+### 5.10a Integrations
+
+An integration is a configured connection to a service, of a type a module defines in
+`manifest.integrationTypes` (`{id, name, icon?, configSchema}`; full key
+`<moduleId>.<typeId>`). Rows live in `core.integrations(id, type, module_id, name, config
+jsonb, device_id → devices on delete set null)`; at most 200 per module.
+
+- **Secrets.** Top-level `configSchema` fields marked `writeOnly: true` or `format: password`
+  are sealed in `core.secrets` (owner `integration:<id>`, AAD binds owner and name), never kept
+  in `config` and never returned: the API reports `secrets: { field: true }`. On save the
+  same rules as module settings apply (string sets, `null` or `''` clears, absent keeps; the
+  plain fields are replaced as a whole); Ajv validates the merged result.
+- **Health.** "Test connection" calls the module's `integrations.<type>.test(config, secrets,
+ctx)` (30 s). Saved integrations are rechecked every 5 minutes (4 at a time); the result is
+  the status subject `integration:<id>` (parent `device:<id>` when linked). Testing unsaved
+  settings (`POST /integrations/test`, optionally with the `id` whose stored secrets fill in
+  omitted ones) stores nothing.
+- **Network.** `"integration"` in a module's `permissions.network` expands to `hostname:port`
+  of every http(s) URL among the top-level config values of that module's integrations, plus,
+  for the duration of a test, those of the settings under test (`integrationHosts()` in the
+  SDK, shared with the fake core). Loopback rules stay as in §6.3.
+- **Binding.** A widget type lists the types it accepts in `integrationTypes` (own type ids,
+  or `<module>.<type>`). `board_items.integration_id` (on delete set null) binds an item;
+  saving a board checks the type. The data provider receives `ctx.integration = {id, type,
+name, config, secrets}`; `secrets` is filled only when the widget's module defines the type,
+  so another module's widget never sees them. Changing or deleting an integration refreshes
+  the widgets bound to it.
+- **API.** Admin only: `GET/POST /integrations`, `GET/PATCH/DELETE /integrations/:id`,
+  `POST /integrations/:id/test`, `POST /integrations/test`. Errors `integration_not_found`
+  (404), `integration_invalid` (400), `integration_unavailable` (409, module not enabled).
+  Create, update, delete and test are audited; `integration.created|updated|deleted` events.
 
 ### 5.11 Notifications, alerts, backups (Phase 7, designed now)
 
@@ -470,7 +531,7 @@ export default defineModule({
   async onEnable(sdk) { ... },
   widgets:  { counter: async (opts, ctx) => ({ value: 42 }) },   // data providers
   actions:  { restart: async (target, params, ctx) => ({ ok: true }) },
-  search:   async (query, ctx) => [{ title, subtitle, icon, href | actionId }],
+  search:   async (query, ctx) => [{ title, subtitle, icon, href | actionId (+ params, target) }],
   integrations: { myType: { test: async (cfg, secrets, ctx) => Status } },
 });
 // sdk.*: log, settings, kv, db, secrets, http, devices, metrics, events, schedule,
@@ -485,11 +546,20 @@ without live services.
 ### 6.9 Frontend modules
 
 - `frontend.js` is an ES module, loaded with `import()` from
-  `/modules/<id>/<version>/frontend.js` (immutable URL, long cache). It exports
-  `register(colony)`, which calls `customElements.define()` for the elements its manifest
-  names. Names must start with `colony-<id>-`.
-- The shell sets properties on the element: `data`, `status`, `updatedAt`, `stale`,
-  `options`, `size`, `context` (`{ format, t, runAction, navigate }`). Elements render inside
+  `/modules/<id>/<version>/frontend.js?h=<sha256 prefix>` (signed-in users, enabled modules
+  only; the hash makes dev rebuilds of the same version a new URL, so it's cached for good).
+  It exports `register(colony)` (`colony = { apiVersion: 1 }`), which calls
+  `customElements.define()` for the elements its manifest names. Names must start with
+  `colony-<id>-`. The shell imports a module's code the first time one of its widgets shows.
+- **Module updates:** custom elements can't be redefined, so when a module whose code already
+  ran in the page is upgraded or reinstalled (the `modules` live topic), the page reloads;
+  while the board editor is open it offers a reload instead, so no edit is lost.
+- The shell sets properties on the element: `data`, `status`, `updatedAt`, `stale`, `error`,
+  `options` (stored options with schema defaults), `size` (`"WxH"` at the current
+  breakpoint), `context` (`{ format, t, runAction, navigate, widgetId, boardId }`).
+  `runAction(key, target, params)` asks for confirmation when the action needs it and throws
+  `Error(message)` on failure. The shell draws loading, error, stale and unavailable states
+  around the element, so a module only renders data. Elements render inside
   shadow DOM. CSS custom properties (tokens) inherit through shadow roots, so modules
   re-theme automatically.
 - The design-system components (`<colony-card>`, `<colony-tile>`, `<colony-stat>`,
@@ -500,7 +570,10 @@ without live services.
   (the template uses plain TS + a ~30-line `html` helper).
 - **Trust boundary (Q4):** frontend code runs in the page with the user's session. Manifest
   permissions limit the _backend_ only. For v1 this is mitigated by checksums, a strict CSP
-  (no inline scripts, `connect-src 'self'`), and official modules only. Before a third-party
+  on every page (`script-src 'self'`: no inline scripts or eval; `connect-src 'self'`, so
+  data only goes back to Colony; `object-src 'none'`, `frame-ancestors 'self'`; inline styles
+  allowed for shadow-root `<style>`; images from anywhere for app icons; see `CSP` in
+  `core/src/server/app.ts`), and official modules only. Before a third-party
   marketplace (v2) we decide on signing as a gate and/or sandboxed iframes.
 
 ### 6.10 Developer experience
@@ -517,7 +590,7 @@ without live services.
   and reinstalls it when its files change: same version, new sha256, worker restarted.
   Registry and upload installs are never replaced. (We chose a watched folder over "register
   over the API" so the CLI needs no credentials and it works through a volume mount.) The
-  browser-side `module.reload` push comes with frontend loading in Phase 3.
+  reinstall reaches open pages through the `modules` live topic (§6.9), which reloads them.
 - **Fake core** (`@colony/sdk/testing`): `createFakeCore(definition, { manifest, settings,
 devices, http, db, services, mock, now })` gives an in-memory `sdk` that enforces the
   manifest like the core (shared `hostAllowed`, declared events and jobs, consumes, status
@@ -534,28 +607,66 @@ devices, http, db, services, mock, now })` gives an in-memory `sdk` that enforce
 
 - **Boards** have a slug, name, icon, `isDefault`, `public` (kiosk), theme override, background,
   custom CSS and options (title, favicon, columns, header, clock).
-- **Items** are `app | widget | section`. A section has its own child grid. Items store
-  per-item appearance (title, icon size, card style, border, accent, badge style).
-- **Layouts** are stored per board per breakpoint: `lg` (≥1200), `md` (≥768), `sm` (<768). `sm`
-  is auto-generated (a stacked single column following `lg` order) until it's edited for the
-  first time.
+- **Items** are `widget | section`. App tiles are widgets of the Apps module (SPEC lists Apps
+  as a module installed through the loader), so the core needs no special case for them. A
+  section has its own child grid, as many columns wide as the section, and sections nest up
+  to 3 deep. Items store options (validated against the widget's `optionsSchema` while its
+  module is enabled; kept as they are when it isn't) and per-item appearance (title, icon,
+  icon size, card style, border, accent, badge style). Item ids are client-generated, so the
+  editor can refer to new items before saving.
+- **Content saves** replace the board's items in one transaction, based on a `revision`; a
+  stale revision gets `409 board_conflict` with the current one. Every change (content,
+  settings, restore) keeps a snapshot in `board_revisions` (last 100), which can be restored.
+  Copying items to another board, and duplicating a board, happen on the server.
+- **Layout rules** live in `@colony/sdk/board` (internal, not part of `colonyApi`), shared by
+  the core and the editor: columns per breakpoint (`lg` = the board's column count, default
+  12; `md` ≤ 8; `sm` ≤ 4), generated `md`/`sm` layouts and structural checks. The API returns
+  each item's `effective` position per breakpoint, so viewers and kiosks render exactly what
+  the editor shows.
+- **Layouts** are stored on each item per breakpoint: `lg` (≥1200), `md` (≥768), `sm` (<768).
+  `md` (scaled from `lg`) and `sm` (a stacked single column in `lg` reading order) are
+  generated until that breakpoint is edited for the first time (board option
+  `customLayouts`); items added afterwards go to the bottom. Reducing the column count clamps
+  the `lg` layout and resets the custom breakpoints.
 - **Editor**: an edit-mode toggle. react-grid-layout gives drag/resize/snap with mouse + touch.
   A client-side command stack gives undo/redo, plus duplicate and copy to another board.
   Saves are debounced, with optimistic concurrency (`board.revision`).
-- **Themes**: a theme is a set of token values. Built-in themes are `Colony Dark` (default) and
-  `Colony Light`. Users save named themes. Resolution order: global theme → board override →
-  item accent → custom CSS (global, then board). Stable class names and tokens are documented in
-  `THEMING.md`.
-- **Backgrounds**: solid, gradient or image (upload to `/data/uploads`, or a URL), with blur,
-  dim and fit.
-- **Icons**: the `dashboard-icons` metadata index, fetched once and cached in
-  `/data/icons/index.json`. Icons are fetched on demand from jsDelivr and cached in
-  `/data/icons`, so boards keep working offline. Plus uploads and icon-by-URL. Other open sets
-  (Simple Icons, Lucide) go through the same index interface.
-- **Search (Ctrl/Cmd+K)**: queries core providers (boards, apps, devices, actions) and module
-  `search` handlers in parallel, each with a 300 ms budget. Supports `!bang` web shortcuts
-  (configurable list) and quick actions, which go through the action service with
-  confirmation.
+- **Themes**: a theme is a few validated values (`base` dark/light, accent, background and
+  card colors, card opacity, radius, density, item gap, font from local stacks) that the web
+  turns into `--colony-*` tokens on `<html>`. Built in: `Colony Dark` (default) and `Colony
+Light`; admins save named themes. Stored in `core.settings` (`appearance`: mode
+  dark/light/auto, the theme per mode, global custom CSS; `themes`), readable without
+  signing in (`GET /appearance`) so the sign-in page and kiosks are themed. Resolution:
+  global theme for the mode (each browser may flip the mode) → board override (`use` another
+  theme and/or `tokens`) → item accent → custom CSS (global, then board). A theme in use
+  can't be deleted (`theme_in_use`). `appearance.updated` goes to every open page as the
+  live broadcast topic `appearance`. Details and stable class names: `THEMING.md`.
+- **Backgrounds**: none, color, gradient (from, to, angle) or image (an upload, or an http(s)
+  URL) with fit, blur and dim. Uploads (`POST /uploads`, admin): PNG/JPEG/WebP/GIF up to
+  10 MB, sniffed by content (never by the client's type; no SVG), stored as
+  `<data>/uploads/<sha256>.<ext>` and served from `/uploads/…` with `nosniff`, a sandbox CSP
+  and immutable caching.
+- **Icons** (`core/src/icons`): three open sets, each with an index on a jsDelivr-compatible
+  CDN (`COLONY_ICON_CDN`, default `https://cdn.jsdelivr.net`, for mirrors): Dashboard Icons
+  (`di`, `tree.json`; SVG preferred over WebP and PNG), selfh.st icons (`sh`, `index.json`)
+  and Simple Icons (`si`, CC0, recolored with their brand color since they're black). An
+  index is fetched on first search, kept at `<data>/icons/<set>/index.json` and refreshed in
+  the background after 7 days (the cached one keeps serving if that fails). Icons are fetched
+  on first use and kept at `<data>/icons/<set>/files/`, so search and boards work offline
+  after that. Only files named in the index are fetched (no open proxy). Served from
+  `/icons/<set>/<file>` publicly (kiosks), immutable, `nosniff`, sandbox CSP (SVG is
+  third-party). An icon reference is `<set>:<file>` (`di:plex.svg`), an upload
+  (`/uploads/<sha256>.<ext>`) or an http(s) URL; boards and items accept only those.
+  The picker searches all sets (60 best matches: exact, prefix, then substring) and also
+  uploads or takes a URL.
+- **Search (Ctrl/Cmd+K)**: `GET /api/v1/search` queries core providers (boards for everyone;
+  devices; for admins also target-less actions with their params schema and `confirm` flag,
+  and integrations) and module `search` handlers in parallel. Module handlers share a 750 ms
+  budget; a slow one is dropped, not waited for. The palette adds app pages client-side,
+  asks for action params with the schema form, confirms in place, and runs through the
+  action service (`via: search`). Module results may carry `actionId` + `params`/`target`.
+  `!key words` web shortcuts come from the `bangs` setting (Settings → General). Device rows
+  are hidden until device pages exist (Phase 5).
 - **PWA**: a static `manifest.webmanifest` and a small service worker that caches the shell
   (the API is never cached).
 - **Motion**: CSS transitions driven by tokens (`--motion-fast`, etc.), all set to 0 under

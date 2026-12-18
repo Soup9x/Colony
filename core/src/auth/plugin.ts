@@ -92,15 +92,18 @@ const plugin: FastifyPluginAsync<AppDeps> = async (app, deps) => {
     req.auth = { ...found, state };
   });
 
-  app.addHook('preHandler', async (req) => {
+  // preValidation, so a caller without access is refused before their input is looked at.
+  app.addHook('preValidation', async (req) => {
     // API routes are closed unless they opt in. The web UI's static files (and the SPA
     // fallback) are public: they contain no data, only the app that asks for sign-in.
     const access =
       req.routeOptions.config?.access ?? (req.url.startsWith('/api/') ? 'user' : 'public');
     const mutating = !SAFE_METHODS.has(req.method);
 
-    // CSRF layer 1: state-changing requests must come from our own origin.
-    if (mutating && !sameOrigin(req)) {
+    // CSRF layer 1: state-changing requests must come from our own origin. So must WebSocket
+    // upgrades: browsers send cookies on cross-site sockets and there's no CSRF header.
+    const upgrade = req.headers.upgrade?.toLowerCase() === 'websocket';
+    if ((mutating || upgrade) && !sameOrigin(req)) {
       throw new HttpError(403, 'bad_origin', 'Cross-site request blocked.');
     }
     if (access === 'public') return;

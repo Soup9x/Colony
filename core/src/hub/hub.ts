@@ -1,3 +1,4 @@
+import type { Json } from '@colony/sdk';
 import { join } from 'node:path';
 import type pg from 'pg';
 import { purgeExpiredSessions } from '../auth/sessions.js';
@@ -12,8 +13,13 @@ import { Scheduler } from '../scheduler/scheduler.js';
 import type { SecretBox } from '../secrets/secretBox.js';
 import type { SettingsStore } from '../settings/settings.js';
 import { CORE_VERSION } from '../version.js';
+import { LiveHub } from '../live/hub.js';
+import { BoardService } from './boards.js';
 import { ActionService } from './actions.js';
 import { ContributionService } from './contributions.js';
+import { IconService } from '../icons/icons.js';
+import { AppearanceService } from './appearance.js';
+import { IntegrationService } from './integrations.js';
 import { DeviceService } from './devices.js';
 import { EventBus } from './events.js';
 import { MetricsService } from './metrics.js';
@@ -36,10 +42,15 @@ export class Hub {
   readonly status: StatusService;
   readonly jobs: JobService;
   readonly devices: DeviceService;
+  readonly boards: BoardService;
+  readonly live: LiveHub;
   readonly metrics: MetricsService;
   readonly notify: NotifyService;
   readonly actions: ActionService;
   readonly contributions: ContributionService;
+  readonly integrations: IntegrationService;
+  readonly appearance: AppearanceService;
+  readonly icons: IconService;
   readonly scheduler: Scheduler;
   readonly registry: RegistryService;
   readonly store: PackageStore;
@@ -100,11 +111,63 @@ export class Hub {
     });
     this.actions = new ActionService(db, this.modules, this.devices, this.bus);
     this.contributions = new ContributionService(this.modules);
+    this.integrations = new IntegrationService(
+      db,
+      this.bus,
+      this.status,
+      deps.secretBox,
+      this.modules,
+      this.contributions,
+    );
+    this.modules.integrationHosts = (id) => this.integrations.hostsFor(id);
+    this.appearance = new AppearanceService(db, this.bus);
+    this.icons = new IconService({ dataDir: config.dataDir, cdn: config.iconCdn, log });
+    this.boards = new BoardService(
+      db,
+      this.bus,
+      () => this.contributions.widgets(),
+      (id) => this.appearance.themeExists(id),
+    );
+    this.live = new LiveHub({
+      bus: this.bus,
+      log,
+      resolveWidget: async (boardId, itemId) => {
+        const item = await this.boards.item(boardId, itemId);
+        if (!item) return { ok: false, error: 'not_found' };
+        if (item.kind !== 'widget' || !item.widget) return { ok: false, error: 'not_a_widget' };
+        const type = this.contributions.widgets().find((w) => w.key === item.widget);
+        if (!type) return { ok: false, error: 'module_unavailable' };
+        return {
+          ok: true,
+          key: type.key,
+          moduleId: type.moduleId,
+          options: withDefaults(
+            type.optionsSchema as { properties?: Record<string, unknown> } | undefined,
+            item.options as Record<string, unknown>,
+          ),
+          hasData: Boolean(type.data),
+          integrationId: item.integrationId,
+          ...(type.data?.intervalSec ? { intervalSec: type.data.intervalSec } : {}),
+          ...(type.data?.staleAfterSec ? { staleAfterSec: type.data.staleAfterSec } : {}),
+        };
+      },
+      widgetData: async (key, options, widgetId, integrationId) => {
+        const moduleId = key.slice(0, key.indexOf('.'));
+        const integration = integrationId
+          ? await this.integrations.forWidget(integrationId, moduleId)
+          : null;
+        return this.contributions.widgetData(key, options as Record<string, Json>, {
+          widgetId,
+          integration,
+        });
+      },
+    });
   }
 
   async start(): Promise<void> {
     const { db, log } = this.deps;
     await this.jobs.start();
+    await this.integrations.init();
     await this.modules.init();
     const housekeeping = (name: string, fn: () => Promise<unknown>) => () =>
       fn().catch((err: unknown) => log.warn({ err, task: name }, 'housekeeping failed'));
@@ -115,6 +178,11 @@ export class Hub {
         owner: 'core',
         name: 'purge-sessions',
       },
+    );
+    this.scheduler.every(
+      '5m',
+      housekeeping('integrations', () => this.integrations.checkAll()),
+      { owner: 'core', name: 'integration-health' },
     );
     this.scheduler.cron(
       '17 3 * * *',
@@ -136,8 +204,22 @@ export class Hub {
   async stop(): Promise<void> {
     if (!this.started) return;
     this.started = false;
+    this.live.stop();
     this.scheduler.cancelAll('core');
     await this.modules.shutdown();
     await this.jobs.stop();
   }
+}
+
+/** Top-level `default`s of an options schema under the stored options. */
+function withDefaults(
+  schema: { properties?: Record<string, unknown> } | undefined,
+  options: Record<string, unknown>,
+): Record<string, unknown> {
+  const out: Record<string, unknown> = {};
+  for (const [k, p] of Object.entries(schema?.properties ?? {})) {
+    const d = (p as { default?: unknown } | null)?.default;
+    if (d !== undefined) out[k] = d;
+  }
+  return { ...out, ...options };
 }

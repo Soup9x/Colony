@@ -26,6 +26,8 @@ export interface GreetingData {
   lastName: string | null;
   lastAt: string | null;
   gadgets: number;
+  /** Name of the bound Hello endpoint, if any. */
+  endpoint: string | null;
 }
 
 async function greet(sdk: Sdk, name: string) {
@@ -100,7 +102,7 @@ export default defineModule({
   },
 
   widgets: {
-    async greeting(options, { sdk }): Promise<GreetingData> {
+    async greeting(options, { sdk, integration }): Promise<GreetingData> {
       const { greeting } = await sdk.settings.get<HelloSettings>();
       const { rows } = await sdk.db.query<{ count: string }>('SELECT count(*) FROM greetings');
       const last = await sdk.kv.get<{ name: string; at: string }>('last');
@@ -111,6 +113,8 @@ export default defineModule({
         lastName: last?.name ?? null,
         lastAt: last ? sdk.format.relative(last.at) : null,
         gadgets: gadgets.length,
+        // Bound to a Hello endpoint (Integrations page → widget settings): show which one.
+        endpoint: integration?.name ?? null,
       };
     },
   },
@@ -123,6 +127,7 @@ export default defineModule({
         lastName: 'Ada',
         lastAt: '3 min ago',
         gadgets: 2,
+        endpoint: null,
       }),
     },
   },
@@ -161,11 +166,13 @@ export default defineModule({
       'SELECT DISTINCT name FROM greetings WHERE name ILIKE $1 ORDER BY name LIMIT 5',
       [`%${query.replace(/[%_\\]/g, '\\$&')}%`],
     );
+    // Choosing a result greets that name again: the action and its params come with it.
     return rows.map((r) => ({
-      title: `Greeted ${r.name}`,
+      title: `Greet ${r.name} again`,
       subtitle: 'Hello',
       icon: 'hand',
       actionId: 'greet',
+      params: { name: r.name },
     }));
   },
 
@@ -186,9 +193,13 @@ export default defineModule({
 
   integrations: {
     endpoint: {
-      async test(config, _secrets, { sdk }) {
+      async test(config, secrets, { sdk }) {
         try {
-          const res = await sdk.http.fetch(String(config.url), { timeoutMs: 5_000 });
+          // config.url's host is allowed by "integration" in permissions.network.
+          const res = await sdk.http.fetch(String(config.url), {
+            timeoutMs: 5_000,
+            ...(secrets.token ? { headers: { authorization: `Bearer ${secrets.token}` } } : {}),
+          });
           return res.ok ? { state: 'up' } : { state: 'down', reason: `HTTP ${res.status}` };
         } catch (e) {
           return { state: 'down', reason: (e as Error).message };

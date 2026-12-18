@@ -24,8 +24,9 @@ import type {
   Notification,
   Sdk,
   Status,
+  WidgetIntegration,
 } from './module.ts';
-import { hostAllowed } from './network.ts';
+import { hostAllowed, integrationHosts } from './network.ts';
 import { RpcError } from './rpc.ts';
 
 export interface FakeHttpRequest extends HttpRequest {
@@ -54,6 +55,8 @@ export interface FakeCoreOptions {
   services?: (ref: string, method: string, args: Json) => unknown;
   /** Fixed clock for sdk.format and kv TTLs. */
   now?: () => number;
+  /** Hosts `"integration"` in permissions.network allows (the module's integrations). */
+  integrationHosts?: string[];
 }
 
 export interface FakeSchedule {
@@ -78,6 +81,8 @@ export function createFakeCore(def: ModuleDefinition, opts: FakeCoreOptions = {}
   const subscriptions: { pattern: string; fn: (e: ColonyEvent) => unknown }[] = [];
   let seq = 0;
 
+  /** Hosts of settings under test right now (integrationTest). */
+  const testingHosts: string[] = [];
   const state = {
     kv: new Map<string, { value: Json; expires: number | null }>(),
     secrets: new Map<string, string>(),
@@ -153,7 +158,9 @@ export function createFakeCore(def: ModuleDefinition, opts: FakeCoreOptions = {}
     },
     http: {
       async fetch(url, req) {
-        const allow = (perms.network ?? []).filter((h) => h !== 'integration');
+        const allow = (perms.network ?? []).flatMap((h) =>
+          h === 'integration' ? [...(opts.integrationHosts ?? []), ...testingHosts] : [h],
+        );
         const u = new URL(url);
         if (!/^https?:$/.test(u.protocol)) throw invalid('Only http and https URLs are allowed.');
         if (!hostAllowed(u, allow))
@@ -315,12 +322,17 @@ export function createFakeCore(def: ModuleDefinition, opts: FakeCoreOptions = {}
     },
     hook: (name: 'onInstall' | 'onEnable' | 'onDisable' | 'onUninstall') => def[name]?.(sdk),
     upgrade: (from: string, to: string) => def.onUpgrade?.(sdk, { from, to }),
-    widget(provider: string, options: Record<string, Json> = {}) {
+    /** Run a data provider; pass `integration` to test a bound widget. */
+    widget(provider: string, options: Record<string, Json> = {}, integration?: WidgetIntegration) {
       const mockFn = sdk.mock ? def.mock?.widgets?.[provider] : undefined;
       if (mockFn) return Promise.resolve(mockFn(options));
       const fn = need(def.widgets?.[provider], `widget data provider "${provider}"`);
       return Promise.resolve(
-        fn(options, { ...ctx({ type: 'user', id: 'test-user' }), widgetId: 'test-widget' }),
+        fn(options, {
+          ...ctx({ type: 'user', id: 'test-user' }),
+          widgetId: 'test-widget',
+          ...(integration ? { integration, integrationId: integration.id } : {}),
+        }),
       );
     },
     action(actionId: string, target: string | null = null, params: Record<string, Json> = {}) {
@@ -349,9 +361,13 @@ export function createFakeCore(def: ModuleDefinition, opts: FakeCoreOptions = {}
       config: Record<string, Json>,
       secrets: Record<string, string> = {},
     ) {
-      return Promise.resolve(
-        need(def.integrations?.[type], `integration type "${type}"`).test(config, secrets, ctx()),
-      );
+      // Like the core: the hosts in the settings being tested are allowed during the test.
+      const t = need(def.integrations?.[type], `integration type "${type}"`);
+      const hosts = integrationHosts(config);
+      testingHosts.push(...hosts);
+      return Promise.resolve(t.test(config, secrets, ctx())).finally(() => {
+        for (const h of hosts) testingHosts.splice(testingHosts.indexOf(h), 1);
+      });
     },
     /** Change settings as the admin would; onChange listeners run. */
     setSettings(next: Record<string, Json>) {

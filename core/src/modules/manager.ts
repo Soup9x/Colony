@@ -167,6 +167,8 @@ export class ModuleManager {
   private prefs: FormatPrefs | null = null;
   /** Which secret settings each module has set (for the UI; values never leave the core). */
   private readonly secretSet = new Map<string, Set<string>>();
+  /** Hosts of the module's integrations (set by the hub; `"integration"` in permissions.network). */
+  integrationHosts: (moduleId: string) => string[] = () => [];
 
   constructor(private readonly deps: ModuleManagerDeps) {
     this.moduleDb = new ModuleDb(deps.databaseUrl, deps.db, deps.pool, deps.secretBox);
@@ -255,8 +257,15 @@ export class ModuleManager {
       version: row.version,
       manifest: row.manifest,
       permissions: row.approvedPermissions ?? {},
-      integrationHosts: [],
+      integrationHosts: this.integrationHosts(id),
     };
+  }
+
+  /** An enabled module's frontend.js, if `version` is the installed one. */
+  async frontendScript(id: string, version: string): Promise<Buffer | null> {
+    const row = this.rows.get(id);
+    if (!row || row.version !== version || row.state !== 'enabled') return null;
+    return this.deps.store.readFile(id, version, 'frontend.js').catch(() => null);
   }
 
   get(id: string): ModuleRow | undefined {

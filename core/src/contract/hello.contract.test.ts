@@ -4,6 +4,7 @@
  * and drives every SDK feature through the public API. If this fails, a module that worked
  * before would break: fix the core, don't change the test (see docs/MODULES.md, "Stability").
  */
+import { readFileSync } from 'node:fs';
 import { createServer, type Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { mkdtemp, readFile, rm } from 'node:fs/promises';
@@ -26,6 +27,9 @@ const helloDir = join(
   'modules',
   'hello',
 );
+const helloVersion = (
+  JSON.parse(readFileSync(join(helloDir, 'manifest.json'), 'utf8')) as { version: string }
+).version;
 const TOKEN = 'contract-s3cret';
 // Workers, pg-boss and schedules make some steps take a few seconds.
 vi.setConfig({ testTimeout: 30_000 });
@@ -121,7 +125,11 @@ describe.runIf(TEST_DB_URL)('contract: hello reference module (colonyApi 1)', ()
         expect.objectContaining({
           key: 'hello.greeting',
           element: 'colony-hello-greeting',
-          script: '/modules/hello/1.0.0/frontend.js',
+          script: expect.stringMatching(
+            new RegExp(
+              `^/modules/hello/${helloVersion.replace(/\./g, '\\.')}/frontend\\.js\\?h=[0-9a-f]{12}$`,
+            ),
+          ),
         }),
       ]),
     );
@@ -192,7 +200,16 @@ describe.runIf(TEST_DB_URL)('contract: hello reference module (colonyApi 1)', ()
 
   it('contributes search results', async () => {
     const r = await admin.get('/api/v1/search?q=ad');
-    expect(JSON.stringify(r.body)).toContain('Greeted Ada');
+    expect(r.body.items).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          kind: 'module',
+          title: 'Greet Ada again',
+          actionId: 'hello.greet',
+          params: { name: 'Ada' },
+        }),
+      ]),
+    );
   });
 
   it('runs a durable job with progress', async () => {
@@ -295,7 +312,7 @@ describe.runIf(TEST_DB_URL)('contract: hello reference module (colonyApi 1)', ()
     );
     await admin.req('DELETE', '/api/v1/modules/greeter-client');
     const del = await admin.req('DELETE', '/api/v1/modules/hello');
-    expect(del.status).toBeLessThan(300);
+    expect(del.status, JSON.stringify(del.body)).toBeLessThan(300);
     // onUninstall deleted its secret; the core dropped the rest.
     expect(await q(`SELECT 1 FROM core.secrets WHERE owner = 'module:hello'`)).toHaveLength(0);
     expect(

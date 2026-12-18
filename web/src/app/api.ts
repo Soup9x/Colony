@@ -1,3 +1,6 @@
+import type { Breakpoint, Pos } from '@colony/sdk/board';
+import type { Background, BoardTheme } from './theme.js';
+
 /**
  * Thin fetch wrapper for /api/v1. Sends the session cookie, the CSRF token on writes,
  * and turns error responses into ApiError with a stable machine code (for i18n).
@@ -8,6 +11,8 @@ export class ApiError extends Error {
     readonly code: string,
     message: string,
     readonly retryAfter?: number,
+    /** Extra data some errors carry (e.g. the current revision on a board conflict). */
+    readonly details?: unknown,
   ) {
     super(message);
   }
@@ -36,6 +41,7 @@ export async function api<T = unknown>(method: string, path: string, body?: unkn
       String(json.error ?? 'unknown'),
       String(json.message ?? res.statusText),
       typeof json.retryAfter === 'number' ? json.retryAfter : undefined,
+      json.details,
     );
   }
   if (typeof json.csrfToken === 'string') setCsrfToken(json.csrfToken);
@@ -94,8 +100,31 @@ export type Settings = {
   dateFormat: 'YYYY-MM-DD' | 'DD/MM/YYYY' | 'MM/DD/YYYY' | 'DD.MM.YYYY';
   temperatureUnit: 'C' | 'F';
   dataUnit: 'iec' | 'si';
+  /** Ctrl/Cmd+K `!key words` shortcuts; `%s` in url takes the words. */
+  bangs: Bang[];
   require2fa: boolean;
 };
+
+export interface Bang {
+  key: string;
+  name: string;
+  url: string;
+}
+
+/** One Ctrl/Cmd+K result from GET /search. */
+export interface SearchItem {
+  kind: 'board' | 'action' | 'device' | 'integration' | 'module';
+  title: string;
+  subtitle?: string;
+  icon?: string;
+  href?: string;
+  actionId?: string;
+  params?: Record<string, unknown>;
+  target?: string;
+  confirm?: boolean;
+  paramsSchema?: JsonSchema;
+  moduleId?: string;
+}
 
 export type Status = 'up' | 'degraded' | 'down' | 'unknown';
 export type JsonSchema = {
@@ -187,3 +216,109 @@ export type ActivityItem = {
   details: Record<string, unknown>;
   ip: string | null;
 };
+
+// ---- boards -------------------------------------------------------------------------------
+
+export type { Breakpoint, Pos };
+
+export interface ItemAppearance {
+  showTitle?: boolean;
+  icon?: string | null;
+  iconSize?: 'sm' | 'md' | 'lg';
+  card?: 'solid' | 'transparent';
+  border?: boolean;
+  accent?: string | null;
+  badge?: 'dot' | 'pill' | 'none';
+}
+
+export interface BoardItem {
+  id: string;
+  parentId: string | null;
+  kind: 'widget' | 'section';
+  widget?: string | null;
+  title?: string | null;
+  options: Record<string, unknown>;
+  appearance: ItemAppearance;
+  layout: { lg: Pos; md?: Pos; sm?: Pos };
+  collapsed: boolean;
+  /** Widgets: the bound integration. */
+  integrationId?: number | null;
+}
+
+export interface BoardSummary {
+  id: number;
+  slug: string;
+  name: string;
+  icon: string | null;
+  isDefault: boolean;
+  public: boolean;
+  revision: number;
+  updatedAt: string;
+}
+
+export interface BoardOptions {
+  title?: string | null;
+  favicon?: string | null;
+  columns?: number;
+  header?: boolean;
+  clock?: boolean;
+  customLayouts?: ('md' | 'sm')[];
+}
+
+export interface BoardDoc extends BoardSummary {
+  options: BoardOptions;
+  theme: BoardTheme | null;
+  background: Background | null;
+  customCss: string;
+  columns: Record<Breakpoint, number>;
+  items: (BoardItem & { effective: Record<Breakpoint, Pos> })[];
+}
+
+export interface WidgetType {
+  key: string;
+  moduleId: string;
+  id: string;
+  name: string;
+  description?: string;
+  element: string;
+  sizes: string[];
+  optionsSchema?: JsonSchema;
+  /** Integration types it can bind to: own type ids or `<module>.<type>`. */
+  integrationTypes?: string[];
+  /** Has a data provider: the hub pushes data on `widget:<board>:<item>`. */
+  data?: { provider: string; intervalSec?: number; staleAfterSec?: number };
+  script: string;
+}
+
+// ---- integrations ---------------------------------------------------------------------------
+
+export type StatusState = 'up' | 'degraded' | 'down' | 'unknown';
+
+export interface IntegrationType {
+  key: string;
+  moduleId: string;
+  id: string;
+  name: string;
+  icon: string | null;
+  configSchema: JsonSchema;
+}
+
+export interface Integration {
+  id: number;
+  type: string;
+  typeName: string;
+  moduleId: string;
+  name: string;
+  config: Record<string, unknown>;
+  /** Secret fields → whether a value is stored. */
+  secrets: Record<string, boolean>;
+  deviceId: number | null;
+  available: boolean;
+  status: { state: StatusState; reason: string | null; checkedAt: string | null };
+  usedBy: number;
+}
+
+export interface TestResult {
+  state: StatusState;
+  reason: string | null;
+}

@@ -16,6 +16,18 @@ export function AdminLayout() {
             <colony-icon name="box" size={16}></colony-icon>
             {t('admin.modules')}
           </NavLink>
+          <NavLink to="/admin/integrations">
+            <colony-icon name="link" size={16}></colony-icon>
+            {t('admin.integrations')}
+          </NavLink>
+          <NavLink to="/admin/users">
+            <colony-icon name="user" size={16}></colony-icon>
+            {t('admin.users')}
+          </NavLink>
+          <NavLink to="/admin/appearance">
+            <colony-icon name="sun" size={16}></colony-icon>
+            {t('admin.appearance')}
+          </NavLink>
           <NavLink to="/admin/jobs">
             <colony-icon name="clock" size={16}></colony-icon>
             {t('admin.jobs')}

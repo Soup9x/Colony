@@ -31,7 +31,8 @@
     "copy": "Copy",
     "copied": "Copied",
     "download": "Download",
-    "retry": "Retry"
+    "retry": "Retry",
+    "close": "Close"
   },
   "errors": {
     "network": "Can't reach Colony. Check that it's running.",
@@ -44,7 +45,23 @@
     "bad_csrf": "Your session expired. Reload the page.",
     "bad_origin": "Blocked a cross-site request. Open Colony from its own address.",
     "required": "Your admin requires two-factor authentication for every account.",
-    "internal": "Something went wrong. Check the Colony logs."
+    "internal": "Something went wrong. Check the Colony logs.",
+    "board_not_found": "That board doesn't exist.",
+    "board_invalid": "The board couldn't be saved: {{message}}",
+    "board_conflict": "This board was changed somewhere else. Load the latest version and try again.",
+    "board_last_board": "You can't delete the last board.",
+    "integration_not_found": "That integration doesn't exist any more.",
+    "integration_invalid": "Some settings aren't valid.",
+    "integration_unavailable": "The module for this integration is not enabled.",
+    "theme_not_found": "That theme doesn't exist any more.",
+    "theme_invalid": "Some theme values aren't valid.",
+    "theme_in_use": "{{message}}",
+    "theme_built_in": "Built-in themes can't be changed. Duplicate one instead.",
+    "upload_invalid": "Upload a PNG, JPEG, WebP or GIF image.",
+    "icons_offline": "The icon library can't be reached, and it isn't cached yet. Check the internet connection, or upload the icon.",
+    "user_exists": "That username is taken.",
+    "user_limit": "{{message}}",
+    "user_not_found": "That viewer doesn't exist any more."
   },
   "nav": {
     "main": "Main",
@@ -128,7 +145,7 @@
     "confirm": "Repeat new password",
     "save": "Change password",
     "forcedTitle": "Choose a new password",
-    "forcedIntro": "The password for {{username}} was reset. Sign-in finishes once you pick a new one."
+    "forcedIntro": "{{username}} has a one-time password. Sign-in finishes once you pick your own."
   },
   "prefs": {
     "timezone": "Time zone",
@@ -144,7 +161,19 @@
   "settings": {
     "title": "Settings",
     "general": "General",
-    "security": "Security"
+    "security": "Security",
+    "bangs": {
+      "title": "Search shortcuts",
+      "hint": "In search (Ctrl/Cmd+K), type !key and words to search the web, e.g. !g colony. %s in the URL is replaced by the words.",
+      "key": "Key",
+      "name": "Name",
+      "url": "URL",
+      "keyN": "Key {{n}}",
+      "nameN": "Name {{n}}",
+      "urlN": "URL {{n}}",
+      "remove": "Remove shortcut {{key}}",
+      "add": "Add shortcut"
+    }
   },
   "security": {
     "required": "Your admin requires two-factor authentication. Set it up to continue.",
@@ -174,7 +203,156 @@
     "doneEditing": "Done",
     "emptyTitle": "This board is empty",
     "emptyIntro": "Apps and widgets come from modules. The first ones (Apps and Essentials) arrive in an upcoming update.",
-    "emptyEditing": "Edit mode is on. Once modules are installed you'll add apps and widgets here and drag them into place."
+    "emptyEditing": "Edit mode is on. Use Add to place a section or a widget, then drag it into place.",
+    "boards": "Boards",
+    "newBoard": "New board",
+    "toolbar": "Board editing",
+    "add": "Add",
+    "addTitle": "Add to this board",
+    "noWidgets": "No widgets yet: install and enable a module that provides some.",
+    "undo": "Undo",
+    "redo": "Redo",
+    "undoHint": "Undo (Ctrl+Z)",
+    "redoHint": "Redo (Ctrl+Shift+Z)",
+    "resetLayouts": "Reset tablet and phone layouts",
+    "settings": "Board settings",
+    "settingsTitle": "{{name}} settings",
+    "name": "Name",
+    "isDefault": "This is the default board.",
+    "makeDefault": "Make default",
+    "duplicate": "Duplicate board",
+    "delete": "Delete board",
+    "deleteConfirm": "Delete {{name}} and everything on it? Its history goes too.",
+    "create": "Create",
+    "editHint": "Drag the handle to move, the corner to resize. Changes save automatically; layouts you change on a tablet or phone are kept separately.",
+    "conflict": "This board was changed somewhere else, so your latest changes weren't saved.",
+    "reload": "Load the latest version",
+    "copyTitle": "Copy to another board",
+    "copyNoBoards": "There's no other board yet. Create one first.",
+    "copied": "Copied to {{board}}.",
+    "save": {
+      "saving": "Saving…",
+      "saved": "Saved",
+      "error": "Not saved",
+      "conflict": "Not saved"
+    },
+    "item": {
+      "move": "Move",
+      "duplicate": "Duplicate",
+      "copyTo": "Copy to another board",
+      "remove": "Remove",
+      "unavailable": "This widget's module isn't enabled.",
+      "settings": "Settings"
+    },
+    "section": {
+      "name": "Section",
+      "description": "A titled group that can hold widgets and other sections, and collapse.",
+      "defaultTitle": "New section",
+      "untitled": "Untitled section",
+      "title": "Section title",
+      "expand": "Expand section",
+      "collapse": "Collapse section",
+      "empty": "Nothing here yet.",
+      "emptyEditing": "Drag widgets here."
+    },
+    "widget": {
+      "loading": "Loading…",
+      "loadFailed": "This widget couldn't load.",
+      "notDefined": "The module didn't define <{{element}}>.",
+      "error": "Not updating",
+      "stale": "Updated {{ago}}"
+    },
+    "picker": {
+      "search": "Search widgets",
+      "size": "Size",
+      "addSize": "Add {{name}} at {{w}}×{{h}}",
+      "noMatch": "No widgets match."
+    },
+    "itemSettings": {
+      "widgetTitle": "{{name}}",
+      "sectionTitle": "Section: {{name}}",
+      "title": "Title",
+      "showTitle": "Show the title",
+      "collapsedDefault": "Collapsed by default",
+      "transparent": "Transparent background",
+      "border": "Border",
+      "options": "Options",
+      "integration": "Integration",
+      "noIntegration": "None",
+      "integrationHint": "Manage integrations in Admin → Integrations.",
+      "accent": "Accent",
+      "themeAccent": "Theme accent",
+      "badge": "Status badge",
+      "badges": {
+        "pill": "Pill",
+        "dot": "Dot",
+        "none": "Hidden"
+      },
+      "icon": "Icon",
+      "iconSize": "Icon size",
+      "iconSizes": {
+        "sm": "Small",
+        "md": "Medium",
+        "lg": "Large"
+      }
+    },
+    "tabs": {
+      "general": "General",
+      "look": "Appearance"
+    },
+    "look": {
+      "theme": "Theme",
+      "useTheme": "Theme for this board",
+      "globalTheme": "The global theme",
+      "adjustHint": "Adjust individual values for this board; unset ones come from the theme.",
+      "customCss": "Custom CSS",
+      "customCssHint": "Applies on this board only, after the global custom CSS."
+    },
+    "bg": {
+      "title": "Background",
+      "kind": "Type",
+      "kinds": {
+        "none": "None",
+        "color": "Color",
+        "gradient": "Gradient",
+        "image": "Image"
+      },
+      "color": "Color",
+      "from": "From",
+      "to": "To",
+      "angle": "Angle",
+      "upload": "Upload image",
+      "image": "Image URL",
+      "fit": "Fit",
+      "fits": {
+        "cover": "Cover",
+        "contain": "Contain",
+        "tile": "Tile",
+        "center": "Center"
+      },
+      "blur": "Blur",
+      "dim": "Dim",
+      "needImage": "Upload an image or enter its URL."
+    },
+    "icon": "Icon",
+    "display": {
+      "title": "Display",
+      "tabTitle": "Tab title",
+      "tabTitleHint": "Shown in the browser tab. Empty: the board name.",
+      "favicon": "Tab icon",
+      "columns": "Columns",
+      "columnsHint": "Columns on wide screens; narrower screens get fewer.",
+      "header": "Show the board title",
+      "clock": "Show a clock"
+    },
+    "kiosk": {
+      "title": "Kiosk",
+      "public": "Public kiosk board",
+      "publicHint": "Anyone on your network can open this board at its kiosk link without signing in, for a wall display. Read-only: no editing, no actions.",
+      "copy": "Copy link",
+      "copied": "Copied",
+      "open": "Open kiosk"
+    }
   },
   "schemaForm": {
     "none": "—",
@@ -312,6 +490,184 @@
         "anonymous": "Anonymous",
         "cli": "Command line"
       }
+    },
+    "integrations": "Integrations",
+    "appearance": "Appearance",
+    "users": "Users"
+  },
+  "live": {
+    "moduleUpdated": "The {{id}} module was updated. Reload to use the new version.",
+    "reload": "Reload",
+    "later": "Later",
+    "confirmTitle": "Are you sure?",
+    "confirm": "Run it"
+  },
+  "status": {
+    "up": "Up",
+    "degraded": "Degraded",
+    "down": "Down",
+    "unknown": "Unknown"
+  },
+  "integrations": {
+    "title": "Integrations",
+    "add": "Add integration",
+    "intro": "Connections to your services, set up once and used by widgets. Secret fields are stored encrypted and never shown again.",
+    "noTypes": "No enabled module offers integrations yet.",
+    "none": "No integrations yet.",
+    "name": "Name",
+    "namePlaceholder": "e.g. Living room NAS",
+    "type": "Type",
+    "health": "Health",
+    "device": "Device",
+    "noDevice": "No device",
+    "actions": "Actions",
+    "usedBy_one": "used by {{count}} widget",
+    "usedBy_other": "used by {{count}} widgets",
+    "moduleOff": "module disabled",
+    "test": "Test",
+    "testConnection": "Test connection",
+    "edit": "Edit",
+    "delete": "Delete",
+    "deleteNamed": "Delete {{name}}",
+    "deleteTitle": "Delete {{name}}?",
+    "deleteBody": "Its settings and stored secrets are removed.",
+    "deleteUsed_one": "{{count}} widget uses it; it will show as not connected. Its settings and stored secrets are removed.",
+    "deleteUsed_other": "{{count}} widgets use it; they will show as not connected. Its settings and stored secrets are removed.",
+    "addTitle": "Add integration",
+    "editTitle": "Edit {{name}}"
+  },
+  "theme": {
+    "base": "Based on",
+    "dark": "Dark",
+    "light": "Light",
+    "accent": "Accent",
+    "background": "Background",
+    "card": "Cards",
+    "font": "Font",
+    "cardOpacity": "Card opacity",
+    "radius": "Corner radius",
+    "gap": "Spacing between items",
+    "density": "Density",
+    "default": "Default",
+    "reset": "Reset",
+    "pick": "Pick {{name}} color",
+    "badColor": "{{name}} must be a hex color like #4f8cff.",
+    "badColorAny": "Colors must be hex values like #4f8cff.",
+    "fonts": {
+      "system": "System",
+      "humanist": "Humanist",
+      "geometric": "Geometric",
+      "rounded": "Rounded",
+      "serif": "Serif",
+      "mono": "Monospace"
     }
+  },
+  "appearance": {
+    "title": "Appearance",
+    "themes": "Themes",
+    "builtIn": "built in",
+    "usedDark": "dark mode",
+    "usedLight": "light mode",
+    "edit": "Edit",
+    "duplicate": "Duplicate",
+    "deleteNamed": "Delete {{name}}",
+    "newTheme": "New theme",
+    "modeTitle": "Mode",
+    "mode": "Default mode",
+    "auto": "Follow the device",
+    "modeHint": "Anyone can still switch dark/light for their own browser from the top bar.",
+    "darkTheme": "Theme in dark mode",
+    "lightTheme": "Theme in light mode",
+    "customCss": "Custom CSS",
+    "customCssHint": "Applies to every page, after the theme. Target the stable class names in docs/THEMING.md.",
+    "copyName": "{{name}} copy",
+    "editTitle": "Edit {{name}}",
+    "name": "Name",
+    "previewHint": "The whole app previews this theme until you save or cancel."
+  },
+  "icons": {
+    "title": "Choose an icon",
+    "tabs": {
+      "library": "Library",
+      "upload": "Upload",
+      "url": "URL"
+    },
+    "search": "Search icons",
+    "searchPlaceholder": "Search by name, e.g. plex",
+    "sets": "Icon sets",
+    "allSets": "All",
+    "use": "Use {{name}} ({{set}})",
+    "noMatch": "No icons match.",
+    "hint": "Type a service's name. Icons are cached, so they keep working offline.",
+    "uploadHint": "PNG, JPEG, WebP or GIF, up to 10 MB.",
+    "uploadButton": "Upload image",
+    "url": "Image URL",
+    "useUrl": "Use this image",
+    "choose": "Choose icon",
+    "change": "Change",
+    "remove": "Remove"
+  },
+  "search": {
+    "title": "Search",
+    "open": "Search (Ctrl+K)",
+    "button": "Search",
+    "label": "Search Colony",
+    "placeholder": "Boards, actions, pages… or !g for the web",
+    "results": "Results",
+    "hint": "Find boards, pages and actions. Start with ! for a web search, e.g. !g colony.",
+    "none": "Nothing found.",
+    "run": "Run",
+    "done": "{{name}}: done.",
+    "bangFor": "Search {{name}} for “{{words}}”",
+    "bangOpen": "Open {{name}}",
+    "groups": {
+      "web": "Web",
+      "pages": "Pages",
+      "board": "Boards",
+      "action": "Actions",
+      "integration": "Integrations",
+      "module": "From modules",
+      "device": "Devices"
+    },
+    "pages": {
+      "general": "Settings: general",
+      "security": "Settings: security"
+    }
+  },
+  "users": {
+    "title": "Users",
+    "add": "Add viewer",
+    "intro": "Colony has one admin. Viewers can sign in and see every board, but can't change anything or run actions.",
+    "username": "Username",
+    "usernameHint": "3–32 characters: letters, digits, dot, dash, underscore.",
+    "role": "Role",
+    "lastLogin": "Last sign-in",
+    "actions": "Actions",
+    "never": "Never",
+    "twoFactor": "2FA on",
+    "pending": "must set a password",
+    "roles": {
+      "admin": "Admin",
+      "viewer": "Viewer"
+    },
+    "resetPassword": "Reset password",
+    "remove": "Remove",
+    "adminHint": "Change your own password and 2FA in Settings → Security.",
+    "removeTitle": "Remove {{name}}?",
+    "removeBody": "They're signed out at once and can't sign in again.",
+    "addTitle": "Add a viewer",
+    "addIntro": "You'll get a one-time password to hand over. They choose their own at the first sign-in.",
+    "create": "Create viewer",
+    "issuedTitle": "One-time password",
+    "issuedBody": "Give this password to {{name}}. It's shown only now, and must be changed at the first sign-in.",
+    "issuedHint": "Lost it? Reset the password to get a new one.",
+    "copy": "Copy",
+    "done": "Done"
+  },
+  "kiosk": {
+    "loading": "Loading…",
+    "notFoundTitle": "This board isn't available",
+    "notFound": "It may have been made private or removed. Sign in to Colony to see your boards.",
+    "offline": "Can't reach Colony. Trying again…"
   }
 }

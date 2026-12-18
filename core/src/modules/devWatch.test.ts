@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs';
 import { appendFile, mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
@@ -21,6 +22,10 @@ const helloDir = join(
   'modules',
   'hello',
 );
+const helloManifest = JSON.parse(readFileSync(join(helloDir, 'manifest.json'), 'utf8')) as {
+  version: string;
+  permissions: { network: string[] };
+};
 
 async function until(fn: () => boolean | Promise<boolean>, what: string) {
   const end = Date.now() + 15_000;
@@ -57,7 +62,10 @@ describe.runIf(TEST_DB_URL)('module dev folder (COLONY_MODULE_DEV_DIR)', () => {
   it('installs what is already there as an approved dev module', async () => {
     const row = h.manager.get('hello');
     expect(row).toMatchObject({ source: 'dev', state: 'enabled' });
-    expect(row?.approvedPermissions).toMatchObject({ network: ['localhost'], secrets: true });
+    expect(row?.approvedPermissions).toMatchObject({
+      network: helloManifest.permissions.network,
+      secrets: true,
+    });
     expect(messages).toContain('info dev module installed');
   });
 
@@ -66,7 +74,10 @@ describe.runIf(TEST_DB_URL)('module dev folder (COLONY_MODULE_DEV_DIR)', () => {
     await appendFile(join(dir, 'hello', 'backend.js'), '\n// rebuilt\n');
     await until(() => h.manager.get('hello')?.sha256 !== before, 'reload');
     await until(() => h.manager.view('hello').run.state === 'running', 'running');
-    expect(h.manager.get('hello')).toMatchObject({ version: '1.0.0', state: 'enabled' });
+    expect(h.manager.get('hello')).toMatchObject({
+      version: helloManifest.version,
+      state: 'enabled',
+    });
     expect(messages).toContain('info dev module reloaded');
   });
 

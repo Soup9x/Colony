@@ -6,7 +6,8 @@
 #   ./dev pnpm test               ...
 #   ./dev go test ./...           run Go in agent/ with the Go image
 #   ./dev db up|down|psql|url     dev TimescaleDB on the "colony-dev" network
-#   ./dev e2e [args]              Playwright tests in e2e/ (COLONY_URL, COLONY_SETUP_CODE)
+#   ./dev e2e [args]              Playwright tests in e2e/ (COLONY_URL, COLONY_SETUP_CODE,
+#                                 COLONY_E2E_SELF_URL: a URL the core reaches itself on)
 #   ./dev shell                   interactive shell in the Node dev image
 #   DEV_PORTS="8080 5173" ./dev pnpm dev    publish ports while running
 set -euo pipefail
@@ -68,7 +69,7 @@ case "$cmd" in
     # Host networking so tests reach a stack published on localhost (e.g. by install.sh).
     docker run --rm --init --user "$(id -u):$(id -g)" --network host --ipc host \
       -v "$ROOT:/repo" -w /repo/e2e -e HOME=/repo/.cache/home \
-      -e COLONY_URL="${COLONY_URL:-http://localhost:8080}" -e COLONY_SETUP_CODE="${COLONY_SETUP_CODE:-}" -e COLONY_SCREENSHOTS="${COLONY_SCREENSHOTS:-}" \
+      -e COLONY_URL="${COLONY_URL:-http://localhost:8080}" -e COLONY_SETUP_CODE="${COLONY_SETUP_CODE:-}" -e COLONY_SCREENSHOTS="${COLONY_SCREENSHOTS:-}" -e COLONY_E2E_SELF_URL="${COLONY_E2E_SELF_URL:-}" \
       "$PLAYWRIGHT_IMAGE" npx playwright test "$@" ;;
   shell)
     ensure_image; mapfile -t flags < <(run_flags)

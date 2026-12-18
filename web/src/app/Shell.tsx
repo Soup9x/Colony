@@ -1,20 +1,20 @@
-import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { NavLink, Outlet } from 'react-router';
 import { useLogout, useMe } from './auth.js';
-import { getTheme, setTheme } from './theme.js';
+import { LiveBridge } from './components/LiveBridge.js';
+import { CommandPalette, useCommandPalette } from './search/CommandPalette.js';
+import { getTheme, setTheme, useThemeTokens } from './theme.js';
 
 /** Signed-in chrome: top bar with navigation, theme toggle and the user menu. */
 export function Shell() {
   const { t } = useTranslation();
   const me = useMe();
   const logout = useLogout();
-  const [theme, setThemeState] = useState(getTheme());
-  const toggleTheme = () => {
-    const next = theme === 'dark' ? 'light' : 'dark';
-    setTheme(next);
-    setThemeState(next);
-  };
+  // Re-render when the mode or theme changes (toggle, admin edits, board overrides).
+  useThemeTokens();
+  const [palette, setPalette] = useCommandPalette();
+  const theme = getTheme();
+  const toggleTheme = () => setTheme(theme === 'dark' ? 'light' : 'dark');
 
   return (
     <div className="shell">
@@ -40,12 +40,23 @@ export function Shell() {
           </NavLink>
         </nav>
         <div className="topbar-end">
+          <button
+            type="button"
+            className="search-trigger"
+            aria-label={t('search.open')}
+            aria-keyshortcuts="Control+K Meta+K"
+            onClick={() => setPalette(true)}
+          >
+            <colony-icon name="search" size={14}></colony-icon>
+            <span>{t('search.button')}</span>
+            <kbd>{/Mac|iPhone|iPad/.test(navigator.platform) ? '⌘K' : 'Ctrl K'}</kbd>
+          </button>
           <colony-button
             variant="ghost"
             size="sm"
             onClick={toggleTheme}
             title={t('nav.toggleTheme')}
-            aria-label={t('nav.toggleTheme')}
+            label={t('nav.toggleTheme')}
           >
             <colony-icon name={theme === 'dark' ? 'sun' : 'moon'} size={16}></colony-icon>
           </colony-button>
@@ -53,13 +64,15 @@ export function Shell() {
             <colony-icon name="user" size={14}></colony-icon>
             {me.data?.user.username}
           </span>
-          <colony-button variant="ghost" size="sm" onClick={logout} aria-label={t('nav.signOut')}>
+          <colony-button variant="ghost" size="sm" onClick={logout} label={t('nav.signOut')}>
             <colony-icon name="logout" size={16}></colony-icon>
             <span className="hide-sm">{t('nav.signOut')}</span>
           </colony-button>
         </div>
       </header>
       <Outlet />
+      <LiveBridge />
+      {palette ? <CommandPalette onClose={() => setPalette(false)} /> : null}
     </div>
   );
 }

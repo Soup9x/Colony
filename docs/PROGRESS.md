@@ -5,8 +5,37 @@ A new session should read `docs/SPEC.md` (source of truth), this file, `docs/PLA
 
 ## Current state — 2026-12-18
 
-**Phase 1** and **Phase 2** are merged to `main` (PRs #1 and #2). **Phase 3** (dashboard
-engine) is in progress on branch `phase-3-dashboard`; its log lands here when it merges.
+**Phases 1–3** are done. Phase 3 (dashboard engine, branch `phase-3-dashboard`) merges to
+`main` once CI is green (merge pre-approved); **Phase 4** (Apps + Essentials) starts after on
+`phase-4-apps-essentials`.
+
+### Done (Phase 3)
+
+- Done: 3.1 boards (CRUD, revisions, copy), 3.2 board editor (nested grids, sections, undo,
+  debounced save with conflict handling), 3.3 module widgets with live data over the WebSocket
+  hub (no polling), 3.4 integrations (sealed write-only secrets, test connection on saved and
+  draft settings, 5-minute health checks, `"integration"` network hosts, widget binding with
+  `ctx.integration`; Admin → Integrations; hello 1.1.0 binds its Greeting widget to a Hello
+  endpoint), 3.5 themes (named themes with a live-preview editor, dark/light/auto, board
+  overrides and backgrounds with image upload, item accent and badge style, global and board
+  custom CSS, applied live to open pages; narrow items keep their edit tools), 3.6 icon
+  library (Dashboard Icons, selfh.st, Simple Icons; index and icons cached under the data
+  folder so it works offline after first use; uploads and URLs; board and item icons), 3.7
+  global search (Ctrl/Cmd+K palette: pages, boards, actions with a params form and
+  in-place confirm, integrations, module results that carry their action params; `!bang` web
+  shortcuts editable in Settings → General; module search budget 750 ms; hello 1.2.0), 3.8
+  access (viewer accounts with one-time passwords in Admin → Users; viewers can't write,
+  checked across every route; public kiosk boards at `/k/<slug>` with live data over a
+  guest socket that loses a board the moment it goes private; board options tab title,
+  favicon, columns, header and clock). Each step has unit/API tests and Playwright coverage
+  (34 e2e tests pass).
+- Decisions: secrets of an integration reach a widget's provider only when the widget's module
+  defines the type; restored revisions and copies drop bindings to deleted integrations
+  (saved as unbound) instead of failing. Search hides device rows until device pages exist
+  (Phase 5); the API already returns them. The palette confirms actions in its own dialog
+  instead of stacking the app-wide one over it. One admin only (SPEC), so the users API
+  manages viewers and never changes roles. Widget preview data (`POST /widgets/:key/data`)
+  became admin-only: it runs a provider with any options, and boards use the live hub.
 
 ### Where things run (maintainer's test host)
 
@@ -85,7 +114,7 @@ CI runs them.
 
 ### In progress
 
-- Nothing. Waiting for review of Phase 2.
+- Phase 4: Apps module, Essentials module, both bundled on first boot.
 
 ### Decisions (and why)
 
@@ -131,6 +160,11 @@ CI runs them.
 
 ### Known issues / risks
 
+- **Module database roles are per Postgres server, not per database.** Two Colony databases
+  on one server (e.g. a throwaway e2e instance next to the DB tests on `colony-dev-db`) share
+  `colony_mod_<id>` roles, so uninstalling a module in one fails while the other still uses
+  it. Stop throwaway instances before running the DB tests. A production install has its own
+  server, so this only bites in development.
 - **`@colony/sdk` isn't published to npm.** Modules are developed inside a clone (in
   `modules/`, as `docs/MODULES.md` says). `create` outside the repo writes `^0.1.0`, which
   won't install until the SDK is published. Publishing needs the owner's go-ahead, and the

@@ -70,6 +70,7 @@ declare module 'react' {
         variant?: 'primary' | 'secondary' | 'ghost' | 'danger';
         size?: 'sm' | 'md';
         type?: 'submit' | 'button';
+        label?: string;
         disabled?: Flag;
         loading?: Flag;
       }>;

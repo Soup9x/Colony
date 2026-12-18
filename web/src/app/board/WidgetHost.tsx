@@ -1,0 +1,162 @@
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { useTranslation } from 'react-i18next';
+import { useNavigate } from 'react-router';
+import type { BoardItem, WidgetType } from '../api.js';
+import { withDefaults } from '../components/SchemaForm.js';
+import { useLive } from '../live.js';
+import { useFormat } from '../useFormat.js';
+import { loadFrontend, runAction } from './modules.js';
+
+/** Re-render every `ms` (for "stale" checks). */
+function useNow(ms: number) {
+  const [now, setNow] = useState(() => Date.now());
+  useEffect(() => {
+    const t = setInterval(() => setNow(Date.now()), ms);
+    return () => clearInterval(t);
+  }, [ms]);
+  return now;
+}
+
+type WidgetElement = HTMLElement & Record<string, unknown>;
+
+/**
+ * One widget: the module's custom element, with the shell setting its properties (`data`,
+ * `status`, `updatedAt`, `stale`, `error`, `options`, `size`, `context`) and drawing the
+ * loading / error / stale / unavailable states around it.
+ */
+export function WidgetHost({
+  boardId,
+  item,
+  type,
+  size,
+  readOnly = false,
+}: {
+  boardId: number;
+  item: BoardItem;
+  type: WidgetType;
+  size: string;
+  /** No `runAction` in the context (viewers, kiosks): widgets hide their action buttons. */
+  readOnly?: boolean;
+}) {
+  const { t, i18n } = useTranslation();
+  const format = useFormat();
+  const navigate = useNavigate();
+  const host = useRef<HTMLDivElement>(null);
+  const [el, setEl] = useState<WidgetElement | null>(null);
+  const [loadError, setLoadError] = useState<string | null>(null);
+  const msg = useLive(type.data ? `widget:${boardId}:${item.id}` : null);
+  const now = useNow(15_000);
+
+  // Load the module's code, then create its element.
+  useEffect(() => {
+    let gone = false;
+    setLoadError(null);
+    loadFrontend(type.moduleId, type.script).then(
+      () => {
+        if (gone || !host.current) return;
+        if (!customElements.get(type.element)) {
+          setLoadError(t('board.widget.notDefined', { element: type.element }));
+          return;
+        }
+        const created = document.createElement(type.element) as WidgetElement;
+        created.classList.add('widget-element');
+        host.current.replaceChildren(created);
+        setEl(created);
+      },
+      (err: unknown) => !gone && setLoadError(err instanceof Error ? err.message : String(err)),
+    );
+    return () => {
+      gone = true;
+      host.current?.replaceChildren();
+      setEl(null);
+    };
+  }, [type.moduleId, type.script, type.element, t]);
+
+  const options = useMemo(
+    () => (type.optionsSchema ? withDefaults(type.optionsSchema, item.options) : item.options),
+    [type.optionsSchema, item.options],
+  );
+  const context = useMemo(
+    () => ({
+      format,
+      t: (key: string, vars: Record<string, unknown> = {}) => i18n.t(key, vars),
+      ...(readOnly ? {} : { runAction }),
+      readOnly,
+      navigate: (to: string) => void navigate(to),
+      widgetId: item.id,
+      boardId,
+    }),
+    [format, i18n, navigate, item.id, boardId, readOnly],
+  );
+
+  const status = type.data ? (msg?.status ?? 'loading') : 'ok';
+  const updatedAt = msg?.updatedAt ?? null;
+  const stale = Boolean(
+    updatedAt && msg?.staleAfterSec && now - Date.parse(updatedAt) > msg.staleAfterSec * 1000,
+  );
+
+  useEffect(() => {
+    if (!el) return;
+    el.context = context;
+    el.options = options;
+    el.size = size;
+  }, [el, context, options, size]);
+  useEffect(() => {
+    if (!el) return;
+    el.status = status;
+    el.updatedAt = updatedAt;
+    el.stale = stale;
+    el.error = msg?.error ?? null;
+    el.data = type.data ? (msg?.data ?? null) : null;
+  }, [el, msg, status, updatedAt, stale, type.data]);
+
+  const hasData = msg?.data !== undefined && msg?.data !== null;
+  let overlay: React.ReactNode = null;
+  if (loadError) {
+    overlay = (
+      <p className="widget-state is-error" role="alert">
+        <colony-icon name="alert" size={14}></colony-icon> {t('board.widget.loadFailed')}
+        <small>{loadError}</small>
+      </p>
+    );
+  } else if (status === 'unavailable') {
+    // not_found right after adding: the item isn't saved yet; the hub picks it up on save.
+    overlay =
+      msg?.error === 'not_found' ? (
+        <p className="widget-state" role="status">
+          {t('board.widget.loading')}
+        </p>
+      ) : (
+        <p className="widget-state is-error" role="status">
+          <colony-icon name="alert" size={14}></colony-icon> {t('board.item.unavailable')}
+        </p>
+      );
+  } else if (!el || (status === 'loading' && !hasData)) {
+    overlay = (
+      <p className="widget-state" role="status">
+        {t('board.widget.loading')}
+      </p>
+    );
+  }
+
+  return (
+    <div className={`widget-host${stale ? ' is-stale' : ''}`} data-status={status}>
+      <div ref={host} className="widget-slot" hidden={Boolean(loadError)} />
+      {overlay}
+      {status === 'error' && !overlay ? (
+        <span className="widget-badge is-error" role="status" title={msg?.error ?? ''}>
+          <colony-icon name="alert" size={12}></colony-icon> {t('board.widget.error')}
+        </span>
+      ) : stale && !overlay ? (
+        <span
+          className="widget-badge"
+          role="status"
+          title={updatedAt ? format.dateTime(updatedAt) : ''}
+        >
+          <colony-icon name="clock" size={12}></colony-icon>{' '}
+          {t('board.widget.stale', { ago: updatedAt ? format.relative(updatedAt) : '' })}
+        </span>
+      ) : null}
+    </div>
+  );
+}

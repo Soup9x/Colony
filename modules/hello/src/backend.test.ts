@@ -103,7 +103,11 @@ describe('hello', () => {
     await core.start();
     await core.action('greet', null, { name: 'Ada' });
     expect(await core.search('ad')).toEqual([
-      expect.objectContaining({ title: 'Greeted Ada', actionId: 'greet' }),
+      expect.objectContaining({
+        title: 'Greet Ada again',
+        actionId: 'greet',
+        params: { name: 'Ada' },
+      }),
     ]);
     expect(await core.action('inspect', 'device:7')).toMatchObject({
       ok: true,
@@ -149,14 +153,45 @@ describe('hello', () => {
       state: 'down',
       reason: expect.stringContaining('Permission denied'),
     });
-    const ok = setup({ http: () => ({ status: 204 }) });
-    expect(await ok.integrationTest('endpoint', { url: 'http://localhost:1/' })).toMatchObject({
-      state: 'up',
+    // "integration": the hosts of its endpoints, and of settings while they're being tested.
+    const calls: string[] = [];
+    const ok = setup({
+      http: (req) => (
+        calls.push(`${req.url} ${req.headers?.authorization ?? '-'}`),
+        { status: 204 }
+      ),
+      integrationHosts: ['nas.lan:80'],
     });
-    expect(await ok.integrationTest('endpoint', { url: 'http://nas.lan/' })).toMatchObject({
-      state: 'down',
-      reason: expect.stringContaining('nas.lan is not in permissions.network'),
-    });
+    expect(
+      await ok.integrationTest('endpoint', { url: 'http://router.lan/' }, { token: 's3cret' }),
+    ).toMatchObject({ state: 'up' });
+    expect(calls).toEqual(['http://router.lan/ Bearer s3cret']);
+    // After the test, router.lan isn't allowed any more; the saved endpoint's host is.
+    await ok.start();
+    ok.setSettings({ greeting: 'Hello', statusUrl: 'http://router.lan/' });
+    await new Promise((r) => setTimeout(r, 0));
+    expect(ok.statuses.at(-1)).toMatchObject({ reason: expect.stringContaining('router.lan') });
+    ok.setSettings({ greeting: 'Hello', statusUrl: 'http://nas.lan/' });
+    await new Promise((r) => setTimeout(r, 0));
+    expect(ok.statuses.at(-1)).toMatchObject({ state: 'up' });
+  });
+
+  it('shows the endpoint its Greeting widget is bound to', async () => {
+    const core = setup();
+    await core.start();
+    expect(await core.widget('greeting', {})).toMatchObject({ endpoint: null });
+    const bound = await core.widget(
+      'greeting',
+      { name: 'Ada' },
+      {
+        id: 3,
+        type: 'hello.endpoint',
+        name: 'Router',
+        config: { url: 'http://router.lan/' },
+        secrets: {},
+      },
+    );
+    expect(bound).toMatchObject({ text: 'Hello, Ada!', endpoint: 'Router' });
   });
 
   it('provides the hello-greeter service and migrates old settings', async () => {

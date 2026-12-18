@@ -2,11 +2,15 @@ import { createBrowserRouter, Navigate } from 'react-router';
 import { Gate } from './Gate.js';
 import { Shell } from './Shell.js';
 import { ActivityPage } from './pages/admin/ActivityPage.js';
+import { AppearancePage } from './pages/admin/AppearancePage.js';
+import { IntegrationsPage } from './pages/admin/IntegrationsPage.js';
 import { AdminLayout } from './pages/admin/AdminLayout.js';
 import { JobsPage } from './pages/admin/JobsPage.js';
 import { ModulePage } from './pages/admin/ModulePage.js';
 import { ModulesPage } from './pages/admin/ModulesPage.js';
-import { DashboardPage } from './pages/DashboardPage.js';
+import { UsersPage } from './pages/admin/UsersPage.js';
+import { BoardPage } from './pages/BoardPage.js';
+import { KioskPage } from './pages/KioskPage.js';
 import { LoginPage } from './pages/LoginPage.js';
 import { PasswordPage } from './pages/PasswordPage.js';
 import { GeneralSettings } from './pages/settings/GeneralSettings.js';
@@ -30,6 +34,8 @@ export const router = createBrowserRouter([
     path: '/design',
     lazy: async () => ({ Component: (await import('./pages/DesignPage.js')).DesignPage }),
   },
+  // Public kiosk boards: signed out, no app chrome.
+  { path: '/k/:slug', Component: KioskPage },
   {
     Component: Gate,
     children: [
@@ -39,7 +45,8 @@ export const router = createBrowserRouter([
       {
         Component: Shell,
         children: [
-          { index: true, Component: DashboardPage },
+          { index: true, Component: BoardPage },
+          { path: '/b/:slug', Component: BoardPage },
           {
             path: '/admin',
             Component: AdminLayout,
@@ -48,6 +55,9 @@ export const router = createBrowserRouter([
               { path: 'modules', Component: ModulesPage },
               { path: 'modules/:id', Component: ModulePage },
               { path: 'jobs', Component: JobsPage },
+              { path: 'integrations', Component: IntegrationsPage },
+              { path: 'appearance', Component: AppearancePage },
+              { path: 'users', Component: UsersPage },
               { path: 'activity', Component: ActivityPage },
             ],
           },

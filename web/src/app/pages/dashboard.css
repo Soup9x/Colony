@@ -1,14 +1,51 @@
+/* Boards. Class names with a colony- prefix (colony-board, colony-item, colony-section …) are
+   the stable hooks for themes and custom CSS; the rest may change. */
 .board {
   width: 100%;
   max-width: 1600px;
   margin: 0 auto;
   padding: var(--colony-space-4);
   display: grid;
-  gap: var(--colony-space-4);
+  gap: var(--colony-space-3);
   align-content: start;
+}
+.board-tabs {
+  display: flex;
+  gap: var(--colony-space-1);
+  overflow-x: auto;
+  scrollbar-width: thin;
+}
+.board-tab {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--colony-space-1);
+  padding: var(--colony-space-1) var(--colony-space-3);
+  border: 1px solid transparent;
+  border-radius: var(--colony-radius-sm);
+  background: none;
+  color: var(--colony-color-text-muted);
+  font: inherit;
+  font-size: var(--colony-text-sm);
+  text-decoration: none;
+  white-space: nowrap;
+  cursor: pointer;
+}
+.board-tab:hover {
+  color: var(--colony-color-text);
+  background: var(--colony-color-surface-raised);
+}
+.board-tab.is-active {
+  color: var(--colony-color-text);
+  border-color: var(--colony-color-border);
+  background: var(--colony-color-surface);
+}
+.board-tab-new {
+  border-style: dashed;
+  border-color: var(--colony-color-border);
 }
 .board-header {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: var(--colony-space-3);
   min-height: 36px;
@@ -17,20 +54,44 @@
   flex: 1;
   font-size: var(--colony-text-lg);
 }
+.board-toolbar {
+  gap: var(--colony-space-1);
+}
+.save-status {
+  font-size: var(--colony-text-xs);
+  color: var(--colony-color-text-muted);
+  padding: 0 var(--colony-space-2);
+}
+.save-status.is-error,
+.save-status.is-conflict {
+  color: var(--colony-color-down);
+}
+.board-hint {
+  margin: 0;
+  font-size: var(--colony-text-xs);
+}
+.board-conflict {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--colony-space-3);
+}
+.board-area {
+  position: relative;
+}
 .board-grid {
   position: relative;
   min-height: 60vh;
   border-radius: var(--colony-radius-lg);
-  transition: background var(--colony-motion-normal) var(--colony-ease);
 }
 /* Edit mode: show the grid so users see where things snap. */
-.board.is-editing .board-grid {
-  background-image:
-    linear-gradient(to right, var(--colony-color-border) 1px, transparent 1px),
-    linear-gradient(to bottom, var(--colony-color-border) 1px, transparent 1px);
-  background-size: calc((100% + 12px) / var(--board-cols, 12)) calc(80px + 12px);
+.board.is-editing .top-grid {
+  min-height: 60vh;
+  background-image: linear-gradient(to right, var(--colony-color-border) 1px, transparent 1px);
+  background-size: calc((100% + 12px) / var(--board-cols, 12)) 100%;
   outline: 1px dashed var(--colony-color-border);
   outline-offset: 4px;
+  border-radius: var(--colony-radius-lg);
 }
 .board-empty {
   position: absolute;
@@ -52,19 +113,456 @@
   max-width: 420px;
   font-size: var(--colony-text-sm);
 }
-@media (min-width: 768px) and (max-width: 1199px) {
-  .board-grid {
-    --board-cols: 8;
-  }
+
+/* Items */
+.board-cell {
+  display: flex;
 }
-@media (max-width: 767px) {
-  .board-grid {
-    --board-cols: 4;
-  }
+.board-item {
+  container: item / inline-size;
+  position: relative;
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  border: 1px solid var(--colony-color-border);
+  border-radius: var(--colony-radius-lg);
+  background: var(--colony-card-bg);
+  box-shadow: var(--colony-shadow);
+  overflow: hidden;
 }
+.board-item.card-transparent {
+  background: transparent;
+  box-shadow: none;
+}
+.board-item.no-border {
+  border-color: transparent;
+}
+.item-head {
+  display: flex;
+  align-items: center;
+  gap: var(--colony-space-2);
+  padding: var(--colony-space-2) var(--colony-space-3);
+  min-height: 36px;
+}
+.item-title {
+  flex: 1;
+  min-width: 0;
+  margin: 0;
+  font-size: var(--colony-text-sm);
+  font-weight: var(--colony-weight-medium);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.item-body {
+  flex: 1;
+  min-height: 0;
+  padding: 0 var(--colony-space-3) var(--colony-space-3);
+  overflow: auto;
+  font-size: var(--colony-text-sm);
+}
+.item-body p {
+  margin: 0;
+}
+.item-missing {
+  display: flex;
+  align-items: center;
+  gap: var(--colony-space-1);
+  color: var(--colony-color-degraded);
+}
+.item-handle {
+  display: inline-grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  margin-left: calc(var(--colony-space-1) * -1);
+  border-radius: var(--colony-radius-sm);
+  color: var(--colony-color-text-muted);
+  cursor: grab;
+  /* Touch: let the grid library own the gesture on the handle. */
+  touch-action: none;
+}
+.item-handle:hover {
+  background: var(--colony-color-surface-raised);
+  color: var(--colony-color-text);
+}
+.item-tools {
+  order: 3;
+  display: inline-flex;
+  gap: 2px;
+}
+.icon-button {
+  display: inline-grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  border: 0;
+  border-radius: var(--colony-radius-sm);
+  background: none;
+  color: var(--colony-color-text-muted);
+  cursor: pointer;
+}
+.icon-button:hover {
+  background: var(--colony-color-surface-raised);
+  color: var(--colony-color-text);
+}
+.icon-button.danger:hover {
+  color: var(--colony-color-down);
+}
+.icon-button:focus-visible,
+.item-handle:focus-visible {
+  outline: 2px solid var(--colony-color-focus);
+  outline-offset: 1px;
+}
+
+/* Sections */
+.board-section {
+  background: color-mix(in srgb, var(--colony-card-bg) 60%, transparent);
+}
+.section-head {
+  border-bottom: 1px solid var(--colony-color-border);
+}
+.board-section.is-collapsed .section-head {
+  border-bottom: 0;
+}
+.section-head h2.item-title {
+  font-size: var(--colony-text-md);
+}
+.section-title-input {
+  flex: 1;
+  min-width: 0;
+  font: inherit;
+  font-size: var(--colony-text-md);
+  font-weight: var(--colony-weight-medium);
+  color: var(--colony-color-text);
+  background: transparent;
+  border: 1px solid transparent;
+  border-radius: var(--colony-radius-sm);
+  padding: 2px var(--colony-space-1);
+}
+.section-title-input:hover,
+.section-title-input:focus {
+  border-color: var(--colony-color-border);
+  outline: none;
+}
+.section-body {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+  padding: var(--colony-space-2);
+  overflow: auto;
+}
+.section-grid {
+  min-height: 100%;
+}
+.board.is-editing .section-grid {
+  outline: 1px dashed var(--colony-color-border);
+  border-radius: var(--colony-radius-sm);
+}
+.section-empty {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-content: center;
+  margin: 0;
+  font-size: var(--colony-text-sm);
+  pointer-events: none;
+}
+
+/* Add / copy lists */
+.add-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: var(--colony-space-1);
+}
+.add-option {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  gap: var(--colony-space-3);
+  padding: var(--colony-space-2) var(--colony-space-3);
+  border: 1px solid var(--colony-color-border);
+  border-radius: var(--colony-radius-sm);
+  background: var(--colony-color-surface);
+  color: var(--colony-color-text);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.add-option:hover {
+  border-color: var(--colony-color-accent);
+}
+.add-option span {
+  display: grid;
+}
+.add-option small {
+  font-size: var(--colony-text-xs);
+}
+.board-actions {
+  margin-top: var(--colony-space-4);
+  padding-top: var(--colony-space-4);
+  border-top: 1px solid var(--colony-color-border);
+  justify-items: start;
+}
+
 /* Drag feedback (react-grid-layout placeholder) in Colony colors. */
 .react-grid-item.react-grid-placeholder {
   background: var(--colony-color-accent);
   opacity: 0.15;
   border-radius: var(--colony-radius-lg);
+}
+.react-grid-item > .react-resizable-handle {
+  touch-action: none;
+}
+
+/* Widgets */
+.board-item .item-body:has(.widget-host) {
+  padding: 0;
+}
+.widget-host {
+  position: relative;
+  height: 100%;
+  min-height: 0;
+}
+.widget-slot,
+.widget-element {
+  display: block;
+  height: 100%;
+}
+.widget-host.is-stale .widget-slot {
+  opacity: 0.6;
+}
+.widget-state {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-content: center;
+  justify-items: center;
+  gap: var(--colony-space-1);
+  margin: 0;
+  padding: var(--colony-space-3);
+  text-align: center;
+  font-size: var(--colony-text-sm);
+  color: var(--colony-color-text-muted);
+}
+.widget-state.is-error {
+  color: var(--colony-color-degraded);
+}
+.widget-state small {
+  color: var(--colony-color-text-faint);
+  font-size: var(--colony-text-xs);
+  overflow-wrap: anywhere;
+}
+.widget-badge {
+  position: absolute;
+  right: var(--colony-space-2);
+  bottom: var(--colony-space-2);
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 1px var(--colony-space-2);
+  border-radius: var(--colony-radius-pill);
+  background: var(--colony-color-surface-raised);
+  border: 1px solid var(--colony-color-border);
+  color: var(--colony-color-text-muted);
+  font-size: var(--colony-text-xs);
+}
+.widget-badge.is-error {
+  color: var(--colony-color-down);
+}
+
+/* Widget picker and item settings */
+.picker-search {
+  width: 100%;
+  font: inherit;
+  color: var(--colony-color-text);
+  background: var(--colony-color-bg);
+  border: 1px solid var(--colony-color-border);
+  border-radius: var(--colony-radius-sm);
+  padding: var(--colony-space-2) var(--colony-space-3);
+}
+.picker-search:focus {
+  outline: 2px solid var(--colony-color-focus);
+  outline-offset: 1px;
+}
+.picker-module {
+  margin: 0 0 var(--colony-space-1);
+  font-size: var(--colony-text-xs);
+  font-weight: var(--colony-weight-medium);
+  color: var(--colony-color-text-muted);
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+}
+.picker-row {
+  display: flex;
+  align-items: stretch;
+  gap: var(--colony-space-1);
+}
+.picker-row .add-option {
+  flex: 1;
+}
+.picker-sizes {
+  display: inline-flex;
+  gap: var(--colony-space-1);
+}
+.size-chip {
+  min-width: 44px;
+  font: inherit;
+  font-size: var(--colony-text-xs);
+  color: var(--colony-color-text-muted);
+  background: var(--colony-color-surface);
+  border: 1px solid var(--colony-color-border);
+  border-radius: var(--colony-radius-sm);
+  cursor: pointer;
+}
+.size-chip:hover {
+  color: var(--colony-color-text);
+  border-color: var(--colony-color-accent);
+}
+.settings-options {
+  margin: 0;
+  padding: var(--colony-space-3);
+  border: 1px solid var(--colony-color-border);
+  border-radius: var(--colony-radius-sm);
+}
+.settings-options legend {
+  padding: 0 var(--colony-space-1);
+  font-size: var(--colony-text-sm);
+  color: var(--colony-color-text-muted);
+}
+
+/* Shell-wide: a module was updated while editing. */
+.live-banner {
+  position: fixed;
+  left: 50%;
+  bottom: var(--colony-space-4);
+  transform: translateX(-50%);
+  z-index: 50;
+  display: flex;
+  align-items: center;
+  gap: var(--colony-space-3);
+  padding: var(--colony-space-2) var(--colony-space-3);
+  border: 1px solid var(--colony-color-border);
+  border-radius: var(--colony-radius-lg);
+  background: var(--colony-color-surface-raised);
+  font-size: var(--colony-text-sm);
+}
+
+/* Narrow items in edit mode: the title gives way to the tools, and on the narrowest the
+   tools float over the body and wrap, so every button stays reachable. */
+@container item (max-width: 240px) {
+  .is-editing .item-head .item-title {
+    display: none;
+  }
+  .is-editing .item-head {
+    justify-content: space-between;
+  }
+}
+@container item (max-width: 170px) {
+  .is-editing .item-tools {
+    position: absolute;
+    top: var(--colony-space-1);
+    right: var(--colony-space-1);
+    z-index: 2;
+    flex-wrap: wrap;
+    justify-content: flex-end;
+    max-width: calc(100% - 36px);
+    padding: 2px;
+    border-radius: var(--colony-radius-sm);
+    background: var(--colony-color-surface-raised);
+    box-shadow: var(--colony-shadow);
+  }
+}
+
+/* Status badge style per item (appearance.badge). */
+.board-item[data-badge='dot'] .widget-badge {
+  padding: 3px;
+  font-size: 0;
+}
+.board-item[data-badge='none'] .widget-badge {
+  display: none;
+}
+
+/* Board background (board settings → Background): fixed behind everything. */
+.colony-board-bg {
+  position: fixed;
+  inset: 0;
+  z-index: -1;
+  overflow: hidden;
+  pointer-events: none;
+}
+.colony-board-bg-image {
+  position: absolute;
+  inset: 0;
+}
+.colony-board-bg-dim {
+  position: absolute;
+  inset: 0;
+  background: #000;
+}
+
+/* Board options: clock, kiosk */
+.board-clock {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  margin-inline-start: auto;
+  line-height: 1.1;
+  font-variant-numeric: tabular-nums;
+}
+.board-clock-time {
+  font-size: var(--colony-text-xl);
+  font-weight: var(--colony-weight-bold);
+}
+.board-clock-date {
+  font-size: var(--colony-text-sm);
+  color: var(--colony-color-text-muted);
+}
+.board-header .board-clock + colony-button {
+  margin-inline-start: var(--colony-space-3);
+}
+.kiosk {
+  min-height: 100vh;
+  padding: var(--colony-space-4);
+}
+.kiosk-message {
+  display: grid;
+  place-items: center;
+  align-content: center;
+  gap: var(--colony-space-2);
+  min-height: 100vh;
+  padding: var(--colony-space-6);
+  text-align: center;
+}
+.board-options {
+  margin-top: var(--colony-space-4);
+}
+.board-options-heading {
+  margin: var(--colony-space-2) 0 0;
+  font-size: var(--colony-text-sm);
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: var(--colony-color-text-faint);
+}
+.board-options-title {
+  align-items: flex-end;
+}
+.board-options-title .colony-field {
+  flex: 1;
+}
+.kiosk-link code,
+.one-time-password code {
+  padding: var(--colony-space-1) var(--colony-space-2);
+  border-radius: var(--colony-radius-sm);
+  background: var(--colony-color-surface-raised);
+  font-family: var(--colony-font-mono);
+  word-break: break-all;
+}
+.one-time-password code {
+  font-size: var(--colony-text-lg);
+  letter-spacing: 0.05em;
 }

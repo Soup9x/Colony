@@ -89,10 +89,11 @@ export const hubRoutes: FastifyPluginAsyncZod<AppDeps> = async (app, { hub }) =>
     items: hub.contributions.integrationTypes(),
   }));
 
+  // Runs a provider with any options: admins only (boards get data over the live hub).
   app.post(
     '/widgets/:key/data',
     {
-      config: { access: 'user' },
+      config: { access: 'admin' },
       schema: {
         params: Key,
         body: z.object({
@@ -111,7 +112,12 @@ export const hubRoutes: FastifyPluginAsyncZod<AppDeps> = async (app, { hub }) =>
     }),
   );
 
-  /** Ctrl/Cmd+K: devices and (for admins) actions from the core, plus module providers. */
+  /**
+   * Ctrl/Cmd+K. Core providers (boards; devices; for admins also actions and integrations)
+   * and module providers, which get CONTRIBUTION_LIMITS.searchBudgetMs between them.
+   * Actions carry what the palette needs to run them: their params schema and whether
+   * they ask for confirmation (the run itself goes through POST /actions/:key/run).
+   */
   app.get(
     '/search',
     {
@@ -121,28 +127,42 @@ export const hubRoutes: FastifyPluginAsyncZod<AppDeps> = async (app, { hub }) =>
     async (req) => {
       const q = req.query.q.trim();
       const lower = q.toLowerCase();
-      const [devices, modules] = await Promise.all([
+      const has = (...xs: (string | null | undefined)[]) =>
+        xs.some((x) => x?.toLowerCase().includes(lower));
+      const admin = req.auth!.user.role === 'admin';
+      const [boards, devices, modules, integrations] = await Promise.all([
+        hub.boards.list(),
         hub.devices.list({ q }),
         hub.contributions.search(q, user(req)),
+        admin ? hub.integrations.list() : Promise.resolve([]),
       ]);
-      const actions =
-        req.auth!.user.role === 'admin'
-          ? hub.actions
-              .list()
-              .filter(
-                (a) => a.available && a.target === 'none' && a.name.toLowerCase().includes(lower),
-              )
-              .slice(0, 10)
-              .map((a) => ({
-                kind: 'action' as const,
-                title: a.name,
-                subtitle: a.moduleName,
-                actionId: a.key,
-                ...(a.icon ? { icon: a.icon } : {}),
-              }))
-          : [];
+      const actions = admin
+        ? hub.actions
+            .list()
+            .filter((a) => a.available && a.target === 'none' && has(a.name, a.description, a.key))
+            .slice(0, 10)
+            .map((a) => ({
+              kind: 'action' as const,
+              title: a.name,
+              subtitle: a.moduleName,
+              actionId: a.key,
+              confirm: Boolean(a.confirm),
+              ...(a.paramsSchema ? { paramsSchema: a.paramsSchema } : {}),
+              ...(a.icon ? { icon: a.icon } : {}),
+            }))
+        : [];
       return {
         items: [
+          ...boards
+            .filter((b) => has(b.name, b.slug))
+            .slice(0, 10)
+            .map((b) => ({
+              kind: 'board' as const,
+              title: b.name,
+              href: b.isDefault ? '/' : `/b/${b.slug}`,
+              ...(b.icon ? { icon: b.icon } : {}),
+            })),
+          ...actions,
           ...devices.slice(0, 20).map((d) => ({
             kind: 'device' as const,
             title: d.name,
@@ -150,7 +170,15 @@ export const hubRoutes: FastifyPluginAsyncZod<AppDeps> = async (app, { hub }) =>
             href: `/devices/${d.id}`,
             ...(d.icon ? { icon: d.icon } : {}),
           })),
-          ...actions,
+          ...integrations
+            .filter((i) => has(i.name, i.typeName))
+            .slice(0, 10)
+            .map((i) => ({
+              kind: 'integration' as const,
+              title: i.name,
+              subtitle: i.typeName,
+              href: '/admin/integrations',
+            })),
           ...modules.map((m) => ({ kind: 'module' as const, ...m })),
         ],
       };
