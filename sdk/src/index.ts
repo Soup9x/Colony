@@ -1,2 +1,6 @@
-/** @colony/sdk — module SDK. The v1 surface is defined in Phase 2. */
+/** @colony/sdk: everything a Colony module needs. See docs/MODULES.md. */
 export const SDK_API_VERSION = 1;
+export * from './manifest.ts';
+export * from './module.ts';
+export * from './format.ts';
+export { hostAllowed } from './network.ts';

@@ -1,0 +1,278 @@
+import { execFile } from 'node:child_process';
+import { randomBytes } from 'node:crypto';
+import { mkdir } from 'node:fs/promises';
+import { dirname } from 'node:path';
+import { promisify } from 'node:util';
+import { and, eq } from 'drizzle-orm';
+import pg from 'pg';
+import { RpcError } from '@colony/sdk/ipc';
+import type { Db } from '../db/client.js';
+import { pgEnv } from '../db/backup.js';
+import { secrets } from '../db/schema/index.js';
+import type { SecretBox } from '../secrets/secretBox.js';
+
+const run = promisify(execFile);
+
+/**
+ * Per-module database isolation (ARCHITECTURE §6.4).
+ *
+ * Each module gets a schema `mod_<id>` owned by its own LOGIN role `colony_mod_<id>`, and
+ * its SQL runs on connections that log in as that role. (Running module SQL on the core's
+ * connection with `SET ROLE` is not safe: the SQL could simply `RESET ROLE`.) The role has
+ * no rights outside its schema, so Postgres itself keeps modules out of core tables and out
+ * of each other's data.
+ */
+
+export const MODULE_DB_LIMITS = {
+  statementTimeoutMs: 30_000,
+  migrationTimeoutMs: 10 * 60_000,
+  maxRows: 10_000,
+  connectionsPerModule: 2,
+};
+
+export const schemaName = (id: string) => `mod_${id.replace(/-/g, '_')}`;
+export const roleName = (id: string) => `colony_mod_${id.replace(/-/g, '_')}`;
+const ident = (s: string) => `"${s.replace(/"/g, '""')}"`;
+const PASSWORD_OWNER = 'core:module-db';
+
+export interface ModuleMigration {
+  name: string;
+  sql: string;
+  sha256: string;
+}
+
+export class ModuleDbError extends Error {}
+
+export class ModuleDb {
+  private readonly pools = new Map<string, pg.Pool>();
+
+  constructor(
+    private readonly adminUrl: string,
+    private readonly db: Db,
+    private readonly adminPool: pg.Pool,
+    private readonly secretBox: SecretBox,
+  ) {}
+
+  /** Create (or repair) the role and schema, and set a fresh password. Idempotent. */
+  async provision(id: string): Promise<void> {
+    const role = roleName(id);
+    const schema = schemaName(id);
+    const password = randomBytes(24).toString('base64url');
+    const client = await this.adminPool.connect();
+    try {
+      await client.query('BEGIN');
+      const exists = await client.query('SELECT 1 FROM pg_roles WHERE rolname = $1', [role]);
+      const attrs = `LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOINHERIT NOREPLICATION NOBYPASSRLS CONNECTION LIMIT ${MODULE_DB_LIMITS.connectionsPerModule + 2}`;
+      // Passwords can't be bind parameters in DDL; it's our own base64url string.
+      if (!exists.rowCount)
+        await client.query(`CREATE ROLE ${ident(role)} ${attrs} PASSWORD '${password}'`);
+      else await client.query(`ALTER ROLE ${ident(role)} ${attrs} PASSWORD '${password}'`);
+      await client.query(`ALTER ROLE ${ident(role)} SET search_path = ${ident(schema)}`);
+      await client.query(
+        `CREATE SCHEMA IF NOT EXISTS ${ident(schema)} AUTHORIZATION ${ident(role)}`,
+      );
+      await client.query(`ALTER SCHEMA ${ident(schema)} OWNER TO ${ident(role)}`);
+      await client.query(`REVOKE ALL ON SCHEMA ${ident(schema)} FROM PUBLIC`);
+      await client.query(
+        `CREATE TABLE IF NOT EXISTS ${ident(schema)}._colony_migrations (name text PRIMARY KEY, sha256 text NOT NULL, applied_at timestamptz NOT NULL DEFAULT now())`,
+      );
+      await client.query(`ALTER TABLE ${ident(schema)}._colony_migrations OWNER TO ${ident(role)}`);
+      await client.query('COMMIT');
+    } catch (err) {
+      await client.query('ROLLBACK').catch(() => {});
+      throw err;
+    } finally {
+      client.release();
+    }
+    const sealed = this.secretBox.seal(password, `${PASSWORD_OWNER}:${id}`);
+    await this.db
+      .insert(secrets)
+      .values({ owner: PASSWORD_OWNER, name: id, value: sealed })
+      .onConflictDoUpdate({ target: [secrets.owner, secrets.name], set: { value: sealed } });
+    await this.closePool(id); // old connections used the old password
+  }
+
+  private async pool(id: string): Promise<pg.Pool> {
+    const existing = this.pools.get(id);
+    if (existing) return existing;
+    const [row] = await this.db
+      .select({ value: secrets.value })
+      .from(secrets)
+      .where(and(eq(secrets.owner, PASSWORD_OWNER), eq(secrets.name, id)));
+    if (!row) throw new RpcError('This module has no database yet.', 'ERR_DB');
+    const url = new URL(this.adminUrl);
+    url.username = roleName(id);
+    url.password = this.secretBox.open(row.value, `${PASSWORD_OWNER}:${id}`);
+    const pool = new pg.Pool({
+      connectionString: url.toString(),
+      max: MODULE_DB_LIMITS.connectionsPerModule,
+      idleTimeoutMillis: 30_000,
+    });
+    pool.on('error', () => {});
+    this.pools.set(id, pool);
+    return pool;
+  }
+
+  /**
+   * Run `fn` in a transaction as the module role, with a server-side statement timeout set by
+   * us on every call (the module could change its own role defaults) and a cancel from the
+   * admin connection as a backstop.
+   */
+  private async asModule<T>(
+    id: string,
+    timeoutMs: number,
+    fn: (c: pg.PoolClient) => Promise<T>,
+  ): Promise<T> {
+    const client = await (await this.pool(id)).connect();
+    let pid: number | undefined;
+    let timer: NodeJS.Timeout | undefined;
+    try {
+      pid = ((await client.query('SELECT pg_backend_pid() AS pid')).rows[0] as { pid: number }).pid;
+      await client.query('BEGIN');
+      await client.query(`SET LOCAL statement_timeout = ${Math.floor(timeoutMs)}`);
+      timer = setTimeout(() => {
+        void this.adminPool.query('SELECT pg_cancel_backend($1)', [pid]).catch(() => {});
+      }, timeoutMs + 2_000);
+      const out = await fn(client);
+      await client.query('COMMIT');
+      return out;
+    } catch (err) {
+      await client.query('ROLLBACK').catch(() => {});
+      throw err;
+    } finally {
+      clearTimeout(timer);
+      client.release();
+    }
+  }
+
+  /** sdk.db.query: one statement (extended protocol), parameters bound, rows capped. */
+  async query(
+    id: string,
+    sql: string,
+    params: unknown[],
+  ): Promise<{ rows: unknown[]; rowCount: number }> {
+    try {
+      return await this.asModule(id, MODULE_DB_LIMITS.statementTimeoutMs, async (c) => {
+        // The extended protocol allows exactly one statement. node-postgres would fall back to
+        // the simple protocol (which runs `a; b`) when there are no values, so force it.
+        // (`queryMode` exists in pg 8.11+; @types/pg doesn't declare it.)
+        const r = await c.query({
+          text: sql,
+          values: params,
+          queryMode: 'extended',
+        } as pg.QueryConfig);
+        if (r.rows.length > MODULE_DB_LIMITS.maxRows) {
+          throw new RpcError(
+            `Query returned more than ${MODULE_DB_LIMITS.maxRows} rows; add a LIMIT.`,
+            'ERR_TOO_LARGE',
+          );
+        }
+        return { rows: r.rows, rowCount: r.rowCount ?? r.rows.length };
+      });
+    } catch (err) {
+      if (err instanceof RpcError) throw err;
+      const e = err as { message?: string; code?: string };
+      throw new RpcError(
+        `Database error: ${e.message ?? String(err)}`,
+        'ERR_DB',
+        undefined,
+        e.code ? { sqlstate: e.code } : undefined,
+      );
+    }
+  }
+
+  async appliedMigrations(id: string): Promise<Map<string, string>> {
+    const r = await this.adminPool.query<{ name: string; sha256: string }>(
+      `SELECT name, sha256 FROM ${ident(schemaName(id))}._colony_migrations ORDER BY name`,
+    );
+    return new Map(r.rows.map((x) => [x.name, x.sha256]));
+  }
+
+  /**
+   * Apply pending migrations in one transaction as the module role; bookkeeping lives in the
+   * module's own schema so it commits atomically with the migrations. Already applied files
+   * must not change.
+   */
+  async migrate(id: string, migrations: ModuleMigration[]): Promise<string[]> {
+    const applied = await this.appliedMigrations(id);
+    for (const m of migrations) {
+      const sha = applied.get(m.name);
+      if (sha && sha !== m.sha256) {
+        throw new ModuleDbError(
+          `Migration ${m.name} was changed after it was applied. Add a new migration instead.`,
+        );
+      }
+    }
+    const pending = migrations.filter((m) => !applied.has(m.name));
+    if (!pending.length) return [];
+    try {
+      await this.asModule(id, MODULE_DB_LIMITS.migrationTimeoutMs, async (c) => {
+        for (const m of pending) {
+          await c.query(m.sql); // simple protocol: migration files may hold several statements
+          await c.query(`INSERT INTO _colony_migrations (name, sha256) VALUES ($1, $2)`, [
+            m.name,
+            m.sha256,
+          ]);
+          // A migration must not leave the module's search path or role pointing elsewhere.
+          await c.query(`SET LOCAL search_path = ${ident(schemaName(id))}`);
+        }
+      });
+    } catch (err) {
+      throw new ModuleDbError(`Migration failed: ${(err as Error).message}`, { cause: err });
+    }
+    return pending.map((m) => m.name);
+  }
+
+  /** pg_dump of the module's schema (custom format). */
+  async snapshot(id: string, file: string): Promise<void> {
+    await mkdir(dirname(file), { recursive: true, mode: 0o700 });
+    await run('pg_dump', ['--format=custom', `--schema=${schemaName(id)}`, `--file=${file}`], {
+      env: pgEnv(this.adminUrl),
+      maxBuffer: 16 * 1024 * 1024,
+    });
+  }
+
+  /** Replace the module's schema with a snapshot (data and migration bookkeeping). */
+  async restore(id: string, file: string): Promise<void> {
+    await this.closePool(id);
+    await this.adminPool.query(`DROP SCHEMA IF EXISTS ${ident(schemaName(id))} CASCADE`);
+    await run(
+      'pg_restore',
+      ['--exit-on-error', `--dbname=${new URL(this.adminUrl).pathname.slice(1)}`, file],
+      {
+        env: pgEnv(this.adminUrl),
+        maxBuffer: 16 * 1024 * 1024,
+      },
+    );
+  }
+
+  /** Drop schema, role and stored password. */
+  async drop(id: string): Promise<void> {
+    await this.closePool(id);
+    const role = roleName(id);
+    await this.adminPool.query(`DROP SCHEMA IF EXISTS ${ident(schemaName(id))} CASCADE`);
+    const exists = await this.adminPool.query('SELECT 1 FROM pg_roles WHERE rolname = $1', [role]);
+    if (exists.rowCount) {
+      // Ends any open sessions, then removes everything the role still owns.
+      await this.adminPool.query(
+        'SELECT pg_terminate_backend(pid) FROM pg_stat_activity WHERE usename = $1',
+        [role],
+      );
+      await this.adminPool.query(`DROP OWNED BY ${ident(role)}`);
+      await this.adminPool.query(`DROP ROLE ${ident(role)}`);
+    }
+    await this.db
+      .delete(secrets)
+      .where(and(eq(secrets.owner, PASSWORD_OWNER), eq(secrets.name, id)));
+  }
+
+  async closePool(id: string): Promise<void> {
+    const p = this.pools.get(id);
+    this.pools.delete(id);
+    await p?.end().catch(() => {});
+  }
+
+  async closeAll(): Promise<void> {
+    await Promise.all([...this.pools.keys()].map((id) => this.closePool(id)));
+  }
+}

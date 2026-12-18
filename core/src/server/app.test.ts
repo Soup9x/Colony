@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vitest';
 import { createLimiters } from '../auth/rateLimit.js';
 import { loadConfig } from '../config.js';
 import type { Db } from '../db/client.js';
+import type { Hub } from '../hub/hub.js';
 import { SecretBox } from '../secrets/secretBox.js';
 import type { SettingsStore } from '../settings/settings.js';
 import { buildApp, type AppState } from './app.js';
@@ -24,6 +25,7 @@ async function app(state: AppState, ok = true) {
     secretBox: new SecretBox(key),
     settings: {} as SettingsStore,
     limiters: createLimiters(),
+    hub: {} as Hub,
   });
 }
 

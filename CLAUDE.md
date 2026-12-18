@@ -81,4 +81,20 @@ e2e/       Playwright tests (incl. the 5-minute first-run test)
 
 ## How to add a module
 
-_To be written in Phase 2 (`colony module create <name>` → `docs/MODULES.md`)._
+Full guide: `docs/MODULES.md`. Reference: `modules/hello` (uses every SDK feature).
+
+```
+./dev sh -c 'pnpm --filter @colony/sdk build'                  # the CLI runs from sdk/dist
+./dev sh -c 'cd modules && node ../sdk/bin/colony.js module create <id>'
+./dev pnpm install --no-frozen-lockfile                         # link the new workspace package
+./dev sh -c 'cd modules/<id> && pnpm test && pnpm run pack'     # → <id>-<version>.zip
+```
+
+- Unit tests use the fake core (`@colony/sdk/testing`). It enforces the manifest like the
+  core does; keep the two in step when the core's rules change.
+- Live reload: run core with `COLONY_MODULE_DEV_DIR=<dir>` (+ `COLONY_MODULE_MOCK=1`), then
+  `pnpm run dev --to <dir>` in the module.
+- Changing the SDK's public types or the manifest schema fails `sdk/src/contract.test.ts`.
+  Within `colonyApi: 1` only add; then regenerate the report (command in that file).
+- `core/src/contract/` installs the packed `hello` into a real core: if it breaks, fix the
+  core, not the test.

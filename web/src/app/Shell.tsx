@@ -28,6 +28,12 @@ export function Shell() {
             <colony-icon name="grid" size={16}></colony-icon>
             <span>{t('nav.dashboard')}</span>
           </NavLink>
+          {me.data?.user.role === 'admin' ? (
+            <NavLink to="/admin">
+              <colony-icon name="box" size={16}></colony-icon>
+              <span>{t('nav.admin')}</span>
+            </NavLink>
+          ) : null}
           <NavLink to="/settings">
             <colony-icon name="settings" size={16}></colony-icon>
             <span>{t('nav.settings')}</span>

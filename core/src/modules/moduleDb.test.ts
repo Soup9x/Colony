@@ -1,0 +1,183 @@
+import { randomBytes } from 'node:crypto';
+import { mkdtemp } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { createDb } from '../db/client.js';
+import { runMigrations } from '../db/migrate.js';
+import { SecretBox } from '../secrets/secretBox.js';
+import { createTestDatabase, TEST_DB_URL } from '../test/db.js';
+import { MODULE_DB_LIMITS, ModuleDb, roleName } from './moduleDb.js';
+
+const mig = (name: string, sql: string) => ({ name, sql, sha256: name + sql.length });
+
+describe.runIf(TEST_DB_URL)('module database isolation (integration)', () => {
+  let t: Awaited<ReturnType<typeof createTestDatabase>>;
+  let mdb: ModuleDb;
+  let pool: ReturnType<typeof createDb>['pool'];
+  let dir: string;
+
+  beforeAll(async () => {
+    t = await createTestDatabase();
+    dir = await mkdtemp(join(tmpdir(), 'colony-mdb-'));
+    await runMigrations({
+      databaseUrl: t.url,
+      dataDir: dir,
+      coreVersion: '1.0.0',
+      log: { info() {} },
+    });
+    const c = createDb(t.url);
+    pool = c.pool;
+    mdb = new ModuleDb(t.url, c.db, c.pool, new SecretBox(randomBytes(32)));
+    // Roles are cluster-wide: make sure no leftovers from an earlier run exist.
+    await mdb.drop('alpha');
+    await mdb.drop('beta-mod');
+    await mdb.provision('alpha');
+    await mdb.provision('beta-mod');
+  });
+  afterAll(async () => {
+    await mdb?.drop('alpha');
+    await mdb?.drop('beta-mod');
+    await mdb?.closeAll();
+    await pool?.end();
+    await t?.drop();
+  });
+
+  it('runs migrations and queries in the module schema', async () => {
+    expect(
+      await mdb.migrate('alpha', [
+        mig(
+          '001_init.sql',
+          'CREATE TABLE notes (id serial PRIMARY KEY, body text); CREATE INDEX ON notes (body);',
+        ),
+      ]),
+    ).toEqual(['001_init.sql']);
+    await mdb.query('alpha', 'INSERT INTO notes (body) VALUES ($1)', ['hello']);
+    const r = await mdb.query('alpha', 'SELECT body FROM notes', []);
+    expect(r.rows).toEqual([{ body: 'hello' }]);
+    // Re-running applies nothing; changing an applied file is refused.
+    expect(
+      await mdb.migrate('alpha', [
+        mig(
+          '001_init.sql',
+          'CREATE TABLE notes (id serial PRIMARY KEY, body text); CREATE INDEX ON notes (body);',
+        ),
+      ]),
+    ).toEqual([]);
+    await expect(mdb.migrate('alpha', [mig('001_init.sql', 'DROP TABLE notes;')])).rejects.toThrow(
+      /changed after it was applied/,
+    );
+  });
+
+  it('keeps modules out of core tables and each other', async () => {
+    await mdb.migrate('beta-mod', [
+      mig(
+        '001_init.sql',
+        "CREATE TABLE secrets_b (v text); INSERT INTO secrets_b VALUES ('b-data');",
+      ),
+    ]);
+    const deny = async (sql: string) => {
+      const err = await mdb.query('alpha', sql, []).then(
+        () => null,
+        (e: Error) => e.message,
+      );
+      expect(err, sql).toMatch(/permission denied|must be|does not exist|not allowed|cannot/);
+    };
+    await deny('SELECT * FROM core.users');
+    await deny('SELECT * FROM core.secrets');
+    await deny('SELECT * FROM mod_beta_mod.secrets_b');
+    await deny('SET ROLE colony');
+    await deny("SELECT set_config('role', 'colony', false)");
+    await deny('CREATE TABLE public.x (id int)');
+    await deny('CREATE SCHEMA evil');
+    await deny("SELECT pg_read_file('/etc/passwd')");
+    await deny("COPY notes TO PROGRAM 'id'");
+    await deny('SELECT passwd FROM pg_shadow');
+    await deny(`ALTER ROLE ${roleName('alpha')} SUPERUSER`);
+    await deny('CREATE EXTENSION dblink');
+    // RESET ROLE lands on the module role itself, not the core's.
+    const who = await mdb.query('alpha', 'SELECT current_user AS u', []);
+    expect(who.rows).toEqual([{ u: roleName('alpha') }]);
+  });
+
+  it('allows one statement per query, with bound parameters', async () => {
+    await expect(mdb.query('alpha', 'SELECT 1; DROP TABLE notes', [])).rejects.toThrow(
+      /multiple commands|cannot insert multiple/,
+    );
+    // ...and the second statement really didn't run.
+    expect((await mdb.query('alpha', 'SELECT count(*)::int AS n FROM notes', [])).rows).toEqual([
+      { n: 1 },
+    ]);
+    const r = await mdb.query('alpha', 'SELECT $1::text AS v', ["'; DROP TABLE notes; --"]);
+    expect(r.rows).toEqual([{ v: "'; DROP TABLE notes; --" }]);
+  });
+
+  it('enforces the statement timeout even if the module changes its own defaults', async () => {
+    const saved = MODULE_DB_LIMITS.statementTimeoutMs;
+    MODULE_DB_LIMITS.statementTimeoutMs = 300;
+    try {
+      await mdb.query('alpha', `ALTER ROLE ${roleName('alpha')} SET statement_timeout = 0`, []);
+      await mdb.query('alpha', 'SET statement_timeout = 0', []);
+      await expect(mdb.query('alpha', 'SELECT pg_sleep(3)', [])).rejects.toThrow(
+        /statement timeout/,
+      );
+    } finally {
+      MODULE_DB_LIMITS.statementTimeoutMs = saved;
+    }
+  });
+
+  it('caps result size', async () => {
+    await expect(
+      mdb.query('alpha', 'SELECT generate_series(1, 20000) AS n', []),
+    ).rejects.toMatchObject({ code: 'ERR_TOO_LARGE' });
+  });
+
+  it('rolls back a failed migration batch completely', async () => {
+    await expect(
+      mdb.migrate('alpha', [
+        mig('002_ok.sql', 'CREATE TABLE extra (id int);'),
+        mig('003_bad.sql', 'CREATE TABLE broken (id int); SELECT nope();'),
+      ]),
+    ).rejects.toThrow(/Migration failed/);
+    expect([...(await mdb.appliedMigrations('alpha')).keys()]).toEqual(['001_init.sql']);
+    await expect(mdb.query('alpha', 'SELECT * FROM extra', [])).rejects.toThrow(/does not exist/);
+  });
+
+  it('snapshots and restores a module schema', async () => {
+    const file = join(dir, 'alpha.dump');
+    await mdb.snapshot('alpha', file);
+    await mdb.query('alpha', 'DELETE FROM notes', []);
+    await mdb.migrate('alpha', [
+      mig(
+        '001_init.sql',
+        'CREATE TABLE notes (id serial PRIMARY KEY, body text); CREATE INDEX ON notes (body);',
+      ),
+      mig('002_more.sql', 'ALTER TABLE notes ADD COLUMN x int;'),
+    ]);
+    await mdb.restore('alpha', file);
+    expect((await mdb.query('alpha', 'SELECT body FROM notes', [])).rows).toEqual([
+      { body: 'hello' },
+    ]);
+    expect([...(await mdb.appliedMigrations('alpha')).keys()]).toEqual(['001_init.sql']);
+    expect((await mdb.query('alpha', 'SELECT current_user AS u', [])).rows).toEqual([
+      { u: roleName('alpha') },
+    ]);
+  });
+
+  it('heals a module that changed its own password', async () => {
+    await mdb.query('alpha', `ALTER ROLE ${roleName('alpha')} PASSWORD 'mine-now'`, []);
+    await mdb.closePool('alpha');
+    await expect(mdb.query('alpha', 'SELECT 1', [])).rejects.toThrow();
+    await mdb.provision('alpha');
+    expect((await mdb.query('alpha', 'SELECT 1 AS one', [])).rows).toEqual([{ one: 1 }]);
+  });
+
+  it('drops schema and role on uninstall', async () => {
+    await mdb.provision('gone');
+    await mdb.drop('gone');
+    const r = await pool.query("SELECT 1 FROM pg_roles WHERE rolname = 'colony_mod_gone'");
+    expect(r.rowCount).toBe(0);
+    const s = await pool.query("SELECT 1 FROM pg_namespace WHERE nspname = 'mod_gone'");
+    expect(s.rowCount).toBe(0);
+  });
+});

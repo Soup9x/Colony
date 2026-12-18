@@ -1,0 +1,244 @@
+/**
+ * The module contract, colonyApi 1. A module's backend.js default-exports defineModule({...}).
+ * Everything here is stable within colonyApi 1: we only add, never change or remove.
+ */
+
+export type StatusState = 'up' | 'degraded' | 'down' | 'unknown';
+export interface Status {
+  state: StatusState;
+  reason?: string;
+}
+
+export type Json = null | boolean | number | string | Json[] | { [k: string]: Json };
+
+export interface Logger {
+  debug(msg: string, data?: Record<string, unknown>): void;
+  info(msg: string, data?: Record<string, unknown>): void;
+  warn(msg: string, data?: Record<string, unknown>): void;
+  error(msg: string, data?: Record<string, unknown>): void;
+}
+
+export interface HttpRequest {
+  method?: 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE' | 'HEAD';
+  headers?: Record<string, string>;
+  /** String body. Use JSON.stringify for JSON (and set content-type). */
+  body?: string;
+  /** Default 10 000, max 60 000. */
+  timeoutMs?: number;
+  /** Allow self-signed TLS certificates (common on homelab services). Default false. */
+  insecureTls?: boolean;
+}
+
+export interface HttpResponse {
+  status: number;
+  ok: boolean;
+  headers: Record<string, string>;
+  /** Response body as text, capped at 5 MB. */
+  body: string;
+  json<T = unknown>(): T;
+}
+
+export interface ScheduleHandle {
+  cancel(): void;
+}
+
+/** Formatting that follows the user's settings (time zone, 12/24h, units). */
+export interface Format {
+  dateTime(t: Date | number | string): string;
+  date(t: Date | number | string): string;
+  time(t: Date | number | string): string;
+  /** "3 min ago", "in 2 h". */
+  relative(t: Date | number | string): string;
+  /** Byte sizes in the user's unit system (IEC or SI). */
+  bytes(n: number, decimals?: number): string;
+  /** Takes Celsius; renders in the user's unit. */
+  temperature(celsius: number): string;
+  number(n: number, opts?: Intl.NumberFormatOptions): string;
+  percent(fraction: number, decimals?: number): string;
+  /** 90061000 → "1d 1h 1m". */
+  duration(ms: number): string;
+}
+
+export interface MetricSample {
+  key: string;
+  value: number;
+  time?: Date | string;
+  deviceId?: number;
+  tags?: Record<string, string>;
+}
+
+export interface MetricQuery {
+  key: string;
+  deviceId?: number;
+  from: Date | string;
+  to?: Date | string;
+  /** Picks raw, 5m or 1h data automatically when omitted. */
+  resolution?: 'raw' | '5m' | '1h';
+  agg?: 'avg' | 'min' | 'max' | 'last';
+  /** Writer module id. Defaults to the calling module; '*' for any module. */
+  module?: string;
+  /** Only samples whose tags include all of these. */
+  tags?: Record<string, string>;
+}
+
+export interface Device {
+  id: number;
+  name: string;
+  address: string | null;
+  icon: string | null;
+  tags: string[];
+  parentId: number | null;
+  typeId: string | null;
+  fields: Record<string, Json>;
+}
+
+export interface Notification {
+  title: string;
+  body?: string;
+  severity?: 'info' | 'warning' | 'critical';
+  /** Status subject this is about (e.g. `device:12`); used for dedup and maintenance windows. */
+  subject?: string;
+  dedupKey?: string;
+}
+
+/** What a module's backend can do. Each call is checked against the manifest's permissions. */
+export interface Sdk {
+  readonly module: { id: string; version: string };
+  readonly mock: boolean;
+  log: Logger;
+  settings: {
+    get<T = Record<string, Json>>(): Promise<T>;
+    onChange(fn: (settings: Record<string, Json>) => void): void;
+  };
+  /** Small key-value storage scoped to this module. Values are JSON. */
+  kv: {
+    get<T = Json>(key: string): Promise<T | undefined>;
+    set(key: string, value: Json, opts?: { ttlSec?: number }): Promise<void>;
+    delete(key: string): Promise<void>;
+    list(prefix?: string): Promise<{ key: string; value: Json }[]>;
+  };
+  /** SQL in this module's own schema (mod_<id>), created by its migrations. */
+  db: {
+    query<R = Record<string, unknown>>(
+      sql: string,
+      params?: unknown[],
+    ): Promise<{ rows: R[]; rowCount: number }>;
+  };
+  /** Encrypted secrets scoped to this module. Needs `permissions.secrets`. */
+  secrets: {
+    get(name: string): Promise<string | undefined>;
+    set(name: string, value: string): Promise<void>;
+    delete(name: string): Promise<void>;
+  };
+  /** Outbound HTTP, limited to `permissions.network` hosts and rate-limited. */
+  http: { fetch(url: string, init?: HttpRequest): Promise<HttpResponse> };
+  schedule: {
+    /** "30s", "5m", "1h" or milliseconds. Overlapping runs are skipped. */
+    every(interval: string | number, fn: () => unknown, opts?: { name?: string }): ScheduleHandle;
+    cron(expr: string, fn: () => unknown, opts?: { name?: string }): ScheduleHandle;
+  };
+  format: Format;
+  /** Report status. `subject` defaults to this module (`module:<id>`). */
+  status: { set(status: Status & { subject?: string }): Promise<void> };
+  events: {
+    /** Publish a type declared in manifest.events. */
+    publish(type: string, payload?: Json, opts?: { subject?: string }): Promise<void>;
+    /** Subscribe to event types ("container.stopped", "status.changed", "*"). */
+    subscribe(type: string, fn: (event: ColonyEvent) => unknown): void;
+  };
+  devices: {
+    list(filter?: { tag?: string; typeId?: string }): Promise<Device[]>;
+    get(id: number): Promise<Device | undefined>;
+  };
+  metrics: {
+    write(samples: MetricSample[]): Promise<void>;
+    query(q: MetricQuery): Promise<{ time: string; value: number }[]>;
+  };
+  jobs: {
+    /** Enqueue a job type declared in manifest.jobs. Returns the job id. */
+    enqueue(type: string, data?: Json, opts?: { delaySec?: number }): Promise<string>;
+  };
+  notify(n: Notification): Promise<void>;
+  /** Call a service another module provides ("host-metrics@^1"). */
+  services: { call<T = Json>(ref: string, method: string, args?: Json): Promise<T> };
+}
+
+export interface ColonyEvent {
+  id: string;
+  type: string;
+  source: string;
+  subject?: string;
+  time: string;
+  payload: Json;
+}
+
+export interface HandlerContext {
+  sdk: Sdk;
+  /** The signed-in user who triggered this, when there is one. */
+  actor?: { type: 'user' | 'apiKey' | 'system'; id?: string };
+}
+
+export interface WidgetContext extends HandlerContext {
+  widgetId: string;
+  integrationId?: number;
+}
+
+export interface ActionResult {
+  ok: boolean;
+  message?: string;
+  data?: Json;
+}
+
+export interface SearchResult {
+  title: string;
+  subtitle?: string;
+  icon?: string;
+  href?: string;
+  actionId?: string;
+}
+
+export interface JobContext extends HandlerContext {
+  jobId: string;
+  /** Report progress 0..1 with an optional message (shown in Admin → Jobs). */
+  progress(fraction: number, message?: string): Promise<void>;
+}
+
+export interface ModuleDefinition {
+  onInstall?(sdk: Sdk): unknown;
+  onEnable?(sdk: Sdk): unknown;
+  onDisable?(sdk: Sdk): unknown;
+  onUpgrade?(sdk: Sdk, versions: { from: string; to: string }): unknown;
+  onUninstall?(sdk: Sdk): unknown;
+  /** Turn settings saved by an older version into this version's shape. */
+  migrateSettings?(from: string, to: string, settings: Record<string, Json>): Record<string, Json>;
+  /** Widget data providers, keyed by manifest widgets[].data.provider. */
+  widgets?: Record<string, (options: Record<string, Json>, ctx: WidgetContext) => unknown>;
+  /** Action handlers, keyed by manifest actions[].id. */
+  actions?: Record<
+    string,
+    (target: string | null, params: Record<string, Json>, ctx: HandlerContext) => unknown
+  >;
+  search?(query: string, ctx: HandlerContext): SearchResult[] | Promise<SearchResult[]>;
+  integrations?: Record<
+    string,
+    {
+      /** "Test connection" in the UI. Use ctx.sdk.http.fetch to reach the service. */
+      test(
+        config: Record<string, Json>,
+        secrets: Record<string, string>,
+        ctx: HandlerContext,
+      ): Status | Promise<Status>;
+    }
+  >;
+  /** Job handlers, keyed by manifest jobs[].id. */
+  jobs?: Record<string, (data: Json, ctx: JobContext) => unknown>;
+  /** Services this module provides (manifest.provides), name → method → handler. */
+  services?: Record<string, Record<string, (args: Json, ctx: HandlerContext) => unknown>>;
+  /** Fixtures used instead of the real providers in mock mode. */
+  mock?: { widgets?: Record<string, (options: Record<string, Json>) => unknown> };
+}
+
+/** Identity helper that gives module authors types. */
+export function defineModule(def: ModuleDefinition): ModuleDefinition {
+  return def;
+}

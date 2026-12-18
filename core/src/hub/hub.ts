@@ -1,0 +1,143 @@
+import { join } from 'node:path';
+import type pg from 'pg';
+import { purgeExpiredSessions } from '../auth/sessions.js';
+import type { Config } from '../config.js';
+import { lt } from 'drizzle-orm';
+import type { Db } from '../db/client.js';
+import { moduleLogs } from '../db/schema/index.js';
+import { ModuleManager } from '../modules/manager.js';
+import { RegistryService } from '../modules/registry.js';
+import { PackageStore } from '../modules/store.js';
+import { Scheduler } from '../scheduler/scheduler.js';
+import type { SecretBox } from '../secrets/secretBox.js';
+import type { SettingsStore } from '../settings/settings.js';
+import { CORE_VERSION } from '../version.js';
+import { ActionService } from './actions.js';
+import { ContributionService } from './contributions.js';
+import { DeviceService } from './devices.js';
+import { EventBus } from './events.js';
+import { MetricsService } from './metrics.js';
+import { NotifyService } from './notify.js';
+import { JobService } from './jobs.js';
+import { StatusService } from './status.js';
+
+type Log = {
+  info(o: object, m?: string): void;
+  warn(o: object, m?: string): void;
+  error(o: object, m?: string): void;
+};
+
+/**
+ * The core services behind the hub, built once. Constructors touch nothing; `start()` runs
+ * after migrations (the HTTP server is already up for /healthz by then).
+ */
+export class Hub {
+  readonly bus: EventBus;
+  readonly status: StatusService;
+  readonly jobs: JobService;
+  readonly devices: DeviceService;
+  readonly metrics: MetricsService;
+  readonly notify: NotifyService;
+  readonly actions: ActionService;
+  readonly contributions: ContributionService;
+  readonly scheduler: Scheduler;
+  readonly registry: RegistryService;
+  readonly store: PackageStore;
+  readonly modules: ModuleManager;
+  private started = false;
+
+  constructor(
+    private readonly deps: {
+      config: Config;
+      db: Db;
+      pool: pg.Pool;
+      secretBox: SecretBox;
+      settings: SettingsStore;
+      log: Log;
+    },
+  ) {
+    const { config, db, log } = deps;
+    let timezone = 'UTC';
+    deps.settings.onChange((s) => (timezone = s.timezone));
+    this.scheduler = new Scheduler(() => timezone);
+    // Late-bound: the bus needs installed manifests, the manager needs the bus.
+    const manifests = () => this.modules.list().map((m) => m.manifest);
+    this.bus = new EventBus(manifests, (err, e) =>
+      log.warn({ err, event: e.type }, 'event subscriber failed'),
+    );
+    this.status = new StatusService(db, this.bus);
+    this.jobs = new JobService(config.databaseUrl, db, this.bus, log);
+    this.devices = new DeviceService(db, this.bus, manifests);
+    this.metrics = new MetricsService(db, (ids) => this.devices.existing(ids));
+    this.notify = new NotifyService(db);
+    this.store = new PackageStore(config.dataDir);
+    this.registry = new RegistryService({
+      bundledDir: config.registryDir ?? null,
+      remoteUrl: config.registryUrl,
+      githubToken: config.githubToken,
+      cacheDir: join(config.dataDir, 'cache'),
+    });
+    this.modules = new ModuleManager({
+      db,
+      pool: deps.pool,
+      databaseUrl: config.databaseUrl,
+      dataDir: config.dataDir,
+      coreVersion: CORE_VERSION,
+      safeMode: config.safeMode,
+      defaultMemoryMb: config.moduleMemoryMb,
+      mock: config.moduleMock,
+      secretBox: deps.secretBox,
+      settings: deps.settings,
+      scheduler: this.scheduler,
+      store: this.store,
+      bus: this.bus,
+      status: this.status,
+      jobs: this.jobs,
+      devices: this.devices,
+      metrics: this.metrics,
+      notify: this.notify,
+      log,
+    });
+    this.actions = new ActionService(db, this.modules, this.devices, this.bus);
+    this.contributions = new ContributionService(this.modules);
+  }
+
+  async start(): Promise<void> {
+    const { db, log } = this.deps;
+    await this.jobs.start();
+    await this.modules.init();
+    const housekeeping = (name: string, fn: () => Promise<unknown>) => () =>
+      fn().catch((err: unknown) => log.warn({ err, task: name }, 'housekeeping failed'));
+    this.scheduler.every(
+      '1h',
+      housekeeping('sessions', () => purgeExpiredSessions(db)),
+      {
+        owner: 'core',
+        name: 'purge-sessions',
+      },
+    );
+    this.scheduler.cron(
+      '17 3 * * *',
+      housekeeping('jobs', async () => {
+        await this.jobs.prune();
+        await this.actions.prune();
+        await db
+          .delete(moduleLogs)
+          .where(lt(moduleLogs.time, new Date(Date.now() - 7 * 86_400_000)));
+      }),
+      {
+        owner: 'core',
+        name: 'prune-jobs',
+      },
+    );
+    this.started = true;
+  }
+
+  async stop(): Promise<void> {
+    if (!this.started) return;
+    this.started = false;
+    this.scheduler.cancelAll('core');
+    await this.modules.shutdown();
+    await this.jobs.stop();
+  }
+}

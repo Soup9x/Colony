@@ -1,0 +1,126 @@
+import { randomUUID } from 'node:crypto';
+import { Ajv2020, type ValidateFunction } from 'ajv/dist/2020.js';
+import type { ColonyEvent, Json, Manifest } from '@colony/sdk';
+
+/**
+ * In-process, typed event bus (ARCHITECTURE §5.5). Every type is declared: core types here,
+ * module types in manifest.events (with an optional JSON Schema for the payload). Publishing
+ * an undeclared type is rejected. Delivery is asynchronous and a failing subscriber never
+ * affects the publisher or other subscribers. No persistence in v1.
+ */
+
+export const CORE_EVENT_TYPES: Record<string, string> = {
+  'status.changed': 'A subject changed state (up, degraded, down, unknown).',
+  'module.installed': 'A module was installed.',
+  'module.uninstalled': 'A module was removed.',
+  'module.upgraded': 'A module was upgraded or rolled back.',
+  'module.enabled': 'A module was enabled.',
+  'module.disabled': 'A module was disabled.',
+  'job.completed': 'A background job finished.',
+  'job.failed': 'A background job failed after its retries.',
+  'webhook.received': 'An incoming webhook was received.',
+  'action.ran': 'An action was run (ok or error).',
+  'device.created': 'A device was added to the inventory.',
+  'device.updated': 'A device was changed.',
+  'device.deleted': 'A device was removed.',
+};
+
+export class EventError extends Error {}
+
+type Subscriber = (e: ColonyEvent) => unknown;
+
+export function matches(pattern: string, type: string): boolean {
+  if (pattern === '*') return true;
+  if (pattern.endsWith('.*')) return type.startsWith(pattern.slice(0, -1));
+  return pattern === type;
+}
+
+export class EventBus {
+  private readonly subs = new Map<number, { pattern: string; fn: Subscriber }>();
+  private seq = 0;
+  private readonly ajv = new Ajv2020({ strict: false, allErrors: true });
+  private readonly validators = new Map<string, ValidateFunction>();
+
+  constructor(
+    /** Manifests of installed modules (for their declared event types). */
+    private readonly manifests: () => Manifest[],
+    private readonly onSubscriberError: (err: unknown, e: ColonyEvent) => void = () => {},
+  ) {}
+
+  /** All declared types: core plus every installed module's. */
+  declared(): { type: string; source: string; description?: string }[] {
+    const out: { type: string; source: string; description?: string }[] = Object.entries(
+      CORE_EVENT_TYPES,
+    ).map(([type, description]) => ({ type, source: 'core', description }));
+    for (const m of this.manifests()) {
+      for (const e of m.events ?? []) {
+        out.push({
+          type: e.type,
+          source: `module:${m.id}`,
+          ...(e.description ? { description: e.description } : {}),
+        });
+      }
+    }
+    return out;
+  }
+
+  publish(input: { type: string; source: string; subject?: string; payload?: Json }): ColonyEvent {
+    const payload = input.payload ?? null;
+    if (input.source === 'core') {
+      if (!(input.type in CORE_EVENT_TYPES))
+        throw new EventError(`Undeclared core event type "${input.type}".`);
+    } else {
+      const id = input.source.replace(/^module:/, '');
+      const m = this.manifests().find((x) => x.id === id);
+      const decl = m?.events?.find((e) => e.type === input.type);
+      if (!m || !decl) {
+        throw new EventError(
+          `Event type "${input.type}" is not declared in ${id}'s manifest.events.`,
+        );
+      }
+      if (decl.schema) {
+        const key = `${id}@${m.version}:${decl.type}`;
+        let v = this.validators.get(key);
+        if (!v) this.validators.set(key, (v = this.ajv.compile(decl.schema)));
+        if (!v(payload)) {
+          const msg = (v.errors ?? [])
+            .map((e) => `${e.instancePath || 'payload'} ${e.message ?? ''}`)
+            .join('; ');
+          throw new EventError(`Payload of "${input.type}" doesn't match its schema: ${msg}`);
+        }
+      }
+    }
+    const event: ColonyEvent = {
+      id: randomUUID(),
+      type: input.type,
+      source: input.source,
+      ...(input.subject ? { subject: input.subject } : {}),
+      time: new Date().toISOString(),
+      payload,
+    };
+    for (const { pattern, fn } of this.subs.values()) {
+      if (!matches(pattern, event.type)) continue;
+      queueMicrotask(() => {
+        try {
+          void Promise.resolve(fn(event)).catch((err: unknown) =>
+            this.onSubscriberError(err, event),
+          );
+        } catch (err) {
+          this.onSubscriberError(err, event);
+        }
+      });
+    }
+    return event;
+  }
+
+  /** Subscribe to `type`, `prefix.*` or `*`. Returns an unsubscribe function. */
+  subscribe(pattern: string, fn: Subscriber): () => void {
+    const id = ++this.seq;
+    this.subs.set(id, { pattern, fn });
+    return () => void this.subs.delete(id);
+  }
+
+  get subscriberCount(): number {
+    return this.subs.size;
+  }
+}

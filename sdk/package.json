@@ -8,5 +8,66 @@
     "build": "tsc -p tsconfig.build.json",
     "typecheck": "tsc --noEmit",
     "test": "vitest run"
+  },
+  "exports": {
+    ".": {
+      "colony-source": "./src/index.ts",
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    },
+    "./ipc": {
+      "colony-source": "./src/ipc.ts",
+      "types": "./dist/ipc.d.ts",
+      "default": "./dist/ipc.js"
+    },
+    "./format": {
+      "colony-source": "./src/format.ts",
+      "types": "./dist/format.d.ts",
+      "default": "./dist/format.js"
+    },
+    "./package": {
+      "colony-source": "./src/package.ts",
+      "types": "./dist/package.d.ts",
+      "default": "./dist/package.js"
+    },
+    "./testing": {
+      "colony-source": "./src/testing.ts",
+      "types": "./dist/testing.d.ts",
+      "default": "./dist/testing.js"
+    },
+    "./devtools": {
+      "colony-source": "./src/devtools.ts",
+      "types": "./dist/devtools.d.ts",
+      "default": "./dist/devtools.js"
+    },
+    "./schema/manifest.schema.json": "./schema/manifest.schema.json",
+    "./package.json": "./package.json"
+  },
+  "files": [
+    "dist",
+    "schema",
+    "bin",
+    "templates"
+  ],
+  "dependencies": {
+    "ajv": "8.20.0",
+    "ajv-formats": "3.0.1",
+    "fflate": "0.8.4",
+    "semver": "7.8.6"
+  },
+  "devDependencies": {
+    "@types/semver": "7.8.0",
+    "esbuild": "0.28.2"
+  },
+  "bin": {
+    "colony": "./bin/colony.js"
+  },
+  "peerDependencies": {
+    "esbuild": "0.28.2"
+  },
+  "peerDependenciesMeta": {
+    "esbuild": {
+      "optional": true
+    }
   }
 }

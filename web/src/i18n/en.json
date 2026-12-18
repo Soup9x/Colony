@@ -51,7 +51,8 @@
     "dashboard": "Dashboard",
     "settings": "Settings",
     "signOut": "Sign out",
-    "toggleTheme": "Switch light/dark theme"
+    "toggleTheme": "Switch light/dark theme",
+    "admin": "Admin"
   },
   "setup": {
     "progress": "Step {{step}} of {{total}}",
@@ -174,5 +175,143 @@
     "emptyTitle": "This board is empty",
     "emptyIntro": "Apps and widgets come from modules. The first ones (Apps and Essentials) arrive in an upcoming update.",
     "emptyEditing": "Edit mode is on. Once modules are installed you'll add apps and widgets here and drag them into place."
+  },
+  "schemaForm": {
+    "none": "—",
+    "secretStored": "Stored. Leave blank to keep it.",
+    "clearSecret": "Clear",
+    "secretWillClear": "Will be cleared when you save.",
+    "onePerLine": "One per line",
+    "required": "Required.",
+    "number": "Enter a number.",
+    "integer": "Enter a whole number.",
+    "min": "At least {{min}}.",
+    "max": "At most {{max}}.",
+    "minLength": "At least {{n}} characters.",
+    "maxLength": "At most {{n}} characters.",
+    "pattern": "Doesn't match the expected format."
+  },
+  "admin": {
+    "title": "Admin",
+    "modules": "Modules",
+    "jobs": "Jobs",
+    "activity": "Activity",
+    "mod": {
+      "installed": "Installed modules",
+      "noneInstalled": "No modules installed yet. Add one below.",
+      "add": "Add a module",
+      "upload": "Upload a module (.zip)",
+      "refreshCatalog": "Check for new modules",
+      "catalogEmpty": "No more modules in the catalog. Upload a zip to add your own.",
+      "official": "Official",
+      "install": "Install",
+      "review": "Review permissions",
+      "updateTo": "Update to {{version}}",
+      "approveTitle": "Allow {{name}}?",
+      "approveUpgradeTitle": "{{name}} {{version}} asks for more",
+      "approveIntro": "This module asks to:",
+      "approveUpgradeIntro": "The new version asks for these extra permissions. The current version keeps running until you approve.",
+      "cautionHint": "Items marked with a warning reach further than usual. Only approve them if you trust this module.",
+      "approve": "Approve",
+      "removeInstead": "Don't install",
+      "noPermissions": "No special permissions.",
+      "version": "Version",
+      "previous": "previous: {{version}}",
+      "status": "Status",
+      "crashes": "Recent crashes",
+      "source": "Installed from",
+      "updated": "Last changed",
+      "author": "Author",
+      "repo": "Source code",
+      "sources": {
+        "registry": "Catalog",
+        "upload": "Upload",
+        "dev": "Development"
+      },
+      "upgradeWaiting": "Version {{version}} is waiting for your approval.",
+      "installWaiting": "It won't run until you approve its permissions.",
+      "enable": "Enable",
+      "disable": "Disable",
+      "restart": "Restart",
+      "rollbackTo": "Roll back to {{version}}",
+      "uninstall": "Uninstall",
+      "permissions": "Permissions",
+      "settings": "Settings",
+      "logs": "Logs",
+      "logLevel": "Log level",
+      "noLogs": "No log lines yet.",
+      "levels": {
+        "all": "All levels",
+        "info": "Info and up",
+        "warn": "Warnings and errors",
+        "error": "Errors only"
+      },
+      "state": {
+        "pending": "Needs approval",
+        "disabled": "Disabled"
+      },
+      "run": {
+        "running": "Running",
+        "starting": "Starting",
+        "backoff": "Restarting",
+        "failed": "Failed",
+        "stopped": "Stopped"
+      },
+      "confirm": {
+        "disableTitle": "Disable {{name}}?",
+        "disableBody": "Its widgets and actions stop working until you enable it again. Its data is kept.",
+        "disableAction": "Disable",
+        "rollbackTitle": "Roll back to {{version}}?",
+        "rollbackBody": "{{name}} goes back to version {{version}}, and its data goes back to how it was just before the upgrade. Changes since then are lost.",
+        "rollbackAction": "Roll back",
+        "uninstallTitle": "Uninstall {{name}}?",
+        "uninstallBody": "This removes the module, its settings, its stored secrets and its data.",
+        "uninstallAction": "Uninstall",
+        "export": "First save a copy of its data in Colony's data folder"
+      }
+    },
+    "job": {
+      "filter": "Filter by state",
+      "all": "All jobs",
+      "none": "No jobs.",
+      "title": "Job",
+      "owner": "Started by",
+      "state": "State",
+      "created": "Created",
+      "actions": "Actions",
+      "attempts": "Attempt {{n}}",
+      "states": {
+        "queued": "Queued",
+        "active": "Running",
+        "retry": "Will retry",
+        "completed": "Done",
+        "failed": "Failed",
+        "cancelled": "Cancelled"
+      }
+    },
+    "act": {
+      "search": "Search activity",
+      "result": "Result",
+      "allResults": "All results",
+      "none": "Nothing found.",
+      "time": "When",
+      "who": "Who",
+      "what": "What",
+      "subject": "About",
+      "more": "Load more",
+      "results": {
+        "ok": "OK",
+        "error": "Error",
+        "denied": "Denied"
+      },
+      "actors": {
+        "user": "User",
+        "system": "Colony",
+        "module": "Module",
+        "agent": "Agent",
+        "anonymous": "Anonymous",
+        "cli": "Command line"
+      }
+    }
   }
 }

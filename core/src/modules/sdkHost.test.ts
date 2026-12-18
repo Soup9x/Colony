@@ -1,0 +1,298 @@
+import { createServer, type Server } from 'node:http';
+import type { AddressInfo } from 'node:net';
+import { and, eq } from 'drizzle-orm';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { secrets } from '../db/schema/index.js';
+import { createModuleHarness } from '../test/modules.js';
+import { TEST_DB_URL } from '../test/db.js';
+import { hostAllowed, isSensitiveAddress } from './http.js';
+
+/** Module code that runs `body` (with `sdk` in scope) and returns {ok, value} or {error, code}. */
+const backend = (body: string) => `export default { widgets: { run: async (opts, { sdk }) => {
+  try { return { ok: true, value: await (async () => { ${body} })() }; }
+  catch (e) { return { ok: false, code: e.code, error: e.message }; }
+} } };`;
+
+describe('host allowlist matching', () => {
+  it('matches exact hosts, wildcards and ports', () => {
+    const u = (s: string) => new URL(s);
+    expect(hostAllowed(u('https://api.example.com/x'), ['api.example.com'])).toBe(true);
+    expect(hostAllowed(u('https://api.example.com:8443/x'), ['api.example.com'])).toBe(true);
+    expect(hostAllowed(u('https://evil.com/api.example.com'), ['api.example.com'])).toBe(false);
+    expect(hostAllowed(u('https://api.example.com.evil.com/'), ['api.example.com'])).toBe(false);
+    expect(hostAllowed(u('http://nas.lan/'), ['*.lan'])).toBe(true);
+    expect(hostAllowed(u('http://lan/'), ['*.lan'])).toBe(false);
+    expect(hostAllowed(u('http://xlan/'), ['*.lan'])).toBe(false);
+    expect(hostAllowed(u('https://nas.local:8443/'), ['nas.local:8443'])).toBe(true);
+    expect(hostAllowed(u('https://nas.local/'), ['nas.local:8443'])).toBe(false);
+  });
+
+  it('flags loopback, link-local and unspecified addresses', () => {
+    for (const a of [
+      '127.0.0.1',
+      '127.5.5.5',
+      '0.0.0.0',
+      '169.254.169.254',
+      '::1',
+      '::',
+      'fe80::1',
+      '::ffff:127.0.0.1',
+    ]) {
+      expect(isSensitiveAddress(a), a).toBe(true);
+    }
+    for (const a of ['192.168.1.10', '10.0.0.1', '172.17.0.2', '8.8.8.8', 'fd00::1']) {
+      expect(isSensitiveAddress(a), a).toBe(false);
+    }
+  });
+});
+
+describe.runIf(TEST_DB_URL)('SDK host (integration, real sandboxed workers)', () => {
+  let h: Awaited<ReturnType<typeof createModuleHarness>>;
+  let server: Server;
+  let port = 0;
+  const hits: string[] = [];
+
+  beforeAll(async () => {
+    server = createServer((req, res) => {
+      hits.push(req.url ?? '');
+      if (req.url === '/redirect-out') {
+        res.writeHead(302, { location: 'http://evil.example/' }).end();
+      } else if (req.url === '/redirect-in') {
+        res.writeHead(302, { location: '/json' }).end();
+      } else if (req.url === '/big') {
+        res.writeHead(200);
+        res.end(Buffer.alloc(6 * 1024 * 1024, 120));
+      } else {
+        res
+          .writeHead(200, { 'content-type': 'application/json' })
+          .end(JSON.stringify({ hi: 'there', method: req.method }));
+      }
+    });
+    await new Promise<void>((r) => server.listen(0, '127.0.0.1', r));
+    port = (server.address() as AddressInfo).port;
+    // "sneaky.example" resolves to loopback: a DNS-rebinding style attempt.
+    h = await createModuleHarness({
+      resolver: (host, cb) =>
+        host === 'sneaky.example'
+          ? cb(null, [{ address: '127.0.0.1', family: 4 }])
+          : cb(Object.assign(new Error('ENOTFOUND'), { code: 'ENOTFOUND' }), []),
+    });
+  });
+  afterAll(async () => {
+    await h?.close();
+    server?.close();
+  });
+
+  describe('kv', () => {
+    it('stores JSON per module, lists by prefix, expires and isolates modules', async () => {
+      const a = await h.start(
+        'kva',
+        backend(`
+          await sdk.kv.set('cfg:a', { n: 1 });
+          await sdk.kv.set('cfg:b', [1, 2]);
+          await sdk.kv.set('cfg%x', 'literal percent');
+          await sdk.kv.set('tmp', 1, { ttlSec: 1 });
+          const got = await sdk.kv.get('cfg:a');
+          const list = await sdk.kv.list('cfg:');
+          await sdk.kv.delete('cfg:b');
+          return { got, list: list.map((x) => x.key), after: await sdk.kv.get('cfg:b'), missing: await sdk.kv.get('nope') };
+        `),
+      );
+      expect(await a()).toEqual({
+        ok: true,
+        value: { got: { n: 1 }, list: ['cfg:a', 'cfg:b'], after: null, missing: null },
+      });
+
+      const b = await h.start(
+        'kvb',
+        backend(`return { a: await sdk.kv.get('cfg:a'), all: await sdk.kv.list() };`),
+      );
+      expect(await b()).toEqual({ ok: true, value: { a: null, all: [] } });
+
+      await new Promise((r) => setTimeout(r, 1100));
+      const later = await h.start('kva', backend(`return sdk.kv.get('tmp');`));
+      expect(await later()).toEqual({ ok: true, value: null });
+    });
+
+    it('enforces size limits and validates arguments', async () => {
+      const run = await h.start(
+        'kvlimits',
+        backend(`return sdk.kv.set('big', 'x'.repeat(300 * 1024));`),
+      );
+      expect(await run()).toMatchObject({ ok: false, code: 'ERR_TOO_LARGE' });
+      const bad = await h.start('kvbad', backend(`return sdk.kv.get('');`));
+      expect(await bad()).toMatchObject({ ok: false, code: 'ERR_INVALID' });
+    });
+  });
+
+  describe('secrets', () => {
+    it('is denied without the secrets permission', async () => {
+      const run = await h.start('nosecrets', backend(`return sdk.secrets.set('token', 'abc');`));
+      expect(await run()).toMatchObject({
+        ok: false,
+        code: 'ERR_PERMISSION',
+        error: expect.stringContaining('"secrets"'),
+      });
+      const get = await h.start('nosecrets', backend(`return sdk.secrets.get('token');`));
+      expect(await get()).toMatchObject({ ok: false, code: 'ERR_PERMISSION' });
+    });
+
+    it('stores secrets encrypted and scoped to the module', async () => {
+      const run = await h.start(
+        'vault',
+        backend(`await sdk.secrets.set('token', 'hunter2'); return sdk.secrets.get('token');`),
+        { secrets: true },
+      );
+      expect(await run()).toEqual({ ok: true, value: 'hunter2' });
+      const [row] = await h.db
+        .select()
+        .from(secrets)
+        .where(and(eq(secrets.owner, 'module:vault'), eq(secrets.name, 'token')));
+      expect(row?.value).toMatch(/^v1:/);
+      expect(row?.value).not.toContain('hunter2');
+
+      const other = await h.start('othervault', backend(`return sdk.secrets.get('token');`), {
+        secrets: true,
+      });
+      expect(await other()).toEqual({ ok: true, value: null });
+
+      // A row copied to another owner doesn't decrypt (AAD binds owner and name).
+      await h.db
+        .insert(secrets)
+        .values({ owner: 'module:othervault', name: 'token', value: row!.value });
+      expect(await other()).toMatchObject({ ok: false });
+    });
+  });
+
+  describe('http', () => {
+    it('is denied with no network permission', async () => {
+      const run = await h.start(
+        'offline',
+        backend(`return sdk.http.fetch('http://127.0.0.1:${port}/json');`),
+      );
+      expect(await run()).toMatchObject({
+        ok: false,
+        code: 'ERR_PERMISSION',
+        error: expect.stringContaining('"network"'),
+      });
+    });
+
+    it('allows approved hosts only, re-checking redirects', async () => {
+      const run = await h.start(
+        'web',
+        backend(
+          `const r = await sdk.http.fetch(opts.url, opts.init); return { status: r.status, json: r.json() };`,
+        ),
+        { network: ['127.0.0.1'] },
+      );
+      expect(await run({ url: `http://127.0.0.1:${port}/json` })).toEqual({
+        ok: true,
+        value: { status: 200, json: { hi: 'there', method: 'GET' } },
+      });
+      expect(
+        await run({ url: `http://127.0.0.1:${port}/json`, init: { method: 'POST', body: '{}' } }),
+      ).toMatchObject({
+        ok: true,
+        value: { json: { method: 'POST' } },
+      });
+      expect(await run({ url: `http://127.0.0.1:${port}/redirect-in` })).toMatchObject({
+        ok: true,
+        value: { status: 200 },
+      });
+      expect(await run({ url: `http://127.0.0.1:${port}/redirect-out` })).toMatchObject({
+        ok: false,
+        code: 'ERR_PERMISSION',
+        error: expect.stringContaining('evil.example'),
+      });
+      expect(await run({ url: 'https://example.com/' })).toMatchObject({
+        ok: false,
+        code: 'ERR_PERMISSION',
+      });
+      expect(await run({ url: 'file:///etc/passwd' })).toMatchObject({ ok: false });
+      expect(await run({ url: `http://127.0.0.1:${port}/big` })).toMatchObject({
+        ok: false,
+        code: 'ERR_TOO_LARGE',
+      });
+    });
+
+    it('blocks approved names that resolve to loopback', async () => {
+      const run = await h.start(
+        'rebind',
+        backend(`return sdk.http.fetch('http://sneaky.example:${port}/json');`),
+        {
+          network: ['sneaky.example'],
+        },
+      );
+      expect(await run()).toMatchObject({
+        ok: false,
+        code: 'ERR_PERMISSION',
+        error: expect.stringContaining('loopback'),
+      });
+    });
+
+    it('rate-limits requests per module', async () => {
+      const run = await h.start(
+        'chatty',
+        backend(`
+          const codes = [];
+          for (let i = 0; i < 30; i++) {
+            try { await sdk.http.fetch('http://127.0.0.1:${port}/json'); codes.push('ok'); }
+            catch (e) { codes.push(e.code); }
+          }
+          return codes;
+        `),
+        { network: ['127.0.0.1'] },
+      );
+      const r = (await run()) as { value: string[] };
+      expect(r.value.filter((c) => c === 'ok').length).toBeGreaterThanOrEqual(20);
+      expect(r.value).toContain('ERR_RATE_LIMIT');
+    });
+  });
+
+  describe('schedule', () => {
+    it('fires callbacks inside the worker and cancels them', async () => {
+      const run = await h.start(
+        'ticker',
+        backend(`
+          let n = 0;
+          const handle = sdk.schedule.every('1s', async () => { n++; await sdk.kv.set('ticks', n); });
+          await new Promise((r) => setTimeout(r, 2300));
+          handle.cancel();
+          const at = n;
+          await new Promise((r) => setTimeout(r, 1200));
+          return { at, after: n, stored: await sdk.kv.get('ticks') };
+        `),
+      );
+      const r = (await run()) as { value: { at: number; after: number; stored: number } };
+      expect(r.value.at).toBeGreaterThanOrEqual(2);
+      expect(r.value.after).toBe(r.value.at);
+      expect(r.value.stored).toBe(r.value.at);
+    });
+
+    it('rejects bad specs and clears schedules when the worker stops', async () => {
+      const run = await h.start(
+        'sched2',
+        backend(`
+          sdk.schedule.cron('not a cron', () => {});
+          sdk.schedule.every('500ms', () => {});
+          sdk.schedule.cron('*/5 * * * *', () => {});
+          await new Promise((r) => setTimeout(r, 200));
+          return null;
+        `),
+      );
+      await run();
+      expect(h.scheduler.count('module:sched2')).toBe(1);
+      expect(
+        h.logs.some((l) => l.id === 'sched2' && /schedule.cron failed: Invalid cron/.test(l.e.msg)),
+      ).toBe(true);
+      expect(h.logs.some((l) => l.id === 'sched2' && /at least 1 second/.test(l.e.msg))).toBe(true);
+      h.host.cleanup('sched2');
+      expect(h.scheduler.count('module:sched2')).toBe(0);
+    });
+  });
+
+  it('reports unknown SDK methods clearly', async () => {
+    const run = await h.start('future', backend(`return sdk.devices.list();`));
+    expect(await run()).toMatchObject({ ok: false, code: 'ERR_NOT_IMPLEMENTED' });
+  });
+});

@@ -1,0 +1,67 @@
+import { describe, expect, it } from 'vitest';
+import { defineModule } from './module.ts';
+import { createFakeCore } from './testing.ts';
+
+const mod = defineModule({});
+
+describe('fake core enforces the manifest like the real core', () => {
+  it('denies secrets, devices and network without permission', async () => {
+    const { sdk } = createFakeCore(mod, { manifest: { id: 'x' } });
+    await expect(sdk.secrets.get('a')).rejects.toMatchObject({ code: 'ERR_PERMISSION' });
+    await expect(sdk.devices.list()).rejects.toMatchObject({ code: 'ERR_PERMISSION' });
+    await expect(sdk.http.fetch('https://api.example.com/')).rejects.toMatchObject({
+      code: 'ERR_PERMISSION',
+    });
+  });
+
+  it('allows declared hosts, events, jobs and services only', async () => {
+    const core = createFakeCore(mod, {
+      manifest: {
+        id: 'x',
+        permissions: { network: ['*.example.com', 'nas.lan:8443'] },
+        events: [{ type: 'x.happened' }],
+        jobs: [{ id: 'sync', name: 'Sync' }],
+        consumes: ['other@1'],
+      },
+      http: (req) => ({ status: 200, body: JSON.stringify({ url: req.url }) }),
+      services: (ref, method) => ({ ref, method }),
+    });
+    const { sdk } = core;
+    expect((await sdk.http.fetch('https://api.example.com/a')).json()).toEqual({
+      url: 'https://api.example.com/a',
+    });
+    await expect(sdk.http.fetch('https://nas.lan/')).rejects.toMatchObject({
+      code: 'ERR_PERMISSION',
+    });
+    await expect(sdk.http.fetch('file:///etc/passwd')).rejects.toMatchObject({
+      code: 'ERR_INVALID',
+    });
+    await sdk.events.publish('x.happened', { n: 1 });
+    await expect(sdk.events.publish('x.other')).rejects.toMatchObject({ code: 'ERR_INVALID' });
+    expect(await sdk.jobs.enqueue('sync')).toMatch(/^job-/);
+    await expect(sdk.jobs.enqueue('nope')).rejects.toMatchObject({ code: 'ERR_INVALID' });
+    expect(await sdk.services.call('other@1', 'get')).toEqual({ ref: 'other@1', method: 'get' });
+    await expect(sdk.services.call('third@1', 'get')).rejects.toMatchObject({
+      code: 'ERR_PERMISSION',
+    });
+    await expect(sdk.status.set({ state: 'up', subject: 'module:y' })).rejects.toMatchObject({
+      code: 'ERR_PERMISSION',
+    });
+    await sdk.status.set({ state: 'down', subject: 'device:3' });
+    expect(core.statuses).toEqual([{ state: 'down', subject: 'device:3' }]);
+  });
+
+  it('kv honours TTLs on the injected clock', async () => {
+    let now = 1_000_000;
+    const { sdk } = createFakeCore(mod, { now: () => now });
+    await sdk.kv.set('a', 1, { ttlSec: 10 });
+    await sdk.kv.set('b', 2);
+    expect(await sdk.kv.list()).toEqual([
+      { key: 'a', value: 1 },
+      { key: 'b', value: 2 },
+    ]);
+    now += 10_000;
+    expect(await sdk.kv.get('a')).toBeUndefined();
+    expect(await sdk.kv.list()).toEqual([{ key: 'b', value: 2 }]);
+  });
+});

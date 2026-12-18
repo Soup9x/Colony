@@ -1,0 +1,119 @@
+{
+  "id": "hello",
+  "name": "Hello",
+  "version": "1.0.0",
+  "description": "Reference module that uses every SDK feature. Install it to try Colony's module system.",
+  "author": "Colony",
+  "license": "MIT",
+  "colonyApi": 1,
+  "permissions": {
+    "network": ["localhost"],
+    "secrets": true,
+    "actions": true,
+    "devices": "read"
+  },
+  "provides": ["hello-greeter@1"],
+  "resources": { "memoryMb": 64 },
+  "settingsSchema": {
+    "type": "object",
+    "properties": {
+      "greeting": {
+        "type": "string",
+        "title": "Greeting",
+        "description": "The word used to greet",
+        "default": "Hello",
+        "minLength": 1,
+        "maxLength": 40
+      },
+      "statusUrl": {
+        "type": "string",
+        "title": "Status URL",
+        "description": "Optional. A http://localhost URL to check every minute",
+        "format": "uri"
+      },
+      "apiToken": {
+        "type": "string",
+        "title": "API token",
+        "description": "Optional. Sent to the status URL as a Bearer token",
+        "writeOnly": true
+      }
+    }
+  },
+  "widgets": [
+    {
+      "id": "greeting",
+      "name": "Greeting",
+      "description": "Greets someone and shows how often Hello has greeted",
+      "element": "colony-hello-greeting",
+      "sizes": ["2x1", "2x2"],
+      "optionsSchema": {
+        "type": "object",
+        "properties": {
+          "name": { "type": "string", "title": "Name", "default": "world", "maxLength": 40 }
+        }
+      },
+      "data": { "provider": "greeting", "intervalSec": 30, "staleAfterSec": 120 }
+    }
+  ],
+  "pages": [{ "id": "overview", "title": "Hello", "element": "colony-hello-page", "nav": true }],
+  "integrationTypes": [
+    {
+      "id": "endpoint",
+      "name": "Hello endpoint",
+      "configSchema": {
+        "type": "object",
+        "required": ["url"],
+        "properties": { "url": { "type": "string", "title": "URL", "format": "uri" } }
+      }
+    }
+  ],
+  "deviceTypes": [
+    {
+      "id": "gadget",
+      "name": "Hello gadget",
+      "fieldsSchema": {
+        "type": "object",
+        "properties": { "color": { "type": "string", "enum": ["red", "green", "blue"] } }
+      }
+    }
+  ],
+  "events": [
+    {
+      "type": "hello.greeted",
+      "description": "Someone was greeted",
+      "schema": {
+        "type": "object",
+        "required": ["name", "count"],
+        "properties": { "name": { "type": "string" }, "count": { "type": "integer" } }
+      }
+    }
+  ],
+  "actions": [
+    {
+      "id": "greet",
+      "name": "Say hello",
+      "description": "Greet someone by name",
+      "target": "none",
+      "paramsSchema": {
+        "type": "object",
+        "required": ["name"],
+        "properties": { "name": { "type": "string", "minLength": 1, "maxLength": 40 } }
+      }
+    },
+    {
+      "id": "reset",
+      "name": "Reset greetings",
+      "description": "Forget every greeting",
+      "target": "none",
+      "confirm": true
+    },
+    {
+      "id": "inspect",
+      "name": "Inspect device",
+      "description": "Describe a device",
+      "target": "device"
+    }
+  ],
+  "jobs": [{ "id": "tally", "name": "Tally greetings", "timeoutSec": 60, "retries": 1 }],
+  "search": true
+}

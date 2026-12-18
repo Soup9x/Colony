@@ -1,0 +1,319 @@
+/**
+ * Module worker entry point. The core forks one of these per enabled module with Node's
+ * permission model on (read-only access to the module's package folder and this runtime;
+ * no network, child processes, workers, addons or file writes) and talks to it over
+ * JSON-RPC on the IPC channel. Only Node builtins and SDK files may be imported here.
+ */
+
+import { pathToFileURL } from 'node:url';
+import { createFormat, DEFAULT_FORMAT_PREFS, type FormatPrefs } from '../format.ts';
+import {
+  HOOKS,
+  RPC_METHOD_NOT_FOUND,
+  RpcError,
+  RpcPeer,
+  type Actor,
+  type CoreToWorker,
+  type CoreToWorkerNotify,
+  type WorkerCapabilities,
+  type WorkerInit,
+} from '../ipc.ts';
+import type {
+  ColonyEvent,
+  HandlerContext,
+  HttpResponse,
+  Json,
+  ModuleDefinition,
+  Sdk,
+} from '../module.ts';
+
+// Imports above are SDK files only. Module code is imported in start(), after the lockdown.
+
+// ---- 1. Lock down process APIs the permission model doesn't cover -------------------------
+// Signals: every process in the container runs as the same user, so without this a module
+// could kill the core or switch on its debugger (_debugProcess sends SIGUSR1).
+const send = process.send?.bind(process);
+if (!send) {
+  console.error('colony worker: no IPC channel; this file is started by the Colony core');
+  process.exit(1);
+}
+const denied = (name: string) => () => {
+  throw Object.assign(new Error(`process.${name} is not available to modules`), {
+    code: 'ERR_ACCESS_DENIED',
+  });
+};
+for (const k of [
+  'kill',
+  '_kill',
+  '_debugProcess',
+  'dlopen',
+  'setuid',
+  'setgid',
+  'seteuid',
+  'setegid',
+  'setgroups',
+  'initgroups',
+  'send',
+  'disconnect',
+]) {
+  if (k in process) {
+    Object.defineProperty(process, k, { value: denied(k), writable: false, configurable: false });
+  }
+}
+
+// ---- 2. RPC with the core ---------------------------------------------------------------
+
+let def: ModuleDefinition = {};
+let init: WorkerInit | null = null;
+let settings: Record<string, Json> = {};
+let prefs: FormatPrefs = DEFAULT_FORMAT_PREFS;
+const settingsListeners: ((s: Record<string, Json>) => void)[] = [];
+const scheduled = new Map<string, () => unknown>();
+const subscriptions = new Map<string, (e: ColonyEvent) => unknown>();
+let seq = 0;
+
+const rpc = new RpcPeer(
+  (msg) => send(msg),
+  (method, params) => handle(method, params),
+);
+process.on('message', (m) => rpc.handle(m));
+
+const call = <T = unknown>(method: string, params?: unknown, timeoutMs?: number) =>
+  rpc.call<T>(`sdk.${method}`, params, timeoutMs);
+
+const log =
+  (level: 'debug' | 'info' | 'warn' | 'error') => (msg: string, data?: Record<string, unknown>) =>
+    rpc.notify('log', { level, msg: String(msg), data });
+
+process.on('unhandledRejection', (reason) => {
+  log('error')(
+    `Unhandled promise rejection: ${reason instanceof Error ? (reason.stack ?? reason.message) : String(reason)}`,
+  );
+});
+
+// ---- 3. The sdk object handed to the module --------------------------------------------
+function makeSdk(i: WorkerInit): Sdk {
+  return {
+    module: { id: i.moduleId, version: i.version },
+    mock: i.mock,
+    log: { debug: log('debug'), info: log('info'), warn: log('warn'), error: log('error') },
+    settings: {
+      get: async <T>() => structuredClone(settings) as T,
+      onChange: (fn) => void settingsListeners.push(fn),
+    },
+    kv: {
+      get: (key) => call('kv.get', { key }),
+      set: async (key, value, opts) =>
+        void (await call('kv.set', { key, value, ttlSec: opts?.ttlSec })),
+      delete: async (key) => void (await call('kv.delete', { key })),
+      list: (prefix) => call('kv.list', { prefix }),
+    },
+    db: { query: (sql, params) => call('db.query', { sql, params: params ?? [] }, 30_000) },
+    secrets: {
+      get: (name) => call('secrets.get', { name }),
+      set: async (name, value) => void (await call('secrets.set', { name, value })),
+      delete: async (name) => void (await call('secrets.delete', { name })),
+    },
+    http: {
+      async fetch(url, req) {
+        const timeoutMs = Math.min(req?.timeoutMs ?? 10_000, 60_000);
+        const r = await call<Omit<HttpResponse, 'json'>>(
+          'http.fetch',
+          { url, ...req, timeoutMs },
+          timeoutMs + 5_000,
+        );
+        return { ...r, json: <T>() => JSON.parse(r.body) as T };
+      },
+    },
+    schedule: {
+      every(interval, fn, opts) {
+        const id = `s${++seq}`;
+        scheduled.set(id, fn);
+        call('schedule.add', { id, kind: 'every', spec: interval, name: opts?.name }).catch(
+          (e: Error) => log('error')(`schedule.every failed: ${e.message}`),
+        );
+        return { cancel: () => cancelSchedule(id) };
+      },
+      cron(expr, fn, opts) {
+        const id = `s${++seq}`;
+        scheduled.set(id, fn);
+        call('schedule.add', { id, kind: 'cron', spec: expr, name: opts?.name }).catch((e: Error) =>
+          log('error')(`schedule.cron failed: ${e.message}`),
+        );
+        return { cancel: () => cancelSchedule(id) };
+      },
+    },
+    get format() {
+      return createFormat(prefs);
+    },
+    status: { set: async (s) => void (await call('status.set', s)) },
+    events: {
+      publish: async (type, payload, opts) =>
+        void (await call('events.publish', {
+          type,
+          payload: payload ?? null,
+          subject: opts?.subject,
+        })),
+      subscribe(type, fn) {
+        const subId = `e${++seq}`;
+        subscriptions.set(subId, fn);
+        call('events.subscribe', { subId, type }).catch((e: Error) =>
+          log('error')(`events.subscribe failed: ${e.message}`),
+        );
+      },
+    },
+    devices: {
+      list: (filter) => call('devices.list', { filter }),
+      get: (id) => call('devices.get', { id }),
+    },
+    metrics: {
+      write: async (samples) => void (await call('metrics.write', { samples })),
+      query: (q) => call('metrics.query', q, 30_000),
+    },
+    jobs: {
+      enqueue: (type, data, opts) =>
+        call('jobs.enqueue', { type, data: data ?? null, delaySec: opts?.delaySec }),
+    },
+    notify: async (n) => void (await call('notify', n)),
+    services: {
+      call: (ref, method, args) =>
+        call('services.call', { ref, method, args: args ?? null }, 30_000),
+    },
+  };
+}
+
+function cancelSchedule(id: string) {
+  scheduled.delete(id);
+  call('schedule.cancel', { id }).catch(() => {});
+}
+
+let sdk: Sdk | null = null;
+const ctx = (actor?: Actor): HandlerContext => ({ sdk: sdk!, ...(actor ? { actor } : {}) });
+
+function notFound(what: string): never {
+  throw new RpcError(`This module has no ${what}.`, 'ERR_NOT_IMPLEMENTED', RPC_METHOD_NOT_FOUND);
+}
+
+// ---- 4. Requests from the core ------------------------------------------------------------
+type P<K extends keyof CoreToWorker> = CoreToWorker[K]['params'];
+
+async function handle(method: string, params: unknown): Promise<unknown> {
+  switch (method) {
+    case 'init':
+      return start(params as P<'init'>);
+    case 'ping':
+      return 'pong';
+    case 'shutdown':
+      setTimeout(() => process.exit(0), 10);
+      return null;
+  }
+  if (!sdk) throw new RpcError('Worker not initialized.', 'ERR_NOT_READY');
+
+  switch (method) {
+    case 'hook': {
+      const { name, args } = params as P<'hook'>;
+      if (!(HOOKS as readonly string[]).includes(name)) throw new RpcError(`Unknown hook ${name}`);
+      const fn = def[name as (typeof HOOKS)[number]] as
+        ((sdk: Sdk, a?: unknown) => unknown) | undefined;
+      return fn ? ((await fn.call(def, sdk, args)) ?? null) : null;
+    }
+    case 'migrateSettings': {
+      const p = params as P<'migrateSettings'>;
+      return def.migrateSettings ? def.migrateSettings(p.from, p.to, p.settings) : p.settings;
+    }
+    case 'widget': {
+      const p = params as P<'widget'>;
+      const mockFn = init?.mock ? def.mock?.widgets?.[p.provider] : undefined;
+      if (mockFn) return mockFn(p.options);
+      const fn = def.widgets?.[p.provider] ?? notFound(`widget data provider "${p.provider}"`);
+      return fn(p.options, {
+        ...ctx(p.actor),
+        widgetId: p.widgetId,
+        ...(p.integrationId !== undefined ? { integrationId: p.integrationId } : {}),
+      });
+    }
+    case 'action': {
+      const p = params as P<'action'>;
+      const fn = def.actions?.[p.id] ?? notFound(`action "${p.id}"`);
+      return fn(p.target, p.params, ctx(p.actor));
+    }
+    case 'search': {
+      const p = params as P<'search'>;
+      return def.search ? def.search(p.query, ctx(p.actor)) : [];
+    }
+    case 'integrationTest': {
+      const p = params as P<'integrationTest'>;
+      const t = def.integrations?.[p.type] ?? notFound(`integration type "${p.type}"`);
+      return t.test(p.config, p.secrets, ctx());
+    }
+    case 'job': {
+      const p = params as P<'job'>;
+      const fn = def.jobs?.[p.id] ?? notFound(`job handler "${p.id}"`);
+      return fn(p.data, {
+        ...ctx(),
+        jobId: p.jobId,
+        progress: async (fraction, message) =>
+          void (await call('jobs.progress', { jobId: p.jobId, fraction, message })),
+      });
+    }
+    case 'service': {
+      const p = params as P<'service'>;
+      const fn =
+        def.services?.[p.name]?.[p.method] ?? notFound(`service method ${p.name}.${p.method}`);
+      return fn(p.args, ctx(p.actor));
+    }
+    case 'scheduleRun': {
+      const fn = scheduled.get((params as P<'scheduleRun'>).id);
+      return fn ? ((await fn()) ?? null) : null;
+    }
+    // Notifications
+    case 'event': {
+      const p = params as CoreToWorkerNotify['event'];
+      await subscriptions.get(p.subId)?.(p.event);
+      return null;
+    }
+    case 'settingsChanged': {
+      settings = (params as CoreToWorkerNotify['settingsChanged']).settings;
+      for (const fn of settingsListeners) {
+        try {
+          fn(structuredClone(settings));
+        } catch (e) {
+          log('error')(`settings.onChange handler failed: ${(e as Error).message}`);
+        }
+      }
+      return null;
+    }
+    case 'prefsChanged':
+      prefs = (params as CoreToWorkerNotify['prefsChanged']).prefs;
+      return null;
+  }
+  throw new RpcError(`Unknown method ${method}`, 'ERR_UNKNOWN_METHOD', RPC_METHOD_NOT_FOUND);
+}
+
+async function start(i: WorkerInit): Promise<WorkerCapabilities> {
+  if (init) throw new RpcError('Already initialized.');
+  init = i;
+  settings = i.settings;
+  prefs = i.prefs;
+  const mod = (await import(pathToFileURL(i.backendPath).href)) as { default?: unknown };
+  const d = mod.default;
+  if (!d || typeof d !== 'object') {
+    throw new RpcError('backend.js must default-export defineModule({...}).', 'ERR_BAD_MODULE');
+  }
+  def = d as ModuleDefinition;
+  sdk = makeSdk(i);
+  const keys = (o: object | undefined) => Object.keys(o ?? {});
+  return {
+    hooks: HOOKS.filter((h) => typeof def[h] === 'function'),
+    widgets: keys(def.widgets),
+    mockWidgets: keys(def.mock?.widgets),
+    actions: keys(def.actions),
+    jobs: keys(def.jobs),
+    integrations: keys(def.integrations),
+    services: Object.fromEntries(
+      Object.entries(def.services ?? {}).map(([n, m]) => [n, Object.keys(m)]),
+    ),
+    search: typeof def.search === 'function',
+    migrateSettings: typeof def.migrateSettings === 'function',
+  };
+}

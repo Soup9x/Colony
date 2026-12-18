@@ -36,6 +36,55 @@
       "when": 1797548020175,
       "tag": "0004_single_admin",
       "breakpoints": true
+    },
+    {
+      "idx": 5,
+      "version": "7",
+      "when": 1797563215230,
+      "tag": "0005_modules",
+      "breakpoints": true
+    },
+    {
+      "idx": 6,
+      "version": "7",
+      "when": 1797564063052,
+      "tag": "0006_module_rollback",
+      "breakpoints": true
+    },
+    {
+      "idx": 7,
+      "version": "7",
+      "when": 1797564555774,
+      "tag": "0007_hub",
+      "breakpoints": true
+    },
+    {
+      "idx": 8,
+      "version": "7",
+      "when": 1797564556379,
+      "tag": "0008_activity_search",
+      "breakpoints": true
+    },
+    {
+      "idx": 9,
+      "version": "7",
+      "when": 1797565146444,
+      "tag": "0009_devices",
+      "breakpoints": true
+    },
+    {
+      "idx": 10,
+      "version": "7",
+      "when": 1797565147103,
+      "tag": "0010_metrics",
+      "breakpoints": true
+    },
+    {
+      "idx": 11,
+      "version": "7",
+      "when": 1797567253742,
+      "tag": "0011_actions_log",
+      "breakpoints": true
     }
   ]
 }

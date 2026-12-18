@@ -1,5 +1,9 @@
 {
   "extends": "../tsconfig.base.json",
-  "compilerOptions": { "rootDir": "src", "outDir": "dist", "types": ["node"] },
+  "compilerOptions": {
+    "types": ["node"],
+    "customConditions": ["colony-source"],
+    "noEmit": true
+  },
   "include": ["src"]
 }

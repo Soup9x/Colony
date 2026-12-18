@@ -1,8 +1,9 @@
 import { createLimiters } from './auth/rateLimit.js';
-import { purgeExpiredSessions } from './auth/sessions.js';
 import { loadConfig } from './config.js';
 import { createDb, waitForDb } from './db/client.js';
 import { runMigrations } from './db/migrate.js';
+import { Hub } from './hub/hub.js';
+import { DevModuleWatcher } from './modules/devWatch.js';
 import { resolveMasterKey } from './secrets/masterKey.js';
 import { SecretBox } from './secrets/secretBox.js';
 import { SettingsStore } from './settings/settings.js';
@@ -20,17 +21,35 @@ async function main() {
   const state: AppState = { ready: false };
   const { pool, db } = createDb(config.databaseUrl);
   const masterKey = await resolveMasterKey(config.masterKeyEnv, config.dataDir);
+  const secretBox = new SecretBox(masterKey.key);
+  const settings = new SettingsStore(db);
+  type HubLog = ConstructorParameters<typeof Hub>[0]['log'];
+  const hubLog: { current: HubLog | null } = { current: null };
+  const hub = new Hub({
+    config,
+    db,
+    pool,
+    secretBox,
+    settings,
+    log: {
+      info: (o, m) => hubLog.current?.info(o, m),
+      warn: (o, m) => hubLog.current?.warn(o, m),
+      error: (o, m) => hubLog.current?.error(o, m),
+    },
+  });
   const app = await buildApp({
     config,
     pool,
     db,
     state,
     masterKey: masterKey.key,
-    secretBox: new SecretBox(masterKey.key),
-    settings: new SettingsStore(db),
+    secretBox,
+    settings,
     limiters: createLimiters(),
+    hub,
   });
   const log = app.log;
+  hubLog.current = log.child({ component: 'hub' });
 
   log.info({ version: CORE_VERSION, safeMode: config.safeMode }, 'colony starting');
   if (masterKey.source === 'generated') {
@@ -69,9 +88,17 @@ async function main() {
     );
   }
 
-  // Housekeeping. Phase 2 moves this onto the scheduler.
-  const purge = setInterval(() => void purgeExpiredSessions(db).catch(() => {}), 60 * 60_000);
-  purge.unref();
+  await hub.start();
+  if (config.safeMode) log.warn('safe mode: modules are not started');
+  const devWatcher =
+    config.moduleDevDir && !config.safeMode
+      ? new DevModuleWatcher({
+          dir: config.moduleDevDir,
+          modules: hub.modules,
+          log: log.child({ component: 'module-dev' }),
+        })
+      : null;
+  await devWatcher?.start();
 
   state.ready = true;
   log.info('colony ready');
@@ -80,6 +107,8 @@ async function main() {
     log.info({ signal }, 'shutting down');
     state.ready = false;
     await app.close();
+    await devWatcher?.stop();
+    await hub.stop().catch((err: unknown) => log.error({ err }, 'hub shutdown failed'));
     await pool.end();
     process.exit(0);
   };

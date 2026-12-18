@@ -31,6 +31,21 @@ const EnvSchema = z.object({
     .default('info'),
   /** Directory containing built web assets (index.html). Unset in dev. */
   COLONY_WEB_DIR: z.string().optional(),
+  /** Folder with the bundled registry.json and official module zips (in the image: /app/registry). */
+  COLONY_REGISTRY_DIR: z.string().optional(),
+  /** Optional remote registry.json (https). Unset: only bundled modules are offered. */
+  COLONY_REGISTRY_URL: z.string().url().startsWith('https://').optional(),
+  /** Optional token for GitHub-hosted registries/packages (private repos, rate limits). */
+  COLONY_GITHUB_TOKEN: z.string().optional(),
+  /** Default memory cap per module worker (MB); a manifest may ask for up to 1024. */
+  COLONY_MODULE_MEMORY_MB: z.coerce.number().int().min(32).max(1024).default(128),
+  /** 1 = module widgets use their mock fixtures (module development). */
+  COLONY_MODULE_MOCK: bool.default(false),
+  /**
+   * Module development: install every built module in this folder as a `dev` module (with
+   * its permissions approved) and reload it when it changes. Unset in normal use.
+   */
+  COLONY_MODULE_DEV_DIR: z.string().optional(),
 });
 
 export type Config = {
@@ -43,6 +58,12 @@ export type Config = {
   trustProxy: boolean;
   logLevel: z.infer<typeof EnvSchema>['COLONY_LOG_LEVEL'];
   webDir: string | undefined;
+  registryDir: string | undefined;
+  registryUrl: string | undefined;
+  githubToken: string | undefined;
+  moduleMemoryMb: number;
+  moduleMock: boolean;
+  moduleDevDir: string | undefined;
 };
 
 export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
@@ -68,5 +89,11 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
     trustProxy: e.COLONY_TRUST_PROXY,
     logLevel: e.COLONY_LOG_LEVEL,
     webDir: e.COLONY_WEB_DIR,
+    registryDir: e.COLONY_REGISTRY_DIR,
+    registryUrl: e.COLONY_REGISTRY_URL,
+    githubToken: e.COLONY_GITHUB_TOKEN,
+    moduleMemoryMb: e.COLONY_MODULE_MEMORY_MB,
+    moduleMock: e.COLONY_MODULE_MOCK,
+    moduleDevDir: e.COLONY_MODULE_DEV_DIR,
   };
 }
