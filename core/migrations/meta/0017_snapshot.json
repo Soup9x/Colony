@@ -164,12 +164,8 @@
           "tableFrom": "backup_codes",
           "tableTo": "users",
           "schemaTo": "core",
-          "columnsFrom": [
-            "user_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
+          "columnsFrom": ["user_id"],
+          "columnsTo": ["id"],
           "onDelete": "cascade",
           "onUpdate": "no action"
         }
@@ -280,12 +276,8 @@
           "tableFrom": "sessions",
           "tableTo": "users",
           "schemaTo": "core",
-          "columnsFrom": [
-            "user_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
+          "columnsFrom": ["user_id"],
+          "columnsTo": ["id"],
           "onDelete": "cascade",
           "onUpdate": "no action"
         }
@@ -378,9 +370,7 @@
         "users_username_unique": {
           "name": "users_username_unique",
           "nullsNotDistinct": false,
-          "columns": [
-            "username"
-          ]
+          "columns": ["username"]
         }
       },
       "policies": {},
@@ -533,10 +523,7 @@
       "compositePrimaryKeys": {
         "module_kv_module_id_key_pk": {
           "name": "module_kv_module_id_key_pk",
-          "columns": [
-            "module_id",
-            "key"
-          ]
+          "columns": ["module_id", "key"]
         }
       },
       "uniqueConstraints": {},
@@ -757,10 +744,7 @@
       "compositePrimaryKeys": {
         "secrets_owner_name_pk": {
           "name": "secrets_owner_name_pk",
-          "columns": [
-            "owner",
-            "name"
-          ]
+          "columns": ["owner", "name"]
         }
       },
       "uniqueConstraints": {},
@@ -1112,10 +1096,7 @@
       "compositePrimaryKeys": {
         "status_current_subject_source_pk": {
           "name": "status_current_subject_source_pk",
-          "columns": [
-            "subject",
-            "source"
-          ]
+          "columns": ["subject", "source"]
         }
       },
       "uniqueConstraints": {},
@@ -1257,12 +1238,8 @@
           "tableFrom": "devices",
           "tableTo": "devices",
           "schemaTo": "core",
-          "columnsFrom": [
-            "parent_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
+          "columnsFrom": ["parent_id"],
+          "columnsTo": ["id"],
           "onDelete": "set null",
           "onUpdate": "no action"
         },
@@ -1271,12 +1248,8 @@
           "tableFrom": "devices",
           "tableTo": "agents",
           "schemaTo": "core",
-          "columnsFrom": [
-            "agent_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
+          "columnsFrom": ["agent_id"],
+          "columnsTo": ["id"],
           "onDelete": "set null",
           "onUpdate": "no action"
         }
@@ -1286,9 +1259,7 @@
         "devices_agent_id_unique": {
           "name": "devices_agent_id_unique",
           "nullsNotDistinct": false,
-          "columns": [
-            "agent_id"
-          ]
+          "columns": ["agent_id"]
         }
       },
       "policies": {},
@@ -1389,12 +1360,8 @@
           "tableFrom": "integrations",
           "tableTo": "devices",
           "schemaTo": "core",
-          "columnsFrom": [
-            "device_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
+          "columnsFrom": ["device_id"],
+          "columnsTo": ["id"],
           "onDelete": "set null",
           "onUpdate": "no action"
         }
@@ -1509,12 +1476,8 @@
           "tableFrom": "board_items",
           "tableTo": "boards",
           "schemaTo": "core",
-          "columnsFrom": [
-            "board_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
+          "columnsFrom": ["board_id"],
+          "columnsTo": ["id"],
           "onDelete": "cascade",
           "onUpdate": "no action"
         },
@@ -1523,12 +1486,8 @@
           "tableFrom": "board_items",
           "tableTo": "integrations",
           "schemaTo": "core",
-          "columnsFrom": [
-            "integration_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
+          "columnsFrom": ["integration_id"],
+          "columnsTo": ["id"],
           "onDelete": "set null",
           "onUpdate": "no action"
         }
@@ -1536,10 +1495,7 @@
       "compositePrimaryKeys": {
         "board_items_board_id_id_pk": {
           "name": "board_items_board_id_id_pk",
-          "columns": [
-            "board_id",
-            "id"
-          ]
+          "columns": ["board_id", "id"]
         }
       },
       "uniqueConstraints": {},
@@ -1625,12 +1581,8 @@
           "tableFrom": "board_revisions",
           "tableTo": "boards",
           "schemaTo": "core",
-          "columnsFrom": [
-            "board_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
+          "columnsFrom": ["board_id"],
+          "columnsTo": ["id"],
           "onDelete": "cascade",
           "onUpdate": "no action"
         }
@@ -1762,9 +1714,7 @@
         "boards_slug_unique": {
           "name": "boards_slug_unique",
           "nullsNotDistinct": false,
-          "columns": [
-            "slug"
-          ]
+          "columns": ["slug"]
         }
       },
       "policies": {},
@@ -1856,10 +1806,7 @@
       "compositePrimaryKeys": {
         "checks_owner_key_pk": {
           "name": "checks_owner_key_pk",
-          "columns": [
-            "owner",
-            "key"
-          ]
+          "columns": ["owner", "key"]
         }
       },
       "uniqueConstraints": {},
@@ -1944,12 +1891,8 @@
           "tableFrom": "agent_tokens",
           "tableTo": "devices",
           "schemaTo": "core",
-          "columnsFrom": [
-            "device_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
+          "columnsFrom": ["device_id"],
+          "columnsTo": ["id"],
           "onDelete": "cascade",
           "onUpdate": "no action"
         },
@@ -1958,12 +1901,8 @@
           "tableFrom": "agent_tokens",
           "tableTo": "users",
           "schemaTo": "core",
-          "columnsFrom": [
-            "created_by"
-          ],
-          "columnsTo": [
-            "id"
-          ],
+          "columnsFrom": ["created_by"],
+          "columnsTo": ["id"],
           "onDelete": "set null",
           "onUpdate": "no action"
         },
@@ -1972,12 +1911,8 @@
           "tableFrom": "agent_tokens",
           "tableTo": "agents",
           "schemaTo": "core",
-          "columnsFrom": [
-            "agent_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
+          "columnsFrom": ["agent_id"],
+          "columnsTo": ["id"],
           "onDelete": "set null",
           "onUpdate": "no action"
         }
@@ -1987,9 +1922,7 @@
         "agent_tokens_token_hash_unique": {
           "name": "agent_tokens_token_hash_unique",
           "nullsNotDistinct": false,
-          "columns": [
-            "token_hash"
-          ]
+          "columns": ["token_hash"]
         }
       },
       "policies": {},
@@ -2288,12 +2221,8 @@
           "tableFrom": "alert_states",
           "tableTo": "alert_rules",
           "schemaTo": "core",
-          "columnsFrom": [
-            "rule_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
+          "columnsFrom": ["rule_id"],
+          "columnsTo": ["id"],
           "onDelete": "cascade",
           "onUpdate": "no action"
         }
@@ -2301,10 +2230,7 @@
       "compositePrimaryKeys": {
         "alert_states_rule_id_subject_pk": {
           "name": "alert_states_rule_id_subject_pk",
-          "columns": [
-            "rule_id",
-            "subject"
-          ]
+          "columns": ["rule_id", "subject"]
         }
       },
       "uniqueConstraints": {},
