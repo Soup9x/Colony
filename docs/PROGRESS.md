@@ -5,9 +5,22 @@ A new session should read `docs/SPEC.md` (source of truth), this file, `docs/PLA
 
 ## Current state — 2026-12-18
 
-**Phase 1** is merged to `main` (PR #1). **Phase 2** (core hub + module system) is **complete
-and awaiting review** on branch `phase-2-core-hub` (not pushed, not merged). Next: Phase 3
-(dashboard engine), after the owner's go-ahead.
+**Phase 1** and **Phase 2** are merged to `main` (PRs #1 and #2). **Phase 3** (dashboard
+engine) is in progress on branch `phase-3-dashboard`; its log lands here when it merges.
+
+### Where things run (maintainer's test host)
+
+Three separate copies, so development never touches the running install:
+
+| What         | Where             | Notes                                                                                                      |
+| ------------ | ----------------- | ---------------------------------------------------------------------------------------------------------- |
+| Live install | `/opt/colony`     | `docker-compose.yml` + `.env`; containers `colony` and `colony-db`. Never used for tests.                  |
+| Build clone  | `~/colony-deploy` | Stays on `main`; only builds releases for `/opt/colony` (`./deploy/install.sh --build --dir /opt/colony`). |
+| Working copy | `~/colony`        | Phase branches. Tests use `./dev` and the `colony-dev-db` container; throwaway instances on a spare port.  |
+
+`e2e/first-run.sh` and `deploy/test-install.sh` use the fixed container names `colony` and
+`colony-db`, so they can't run on a host with a live install (the installer test refuses to);
+CI runs them.
 
 ### Done (Phase 2)
 
