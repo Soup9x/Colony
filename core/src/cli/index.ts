@@ -6,6 +6,7 @@
  *   docker exec colony colony reset-admin           temporary admin password, 2FA off
  *   docker exec colony colony backup list|create|restore <id>
  */
+import { MANUAL_KEEP } from '../backup/service.js';
 import { parseArgs } from 'node:util';
 import { resetAdmin } from '../auth/resetAdmin.js';
 import { loadConfig } from '../config.js';
@@ -102,6 +103,7 @@ async function backupCmd(args: string[]): Promise<number> {
       kind: 'manual',
       label: 'colony backup create',
       coreVersion: config.build.version || CORE_VERSION,
+      keep: MANUAL_KEEP,
     });
     console.log(`Backed up: ${b.id}`);
     return 0;

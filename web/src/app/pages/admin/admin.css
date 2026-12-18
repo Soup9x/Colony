@@ -248,3 +248,14 @@ textarea.colony-input.mono {
 .updates-page p {
   margin: 0;
 }
+
+.stat-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(170px, 1fr));
+  gap: var(--colony-space-3);
+}
+.chart-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(320px, 1fr));
+  gap: var(--colony-space-3);
+}

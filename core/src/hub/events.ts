@@ -56,6 +56,8 @@ export function matches(pattern: string, type: string): boolean {
 export class EventBus {
   private readonly subs = new Map<number, { pattern: string; fn: Subscriber }>();
   private seq = 0;
+  /** Events published since start (core metrics: event rate). */
+  published = 0;
   private readonly ajv = new Ajv2020({ strict: false, allErrors: true });
   private readonly validators = new Map<string, ValidateFunction>();
 
@@ -108,6 +110,7 @@ export class EventBus {
         }
       }
     }
+    this.published++;
     const event: ColonyEvent = {
       id: randomUUID(),
       type: input.type,

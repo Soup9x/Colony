@@ -52,6 +52,14 @@ export function AdminLayout() {
             <colony-icon name="download" size={16}></colony-icon>
             {t('admin.updates')}
           </NavLink>
+          <NavLink to="/admin/backups">
+            <colony-icon name="history" size={16}></colony-icon>
+            {t('admin.backups')}
+          </NavLink>
+          <NavLink to="/admin/system">
+            <colony-icon name="cpu" size={16}></colony-icon>
+            {t('admin.system')}
+          </NavLink>
           <NavLink to="/admin/about">
             <colony-icon name="info" size={16}></colony-icon>
             {t('admin.about')}

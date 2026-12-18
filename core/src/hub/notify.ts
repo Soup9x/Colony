@@ -311,6 +311,11 @@ export class NotifyService {
     }
   }
 
+  /** Deliveries waiting, including retries (core metrics). */
+  get queued(): number {
+    return this.queue.length + this.timers.size;
+  }
+
   /** Let queued deliveries finish (tests); doesn't wait for retries. */
   async flush(): Promise<void> {
     while (this.draining) await this.draining;

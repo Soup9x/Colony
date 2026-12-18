@@ -43,6 +43,63 @@ export interface ModuleMigration {
 
 export class ModuleDbError extends Error {}
 
+/**
+ * Make the module's role own everything in its schema again. A restored backup
+ * (`pg_restore --no-owner`, also after an update rollback) leaves the module's tables owned by
+ * Colony's own role, and the module would lose access to its data.
+ */
+async function giveBack(client: pg.PoolClient, schema: string, role: string) {
+  const rels = await client.query<{ name: string; kind: string }>(
+    `SELECT c.relname AS name, c.relkind AS kind FROM pg_class c
+       JOIN pg_namespace n ON n.oid = c.relnamespace
+       JOIN pg_roles o ON o.oid = c.relowner
+     WHERE n.nspname = $1 AND o.rolname <> $2 AND c.relkind IN ('r', 'p', 'f', 'v', 'm', 'S')
+       AND NOT (c.relkind = 'S' AND EXISTS (
+         SELECT 1 FROM pg_depend d WHERE d.objid = c.oid AND d.deptype IN ('a', 'i')))`,
+    [schema, role],
+  );
+  const verb: Record<string, string> = {
+    r: 'TABLE',
+    p: 'TABLE',
+    f: 'FOREIGN TABLE',
+    v: 'VIEW',
+    m: 'MATERIALIZED VIEW',
+    S: 'SEQUENCE',
+  };
+  for (const r of rels.rows) {
+    await client.query(
+      `ALTER ${verb[r.kind]} ${ident(schema)}.${ident(r.name)} OWNER TO ${ident(role)}`,
+    );
+  }
+  const funcs = await client.query<{ name: string; args: string; kind: string }>(
+    `SELECT p.proname AS name, pg_get_function_identity_arguments(p.oid) AS args, p.prokind AS kind
+       FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace
+       JOIN pg_roles o ON o.oid = p.proowner
+     WHERE n.nspname = $1 AND o.rolname <> $2`,
+    [schema, role],
+  );
+  for (const f of funcs.rows) {
+    const what = f.kind === 'p' ? 'PROCEDURE' : f.kind === 'a' ? 'AGGREGATE' : 'FUNCTION';
+    await client.query(
+      `ALTER ${what} ${ident(schema)}.${ident(f.name)}(${f.args}) OWNER TO ${ident(role)}`,
+    );
+  }
+  const types = await client.query<{ name: string; kind: string }>(
+    `SELECT t.typname AS name, t.typtype AS kind FROM pg_type t
+       JOIN pg_namespace n ON n.oid = t.typnamespace
+       JOIN pg_roles o ON o.oid = t.typowner
+     WHERE n.nspname = $1 AND o.rolname <> $2 AND t.typtype IN ('e', 'd', 'c', 'r')
+       AND (t.typrelid = 0 OR (SELECT relkind FROM pg_class WHERE oid = t.typrelid) = 'c')
+       AND t.typelem = 0 AND NOT EXISTS (SELECT 1 FROM pg_type a WHERE a.typarray = t.oid)`,
+    [schema, role],
+  );
+  for (const t of types.rows) {
+    await client.query(
+      `ALTER ${t.kind === 'd' ? 'DOMAIN' : 'TYPE'} ${ident(schema)}.${ident(t.name)} OWNER TO ${ident(role)}`,
+    );
+  }
+}
+
 export class ModuleDb {
   private readonly pools = new Map<string, pg.Pool>();
 
@@ -77,6 +134,7 @@ export class ModuleDb {
         `CREATE TABLE IF NOT EXISTS ${ident(schema)}._colony_migrations (name text PRIMARY KEY, sha256 text NOT NULL, applied_at timestamptz NOT NULL DEFAULT now())`,
       );
       await client.query(`ALTER TABLE ${ident(schema)}._colony_migrations OWNER TO ${ident(role)}`);
+      await giveBack(client, schema, role);
       await client.query('COMMIT');
     } catch (err) {
       await client.query('ROLLBACK').catch(() => {});

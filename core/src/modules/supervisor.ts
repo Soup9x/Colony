@@ -206,7 +206,11 @@ export class Supervisor {
     return m.crashes.length;
   }
 
+  /** Crashes since start, all modules (core metrics). */
+  totalCrashes = 0;
+
   private crashed(m: Managed, reason: string) {
+    this.totalCrashes++;
     m.crashes.push(Date.now());
     const n = this.recentCrashes(m);
     this.opts.onLog(m.spec.moduleId, { level: 'error', msg: reason, source: 'core' });

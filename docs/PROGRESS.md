@@ -7,11 +7,32 @@ A new session should read `docs/SPEC.md` (source of truth), this file, `docs/PLA
 
 **Phases 1–7** are done and merged (Phase 7, the Docker module: PR #15). **Phase 8
 (hardening) is in progress** on `phase-8-hardening`, in four PRs that are merged once CI
-passes (the maintainer's choice, 2026-12-18): 1) notifications + alert rules (this one); 2) self-heartbeat, observability, scheduled backups + restore from the UI; 3) API keys,
+passes (the maintainer's choice, 2026-12-18): 1) notifications + alert rules (PR #16); 2) self-heartbeat, observability, scheduled backups + restore from the UI; 3) API keys,
 webhooks, YAML export/import; 4) passkeys, test hardening, README, v1 checklist. Stop for
 review after the last. **Maintainer to do:** run `deploy/agent-signing-key.sh` (see
 "Signed agent updates" below); until then agents refuse every self-update and the release
 workflow stops at the signing check.
+
+### Phase 8, part 2: backups, heartbeat, Colony's own health
+
+- **Backups:** Admin → Backups with a schedule (daily at 03:00 by default, keep 7), Back up
+  now (a job), delete, restore with the admin's password (a safety backup first, then
+  Colony stops and Docker restarts it), an optional copy folder for a NAS share, and the
+  `backup` status subject. `colony backup create` now keeps 10 manual backups like the UI.
+- **Self-monitoring:** core metrics every minute (memory, event loop delay, DB size, live
+  connections, events/min, waiting jobs, module crashes, notification queue), Admin → System,
+  and the outbound heartbeat (sealed URL, pinged only while the database answers).
+- **Decisions:**
+  - Scheduled backups are on by default (daily, 7 kept): the spec asks for them, and an
+    upgraded install starts backing up without anyone having to find the setting.
+  - The copy folder must be under `/backups`, `/mnt` or `/media`: the admin chooses a path
+    the core writes into, and those prefixes keep it away from Colony's own files.
+  - Restore restarts through Docker's restart policy (SIGTERM after the answer) rather than
+    the updater: it works without the updater, and the restore itself already happens at
+    startup.
+  - Core metrics have no device (`device_id` null, module `core`) instead of a fake device.
+- **Known limits:** restores come only from `/data/backups` (copy a backup back from the
+  share first); an e2e run outside Docker's restart policy skips the restore test.
 
 ### Phase 8, part 1: notifications and alert rules
 
