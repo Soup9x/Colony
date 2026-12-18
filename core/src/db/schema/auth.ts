@@ -61,3 +61,27 @@ export const sessions = core.table(
   },
   (t) => [index('sessions_user').on(t.userId), index('sessions_expires').on(t.expiresAt)],
 );
+
+/**
+ * Passkeys (WebAuthn), a second factor next to TOTP: a user with 2FA on can confirm sign-in
+ * with one instead of typing a code. Removed whenever TOTP is turned off or reset.
+ */
+export const passkeys = core.table(
+  'passkeys',
+  {
+    /** The credential id (base64url), unique across the authenticator's credentials. */
+    id: text('id').primaryKey(),
+    userId: uuid('user_id')
+      .notNull()
+      .references(() => users.id, { onDelete: 'cascade' }),
+    name: text('name').notNull(),
+    /** COSE public key, base64url. */
+    publicKey: text('public_key').notNull(),
+    counter: integer('counter').notNull().default(0),
+    transports: text('transports').array().notNull().default([]),
+    backedUp: boolean('backed_up').notNull().default(false),
+    createdAt: ts('created_at').notNull().defaultNow(),
+    lastUsedAt: ts('last_used_at'),
+  },
+  (t) => [index('passkeys_user').on(t.userId)],
+);

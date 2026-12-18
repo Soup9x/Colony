@@ -2,7 +2,7 @@ import { randomInt } from 'node:crypto';
 import { eq } from 'drizzle-orm';
 import { recordActivity } from '../activity/activity.js';
 import type { Db } from '../db/client.js';
-import { backupCodes, users } from '../db/schema/index.js';
+import { backupCodes, passkeys, users } from '../db/schema/index.js';
 import { hashPassword } from './passwords.js';
 import { deleteUserSessions } from './sessions.js';
 
@@ -33,6 +33,7 @@ export async function resetAdmin(db: Db): Promise<{ username: string; password: 
     })
     .where(eq(users.id, admin.id));
   await db.delete(backupCodes).where(eq(backupCodes.userId, admin.id));
+  await db.delete(passkeys).where(eq(passkeys.userId, admin.id));
   await deleteUserSessions(db, admin.id);
   await recordActivity(db, {
     actorType: 'cli',

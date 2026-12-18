@@ -14,6 +14,11 @@ const SELF_SERVICE = new Set([
   'POST /api/v1/auth/2fa/enable',
   'POST /api/v1/auth/2fa/disable',
   'POST /api/v1/auth/2fa/backup-codes',
+  'POST /api/v1/auth/passkeys/options',
+  'POST /api/v1/auth/passkeys',
+  'DELETE /api/v1/auth/passkeys/:id',
+  'POST /api/v1/auth/2fa/passkey/options',
+  'POST /api/v1/auth/2fa/passkey/verify',
   'POST /api/v1/setup/verify-code',
   'POST /api/v1/setup/admin',
 ]);
