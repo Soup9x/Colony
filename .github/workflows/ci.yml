@@ -97,25 +97,26 @@ jobs:
       - name: Build the agent
         working-directory: agent
         run: go build -o ${{ runner.temp }}\colony-agent.exe ./cmd/colony-agent
-      - name: Start the stand-in Colony
+      # One step: Actions on Windows ends a step's child processes when the step ends.
+      - name: Install, rerun after a failure, reinstall (Windows PowerShell 5.1)
         shell: pwsh
         run: |
           $log = Join-Path $env:RUNNER_TEMP 'fake-colony.log'
           Start-Process -FilePath npx.cmd -ArgumentList @('--yes', 'tsx@4.23.16', 'e2e/windows/fake-colony.ts', "$env:RUNNER_TEMP\colony-agent.exe", '18192') `
             -RedirectStandardOutput $log -RedirectStandardError "$log.err" -NoNewWindow
-          for ($i = 0; $i -lt 60; $i++) {
-            if ((Test-Path $log) -and (Select-String -Path $log -Pattern '^READY' -Quiet)) { Get-Content $log; exit 0 }
+          $ready = $false
+          for ($i = 0; $i -lt 60 -and -not $ready; $i++) {
             Start-Sleep -Seconds 2
+            $ready = (Test-Path $log) -and (Select-String -Path $log -Pattern '^READY' -Quiet)
           }
-          Get-Content $log, "$log.err" -ErrorAction SilentlyContinue
-          throw 'the stand-in Colony did not start'
-      - name: Install, rerun after a failure, reinstall (Windows PowerShell 5.1)
-        shell: powershell
-        run: ./e2e/windows/install.tests.ps1 -Base http://127.0.0.1:18192
-      - name: Logs on failure
-        if: failure()
-        shell: pwsh
-        run: |
-          Get-Content "$env:RUNNER_TEMP\fake-colony.log*" -ErrorAction SilentlyContinue
-          Get-Content "$env:ProgramData\Colony Agent\agent.log" -ErrorAction SilentlyContinue
-          sc.exe qc colony-agent
+          if (-not $ready) { Get-Content $log, "$log.err" -ErrorAction SilentlyContinue; throw 'the stand-in Colony did not start' }
+          Get-Content $log
+          # The test itself runs on Windows PowerShell 5.1, as users do.
+          & "$env:SystemRoot\System32\WindowsPowerShell\v1.0\powershell.exe" -NoProfile -ExecutionPolicy Bypass -File e2e/windows/install.tests.ps1 -Base http://127.0.0.1:18192
+          $code = $LASTEXITCODE
+          if ($code -ne 0) {
+            Get-Content "$log*" -ErrorAction SilentlyContinue
+            Get-Content "$env:ProgramData\Colony Agent\agent.log" -ErrorAction SilentlyContinue
+            sc.exe qc colony-agent
+          }
+          exit $code
