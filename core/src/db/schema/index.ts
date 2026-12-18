@@ -8,3 +8,4 @@ export * from './integrations.js';
 export * from './boards.js';
 export * from './checks.js';
 export * from './agents.js';
+export * from './alerts.js';

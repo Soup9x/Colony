@@ -539,7 +539,9 @@
     "users": "Users",
     "agents": "Agents",
     "updates": "Updates",
-    "about": "About"
+    "about": "About",
+    "notifications": "Notifications",
+    "alerts": "Alerts"
   },
   "live": {
     "moduleUpdated": "The {{id}} module was updated. Reload to use the new version.",
@@ -983,5 +985,142 @@
     "installDir": "Install folder",
     "unknown": "Not recorded",
     "checkUpdates": "Check for updates"
+  },
+  "notifications": {
+    "title": "Notification channels",
+    "add": "Add a channel",
+    "intro": "Where Colony sends alerts and module notifications. Each channel gets everything at or above its minimum severity.",
+    "none": "No channels yet. Without one, notifications only appear in the activity log.",
+    "name": "Name",
+    "type": "Type",
+    "minSeverity": "Minimum severity",
+    "minSeverityHint": "Notifications below this level aren't sent to this channel.",
+    "lastResult": "Last delivery",
+    "actions": "Actions",
+    "off": "off",
+    "failed": "Failed",
+    "sentAt": "Sent {{when}}",
+    "never": "Nothing sent yet",
+    "test": "Send a test",
+    "testSent": "Test sent. Check that it arrived.",
+    "testFailed": "The test failed: {{error}}",
+    "edit": "Edit",
+    "deleteNamed": "Delete {{name}}",
+    "addTitle": "Add a notification channel",
+    "editTitle": "Edit {{name}}",
+    "types": {
+      "discord": "Discord webhook",
+      "email": "Email (SMTP)"
+    },
+    "severity": {
+      "info": "Info",
+      "warning": "Warning",
+      "critical": "Critical"
+    },
+    "webhookUrl": "Webhook URL",
+    "webhookHint": "In Discord: Server settings → Integrations → Webhooks → Copy webhook URL. Kept encrypted and never shown again.",
+    "host": "SMTP server",
+    "port": "Port",
+    "security": "Encryption",
+    "securities": {
+      "starttls": "STARTTLS (usually port 587)",
+      "tls": "TLS (usually port 465)",
+      "none": "None (local relay without a login)"
+    },
+    "username": "Username",
+    "usernameHint": "Leave empty if the server doesn't need a login.",
+    "password": "Password",
+    "from": "From address",
+    "to": "To",
+    "toHint": "One or more addresses, separated by commas.",
+    "enabled": "Send notifications to this channel"
+  },
+  "maintenance": {
+    "title": "Maintenance windows",
+    "add": "Plan maintenance",
+    "intro": "While a window is active, notifications about the devices it covers, and the devices behind them, are held back and only recorded in the activity log.",
+    "none": "No maintenance planned.",
+    "name": "Name",
+    "namePlaceholder": "Switch firmware update",
+    "when": "When",
+    "covers": "Devices",
+    "coversHint": "Tick none to cover everything.",
+    "everything": "Everything",
+    "active": "Active now",
+    "ended": "ended",
+    "startsAt": "Starts",
+    "endsAt": "Ends",
+    "timeHint": "Times are in this browser's time zone.",
+    "addTitle": "Plan maintenance",
+    "editTitle": "Edit {{name}}"
+  },
+  "alerts": {
+    "currentTitle": "Current alerts",
+    "allClear": "All clear: nothing is firing.",
+    "subject": "What",
+    "rule": "Rule",
+    "state": "State",
+    "since": "Since",
+    "states": {
+      "pending": "Pending",
+      "firing": "Firing"
+    },
+    "rulesTitle": "Alert rules",
+    "add": "Add a rule",
+    "intro": "Rules watch metrics, status and events, and notify your channels. A condition has to hold for the rule's duration before it fires, and you get a notice when it clears. Devices behind a device that's down are held back.",
+    "none": "No rules yet.",
+    "name": "Name",
+    "namePlaceholder": "Server down",
+    "when": "When",
+    "scope": "Applies to",
+    "severity": "Severity",
+    "addTitle": "Add an alert rule",
+    "editTitle": "Edit {{name}}",
+    "kind": "Watch",
+    "kinds": {
+      "status": "A device's status",
+      "metric": "A metric",
+      "event": "An event"
+    },
+    "metricKey": "Metric",
+    "op": "Condition",
+    "ops": {
+      "above": "is above",
+      "below": "is below"
+    },
+    "threshold": "Value",
+    "statusState": "Fire when the device is",
+    "statusStates": {
+      "down": "Down",
+      "degraded": "Degraded or down"
+    },
+    "eventType": "Event type",
+    "eventTypeHint": "An exact type, or a prefix such as container.*",
+    "match": "Only when (optional)",
+    "matchHint": "One field=value per line, matched against the event's details.",
+    "forMin": "For (minutes)",
+    "forMinHint": "0 fires on the first check (checks run every 30 seconds).",
+    "scopes": {
+      "all": "All devices"
+    },
+    "scopeDevice": "Device: {{name}}",
+    "scopeTag": "Tag: {{tag}}",
+    "scopeModule": "Module: {{module}}",
+    "scopeStatusHint": "A device's status includes everything linked to it.",
+    "channels": "Send to",
+    "channelsHint": "Tick none to use every channel.",
+    "noChannels": "No channels yet: add one under Notifications.",
+    "enabled": "Rule is on",
+    "describe": {
+      "metric_above_one": "{{key}} above {{threshold}} for {{count}} min",
+      "metric_above_other": "{{key}} above {{threshold}} for {{count}} min",
+      "metric_below_one": "{{key}} below {{threshold}} for {{count}} min",
+      "metric_below_other": "{{key}} below {{threshold}} for {{count}} min",
+      "status_down_one": "Down for {{count}} min",
+      "status_down_other": "Down for {{count}} min",
+      "status_degraded_one": "Unhealthy for {{count}} min",
+      "status_degraded_other": "Unhealthy for {{count}} min",
+      "event": "On {{type}}"
+    }
   }
 }

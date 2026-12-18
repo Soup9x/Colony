@@ -120,6 +120,13 @@
       "when": 1797613284198,
       "tag": "0016_agent_self_update",
       "breakpoints": true
+    },
+    {
+      "idx": 17,
+      "version": "7",
+      "when": 1797631398867,
+      "tag": "0017_alerts",
+      "breakpoints": true
     }
   ]
 }

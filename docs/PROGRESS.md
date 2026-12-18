@@ -5,12 +5,37 @@ A new session should read `docs/SPEC.md` (source of truth), this file, `docs/PLA
 
 ## Current state — 2026-12-18
 
-**Phases 1–5** are done and merged (Phase 5: PR #6), and so are the agent install fixes
-(PR #8), the dashboard fixes (PR #10), signed agent updates (PR #11) and the Riskwatch module
-(PR #9), update checks (PR #13) and Phase 6, GUI updates (PR #14). **Phase 7 (Docker module)
-is in review** on `phase-7-docker`; next: Phase 8, hardening. **Maintainer to do:** run
-`deploy/agent-signing-key.sh` (see "Signed agent updates" below); until then agents refuse
-every self-update and the release workflow stops at the signing check.
+**Phases 1–7** are done and merged (Phase 7, the Docker module: PR #15). **Phase 8
+(hardening) is in progress** on `phase-8-hardening`, in four PRs that are merged once CI
+passes (the maintainer's choice, 2026-12-18): 1) notifications + alert rules (this one); 2) self-heartbeat, observability, scheduled backups + restore from the UI; 3) API keys,
+webhooks, YAML export/import; 4) passkeys, test hardening, README, v1 checklist. Stop for
+review after the last. **Maintainer to do:** run `deploy/agent-signing-key.sh` (see
+"Signed agent updates" below); until then agents refuse every self-update and the release
+workflow stops at the signing check.
+
+### Phase 8, part 1: notifications and alert rules
+
+- **Hub:** channels (Discord webhook, SMTP email), per-channel minimum severity, retries,
+  last delivery/error per channel, test button; maintenance windows covering devices and
+  the devices behind them. `sdk.notify` now really delivers (it only logged before).
+- **Alert engine:** metric, status and event rules with scope (all, device, tag, module),
+  severity and channels; pending → firing → resolved with recovery notices; parent/child
+  suppression; `alert.fired` / `alert.resolved` events. Admin → Alerts and → Notifications.
+- **Decisions:**
+  - Delivery is an in-process queue, not pg-boss: notifications are small and frequent, and
+    a job row per message would flood Admin → Jobs. A restart drops queued retries (the
+    activity log still has the notification).
+  - Discord URLs are limited to Discord's webhook hosts and path: the core never becomes a
+    generic "POST anywhere" relay. Email allows `none` (no TLS) only without a login, so a
+    password never crosses the network in clear; there's no option to skip certificate checks.
+  - Status rules watch devices (their rolled-up status) rather than every status subject, so
+    "all" doesn't mean every widget and integration; a module scope covers what one module
+    reports.
+  - Maintenance windows are one-off ranges (no recurrence yet); times are entered in the
+    browser's time zone.
+  - Editing a rule's condition or scope resets its alerts without notices.
+- **Known limits:** no "no data" alerts (a device that stops reporting a metric isn't an
+  alert; use a status rule); metric rules need a device (samples without one are ignored).
 
 ### Phase 7: Docker module (branch `phase-7-docker`)
 

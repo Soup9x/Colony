@@ -350,12 +350,41 @@ name, config, secrets}`; `secrets` is filled only when the widget's module defin
 
 ### 5.11 Notifications, alerts, backups (Phase 8; the backup engine in Phase 6)
 
-- Hub: channels (Discord webhook, SMTP email). `sdk.notify({ title, body, severity,
-subject })` goes into one queue with dedup key, cooldown and maintenance-window checks.
-- Alert engine: rules evaluated every 30 s (metric rules query the 1-minute window from
-  Timescale) or on bus events. There's a per-(rule, subject) state machine `ok → pending →
-firing → resolved`, with recovery notices, and parent/child suppression (skip if any ancestor
-  device is `down`).
+- **Hub** (`core/src/hub/notify.ts`, senders in `channels.ts`): every notification (modules'
+  `sdk.notify`, the alert engine) goes through `NotifyService.send(source, n, {channelIds?,
+recovery?})`: a per-source rate limit (modules 20/min, the core's own sources 300/min),
+  dedup by `dedupKey` (default subject + title) within 15 min, maintenance windows, then
+  every enabled channel whose minimum severity the notification meets. Delivery runs in an
+  in-process queue with retries after 10 s, 1 min and 5 min for network trouble, 429 and 5xx;
+  each channel shows its last delivery and last error, and a final failure is logged as
+  `notification.failed`. Results: `sent`, `deduplicated`, `rate_limited`, `suppressed`.
+- **Channels** (`core.notification_channels`): a Discord webhook (only
+  `https://discord.com/api/webhooks/…` and its sibling hosts; `allowed_mentions` is empty so
+  nothing pings) and SMTP via nodemailer (`tls`, `starttls` = required, or `none` for a local
+  relay without a login; certificates are always verified). The webhook URL and SMTP password
+  are sealed in `core.secrets` (owner `channel:<id>`) and never returned.
+- **Maintenance windows** (`core.maintenance_windows`): a time range and devices (none =
+  everything). A notification whose subject belongs to a covered device, or a device behind
+  one, is held back and logged as `notification.suppressed`. Which device a subject belongs
+  to is the `SubjectGraph` (`subjects.ts`): `device:<id>` itself, the device its status rolls
+  up into, or for `agent:`/`container:` subjects the agent's device; then up the parent chain.
+- **Alert engine** (`core/src/hub/alerts.ts`, `core.alert_rules` + `core.alert_states`):
+  - Kinds: `metric` (1-minute average of a key per device above/below a value),
+    `status` (a device's rolled-up status down, or degraded-or-down; with a module scope,
+    the subjects that module reports) and `event` (a type or `prefix.*`, plus top-level
+    payload equality filters). Scope: all devices, a device, a tag, or a module.
+  - Metric and status rules run every 30 s. Per (rule, subject): ok → `pending` →
+    `firing` after `forMin` → resolved (row deleted). "No data" leaves the state alone.
+    Changing a rule's condition or scope, or turning it off, clears its states silently.
+  - Parent/child suppression: before firing, if a parent device of the subject is down, the
+    alert fires without a notification (`notified: false`, logged `alert.suppressed`), and no
+    recovery notice follows it.
+  - Firing and resolving publish `alert.fired` / `alert.resolved` and write the activity log;
+    event rules ignore those two (no loops) and can't watch the noisy types
+    (`agent.sample`, `agent.updated`, `action.ran`, `board.updated`).
+- API (admin): `/notification-channels` (+ `/:id/test`), `/maintenance-windows`,
+  `/alert-rules` (+ `/options`: recent metric keys and declared event types), `/alerts`
+  (pending and firing). Web: Admin → Alerts and Admin → Notifications.
 - Backups (`core/src/backup/`, Phase 6): `/data/backups/<id>/` holds `db.dump` (`pg_dump -Fc
 --no-owner`), `data.tar.gz` (`modules/`, `uploads/`, `certs/`, `setup-code.txt`; never
   `secrets/` or `cache/`) and `manifest.json` (kind, label, core version, sizes, SHA-256). It's

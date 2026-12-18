@@ -38,6 +38,9 @@ export const CORE_EVENT_TYPES: Record<string, string> = {
   'agent.revoked': "An agent's credential was revoked.",
   'agent.deleted': 'An agent was removed.',
   'agent.sample': 'A collector on an agent sent a reading (payload: agentId, collector, data).',
+  'alert.fired':
+    'An alert rule started firing for a subject (payload: ruleId, rule, severity, value).',
+  'alert.resolved': 'A firing alert cleared (payload: ruleId, rule, value).',
 };
 
 export class EventError extends Error {}

@@ -24,6 +24,14 @@ export function AdminLayout() {
             <colony-icon name="terminal" size={16}></colony-icon>
             {t('admin.agents')}
           </NavLink>
+          <NavLink to="/admin/alerts">
+            <colony-icon name="alert" size={16}></colony-icon>
+            {t('admin.alerts')}
+          </NavLink>
+          <NavLink to="/admin/notifications">
+            <colony-icon name="bell" size={16}></colony-icon>
+            {t('admin.notifications')}
+          </NavLink>
           <NavLink to="/admin/users">
             <colony-icon name="user" size={16}></colony-icon>
             {t('admin.users')}

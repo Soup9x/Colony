@@ -138,8 +138,8 @@ local registry and a fake release feed. Builds from a clone first only _show_ ho
 
 ## Phase 8: Hardening (`phase-8-hardening`)
 
-- 8.1 Notification hub (Discord webhook, SMTP), maintenance windows, dedup/cooldown.
-- 8.2 Alert rules engine (metric + event rules, scopes, recovery notices, parent/child
+- 8.1 ✅ Notification hub (Discord webhook, SMTP), maintenance windows, dedup/cooldown.
+- 8.2 ✅ Alert rules engine (metric + event rules, scopes, recovery notices, parent/child
   suppression) + UI.
 - 8.3 Self-heartbeat URL, core metrics, admin observability page.
 - 8.4 Scheduled backups + retention + one-click restore + backup status (on the 6.2 engine).

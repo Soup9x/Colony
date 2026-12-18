@@ -260,7 +260,7 @@ describe.runIf(TEST_DB_URL)('hub services (integration)', () => {
 
   it('records notifications with dedup, cooldown and a rate limit', async () => {
     let now = 1_000_000;
-    const n = new NotifyService(h.db, () => now);
+    const n = new NotifyService(h.db, { now: () => now });
     expect(
       await n.send('module:x', { title: 'Disk full', subject: 'device:1', severity: 'warning' }),
     ).toBe('sent');
