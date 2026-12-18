@@ -93,11 +93,12 @@ local registry and a fake release feed. Builds from a clone first only _show_ ho
   with the latest GitHub Release, every 6 h and on demand, cached in `core.settings`
   (`_updateCheck`), logged as `update.check`; GitHub token in `core.secrets`
   (`core:updates`). Admin → Updates shows what's new and the exact command.
-- 6.1 Pinned versions: `.env` pins `COLONY_VERSION` to an exact release (not the major), so
-  an upgrade is a deliberate change of one value, and a rollback is setting it back.
-- 6.2 Backup engine (from 7.4): a full `pg_dump` + the data volume's state, with a manifest,
-  that a restore can use; the pre-upgrade backup uses it.
-- 6.3 **The sidecar.** `colony-updater` is a second, small container in the Compose file, the
+- 6.1 Pinned versions **(done)**: `.env` pins `COLONY_VERSION` to an exact release (not the
+  major), so an upgrade is a deliberate change of one value, and a rollback is setting it back.
+- 6.2 Backup engine **(done)**: a full `pg_dump` + the data volume's state, with a manifest,
+  that a restore can use; the pre-upgrade backup uses it. Restore at startup;
+  `colony backup list|create|restore`.
+- 6.3 **The sidecar (done for published images).** `colony-updater` is a second, small container in the Compose file, the
   only one with the Docker socket. Colony itself never gets the socket. It runs **one fixed
   procedure, never arbitrary commands**, and only on a request from the core that is
   authenticated with a secret shared through `.env`. The request names a target the core's
@@ -107,7 +108,8 @@ local registry and a fake release feed. Builds from a clone first only _show_ ho
     `COLONY_VERSION`, `docker compose pull`, `up -d`; wait for `/readyz` and the new version
     in `/api/v1/version`; on failure or timeout, restore `COLONY_VERSION`, restore the backup
     if migrations ran, and `up -d` again. Report each step to the core (job progress).
-  - **Clone builds**: the sidecar also needs the clone, bind-mounted read-write at the path
+  - **Clone builds** (not built; they show the command, as decided): the sidecar would also
+    need the clone, bind-mounted read-write at the path
     `install.sh` recorded (`COLONY_BUILD_SOURCE_DIR`). The procedure is exactly what the
     upgrade command does today: `git fetch`, then `git merge --ff-only <sha>` (refusing if
     the clone has local changes or the target isn't a fast-forward of what's checked out),
@@ -116,9 +118,10 @@ local registry and a fake release feed. Builds from a clone first only _show_ ho
     rollback, then `up -d` and the same health check and rollback. The image tag of the
     previous build is the rollback target, so no rebuild is needed to go back.
   - The sidecar has no inbound port on the host; it listens only on the Compose network.
-- 6.4 UI: "Update now" on Admin → Updates (confirmation, progress, the result), release notes
-  shown after an upgrade; e2e against a local registry and a fake release feed.
-- 6.5 Docs: INSTALL.md (the sidecar, how to opt out), ARCHITECTURE.md.
+- 6.4 UI **(done)**: "Update now" on Admin → Updates (confirmation, progress, the result),
+  release notes shown after an upgrade; e2e against a local registry and a fake release feed
+  (`deploy/test-update.sh`, CI job "Update now").
+- 6.5 Docs **(done)**: INSTALL.md (the sidecar, how to opt out, backups), ARCHITECTURE.md.
 
 ## Phase 7: Docker module (`phase-7-docker`)
 

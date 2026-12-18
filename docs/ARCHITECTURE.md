@@ -110,12 +110,19 @@ Each of these is a small amount of our own code.
   plus `postgresql18-client` for `pg_dump`/`pg_restore`, tini, and the built web assets. The
   official module `.zip` packages are copied into `/app/bundled-modules` (§6.1).
 - `ghcr.io/soup9x/colony-agent:<version>`: the Docker build of the agent (distroless/static).
+- `ghcr.io/soup9x/colony-updater:<version>`: the updater sidecar (`deploy/Dockerfile`, target
+  `updater`): Node, the Docker CLI and Compose plugin, and `updater/` (no dependencies). §5.13.
 - `deploy/docker-compose.yml`: services `colony` and `db`, named volumes `colony-data` and
   `colony-db`, `restart: unless-stopped`, health checks on both, `colony` `depends_on: db:
 condition: service_healthy`. Only `colony` publishes a port (`${COLONY_PORT:-8080}`). The
   DB is only reachable on the internal network.
-- The image tag comes from `COLONY_VERSION` in `.env` (installer default `1`, i.e. the latest
-  1.x), so `docker compose pull && up -d` upgrades within a major version.
+- Service `updater` (profile `updater`, on when `.env` has `COMPOSE_PROFILES=updater`): the
+  Docker socket, the install folder bind-mounted at its host path (`.` →
+  `${COLONY_INSTALL_DIR}`), and `colony-data` at `/colony-data`. No published port.
+- Both images' tag comes from `COLONY_VERSION` in `.env`. The installer asks for `1` (the
+  latest 1.x) and pins it to the exact version it pulled (the image's
+  `org.opencontainers.image.version` label), so an upgrade is a deliberate change of that
+  value. `COLONY_IMAGE` / `COLONY_UPDATER_IMAGE` point at another registry (mirrors, tests).
 
 ### 4.2 Secrets with zero file editing **(Q2)**
 
@@ -130,7 +137,9 @@ condition: service_healthy`. Only `colony` publishes a port (`${COLONY_PORT:-808
 ### 4.3 Startup sequence
 
 1. Load config from env (validated with Zod). Resolve the master key.
-2. Connect to Postgres with retries. Take a Postgres advisory lock.
+2. Connect to Postgres with retries. If `/data/restore/pending.json` names a backup, restore
+   it now (§5.11), before anything else uses the database; a failed restore stops the start.
+   Take a Postgres advisory lock.
 3. If there are pending migrations and the DB isn't empty: `pg_dump -Fc` to
    `/data/backups/pre-migrate-<ts>-<from>-to-<to>.dump`. If the dump fails, abort.
 4. Run core migrations (Drizzle migrator). Release the lock.
@@ -347,9 +356,20 @@ subject })` goes into one queue with dedup key, cooldown and maintenance-window 
   Timescale) or on bus events. There's a per-(rule, subject) state machine `ok → pending →
 firing → resolved`, with recovery notices, and parent/child suppression (skip if any ancestor
   device is `down`).
-- Backups: a pg-boss job does `pg_dump -Fc` + a tar of `/data` (excluding `backups/`,
-  `secrets/`) into a target path, keeps N copies, and records health in the status model.
-  Restore stops workers, restores, and restarts the core.
+- Backups (`core/src/backup/`, Phase 6): `/data/backups/<id>/` holds `db.dump` (`pg_dump -Fc
+--no-owner`), `data.tar.gz` (`modules/`, `uploads/`, `certs/`, `setup-code.txt`; never
+  `secrets/` or `cache/`) and `manifest.json` (kind, label, core version, sizes, SHA-256). It's
+  written under a temporary name and renamed when complete. Kinds `pre-update` (kept: 3),
+  `manual`, `scheduled`. CLI: `colony backup list|create|restore <id>`.
+- Restore only at startup (§4.3), requested by `/data/restore/pending.json` (the updater or
+  the CLI writes it): checksums verified; the dump restored into `<db>_restore` the
+  TimescaleDB way (`create extension`, `timescaledb_pre_restore()`, `pg_restore
+--exit-on-error`, `timescaledb_post_restore()`), then swapped in by renaming (other
+  connections ended) and the old database dropped; the data entries are replaced. Recorded as
+  `backup.restore` once the core is up. A failed restore leaves the current database alone
+  and the request in place.
+- Phase 8 adds scheduled backups (a pg-boss job, a target path, retention, health in the
+  status model) and restore from the UI, on the same format.
 
 ### 5.12 API, keys, webhooks, observability
 
@@ -386,9 +406,29 @@ firing → resolved`, with recovery notices, and parent/child suppression (skip 
   upgrade drops it. Every check → activity `update.check`.
 - Token: `core.secrets` owner `core:updates`, name `githubToken` (sealed; AAD
   `core:updates:githubToken`), else `COLONY_GITHUB_TOKEN`. Never returned.
-- One-click updating (the `colony-updater` sidecar) is designed in PLAN.md Phase 6: the
-  core never gets the Docker socket, and the sidecar only runs a fixed upgrade-and-rollback
-  procedure towards a target the check found.
+- **Update now** (`installer.ts`, published images only): `POST /api/v1/updates/install
+{version}` must name the newer release the last check found. The core records the job in
+  `core.settings` (`_updateJob`), makes a `pre-update` backup, and hands
+  `{target, from, backup}` to the updater (`POST /v1/update`, bearer `COLONY_UPDATER_TOKEN`).
+  It follows the updater's job until it's replaced. Each start runs `resume()` in the
+  background (after a rollback the updater waits for this core to be ready): it matches the
+  updater's job by versions and time, since a restored database holds the job only as it was
+  while backing up, and records `_lastUpdate` and `update.install`.
+- **The updater** (`updater/`): `GET /v1/status`, `POST /v1/update`, `GET /healthz`. One
+  procedure: check the request (strict versions, newer, the backup exists, `colony` runs
+  `from`, not a `local` build, one at a time); `compose pull colony updater` with the target
+  (nothing changed if that fails); set `COLONY_VERSION` in `.env` (one line, same owner and
+  mode); `compose up -d --no-deps colony`; wait until `colony` is healthy _and_ runs the
+  target (Docker health and the image's `COLONY_BUILD_VERSION`), failing on 3 restarts or 15
+  minutes. On failure: write the restore request, put the previous `COLONY_VERSION` back,
+  `up -d --force-recreate`, wait for the previous version. After success it moves itself to
+  the new image with a one-off container (`refresh`), since it can't recreate its own
+  container. Compose runs with a bare environment so only `.env` decides. The job is kept in
+  `/colony-data/updater/job.json`; one interrupted half-way is marked failed at its next start.
+- Builds from a clone have no updater (decided: they show the command). If they get one later,
+  it would mount the clone too and run `git fetch` + `git merge --ff-only <sha>` (clean tree
+  only), the same `docker build` as `install.sh --build` tagged with the commit (the previous
+  tag is the rollback), then the same health check and rollback.
 
 ## 6. Module system
 

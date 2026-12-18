@@ -7,11 +7,53 @@ A new session should read `docs/SPEC.md` (source of truth), this file, `docs/PLA
 
 **Phases 1–5** are done and merged (Phase 5: PR #6), and so are the agent install fixes
 (PR #8), the dashboard fixes (PR #10), signed agent updates (PR #11) and the Riskwatch module
-(PR #9). Next: Phase 6, the GUI updater (update checks are done ahead of it, below). **Maintainer to do:** run
+(PR #9), and update checks (PR #13). **Phase 6 (GUI updates) is in review** on
+`phase-6-updates`; next: Phase 7, the Docker module. **Maintainer to do:** run
 `deploy/agent-signing-key.sh` (see "Signed agent updates" below); until then agents refuse
 every self-update and the release workflow stops at the signing check.
 
-### Update checks from the GUI (branch `gui-update-check`)
+### Phase 6: GUI updates (branch `phase-6-updates`)
+
+- **Backups** (`core/src/backup/`): `/data/backups/<id>/` = `db.dump` + `data.tar.gz`
+  (modules, uploads, certs, setup code; never the master key) + a manifest with checksums,
+  written under a temporary name. `colony backup list|create|restore <id>`.
+- **Restore at startup**, before migrations, when `/data/restore/pending.json` names a backup:
+  TimescaleDB's procedure into `<db>_restore`, swapped in only once it worked; a failure stops
+  the start and leaves the database alone. Logged as `backup.restore`. Tested against the real
+  TimescaleDB (hypertable, settings, a lingering connection, a damaged dump).
+- **Pinned versions**: `install.sh` pins `COLONY_VERSION=1` to the exact version pulled (the
+  image's version label); `COLONY_IMAGE`/`COLONY_UPDATER_IMAGE` for mirrors. The manual
+  release upgrade command now sets the version first.
+- **The updater** (`updater/`, image `colony-updater`, Compose profile `updater` that the
+  installer turns on for published-image installs with a generated `COLONY_UPDATER_TOKEN`):
+  token-protected API on the Compose network; one procedure (pull → set `COLONY_VERSION` →
+  recreate `colony` → wait for healthy on the new version → or request the restore, put the
+  old version back and wait for it); refreshes its own container afterwards through a
+  one-off container. Unit-tested with a fake Docker (success, failed download, crash loop,
+  timeout + failed rollback, alias tags, refusals, concurrent requests, interrupted jobs, API).
+- **Update now** (`core/src/updates/installer.ts`): only for the newer release the check found;
+  pre-update backup, hand-over, follow-up that survives the core being replaced (matched by
+  versions and time, because a rollback restores the job as it was while backing up),
+  `_lastUpdate` + `update.install`, a fresh check afterwards.
+- **UI**: Update now with a confirmation, live steps (the page rides out the restart), the
+  result card (release notes and a Reload button after an update; the reason, what happened
+  and the log after a rollback), the top-bar badge (updating / updated / failed / available),
+  why there's no Update now (updater missing or unreachable).
+- **CI**: new job "Update now (registry + rollback)" runs `deploy/test-update.sh`: a local
+  registry with 1.0.0, 1.1.0 and a broken 1.2.0, a stand-in release feed; install pins 1.0.0,
+  Update now to 1.1.0 (the updater moves too), then to 1.2.0, which is rolled back to 1.1.0
+  with the backup restored and settings kept. The release workflow publishes
+  `colony-updater`. It can't run on the dev host (it needs the `colony` container names).
+- Decisions: builds from a clone keep the command (no updater), as decided earlier; the
+  design for them is in ARCHITECTURE §5.13. A rollback always restores the pre-update backup
+  (simpler and safe; it only loses what the failed version wrote). The updater runs as root
+  (it needs the socket). Existing installs keep their old `docker-compose.yml` (the installer
+  only writes it on a fresh install); INSTALL.md says how to turn the updater on.
+- Known limits: while the images are private, the updater can't pull them (no registry login
+  inside it), so Update now stops before changing anything. The updater image is ~345 MB
+  (Node + Docker CLI + Compose).
+
+### Update checks from the GUI (PR #13)
 
 - **Build info**: `install.sh --build` passes the clone's commit, branch, commit date, build
   time, GitHub repo (owner/name only, never the remote URL), "uncommitted changes" and the

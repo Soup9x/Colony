@@ -29,6 +29,7 @@ that are installed at runtime.
 ./dev e2e                     # Playwright (COLONY_URL, COLONY_SETUP_CODE; COLONY_SCREENSHOTS=dir)
 ./e2e/first-run.sh            # acceptance test: fresh install -> dashboard in < 5 min (must always pass)
 ./deploy/test-install.sh      # installer paths
+./deploy/test-update.sh       # Update now: local registry, update + rollback (CI; needs no other colony container)
 ./deploy/install.sh --build   # run a full local stack from this clone
 DEV_PORTS="8080" ./dev ...    # publish ports
 ```
@@ -49,6 +50,7 @@ unless `COLONY_REQUIRE_DB_TESTS=1` is set (as CI does).
 
 ```
 core/      backend (Fastify): API, auth, services, module supervisor, agent gateway, `colony` CLI
+updater/   colony-updater sidecar: upgrades the colony container and rolls back (no dependencies)
 web/       React shell + design system (web/src/design-system)
 sdk/       @colony/sdk: module types, worker runtime, fake-core test harness, `colony module` CLI
 modules/   official modules, one folder each
@@ -93,6 +95,15 @@ e2e/       Playwright tests (incl. the 5-minute first-run test)
 - Module ids: lowercase kebab (`docker`, `essentials`). Actions: `<moduleId>.<verb>`. Events:
   `<noun>.<pastTense>` (`container.stopped`). Elements: `colony-<moduleId>-<name>`.
 - Branches: `phase-N-<name>`. Commits: imperative, scoped (`core: add setup-code CLI`).
+
+## Updates and backups (details: ARCHITECTURE.md §5.11, §5.13; docs/INSTALL.md)
+
+- The core never gets the Docker socket. Only `updater/` does, and it runs one fixed
+  procedure; never give it a way to run other commands or take arbitrary image names.
+- Its API (`updater/src/server.ts`) and the core's client (`core/src/updates/installer.ts`)
+  change together. The restore request file (`/data/restore/pending.json`) is written by both
+  `core/src/backup/backups.ts` and `updater/src/updater.ts`: keep the format in step.
+- Restores happen only at startup, before migrations.
 
 ## How to add a module
 
