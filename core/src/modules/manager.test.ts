@@ -15,6 +15,8 @@ const uid = Math.random().toString(36).slice(2, 7);
 const SYS = { actorType: 'system' as const };
 
 interface BackendOpts {
+  /** Object literal source for `services` (provider side). */
+  services?: string;
   onUpgrade?: string;
   onInstall?: string;
   top?: string;
@@ -47,11 +49,16 @@ describe.runIf(TEST_DB_URL)('module lifecycle (integration)', () => {
         async onDisable(sdk) { await sdk.kv.set('disabled', true); },
         async onUpgrade(sdk, v) { await sdk.kv.set('upgraded', v); ${extra.backend?.onUpgrade ?? ''} },
         ${extra.backend?.migrateSettings ? `migrateSettings(from, to, s) { ${extra.backend.migrateSettings} },` : ''}
+        ${extra.backend?.services ? `services: ${extra.backend.services},` : ''}
         widgets: {
           sql: async (o, { sdk }) => (await sdk.db.query(o.sql, o.params ?? [])).rows,
           kv: async (o, { sdk }) => sdk.kv.get(o.key),
           settings: async (o, { sdk }) => sdk.settings.get(),
           version: async (o, { sdk }) => sdk.module.version,
+          svc: async (o, { sdk }) => {
+            try { return await sdk.services.call(o.ref, o.method, o.args); }
+            catch (e) { return { error: e.code, message: e.message }; }
+          },
         },
       };`;
     return readPackage(
@@ -352,5 +359,73 @@ describe.runIf(TEST_DB_URL)('module lifecycle (integration)', () => {
     );
     expect(again.state).toBe('enabled');
     expect(await call(id, 'sql', { sql: 'SELECT * FROM t' })).toEqual([]);
+  });
+
+  it('routes service calls from consumers to providers', async () => {
+    const provider = `metrics-${uid}`;
+    const consumer = `charts-${uid}`;
+    const c = await h.manager.install(
+      pkg(consumer, '1.0.0', { manifest: { consumes: ['host-metrics@1'] } }),
+      { source: 'upload', approve: false, actor: SYS },
+    );
+    expect(c.warnings).toEqual([
+      'Uses the "host-metrics@1" service, which no installed module provides yet.',
+    ]);
+    expect(
+      await call(consumer, 'svc', {
+        ref: 'host-metrics@^1',
+        method: 'query',
+        args: { host: 'nas' },
+      }),
+    ).toMatchObject({
+      error: 'ERR_NO_PROVIDER',
+      message: 'No installed module provides "host-metrics@^1".',
+    });
+
+    await h.manager.install(
+      pkg(provider, '1.0.0', {
+        manifest: { provides: ['host-metrics@1'] },
+        backend: {
+          services: `{ 'host-metrics': { query: async (args, ctx) => ({ host: args.host, cpu: 0.42, caller: ctx.actor.id }) } }`,
+        },
+      }),
+      { source: 'upload', approve: false, actor: SYS },
+    );
+    expect(h.manager.view(consumer).warnings).toEqual([]);
+    expect(
+      await call(consumer, 'svc', {
+        ref: 'host-metrics@^1',
+        method: 'query',
+        args: { host: 'nas' },
+      }),
+    ).toEqual({ host: 'nas', cpu: 0.42, caller: `module:${consumer}` });
+    // Version ranges are honored; undeclared services are refused.
+    expect(
+      await call(consumer, 'svc', { ref: 'host-metrics@^2', method: 'query', args: {} }),
+    ).toMatchObject({ error: 'ERR_NO_PROVIDER' });
+    expect(
+      await call(consumer, 'svc', { ref: 'other-thing@1', method: 'x', args: {} }),
+    ).toMatchObject({ error: 'ERR_PERMISSION' });
+    expect(
+      await call(consumer, 'svc', { ref: 'host-metrics@1', method: 'nope', args: {} }),
+    ).toMatchObject({ error: 'ERR_NOT_IMPLEMENTED' });
+
+    await h.manager.disable(provider, SYS);
+    expect(
+      await call(consumer, 'svc', { ref: 'host-metrics@1', method: 'query', args: {} }),
+    ).toMatchObject({ error: 'ERR_NO_PROVIDER' });
+  });
+
+  it('warns about agent collectors without blocking the install', async () => {
+    const v = await h.manager.install(
+      pkg(`collects-${uid}`, '1.0.0', {
+        manifest: { requires: { collectors: { docker: '>=1.0.0' } } },
+      }),
+      { source: 'upload', approve: false, actor: SYS },
+    );
+    expect(v.state).toBe('enabled');
+    expect(v.warnings).toEqual([
+      `Needs the "docker" collector (>=1.0.0) on an agent; agents aren't connected yet.`,
+    ]);
   });
 });

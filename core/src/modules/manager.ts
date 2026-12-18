@@ -6,6 +6,7 @@ import type pg from 'pg';
 import semver from 'semver';
 import { z } from 'zod';
 import type { FormatPrefs, Json, Manifest, ManifestPermissions } from '@colony/sdk';
+import { RpcError } from '@colony/sdk/ipc';
 import { recordActivity, type ActivityEntry } from '../activity/activity.js';
 import type { Db } from '../db/client.js';
 import { moduleKv, moduleLogs, modules, secrets } from '../db/schema/index.js';
@@ -88,6 +89,8 @@ export interface ModuleView {
   pendingPermissions: PermissionItem[];
   run: ModuleRunInfo;
   canRollback: boolean;
+  /** Things that don't block installing but limit what the module can do. */
+  warnings: string[];
   installedAt: Date;
   updatedAt: Date;
 }
@@ -150,6 +153,7 @@ export class ModuleManager {
       }),
       (ctx, p) => this.moduleDb.query(ctx.id, p.sql, p.params),
     );
+    this.registerServices();
     this.supervisor = new Supervisor({
       safeMode: deps.safeMode,
       ...(deps.policy ? { policy: deps.policy } : {}),
@@ -218,6 +222,7 @@ export class ModuleManager {
       pendingPermissions: pending,
       run: this.supervisor.info(id),
       canRollback: Boolean(row.previousVersion && row.rollbackSnapshot),
+      warnings: this.warnings(row.manifest),
       installedAt: row.installedAt,
       updatedAt: row.updatedAt,
     };
@@ -348,6 +353,78 @@ export class ModuleManager {
   }
 
   // ---- requirements ----------------------------------------------------------------------
+
+  /**
+   * Soft requirements: consumed services nobody provides yet, and agent collectors (agents
+   * arrive in Phase 5). The module installs and runs; affected features report degraded.
+   */
+  warnings(m: Manifest): string[] {
+    const out: string[] = [];
+    for (const ref of m.consumes ?? []) {
+      if (!this.findProvider(ref, m.id))
+        out.push(`Uses the "${ref}" service, which no installed module provides yet.`);
+    }
+    for (const [c, range] of Object.entries(m.requires?.collectors ?? {})) {
+      out.push(`Needs the "${c}" collector (${range}) on an agent; agents aren't connected yet.`);
+    }
+    return out;
+  }
+
+  /** An installed, enabled module providing a version of `ref` ("name@^1", "name@1", "name"). */
+  findProvider(ref: string, except?: string): string | null {
+    const [name, range = '*'] = ref.split('@');
+    const want = /^\d+$/.test(range) ? `^${range}` : range;
+    for (const row of this.rows.values()) {
+      if (row.id === except || row.state !== 'enabled') continue;
+      for (const p of row.manifest.provides ?? []) {
+        const [pname, major] = p.split('@');
+        if (pname === name && semver.satisfies(`${major}.0.0`, want)) return row.id;
+      }
+    }
+    return null;
+  }
+
+  /** sdk.services.call: only services the caller declared in `consumes`. */
+  private registerServices() {
+    this.host.register(
+      'services.call',
+      z.object({
+        ref: z.string().min(1).max(100),
+        method: z.string().min(1).max(100),
+        args: z.unknown(),
+      }),
+      async (ctx, p) => {
+        const [name] = p.ref.split('@');
+        const declared = (ctx.manifest.consumes ?? []).some((c) => c.split('@')[0] === name);
+        if (!declared) {
+          throw new RpcError(
+            `This module doesn't declare "${name}" in manifest.consumes.`,
+            'ERR_PERMISSION',
+          );
+        }
+        const providerId = this.findProvider(p.ref, ctx.id);
+        const worker = providerId ? this.supervisor.worker(providerId) : null;
+        if (!providerId || !worker) {
+          throw new RpcError(
+            providerId
+              ? `The module providing "${p.ref}" (${providerId}) isn't running right now.`
+              : `No installed module provides "${p.ref}".`,
+            'ERR_NO_PROVIDER',
+          );
+        }
+        return worker.call(
+          'service',
+          {
+            name: name!,
+            method: p.method,
+            args: (p.args ?? null) as Json,
+            actor: { type: 'system', id: `module:${ctx.id}` },
+          },
+          30_000,
+        );
+      },
+    );
+  }
 
   /** Reasons a manifest can't be installed here, in plain language. Empty = OK. */
   unmetRequirements(m: Manifest): string[] {
