@@ -51,6 +51,8 @@ export function agentCommands(
   conn: CommandConnection,
   token: string,
   allowActions: boolean,
+  /** Off: the agent never updates itself (Docker agents never do: they follow the image). */
+  selfUpdate = true,
 ): AgentCommands {
   const direct = new URL(address).protocol === 'http:';
   const server = agentServer(address);
@@ -63,6 +65,7 @@ export function agentCommands(
     `--token ${q(token)}`,
     ...(pinned ? [`--fingerprint ${fp}`] : []),
     ...(allowActions ? ['--allow-actions'] : []),
+    ...(selfUpdate ? [] : ['--no-self-update']),
   ].join(' ');
   // Colony's own port: curl accepts exactly its key (-k turns off only the CA check; the pin
   // is still enforced). Through a proxy: normal certificate checks.
@@ -81,7 +84,7 @@ export function agentCommands(
         ]
       : []),
     `iex (New-Object Net.WebClient).DownloadString(${ps(`${server}/agent/install.ps1`)})`,
-    `Install-ColonyAgent -Server ${ps(server)} -Token ${ps(token)}${pinned ? ` -Fingerprint ${ps(fp)}` : ''}${allowActions ? ' -AllowActions' : ''}`,
+    `Install-ColonyAgent -Server ${ps(server)} -Token ${ps(token)}${pinned ? ` -Fingerprint ${ps(fp)}` : ''}${allowActions ? ' -AllowActions' : ''}${selfUpdate ? '' : ' -NoSelfUpdate'}`,
   ].join('; ');
 
   const docker = [

@@ -215,6 +215,17 @@ function AgentDetails({ agent }: { agent: Agent }) {
     ],
     [t('agents.actions'), agent.allowActions ? t('agents.actionsAllowed') : t('agents.readOnly')],
     [
+      t('agents.selfUpdateFact'),
+      agent.container
+        ? t('agents.selfUpdateDocker')
+        : agent.selfUpdate && agent.canUpdate
+          ? t('agents.selfUpdateOn')
+          : t('agents.selfUpdateOff'),
+    ],
+    ...(agent.domainController
+      ? ([[t('agents.role'), t('agents.domainController')]] as [string, string][])
+      : []),
+    [
       t('agents.lastSeen'),
       agent.online
         ? t('agents.now')

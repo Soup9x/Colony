@@ -64,6 +64,17 @@ describe('agent install commands', () => {
     expect(c.docker).toContain('-e COLONY_ALLOW_ACTIONS=1');
   });
 
+  it('turn self-update off on request, and say nothing when it stays on', () => {
+    const on = agentCommands('http://192.168.1.5:8080', conn, 'cet_abc', false);
+    expect(on.linux).not.toContain('self-update');
+    expect(on.windows).not.toContain('NoSelfUpdate');
+    const off = agentCommands('http://192.168.1.5:8080', conn, 'cet_abc', false, false);
+    expect(off.linux).toMatch(/ --no-self-update$/);
+    expect(off.windows).toMatch(/ -NoSelfUpdate$/);
+    // A Docker agent never updates itself; it follows its image.
+    expect(off.docker).toBe(on.docker);
+  });
+
   it('give the Docker agent the Docker socket only when the docker collector is needed', () => {
     const without = agentCommands('http://192.168.1.5:8080', conn, 'cet_abc', false);
     expect(without.dockerSocket).toBe(false);
