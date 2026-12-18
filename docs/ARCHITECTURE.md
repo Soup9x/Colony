@@ -302,8 +302,10 @@ runs daily.
 
 `devices(id, name, address, icon, tags[], parent_id, agent_id, type_id, fields jsonb)`.
 Modules register device types and typed custom fields (validated with JSON Schema), and
-contribute **device page sections** (web components that get `deviceId`). Modules attach data
-by device id. They never keep their own host lists.
+contribute **device page sections** (`manifest.deviceSections`: web components that get
+`deviceId`, `context` and `data` from the module's `deviceSections` provider, called per device
+over IPC). Modules attach data by device id. They never keep their own host lists. A device's
+status is the rollup of everything that names it as parent, e.g. its agent (`agent:<id>`).
 
 ### 5.10a Integrations
 
@@ -689,27 +691,40 @@ Light`; admins save named themes. Stored in `core.settings` (`appearance`: mode
 
 ### 8.1 Transport and trust **(Q1)**
 
-- On first start the core generates an ECDSA P-256 self-signed certificate in `/data/certs`.
+- On first start the core generates an ECDSA P-256 self-signed certificate in `/data/certs`
+  (valid 20 years). The DER is built by hand in `core/src/agents/cert.ts` (~150 lines) instead
+  of pulling in an X.509 library with a dozen dependencies; `node:crypto` signs and Node's
+  `X509Certificate` parses it back in the tests.
 - Recommended: **one port**. The core listens on `COLONY_PORT` with a small TCP front that
   peeks at the first byte. `0x16` (a TLS ClientHello) goes to an internal HTTPS server used for
   `wss://host:port/agent` with the self-signed cert. Anything else goes to the plain HTTP
-  server. So the browser uses `http://host:8080` and agents use `wss://host:8080/agent`, with
-  one port to publish, check and document. Behind a reverse proxy, agents use
-  `wss://colony.example.com/agent` and normal CA verification.
+  server (`core/src/agents/sniff.ts`). So the browser uses `http://host:8080` and agents use
+  `wss://host:8080/agent/connect`, with one port to publish, check and document. Behind a
+  reverse proxy, agents use `wss://colony.example.com/agent/connect` and normal CA
+  verification (the UI generates that command when Colony is opened over HTTPS).
+- `/agent/*` routes use access level `agent`: no session, and no same-origin/CSRF check
+  (agents send no `Origin` or cookies). Enrollment and connect have their own rate limits.
 - The enrollment command embeds the server URL, a one-time token and (for self-signed) the
   certificate's SHA-256 fingerprint. The agent pins it: it skips CA verification and requires
-  an exact fingerprint match.
+  an exact fingerprint match. The install one-liners pin too: curl with `--pinnedpubkey`
+  (SPKI hash), PowerShell with a certificate-hash validation callback. The script then
+  downloads the binary and checks it against the SHA-256 written into the script.
 - Enrollment: the one-time token (15 min TTL) is exchanged for a long-lived agent credential
   (random 256-bit, stored hashed, revocable in the UI). The agent saves it in its config file
-  (`0600`).
+  (`0600`) and connects with `Authorization: Bearer <agentId>.<secret>`. Revoking closes the
+  socket with code 4001; the agent then retries only every few minutes. Enrollment creates a
+  device for the host, or links the device the token was made for.
 
 ### 8.2 Protocol
 
 JSON messages over WebSocket: `hello` (os, arch, version, collectors+versions) → `config`
 (enabled collectors + intervals, computed from installed modules' `requires.collectors`) →
 `sample` / `snapshot` streams → `action.request` / `action.result` → `update.offer`.
-Compatibility: the core declares `agentRange` (e.g. `>=1.0 <2`). Agents outside the range
-connect in a limited mode, flagged "needs update".
+Compatibility: the protocol is an integer (now `1`) and the core accepts a range
+(`AGENT_PROTOCOL = {min: 1, max: 1}`). Agents outside it stay connected but get no
+collectors and are flagged "needs update" (degraded). Agent status is `agent:<id>` (parent
+`device:<deviceId>`); agent events (`agent.*`) feed the activity log and the `agents` live
+topic. Messages are capped at 1 MiB.
 
 ### 8.3 Collectors and actions
 
@@ -729,8 +744,13 @@ install one-liners and self-update download them **from Colony itself**
 (`/agent/download/<os>/<arch>`). That works on air-gapped LANs and while the repo is private.
 Install scripts are served at `/agent/install.sh` and `/agent/install.ps1`. Self-update:
 `update.offer` → download → verify sha256 → swap the binary (rename-in-place on Windows) →
-restart through the service manager → report the new version, or roll back if it doesn't
-reconnect.
+restart through the service manager (exit code 3; systemd `RestartSec=5`, Windows recovery
+actions) → report the new version. A marker file next to the binary makes the next start roll
+back if Colony doesn't confirm within 2 minutes or the new binary crashes 3 times. The core
+offers updates automatically (setting `agentAutoUpdate`, default on) or on the admin's button,
+never to the Docker agent, and doesn't re-offer a failed version for an hour.
+The Docker agent (`agent/Dockerfile`, `ghcr.io/<owner>/colony-agent`) enrolls from
+environment variables and keeps its credential in a volume.
 
 ## 9. Security checklist (applies to every phase)
 

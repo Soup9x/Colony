@@ -1,0 +1,169 @@
+# The Colony agent
+
+The agent is a small program (one static Go binary) that runs on a host and reports what its
+built-in collectors see to Colony. One agent serves every module: modules ask Colony for the
+collectors they need, and Colony turns those on.
+
+- **Connects outward only.** The agent dials Colony. It never listens on a port.
+- **Encrypted without setting up HTTPS.** Colony makes its own self-signed certificate on first
+  start and serves agents TLS on the same port as the web UI. The install command carries that
+  certificate's fingerprint, and the agent accepts exactly that certificate. When you open
+  Colony over HTTPS through a reverse proxy, the command instead uses normal certificate
+  checks against the proxy (see [REVERSE_PROXY.md](REVERSE_PROXY.md#agents)).
+- **Read-only by default.** Actions (such as restarting a container, from the Docker module)
+  only run if you allowed actions when installing the agent, the module has the `actions`
+  permission, **and** you confirm in the UI. Without the opt-in the agent refuses every action.
+  It never runs arbitrary commands.
+- **No code from modules.** Collectors are compiled into the agent. Modules can only switch
+  them on or off and set their interval.
+- **Revocable.** Each agent has its own credential. Revoking it in the UI cuts it off at once.
+
+Collectors in v1: `heartbeat` (always on: online, OS, agent version, uptime). The `docker`
+collector arrives with the Docker module (Phase 6).
+
+## Install
+
+In Colony, open **Admin → Agents → Add an agent** (or **Install an agent** on a device page, or
+the last step of the setup wizard). Pick the platform, copy the command and run it on the
+host. The command contains a one-time enrollment code that works once, for 15 minutes. The
+dialog shows when the agent has connected and links to its device page.
+
+Install it on the Colony host too, so Colony's own containers show up like any other host's.
+
+The agent gets its own device in the inventory (a server, or a desktop for Windows), named
+after the host. If you started from a device page, it's linked to that device instead.
+
+**Allow actions** is off by default. Tick it only for hosts where you want Colony to be able to
+start, stop or restart things (always after you confirm).
+
+### Linux, Proxmox, FreeBSD
+
+```sh
+curl -fsSLk --pinnedpubkey 'sha256//…' 'https://colony.lan:8080/agent/install.sh' | sudo sh -s -- --server … --token … --fingerprint …
+```
+
+The script detects the OS and CPU, downloads the right binary from Colony, checks its SHA-256
+against the value built into the script, installs it as `/usr/local/bin/colony-agent` and
+runs `colony-agent install`, which enrolls and installs a service:
+
+| System             | Service                                     | Config + credential                      |
+| ------------------ | ------------------------------------------- | ---------------------------------------- |
+| systemd            | `colony-agent.service` (restarts after 5 s) | `/etc/colony-agent/agent.json` (0600)    |
+| OpenRC, SysV, etc. | what kardianos/service picks for the init   | `/etc/colony-agent/agent.json`           |
+| FreeBSD            | rc.d `colony-agent`                         | `/usr/local/etc/colony-agent/agent.json` |
+
+Builds: Linux amd64, arm64 and armv7; FreeBSD amd64. The agent runs as root, as a system
+service does: the Docker collector needs the Docker socket, which is root-equivalent anyway.
+
+The `--pinnedpubkey` makes curl accept only Colony's own key, so the script can't come from
+anyone else even over the self-signed certificate. It needs curl 7.44 or newer (any current
+distro).
+
+### Windows
+
+Run in **Windows PowerShell as Administrator** (Windows 10/11 or Server 2016+, with .NET
+Framework 4.8, which current Windows includes):
+
+```powershell
+[Net.ServicePointManager]::SecurityProtocol = …; …; iex (New-Object Net.WebClient).DownloadString('https://…/agent/install.ps1'); Install-ColonyAgent -Server … -Token … -Fingerprint …
+```
+
+It installs `%ProgramFiles%\Colony Agent\colony-agent.exe` as the **Colony Agent** Windows
+service (restarts on failure). Config: `%ProgramData%\Colony Agent\agent.json`. Build: amd64.
+
+### Docker
+
+For hosts that only run containers (or when you'd rather not install a service):
+
+```sh
+docker run -d --name colony-agent --restart unless-stopped \
+  -e COLONY_SERVER='https://colony.lan:8080' -e COLONY_TOKEN='cet_…' -e COLONY_FINGERPRINT=… \
+  -e COLONY_AGENT_HOSTNAME="$(hostname)" \
+  -v colony-agent:/var/lib/colony-agent -v /etc/os-release:/host/etc/os-release:ro \
+  ghcr.io/soup9x/colony-agent:<version>
+```
+
+It enrolls on first start and keeps its credential in the `colony-agent` volume; the token
+variables are ignored after that. The hostname and `os-release` mounts let it report the
+host instead of the container. (The Docker module will add the Docker socket mount.)
+
+> **While the repository is private** the GHCR image isn't public. Build it from a clone
+> instead: `docker build -f agent/Dockerfile -t ghcr.io/soup9x/colony-agent:latest .`
+
+### By hand
+
+`colony-agent help` lists the commands:
+
+```
+colony-agent install --server URL --token TOKEN [--fingerprint SHA256] [--allow-actions]
+colony-agent uninstall [--purge]      # --purge also deletes the saved credential
+colony-agent enroll  …                # enroll only, no service
+colony-agent run [--config PATH]      # foreground (what the service runs)
+colony-agent status
+colony-agent version
+```
+
+Binaries are served by Colony at `/agent/download/<os>/<arch>` (e.g. `linux/arm64`), and are
+release assets on GitHub. `COLONY_AGENT_CONFIG` overrides the config path.
+
+## Updates
+
+Colony bundles the agent builds of its own version. When an older agent connects, Colony
+offers it the update: the agent downloads the new binary from Colony, checks its SHA-256,
+swaps it in and restarts. If the new version doesn't reconnect within 2 minutes, or crashes
+more than 3 times in a row, it rolls back to the previous binary on its next start, and Colony
+won't offer the same version again for an hour.
+
+This is automatic by default. Turn off **Update agents automatically** under Admin → Agents
+to update each agent with its **Update** button instead.
+
+The Docker agent doesn't update itself: pull the new image and recreate the container.
+
+Colony and the agent speak a numbered protocol. An agent outside the range Colony supports
+shows as **Needs update** (degraded) until it's updated.
+
+## Status, devices and the timeline
+
+An agent reports `agent:<id>` status into the status model: up while connected, down when it
+disconnects. Its device shows that status (and any problems below it), the agent's details
+(system, uptime, version, service type, whether actions are allowed), sections that modules add
+to device pages, and a timeline of what happened to the device and its agent.
+
+## Revoke and uninstall
+
+- **Revoke** (Admin → Agents): the agent is disconnected and its credential stops working. It
+  keeps retrying slowly but can't get back in. The device and its history stay. A revoked agent
+  can then be **removed** from the list.
+- **Uninstall** on the host: `sudo colony-agent uninstall --purge` (Windows:
+  `& "$env:ProgramFiles\Colony Agent\colony-agent.exe" uninstall --purge` as Administrator,
+  then delete the folder). For Docker: `docker rm -f colony-agent && docker volume rm colony-agent`.
+
+To move an agent to a new Colony, uninstall with `--purge` and install with a command from the
+new one.
+
+## Troubleshooting
+
+- **"certificate doesn't match the pinned fingerprint"**: the agent reached something other than
+  this Colony (a proxy, or Colony's certificate was replaced by deleting `<data>/certs`).
+  Reinstall with a fresh command.
+- **curl exit code 90**: the same thing, during install: curl refused the certificate.
+- **"Colony rejected this agent"**: it was revoked, or the enrollment code was used or expired.
+  Make a new command.
+- **Stays "Waiting for the agent to connect"**: the host can't reach Colony's address and port.
+  The command uses the address you opened Colony with; if that's `localhost` or a name the
+  host can't resolve, open Colony by its LAN address and generate the command again.
+- Logs: `journalctl -u colony-agent` (systemd), `%ProgramData%\Colony Agent\agent.log`
+  (Windows), or `docker logs colony-agent`.
+
+## For developers
+
+- Code: `agent/` (`cmd/colony-agent`, `internal/{agent,collectors,config,protocol,transport,update}`).
+  Tests: `./dev go test ./...`.
+- Gateway: `core/src/agents/` (certificate, TLS sniffing on the web port, enrollment, sessions,
+  builds, install scripts) and `core/src/server/routes/agents.ts`.
+- Protocol (JSON over WebSocket at `/agent/connect`, `Authorization: Bearer <id>.<secret>`):
+  the agent sends `hello` (protocol, version, OS, collectors), Colony replies `config`
+  (enabled collectors + intervals); then `sample`, `action.request`/`action.result`,
+  `update.offer`/`update.status`. Types: `agent/internal/protocol`.
+- A module asks for a collector with `requires.collectors` (e.g. `{"docker": ">=1"}`) and
+  receives samples through the core.

@@ -5,8 +5,8 @@ A new session should read `docs/SPEC.md` (source of truth), this file, `docs/PLA
 
 ## Current state — 2026-12-18
 
-**Phases 1–3** are done and merged (Phase 3: PR #4). **Phase 4** (Apps + Essentials) is done
-on `phase-4-apps-essentials` and **waiting for review** (merge not pre-approved).
+**Phases 1–4** are done and merged (Phase 4: PR #5). **Phase 5** (Agent + gateway) is done on
+`phase-5-agent` and **waiting for review** (not pushed yet).
 
 ### Done (Phase 3)
 
@@ -111,7 +111,42 @@ CI runs them.
 **Acceptance test** (`./e2e/first-run.sh`): fresh install with `--build` → wizard in a browser
 → dashboard, then 2FA on, sign out, sign in with TOTP. 39 s locally (limit 300 s).
 
-### Done (Phase 4, awaiting review)
+### Done (Phase 5, awaiting review)
+
+Done when (SPEC): "enrollment, heartbeat, the device inventory linked to agents, self-update".
+
+- **Go agent** (`agent/`): config (`/etc/colony-agent/agent.json`, 0600), pinned TLS,
+  enrollment, WebSocket session with backoff, `heartbeat` collector (hostname, OS name, uptime
+  on Linux/FreeBSD/Windows; reports the host when run in Docker), read-only refusal of actions
+  unless installed with `--allow-actions`, service install/uninstall via kardianos/service
+  (custom systemd unit with `RestartSec=5`), self-update with rollback. Builds: linux
+  amd64/arm64/armv7, windows/amd64, freebsd/amd64; Docker image `agent/Dockerfile`
+  (release job pushes `ghcr.io/<owner>/colony-agent`).
+- **Gateway** (`core/src/agents/`): self-signed P-256 cert in `<data>/certs`, TLS sniffed on the
+  web port, `/agent/enroll`, `/agent/connect`, `/agent/download/<os>/<arch>`,
+  `/agent/install.sh|ps1` (binary checksums built in). One-time tokens (15 min), hashed
+  credentials, revoke (4001), capability negotiation from modules' `requires.collectors`,
+  protocol range, `agent:<id>` status under its device, `agent.*` events + `agents` live topic,
+  update offers (auto by default, or per agent). The image builds the agents into `/app/agent`.
+- **UI**: Devices list and device pages (status, agent card, module sections, timeline, add /
+  edit / delete), Admin → Agents (install commands for Linux/FreeBSD, Windows, Docker; live
+  "connected"; update, rename, revoke, remove; auto-update switch), wizard agent step live,
+  Ctrl+K finds devices. Top nav scrolls on phones.
+- **SDK (additive, colonyApi 1)**: `deviceSections` in the manifest with an optional data
+  `provider` (backend `deviceSections` handlers, fake core `deviceSection()`); Hello 1.3.0
+  adds a section. Core: `/devices/status`, `/device-sections`, `/device-sections/:key/data`.
+- Fixed: a device with no status reports of its own didn't roll up its children's.
+- Docs: `docs/AGENT.md`, `docs/REVERSE_PROXY.md` (agents, NPM, Cloudflare Tunnel),
+  MODULES.md (device sections), ARCHITECTURE §8.
+- Checks: lint/typecheck clean; tests core 234, web 35, sdk 20, hello 12, apps 8, essentials
+  9; Go tests + vet + cross-builds; e2e 42/42 on a throwaway instance (new `agents.spec.ts`).
+  By hand on that instance: the `install.sh` one-liner with curl's pin in an Alpine container
+  (download, checksum, enrollment; a wrong pin is refused), a 0.9.0 agent auto-updating to
+  1.0.0 and confirming, revoke, and the device page with a real agent.
+
+Next: Phase 6 (Docker module), after review.
+
+### Done (Phase 4)
 
 Done when: "a realistic Homarr board can be rebuilt": tiles with status, sections, clock,
 weather, search, bookmarks, notes, iframe, RSS, calendar, images, and a Homarr importer.
@@ -149,8 +184,6 @@ weather, search, bookmarks, notes, iframe, RSS, calendar, images, and a Homarr i
 - Checks at the end of Phase 4: lint/typecheck clean; tests core 218, web 33, sdk 20, hello
   11, apps 8, essentials 9; e2e 39/39 against a throwaway instance with the bundled registry;
   a local image build contains both zips with matching hashes.
-
-Next: Phase 5 (agent), after review.
 
 ### Decisions (and why)
 
@@ -199,6 +232,12 @@ Next: Phase 5 (agent), after review.
 | 2026-12-18 | Own small RSS/Atom and iCal parsers in Essentials                                                  | Module bundles stay small and dependency-free; recurrences cover what calendars export.               |
 | 2026-12-18 | Notes edited in place save through an admin action into the module's kv                            | Modules can't write boards; the action is logged and admin-only like every write.                     |
 | 2026-12-18 | Bundled modules auto-install once (recorded in settings), with permissions approved                | They ship with Colony; an admin who removes one isn't overruled on the next restart.                  |
+| 2026-12-18 | Self-signed agent cert built by hand (DER) instead of an X.509 library                             | ~150 lines vs. a library with ~10 dependencies; tests parse it back with Node's `X509Certificate`.    |
+| 2026-12-18 | Agent protocol is an integer with a min/max range in the core                                      | Simpler than semver for a wire format; out-of-range agents stay visible as "needs update".            |
+| 2026-12-18 | `agent` access level for `/agent/*` (no session, no CSRF check), own rate limits                   | Agents send no cookies or Origin; they authenticate with their own bearer credential.                 |
+| 2026-12-18 | Install scripts carry the binaries' SHA-256; the script itself comes over pinned TLS               | The binary can be fetched with `-k` and still be verified; no CA needed on plain-HTTP LANs.           |
+| 2026-12-18 | Colony bundles the agent builds of its own version and serves them                                 | Works offline and while the repo/GHCR are private; updates come from the Colony you trust.            |
+| 2026-12-18 | Device sections get data from a per-device backend provider (like widget data)                     | Without it a module section couldn't reach its backend; the Docker module needs it in Phase 6.        |
 
 ### Known issues / risks
 
@@ -211,6 +250,19 @@ Next: Phase 5 (agent), after review.
   call.
 - The note-saving action shows up in the command palette's action search (described as "Used
   by the Notes widget"). Harmless; a "hidden from search" flag could come later.
+
+- **The agent Docker image isn't public while the repo is private** (GHCR inherits it). The
+  generated Docker command points at `ghcr.io/soup9x/colony-agent:<version>`; until then build
+  it from a clone (`docker build -f agent/Dockerfile -t ghcr.io/soup9x/colony-agent:latest .`).
+  `docs/AGENT.md` says so.
+- The agent service runs as root (as the Docker collector needs the socket, which is
+  root-equivalent anyway). The pinned Windows one-liner needs .NET Framework 4.8 (current
+  Windows has it).
+- `services install` isn't exercised end-to-end in CI (containers have no init); the Linux
+  service path was tested up to that point and the unit is unit-tested. Try it on a real host
+  (and Windows/FreeBSD) during review.
+- A device section's data provider gets only the device's id, type and agent id; a module
+  that wants more uses `sdk.devices` (needs `devices: read`).
 
 - **Module database roles are per Postgres server, not per database.** Two Colony databases
   on one server (e.g. a throwaway e2e instance next to the DB tests on `colony-dev-db`) share
@@ -240,6 +292,4 @@ Next: Phase 5 (agent), after review.
   because this host has no arm64 emulation.
 - The web bundle is ~200 KB gzipped (React, router, Query, i18n, grid). That's fine on a LAN.
   Revisit with route-level splitting when module UIs land.
-- The wizard's "starter board" choice is stored but has no effect until Phase 3/4 (boards and
-  the first widgets). The agent step is a placeholder until Phase 5.
 - Only English strings exist. The i18n plumbing is in place.

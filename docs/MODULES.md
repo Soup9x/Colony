@@ -86,6 +86,7 @@ accepted. Packages are at most 20 MB.
   "settingsSchema": { "type": "object", "properties": {} },
   "widgets": [],
   "pages": [],
+  "deviceSections": [], // sections on device pages
   "actions": [],
   "events": [],
   "jobs": [],
@@ -259,6 +260,31 @@ provider): the same `format`, `t`, `navigate` and `readOnly`, and for admins `ru
 sections below what's on a board (in the admin's own session, through the normal board API;
 module backends still can't touch boards). The SDK exports the types
 (`PageElementContext`, `WidgetElementContext`, `NewBoardItem`) for `import type`.
+
+**Device sections** (`manifest.deviceSections`) add a card to device pages:
+
+```jsonc
+"deviceSections": [
+  { "id": "containers", "title": "Containers", "element": "colony-docker-device",
+    "provider": "containers", "icon": "layers", "deviceTypes": ["core.server"], "agentOnly": true }
+]
+```
+
+`deviceTypes` limits it to some device types and `agentOnly` to devices with an agent. The
+backend answers for one device at a time:
+
+```ts
+deviceSections: {
+  async containers(device, { sdk }) {      // device: { id, typeId, agentId }
+    return { running: 3, stopped: 1 };     // becomes the element's `data`
+  },
+},
+```
+
+The element gets `data` (refreshed every 30 s; omit `provider` for a section without data),
+`deviceId` and `context` (`DeviceSectionContext`: the page context plus `device`: name, type,
+address, tags, `agentId`). Test the provider with `core.deviceSection('containers', { id: 1 })`.
+Hello's `colony-hello-device` is the example.
 
 ## Testing
 
