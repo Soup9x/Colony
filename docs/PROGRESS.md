@@ -111,6 +111,27 @@ CI runs them.
 **Acceptance test** (`./e2e/first-run.sh`): fresh install with `--build` → wizard in a browser
 → dashboard, then 2FA on, sign out, sign in with TOTP. 39 s locally (limit 300 s).
 
+### Signed agent updates (branch `agent-update-signing`, on top of `fix-agent-install`)
+
+- The agent installs a self-update only with a valid Ed25519 release signature (version,
+  platform, sha256) from a public key compiled into it (`agent/internal/update/keys/`).
+  Unsigned, mismatched or not-newer updates are refused, reported as `rejected`, logged by the
+  agent and recorded by Colony (`agent.update.rejected`). Colony offers signed builds only.
+- The private key never reaches Colony: CI signs `builds.json` (`agent/cmd/colony-sign`, via
+  `deploy/build-agents.sh` and a BuildKit secret); the release workflow fails without the
+  `COLONY_AGENT_SIGNING_KEY` secret. **To do (maintainer):** run
+  `deploy/agent-signing-key.sh` once, commit the public key, store the secret. Until then no
+  build can self-update (by design), and releases fail at the signing check.
+- Per-host settings `colony-agent settings --self-update on|off --actions on|off`; install
+  dialog checkbox "Let this agent update itself" (`--no-self-update`, `-NoSelfUpdate`).
+  Domain controllers (Windows LanmanNt, Samba AD DC; `COLONY_AGENT_DOMAIN_CONTROLLER=1`
+  forces it) default both to off unless set on the host. Colony shows both settings, the
+  role, and why an update isn't offered; migration 0016 adds `self_update`,
+  `domain_controller`.
+- Decision: the signature is checked over the sha256 the agent computes itself, so the
+  offer's checksum is never trusted on its own; agents from before this change keep working
+  (no `selfUpdate` in hello counts as on) but still can't verify signatures.
+
 ### Fixes after Phase 5 (branch `fix-agent-install`)
 
 Found by installing agents by hand:

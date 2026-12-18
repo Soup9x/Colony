@@ -749,12 +749,18 @@ goreleaser builds `linux/amd64`, `linux/arm64`, `windows/amd64`, `freebsd/amd64`
 install one-liners and self-update download them **from Colony itself**
 (`/agent/download/<os>/<arch>`). That works on air-gapped LANs and while the repo is private.
 Install scripts are served at `/agent/install.sh` and `/agent/install.ps1`. Self-update:
-`update.offer` → download → verify sha256 → swap the binary (rename-in-place on Windows) →
+`update.offer` → check the version is newer and the offer is signed → download → verify
+sha256 → verify the release signature (Ed25519 over `colony-agent update v1`, version,
+`<os>/<arch>`, sha256; public keys compiled into the agent, private key only in the release
+workflow; refusals are reported as `rejected` and logged) → swap the binary (rename-in-place on Windows) →
 restart through the service manager (exit code 3; systemd `RestartSec=5`, Windows recovery
 actions) → report the new version. A marker file next to the binary makes the next start roll
 back if Colony doesn't confirm within 2 minutes or the new binary crashes 3 times. The core
 offers updates automatically (setting `agentAutoUpdate`, default on) or on the admin's button,
-never to the Docker agent, and doesn't re-offer a failed version for an hour.
+never to the Docker agent, never unsigned builds, never to a host whose self-update setting
+is off, and doesn't re-offer a failed version for an hour. Self-update and actions are host
+settings (`colony-agent settings`); a domain controller (Windows `ProductType` LanmanNt,
+Samba `server role` = active directory domain controller) defaults both to off.
 The Docker agent (`agent/Dockerfile`, `ghcr.io/<owner>/colony-agent`) enrolls from
 environment variables and keeps its credential in a volume.
 
