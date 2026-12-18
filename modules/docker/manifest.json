@@ -1,0 +1,134 @@
+{
+  "id": "docker",
+  "name": "Docker",
+  "version": "1.0.0",
+  "description": "Containers on every host with an agent: state, image, uptime, CPU and memory, grouped by host, with start, stop and restart after you confirm.",
+  "author": "Colony",
+  "license": "MIT",
+  "colonyApi": 1,
+  "permissions": {
+    "actions": true,
+    "agentCollectors": ["docker"]
+  },
+  "requires": {
+    "collectors": { "docker": ">=1" }
+  },
+  "resources": {
+    "memoryMb": 96
+  },
+  "widgets": [
+    {
+      "id": "summary",
+      "name": "Containers running",
+      "description": "How many containers are running and stopped, on all hosts or one.",
+      "element": "colony-docker-summary",
+      "sizes": ["2x1", "2x2"],
+      "data": { "provider": "summary", "intervalSec": 15, "staleAfterSec": 120 },
+      "optionsSchema": {
+        "type": "object",
+        "properties": {
+          "host": {
+            "type": "string",
+            "title": "Host",
+            "description": "Leave empty for all hosts. Type to pick one.",
+            "maxLength": 100,
+            "x-colony-lookup": "hosts"
+          }
+        }
+      }
+    },
+    {
+      "id": "host",
+      "name": "Docker host",
+      "description": "One host's containers with their state, CPU and memory.",
+      "element": "colony-docker-host",
+      "sizes": ["2x2", "3x2", "4x2", "2x3", "3x3", "4x3", "2x4", "3x4", "4x4", "6x4", "4x6", "6x6"],
+      "data": { "provider": "host", "intervalSec": 15, "staleAfterSec": 120 },
+      "optionsSchema": {
+        "type": "object",
+        "properties": {
+          "host": {
+            "type": "string",
+            "title": "Host",
+            "description": "Type to pick a host with Docker. Empty: the first one.",
+            "maxLength": 100,
+            "x-colony-lookup": "hosts"
+          },
+          "stopped": {
+            "type": "boolean",
+            "title": "Show stopped containers",
+            "default": true
+          }
+        }
+      }
+    }
+  ],
+  "pages": [
+    {
+      "id": "containers",
+      "title": "Containers",
+      "element": "colony-docker-page",
+      "nav": true,
+      "icon": "box",
+      "data": { "provider": "all", "intervalSec": 10 }
+    }
+  ],
+  "deviceSections": [
+    {
+      "id": "containers",
+      "title": "Containers",
+      "element": "colony-docker-device",
+      "icon": "box",
+      "provider": "device"
+    }
+  ],
+  "actions": [
+    {
+      "id": "start",
+      "name": "Start container",
+      "description": "Start a stopped container.",
+      "icon": "check",
+      "target": "container",
+      "confirm": true
+    },
+    {
+      "id": "stop",
+      "name": "Stop container",
+      "description": "Stop a running container (Docker waits 10 seconds before killing it).",
+      "icon": "x",
+      "target": "container",
+      "confirm": true
+    },
+    {
+      "id": "restart",
+      "name": "Restart container",
+      "description": "Restart a container.",
+      "icon": "refresh",
+      "target": "container",
+      "confirm": true
+    }
+  ],
+  "events": [
+    {
+      "type": "container.created",
+      "description": "A container appeared on a host."
+    },
+    {
+      "type": "container.started",
+      "description": "A container started running."
+    },
+    {
+      "type": "container.stopped",
+      "description": "A running container stopped (exited, was stopped or died)."
+    },
+    {
+      "type": "container.restarted",
+      "description": "A container was restarted, by Docker's restart policy or from Colony."
+    },
+    {
+      "type": "container.removed",
+      "description": "A container disappeared from a host."
+    }
+  ],
+  "search": true
+}

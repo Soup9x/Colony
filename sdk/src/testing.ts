@@ -381,7 +381,7 @@ export function createFakeCore(def: ModuleDefinition, opts: FakeCoreOptions = {}
           if (!agent.online) throw new RpcError('The agent is offline.', 'ERR_UNAVAILABLE');
           if (!agent.allowActions)
             throw new RpcError(
-              `${agent.name} doesn't allow actions (installed without --allow-actions).`,
+              `${agent.name} doesn't allow actions (it was installed without --allow-actions).`,
               'ERR_PERMISSION',
             );
           state.agentActs.push({ agentId, collector, action, params: params ?? null });
