@@ -73,7 +73,11 @@
     "not_configured": "The updater isn’t set up on this install.",
     "unreachable": "The updater doesn’t answer.",
     "updater_token": "The updater rejected Colony’s token: COLONY_UPDATER_TOKEN must be the same for both containers in .env.",
-    "version_mismatch": "The updater sees another version running than Colony reports. Reload and try again."
+    "version_mismatch": "The updater sees another version running than Colony reports. Reload and try again.",
+    "config_invalid": "This file can't be imported: {{message}}",
+    "api_key_scope": "This API key lacks the scope for that.",
+    "api_key_not_allowed": "API keys can't be used for that.",
+    "invalid_api_key": "This API key is unknown, revoked or expired."
   },
   "nav": {
     "main": "Main",
@@ -543,7 +547,8 @@
     "notifications": "Notifications",
     "alerts": "Alerts",
     "backups": "Backups",
-    "system": "System"
+    "system": "System",
+    "api": "API"
   },
   "live": {
     "moduleUpdated": "The {{id}} module was updated. Reload to use the new version.",
@@ -1203,5 +1208,87 @@
     "pingFailed": "The last ping failed",
     "pingWaiting": "Waiting for the first ping.",
     "backupLast": "Last run {{when}}"
+  },
+  "api": {
+    "keysTitle": "API keys",
+    "addKey": "Make an API key",
+    "keysIntro": "For scripts and other tools. A key acts as the admin who made it, limited to its scopes. Send it as \"Authorization: Bearer <key>\".",
+    "openapi": "API description (OpenAPI)",
+    "newKey": "Your new API key",
+    "shownOnce": "Copy it now: Colony keeps only a fingerprint and can't show it again.",
+    "done": "I've copied it",
+    "name": "Name",
+    "namePlaceholder": "e.g. Home Assistant",
+    "scopes": "Scopes",
+    "scope": {
+      "read": "Read",
+      "write": "Change",
+      "actions": "Run actions"
+    },
+    "scopeHint": {
+      "read": "See boards, devices, status and metrics.",
+      "write": "Change boards, devices, integrations, alerts and the like.",
+      "actions": "Run actions on hosts, containers and modules."
+    },
+    "neverAllowed": "No key can manage users, keys, webhooks or settings, install modules or updates, restore backups or import configuration: those need you, signed in.",
+    "expires": "Expires",
+    "noExpiry": "Never",
+    "days_one": "In {{count}} day",
+    "days_other": "In {{count}} days",
+    "create": "Create",
+    "lastUsed": "Last used",
+    "usedFrom": "{{when}} from {{ip}}",
+    "never": "Never",
+    "createdBy": "By {{user}}, {{when}}",
+    "revoke": "Revoke",
+    "revokeNamed": "Revoke {{name}}",
+    "revokeBody": "Anything using this key stops working at once. This can't be undone.",
+    "noKeys": "No API keys yet.",
+    "hooksTitle": "Incoming webhooks",
+    "addHook": "Add a webhook",
+    "hooksIntro": "Other tools can call these URLs to tell Colony something happened. Each call becomes a \"webhook.received\" event, which alert rules can turn into notifications. The token goes in an \"X-Colony-Token\" header, never in the URL.",
+    "hookNamePlaceholder": "e.g. Uptime monitor",
+    "hookAlertHint": "To be notified, add an alert rule for the event \"webhook.received\" in Admin → Alerts.",
+    "newHookToken": "Its token",
+    "hookExample": "Try it: ",
+    "url": "URL",
+    "received": "Calls",
+    "receivedCount_one": "{{count}} call, last {{when}}",
+    "receivedCount_other": "{{count}} calls, last {{when}}",
+    "turnOff": "Turn off",
+    "turnOn": "Turn on",
+    "rotate": "New token",
+    "rotateTitle": "New token for {{name}}",
+    "rotateBody": "The current token stops working at once. Update the tool that calls this webhook.",
+    "delete": "Delete",
+    "deleteHookBody": "Calls to this URL will be refused. This can't be undone.",
+    "noHooks": "No webhooks yet."
+  },
+  "config": {
+    "title": "Configuration",
+    "intro": "Download your setup as a YAML file (boards, devices, integrations, module settings, appearance) to keep a readable copy or move it to another Colony. Passwords, tokens and keys are never in it.",
+    "export": "Export configuration",
+    "importFile": "Import a configuration file…",
+    "importHint": "You see what would change before anything does. Importing adds and updates; it never deletes. Devices, integrations and themes are matched by name, boards by their address. Secrets already stored here are kept.",
+    "apply": "Import {{name}}",
+    "previewTitle": "What the import would do",
+    "applied": "Imported",
+    "what": "What",
+    "name": "Name",
+    "result": "Result",
+    "kinds": {
+      "appearance": "Appearance",
+      "theme": "Theme",
+      "device": "Device",
+      "integration": "Integration",
+      "module": "Module settings",
+      "board": "Board"
+    },
+    "actions": {
+      "create": "Add",
+      "update": "Update",
+      "skip": "Skip",
+      "error": "Failed"
+    }
   }
 }
