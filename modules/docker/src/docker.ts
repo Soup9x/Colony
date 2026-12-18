@@ -1,0 +1,243 @@
+import type { AgentInfo } from '@colony/sdk';
+
+/**
+ * The Docker module's model, without the SDK: what the agent's `docker` collector reports,
+ * what changed between two readings (for `container.*` events), and what widgets and the
+ * page get.
+ */
+
+/** One container, as the agent's docker collector reports it. */
+export interface Container {
+  id: string;
+  name: string;
+  image: string;
+  state: string;
+  status: string;
+  health?: string;
+  created: number;
+  startedAt?: string;
+  restartCount?: number;
+  ports?: { private: number; public?: number; type: string; ip?: string }[];
+  project?: string;
+  service?: string;
+  cpuPercent?: number;
+  memBytes?: number;
+  memLimit?: number;
+}
+
+/** One reading of the collector (sample.data). */
+export interface Reading {
+  available: boolean;
+  reason?: string;
+  engine?: { version: string; apiVersion: string; os: string; arch: string };
+  containers: Container[];
+  truncated?: boolean;
+}
+
+/** The last reading from a host (or its error), as the module keeps it. */
+export interface Snapshot {
+  agentId: string;
+  /** When the agent took the reading (RFC 3339). */
+  at: string;
+  reading: Reading | null;
+  /** The collector failed (Docker answered with an error). */
+  error?: string;
+}
+
+export type ContainerEvent =
+  | 'container.created'
+  | 'container.started'
+  | 'container.stopped'
+  | 'container.restarted'
+  | 'container.removed';
+
+export interface Change {
+  type: ContainerEvent;
+  container: Container;
+  previous?: string;
+}
+
+/** States in which a container counts as running. */
+export const isRunning = (state: string) =>
+  state === 'running' || state === 'restarting' || state === 'paused';
+
+/** Valid container names, as the agent accepts them in actions. */
+export const CONTAINER_NAME = /^[a-zA-Z0-9][a-zA-Z0-9_.-]{0,127}$/;
+const AGENT_ID = /^[A-Za-z0-9_-]{1,100}$/;
+
+/** `container:<agentId>/<name>`, the target of the module's actions and events. */
+export const target = (agentId: string, name: string) => `container:${agentId}/${name}`;
+
+export function parseTarget(t: string | null): { agentId: string; name: string } | null {
+  const m = /^container:([^/]+)\/(.+)$/.exec(t ?? '');
+  if (!m || !AGENT_ID.test(m[1]!) || !CONTAINER_NAME.test(m[2]!)) return null;
+  return { agentId: m[1]!, name: m[2]! };
+}
+
+/** Checks a reading from an agent: anything malformed is dropped, not trusted. */
+export function parseReading(data: unknown): Reading | null {
+  if (!data || typeof data !== 'object') return null;
+  const d = data as Record<string, unknown>;
+  if (typeof d.available !== 'boolean' || !Array.isArray(d.containers)) return null;
+  const str = (v: unknown, max = 500) => (typeof v === 'string' ? v.slice(0, max) : undefined);
+  const num = (v: unknown) => (typeof v === 'number' && Number.isFinite(v) ? v : undefined);
+  const containers: Container[] = [];
+  for (const raw of d.containers.slice(0, 500)) {
+    if (!raw || typeof raw !== 'object') continue;
+    const c = raw as Record<string, unknown>;
+    const name = str(c.name, 200);
+    const id = str(c.id, 64);
+    if (!name || !id) continue;
+    const ports = Array.isArray(c.ports)
+      ? c.ports
+          .slice(0, 50)
+          .filter((p): p is Record<string, unknown> => Boolean(p) && typeof p === 'object')
+          .map((p) => ({
+            private: num(p.private) ?? 0,
+            ...(num(p.public) ? { public: num(p.public)! } : {}),
+            type: str(p.type, 10) ?? 'tcp',
+            ...(str(p.ip, 50) ? { ip: str(p.ip, 50)! } : {}),
+          }))
+      : [];
+    const opt = <T>(k: string, v: T | undefined) => (v === undefined || v === '' ? {} : { [k]: v });
+    containers.push({
+      id,
+      name,
+      image: str(c.image, 300) ?? '',
+      state: str(c.state, 20) ?? 'unknown',
+      status: str(c.status, 200) ?? '',
+      created: num(c.created) ?? 0,
+      ...opt('health', str(c.health, 20)),
+      ...opt('startedAt', str(c.startedAt, 40)),
+      ...opt('restartCount', num(c.restartCount)),
+      ...(ports.length ? { ports } : {}),
+      ...opt('project', str(c.project, 200)),
+      ...opt('service', str(c.service, 200)),
+      ...opt('cpuPercent', num(c.cpuPercent)),
+      ...opt('memBytes', num(c.memBytes)),
+      ...opt('memLimit', num(c.memLimit)),
+    });
+  }
+  const e = d.engine && typeof d.engine === 'object' ? (d.engine as Record<string, unknown>) : null;
+  return {
+    available: d.available,
+    ...(str(d.reason) ? { reason: str(d.reason)! } : {}),
+    ...(e
+      ? {
+          engine: {
+            version: str(e.version, 50) ?? '',
+            apiVersion: str(e.apiVersion, 20) ?? '',
+            os: str(e.os, 30) ?? '',
+            arch: str(e.arch, 30) ?? '',
+          },
+        }
+      : {}),
+    containers,
+    ...(d.truncated === true ? { truncated: true } : {}),
+  };
+}
+
+/**
+ * What changed between two readings of one host, by container name (a recreated container
+ * keeps its name, not its id). No previous reading: nothing changed (Colony just started).
+ */
+export function changes(prev: Reading | null, next: Reading): Change[] {
+  if (!prev?.available || !next.available) return [];
+  const before = new Map(prev.containers.map((c) => [c.name, c]));
+  const out: Change[] = [];
+  for (const c of next.containers) {
+    const p = before.get(c.name);
+    before.delete(c.name);
+    if (!p) {
+      out.push({ type: 'container.created', container: c });
+      if (isRunning(c.state)) out.push({ type: 'container.started', container: c });
+      continue;
+    }
+    const was = isRunning(p.state);
+    const is = isRunning(c.state);
+    if (!was && is) out.push({ type: 'container.started', container: c, previous: p.state });
+    else if (was && !is) out.push({ type: 'container.stopped', container: c, previous: p.state });
+    else if (is && (c.restartCount ?? 0) > (p.restartCount ?? 0))
+      out.push({ type: 'container.restarted', container: c });
+  }
+  for (const p of before.values()) out.push({ type: 'container.removed', container: p });
+  return out;
+}
+
+// ---- What the browser gets ---------------------------------------------------------------
+
+export interface ContainerView extends Container {
+  target: string;
+}
+
+export interface HostView {
+  agentId: string;
+  name: string;
+  hostname: string | null;
+  online: boolean;
+  /** Start/stop/restart are possible: the host allows actions and is online. */
+  canAct: boolean;
+  allowActions: boolean;
+  deviceId: number | null;
+  /** When the agent last reported containers. */
+  at: string | null;
+  /** The reading is older than a few collector intervals (agent offline or slow). */
+  stale: boolean;
+  /** false: no Docker on this host (or the agent can't reach it); see reason. */
+  available: boolean;
+  reason: string | null;
+  error: string | null;
+  engine: string | null;
+  truncated: boolean;
+  running: number;
+  stopped: number;
+  unhealthy: number;
+  containers: ContainerView[];
+}
+
+export interface Totals {
+  hosts: number;
+  running: number;
+  stopped: number;
+  unhealthy: number;
+}
+
+/** Readings older than this are shown as stale (the collector reports every 15 s). */
+export const STALE_MS = 60_000;
+
+export function hostView(agent: AgentInfo, snap: Snapshot | undefined, now: number): HostView {
+  const r = snap?.reading ?? null;
+  const containers = (r?.containers ?? []).map((c) => ({ ...c, target: target(agent.id, c.name) }));
+  const running = containers.filter((c) => isRunning(c.state)).length;
+  return {
+    agentId: agent.id,
+    name: agent.name,
+    hostname: agent.hostname,
+    online: agent.online,
+    allowActions: agent.allowActions,
+    canAct: agent.allowActions && agent.online,
+    deviceId: agent.deviceId,
+    at: snap?.at ?? null,
+    stale: !snap || now - Date.parse(snap.at) > STALE_MS,
+    // Until the first reading arrives, assume Docker is there.
+    available: r ? r.available : true,
+    reason: r?.reason ?? null,
+    error: snap?.error ?? null,
+    engine: r?.engine?.version ?? null,
+    truncated: r?.truncated ?? false,
+    running,
+    stopped: containers.length - running,
+    unhealthy: containers.filter((c) => c.health === 'unhealthy').length,
+    containers,
+  };
+}
+
+export function totals(hosts: HostView[]): Totals {
+  const withDocker = hosts.filter((h) => h.available);
+  return {
+    hosts: withDocker.length,
+    running: withDocker.reduce((n, h) => n + h.running, 0),
+    stopped: withDocker.reduce((n, h) => n + h.stopped, 0),
+    unhealthy: withDocker.reduce((n, h) => n + h.unhealthy, 0),
+  };
+}

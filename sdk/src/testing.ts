@@ -12,6 +12,8 @@
 import { createFormat, DEFAULT_FORMAT_PREFS, type FormatPrefs } from './format.ts';
 import type { Manifest } from './manifest.ts';
 import type {
+  ActionContext,
+  AgentInfo,
   ColonyEvent,
   Device,
   DeviceSectionTarget,
@@ -66,6 +68,13 @@ export interface FakeCoreOptions {
   widgetHosts?: string[];
   /** Results for sdk.checks by URL. Default: up, HTTP 200, 12 ms, ping 1 ms. */
   checks?: (url: string) => Partial<Omit<CheckResult, 'key' | 'url' | 'intervalSec'>>;
+  /** Agents for sdk.agents.list (permissions.agentCollectors). */
+  agents?: AgentInfo[];
+  /**
+   * Answers ctx.agents.act in action handlers (after the same checks as the core). Throw to
+   * act as an agent that refused or failed. Default: `{}`.
+   */
+  agentAct?: (agentId: string, collector: string, action: string, params: Json) => unknown;
 }
 
 export interface FakeSchedule {
@@ -105,7 +114,10 @@ export function createFakeCore(def: ModuleDefinition, opts: FakeCoreOptions = {}
     httpCalls: [] as FakeHttpRequest[],
     checks: new Map<string, CheckResult>(),
     schedules: new Map<string, FakeSchedule>(),
+    /** Every ctx.agents.act the core let through. */
+    agentActs: [] as { agentId: string; collector: string; action: string; params: Json }[],
   };
+  const collectorsAllowed = perms.agentCollectors ?? [];
 
   const log = (level: string) => (msg: string, data?: Record<string, unknown>) =>
     void state.logs.push({ level, msg, ...(data ? { data } : {}) });
@@ -342,6 +354,42 @@ export function createFakeCore(def: ModuleDefinition, opts: FakeCoreOptions = {}
         return (await opts.services(ref, method, args ?? null)) as T;
       },
     },
+    agents: {
+      async list() {
+        if (!collectorsAllowed.length) throw denied('agents (permissions.agentCollectors)');
+        return (opts.agents ?? []).map((a) => ({
+          ...structuredClone(a),
+          collectors: a.collectors.filter((c) => collectorsAllowed.includes(c)),
+        }));
+      },
+    },
+  };
+
+  /** ctx.agents for one action run: refused once the handler has finished, like the core. */
+  const agentsFor = (): { api: ActionContext['agents']; done(): void } => {
+    let open = true;
+    return {
+      done: () => void (open = false),
+      api: {
+        async act(agentId, collector, action, params) {
+          if (!open) throw denied('agents.act outside a running action');
+          if (!perms.actions) throw denied('actions');
+          if (!collectorsAllowed.includes(collector))
+            throw denied(`collector "${collector}" is not in permissions.agentCollectors`);
+          const agent = (opts.agents ?? []).find((a) => a.id === agentId);
+          if (!agent) throw new RpcError(`There's no agent ${agentId}.`, 'ERR_NOT_FOUND');
+          if (!agent.online) throw new RpcError('The agent is offline.', 'ERR_UNAVAILABLE');
+          if (!agent.allowActions)
+            throw new RpcError(
+              `${agent.name} doesn't allow actions (it was installed without --allow-actions).`,
+              'ERR_PERMISSION',
+            );
+          state.agentActs.push({ agentId, collector, action, params: params ?? null });
+          return ((await opts.agentAct?.(agentId, collector, action, params ?? null)) ??
+            {}) as Json;
+        },
+      },
+    };
   };
 
   const ctx = (actor?: HandlerContext['actor']): HandlerContext => ({
@@ -394,9 +442,20 @@ export function createFakeCore(def: ModuleDefinition, opts: FakeCoreOptions = {}
         fn({ typeId: null, agentId: null, ...device }, ctx({ type: 'user', id: 'test-user' })),
       );
     },
+    /** Run a page's data provider (manifest pages[].data.provider). */
+    page(provider: string) {
+      const fn = need(def.pages?.[provider], `page data provider "${provider}"`);
+      return Promise.resolve(fn(ctx({ type: 'user', id: 'test-user' })));
+    },
+    /** Run an action as a confirmed user would (ctx.agents works while it runs). */
     action(actionId: string, target: string | null = null, params: Record<string, Json> = {}) {
       const fn = need(def.actions?.[actionId], `action "${actionId}"`);
-      return Promise.resolve(fn(target, params, ctx({ type: 'user', id: 'test-user' })));
+      const agents = agentsFor();
+      return Promise.resolve()
+        .then(() =>
+          fn(target, params, { ...ctx({ type: 'user', id: 'test-user' }), agents: agents.api }),
+        )
+        .finally(agents.done);
     },
     search: (query: string) => Promise.resolve(def.search ? def.search(query, ctx()) : []),
     /** Run a settings lookup (the name an options field gives in `x-colony-lookup`). */
@@ -447,8 +506,13 @@ export function createFakeCore(def: ModuleDefinition, opts: FakeCoreOptions = {}
         payload: null,
         ...event,
       };
-      // Like the core: a module never receives the events it published itself.
+      // Like the core: a module never receives the events it published itself, nor readings of
+      // collectors it may not read.
       if (full.source === `module:${id}`) return;
+      if (full.type === 'agent.sample') {
+        const c = (full.payload as { collector?: unknown } | null)?.collector;
+        if (typeof c !== 'string' || !collectorsAllowed.includes(c)) return;
+      }
       for (const s of subscriptions) if (matches(s.pattern, full.type)) await s.fn(full);
     },
     /** Run every registered schedule once (or the ones with this name). */

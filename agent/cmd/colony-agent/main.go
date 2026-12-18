@@ -18,6 +18,7 @@ import (
 	"log/slog"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"time"
 
@@ -325,7 +326,7 @@ func cmdRun(args []string) error {
 		Version:          version,
 		Platform:         platform,
 		Container:        container,
-		Collectors:       []collectors.Collector{&collectors.Heartbeat{AgentVersion: version, Started: time.Now(), Container: container}},
+		Collectors:       agentCollectors(container),
 		Updater:          updater,
 		UpdatesOff:       updatesOff,
 		DomainController: isDC,
@@ -516,4 +517,15 @@ func cmdSettings(args []string) error {
 		}
 	}
 	return nil
+}
+
+// agentCollectors are the collectors compiled into this build. Colony turns them on when an
+// installed module needs them. Docker is left out on Windows (Docker Desktop's API is on a
+// named pipe there).
+func agentCollectors(container bool) []collectors.Collector {
+	cs := []collectors.Collector{&collectors.Heartbeat{AgentVersion: version, Started: time.Now(), Container: container}}
+	if runtime.GOOS != "windows" {
+		cs = append(cs, &collectors.Docker{})
+	}
+	return cs
 }

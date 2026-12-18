@@ -18,6 +18,7 @@ export interface PageInfo {
   script: string;
   nav?: boolean;
   icon?: string;
+  data?: { provider: string; intervalSec?: number };
 }
 
 export const usePages = () =>
@@ -29,8 +30,10 @@ export const usePages = () =>
 
 /**
  * `/m/:module/:page`: a module's full page (manifest.pages). The shell loads the module's
- * frontend, creates the page element and gives it `context`: format, t, navigate, and for
- * admins `runAction` and `boards` (list boards, add items). Viewers get `readOnly: true`.
+ * frontend, creates the page element and gives it `context`: format, t, navigate, refresh, and
+ * for admins `runAction` and `boards` (list boards, add items). Viewers get `readOnly: true`.
+ * A page with `data` gets its provider's result as the element's `data`, refreshed every
+ * `intervalSec`.
  */
 export function ModuleRoutePage() {
   const { t, i18n } = useTranslation();
@@ -44,6 +47,14 @@ export function ModuleRoutePage() {
   const host = useRef<HTMLDivElement>(null);
   const [el, setEl] = useState<(HTMLElement & Record<string, unknown>) | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const pageData = useQuery({
+    queryKey: ['page-data', page?.key],
+    queryFn: () => get<{ data: unknown }>(`/pages/${encodeURIComponent(page!.key)}/data`),
+    enabled: Boolean(page?.data),
+    refetchInterval: (page?.data?.intervalSec ?? 15) * 1000,
+    retry: 1,
+  });
+  const refetchData = pageData.refetch;
 
   useEffect(() => {
     if (!page) return;
@@ -75,14 +86,18 @@ export function ModuleRoutePage() {
       format,
       t: (key: string, vars: Record<string, unknown> = {}) => i18n.t(key, vars),
       navigate: (to: string) => void navigate(to),
+      refresh: () => void refetchData(),
       readOnly: !isAdmin,
       ...(isAdmin ? { runAction, boards: boardsApi } : {}),
     }),
-    [format, i18n, navigate, isAdmin],
+    [format, i18n, navigate, isAdmin, refetchData],
   );
   useEffect(() => {
     if (el) el.context = context;
   }, [el, context]);
+  useEffect(() => {
+    if (el && pageData.data) el.data = pageData.data.data;
+  }, [el, pageData.data]);
 
   useEffect(() => {
     if (page) document.title = `${page.title} · Colony`;
@@ -100,6 +115,11 @@ export function ModuleRoutePage() {
       {error ? (
         <p className="error-note" role="alert">
           {t('board.widget.loadFailed')} <small>{error}</small>
+        </p>
+      ) : null}
+      {pageData.isError ? (
+        <p className="error-note" role="alert">
+          {t('modulePage.dataFailed')} <small>{pageData.error.message}</small>
         </p>
       ) : null}
       <div ref={host} className="module-page-host" />

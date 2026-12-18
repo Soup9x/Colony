@@ -30,6 +30,8 @@ export interface WorkerCapabilities {
   mockWidgets: string[];
   /** Absent from workers built with an SDK before device sections had data. */
   deviceSections?: string[];
+  /** Absent from workers built with an SDK before pages had data. */
+  pages?: string[];
   actions: string[];
   jobs: string[];
   integrations: string[];
@@ -66,8 +68,16 @@ export interface CoreToWorker {
     params: { provider: string; device: DeviceSectionTarget; actor?: Actor };
     result: unknown;
   };
+  page: { params: { provider: string; actor?: Actor }; result: unknown };
   action: {
-    params: { id: string; target: string | null; params: Record<string, Json>; actor?: Actor };
+    params: {
+      id: string;
+      target: string | null;
+      params: Record<string, Json>;
+      actor?: Actor;
+      /** This run's grant for ctx.agents.act (absent from cores before agent actions). */
+      runId?: string;
+    };
     result: unknown;
   };
   search: { params: { query: string; actor?: Actor }; result: unknown };

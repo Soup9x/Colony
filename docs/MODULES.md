@@ -79,8 +79,13 @@ accepted. Packages are at most 20 MB.
     "actions": true, // offer actions
     "devices": "read", // sdk.devices
     "checks": true, // sdk.checks: the core checks URLs (results only)
+    "agentCollectors": ["docker"], // agent readings (agent.sample), sdk.agents
   },
-  "requires": { "core": ">=1.0.0", "modules": { "docker": "^1" } },
+  "requires": {
+    "core": ">=1.0.0",
+    "modules": { "docker": "^1" },
+    "collectors": { "docker": ">=1" },
+  },
   "provides": ["nas-stats@1"], // services other modules can call
   "consumes": ["host-metrics@1"],
   "settingsSchema": { "type": "object", "properties": {} },
@@ -116,6 +121,11 @@ asks for more. Ask for as little as you can.
 - **secrets**: store values encrypted with `sdk.secrets`.
 - **actions**: offer actions (always admin-only, always logged).
 - **devices**: `read` the device inventory.
+- **agentCollectors**: read these agent collectors (`["docker"]`): their readings arrive as
+  `agent.sample` events, and `sdk.agents.list()` lists the agents. Add the collector to
+  `requires.collectors` too, so Colony turns it on in agents while your module is enabled.
+  With **actions** as well, your action handlers can run the collector's actions on an agent
+  (`ctx.agents.act`, below).
 
 ### Settings
 
@@ -182,6 +192,7 @@ back automatically: the old version, its settings and its data come back.
 | `sdk.jobs`               | `enqueue(type, data)` for durable work; handlers in `jobs:` get `progress`                 |
 | `sdk.notify`             | `notify({title, body, severity, dedupKey})`                                                |
 | `sdk.services`           | `call('other-service@1', method, args)`                                                    |
+| `sdk.agents`             | `list()`: agents with `online`, `allowActions`, `deviceId` and the collectors you may read |
 | `sdk.format`             | dates, times, relative time, bytes, temperatures in the user's settings                    |
 | `sdk.mock`, `sdk.module` | whether mock mode is on; your id and version                                               |
 
@@ -202,6 +213,16 @@ than looking for a way around it.
 - **actions**: `(target, params, ctx)` → `{ ok, message?, data? }`. Colony validates `params`
   against `paramsSchema`, checks the target (`device:<id>`, `container:…`, `integration:…`),
   asks for confirmation when `confirm: true`, and logs every run. Only admins can run actions.
+  While a handler runs, and only then, `ctx.agents.act(agentId, collector, action, params)`
+  runs one of an agent collector's built-in actions (the Docker module's `restart` is
+  `ctx.agents.act(id, 'docker', 'restart', { id: 'web' })`). Colony checks `actions`,
+  `agentCollectors`, that the agent is online and has that action, and the host must have
+  been installed allowing actions; otherwise it rejects with `ERR_PERMISSION`,
+  `ERR_UNAVAILABLE`, or the agent's own refusal (`ERR_AGENT`). Agents only have the actions
+  compiled into them: there is no way to send them code or commands.
+- **pages**: a data provider per page with `data: { provider, intervalSec? }` in the manifest:
+  `pages: { all: async ({ sdk }) => ({ … }) }`. The page element gets the result as `data`,
+  refreshed every `intervalSec` (default 15) and on `context.refresh()`.
 - **search**: `(query, ctx)` → up to a few `{ title, subtitle?, icon?, href?, actionId?,
 params?, target? }`. Choosing a result with `actionId` runs that action with `params`
   (checked against its `paramsSchema`) and `target`. All modules share a 750 ms budget per
@@ -234,6 +255,11 @@ Schema for the payload). You can subscribe to anything: core events (`device.cre
 `status.changed`, `module.enabled`, …) or other modules'. A module never receives the events
 it published itself.
 
+Agent readings are `agent.sample` events (`AgentSample`: `agentId`, `collector`, `at`, and
+`data` or `error`), delivered only for collectors in your `agentCollectors`.
+`modules/docker` keeps the latest reading per host and publishes `container.*` events when
+something changes.
+
 ### Widget options and appearance
 
 `optionsSchema` is JSON Schema; the board editor renders it as a form. Besides the usual
@@ -265,8 +291,9 @@ For viewers and on public kiosk boards the context has `readOnly: true` and no `
 hide buttons that run actions then (the core refuses them anyway).
 
 **Pages** (`manifest.pages`) are served at `/m/<module>/<page>`; `nav: true` adds them to the
-top bar, `admin: true` hides them from viewers. A page element gets `context` only (no data
-provider): the same `format`, `t`, `navigate` and `readOnly`, and for admins `runAction` and
+top bar, `admin: true` hides them from viewers. A page element gets `data` when the page has
+a provider (see **pages** above) and `context`: the same `format`, `t`, `navigate` and
+`readOnly`, `refresh()` (fetch `data` now, e.g. after an action), and for admins `runAction` and
 `boards`: `list()`, `widgetTypes()` and `addItems(board, items)`, which appends widgets and
 sections below what's on a board (in the admin's own session, through the normal board API;
 module backends still can't touch boards). The SDK exports the types
@@ -319,9 +346,11 @@ expect(core.statuses.at(-1)).toMatchObject({ state: 'up' });
 It enforces your manifest like Colony does (hosts, secrets, devices, declared events and
 jobs, services) and records what the module did: `statuses`, `published`, `metrics`,
 `notifications`, `jobs`, `httpCalls`, `logs`, `kv`, `secrets`, `schedules`. Drive it with
-`widget()` (pass an integration as the third argument to test a bound widget), `action()`,
-`search()`, `job()`, `service()`, `integrationTest()`,
-`setSettings()`, `emit(event)` and `runSchedules()`. For SQL, pass a `db` function, or test
+`widget()` (pass an integration as the third argument to test a bound widget), `page()`,
+`deviceSection()`, `action()`, `search()`, `lookup()`, `job()`, `service()`,
+`integrationTest()`, `setSettings()`, `emit(event)` and `runSchedules()`. For agents, pass
+`agents` (what `sdk.agents.list()` returns) and `agentAct` (answers `ctx.agents.act`; it
+records them in `agentActs`), and `emit()` `agent.sample` events. For SQL, pass a `db` function, or test
 against a real Colony as the contract suite does.
 
 ## Stability

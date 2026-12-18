@@ -157,6 +157,20 @@ export class Hub {
       autoUpdate: async () => (await deps.settings.get()).agentAutoUpdate,
       log,
     });
+    this.modules.agentAccess = {
+      list: () => this.agents.list(),
+      act: (id, collector, action, params) => this.agents.act(id, collector, action, params),
+    };
+    this.actions.describeTarget = async (target) => {
+      const container = /^container:([^/]+)\/(.+)$/.exec(target);
+      if (container) {
+        const agent = await this.agents.get(container[1]!).catch(() => null);
+        return agent ? `${container[2]} on ${agent.name}` : null;
+      }
+      const device = /^device:(\d+)$/.exec(target);
+      if (device) return (await this.devices.get(Number(device[1])))?.name ?? null;
+      return null;
+    };
     this.updates = new UpdateService({
       db,
       settings: deps.settings,

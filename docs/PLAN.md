@@ -125,12 +125,16 @@ local registry and a fake release feed. Builds from a clone first only _show_ ho
 
 ## Phase 7: Docker module (`phase-7-docker`)
 
-- 7.1 Agent `docker` collector (Engine API over the socket) + start/stop/restart (only with
-  `--allow-actions`).
-- 7.2 Docker module: containers across hosts grouped by host, state/image/uptime/CPU/mem, actions
-  with confirmation, running/stopped stat widget, per-host card widget, full page, search
-  provider, `container.*` events.
-- Done when containers from two agent hosts are visible and actionable.
+- 7.1 Agent `docker` collector **(done)** (Engine API over the socket) + start/stop/restart
+  (only with `--allow-actions`). Not on Windows (named pipe).
+- 7.2 Docker module **(done)**: containers across hosts grouped by host,
+  state/image/uptime/CPU/mem, actions with confirmation, running/stopped stat widget, per-host
+  card widget, full page, search provider, `container.*` events; also a device section.
+  Needed in the core and SDK: agent readings per granted collector, `sdk.agents`,
+  `ctx.agents.act` (only during a confirmed action), page data providers.
+- Done when containers from two agent hosts are visible and actionable **(done)**: the e2e
+  run starts two real agents on the CI runner's Docker (one read-only) and restarts, stops
+  and starts a container from the page (`e2e/docker-hosts.sh`, `e2e/tests/docker.spec.ts`).
 
 ## Phase 8: Hardening (`phase-8-hardening`)
 

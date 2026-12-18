@@ -34,6 +34,11 @@ export interface ManifestPage {
   icon?: string;
   /** Only admins see it (tools such as bulk import). */
   admin?: boolean;
+  /**
+   * The element's `data`: the result of this provider in the backend's `pages`, refreshed
+   * every `intervalSec` (default 15) while the page is open.
+   */
+  data?: { provider: string; intervalSec?: number };
 }
 
 /** A section on device pages (Devices → a device). The element gets `deviceId` and `context`. */

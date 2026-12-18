@@ -717,6 +717,7 @@
     "offline": "Can't reach Colony. Trying again…"
   },
   "modulePage": {
+    "dataFailed": "Couldn't refresh this page.",
     "notFound": "This page isn't available. Its module may be disabled or removed."
   },
   "agents": {

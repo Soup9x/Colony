@@ -57,6 +57,8 @@ export const ACTION_LIMITS = {
 export class ActionService {
   private readonly ajv = new Ajv2020({ strict: false, allErrors: true, useDefaults: true });
   private readonly validators = new Map<string, ValidateFunction>();
+  /** How a target reads in the confirmation ("web on nas"); set by the hub. */
+  describeTarget: (target: string) => Promise<string | null> = async () => null;
   /** One-time confirmation tokens: sha256(token) → what they confirm. */
   private readonly confirmations = new Map<string, { fingerprint: string; expires: number }>();
 
@@ -125,10 +127,13 @@ export class ActionService {
           fingerprint,
           expires: Date.now() + ACTION_LIMITS.confirmTtlMs,
         });
+        const what = target
+          ? ((await this.describeTarget(target).catch(() => null)) ?? target)
+          : '';
         return {
           status: 'confirm',
           token,
-          message: `Run "${action.name}"${target ? ` on ${target}` : ''}?`,
+          message: `Run "${action.name}"${what ? ` on ${what}` : ''}?`,
         };
       }
       const c = this.confirmations.get(hash(input.confirmToken));
@@ -159,6 +164,8 @@ export class ActionService {
     let status: 'ok' | 'error';
     let message: string | null;
     let data: Json | null = null;
+    // While this run lasts, the module may act on agents (ctx.agents.act); never after.
+    const grant = this.modules.grantAgentActions(action.moduleId, ACTION_LIMITS.timeoutMs);
     try {
       const worker = this.modules.supervisor.worker(action.moduleId);
       if (!worker) throw new Error(`${action.moduleName} stopped.`);
@@ -172,6 +179,7 @@ export class ActionService {
             type: actor.type === 'apikey' ? 'apiKey' : actor.type,
             ...(actor.id ? { id: actor.id } : {}),
           },
+          runId: grant.runId,
         },
         ACTION_LIMITS.timeoutMs,
       );
@@ -182,6 +190,8 @@ export class ActionService {
     } catch (err) {
       status = 'error';
       message = err instanceof Error ? err.message : String(err);
+    } finally {
+      grant.revoke();
     }
     await this.db
       .update(actionsLog)

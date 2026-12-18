@@ -237,6 +237,22 @@
           "admin": {
             "description": "Only admins see this page (tools such as bulk import).",
             "type": "boolean"
+          },
+          "data": {
+            "description": "The page element's `data`: the result of this provider in the backend's `pages`, refreshed every intervalSec (default 15) while the page is open.",
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["provider"],
+            "properties": {
+              "provider": {
+                "$ref": "#/$defs/localId"
+              },
+              "intervalSec": {
+                "type": "integer",
+                "minimum": 5,
+                "maximum": 3600
+              }
+            }
           }
         }
       }

@@ -84,6 +84,12 @@ e2e/       Playwright tests (incl. the 5-minute first-run test)
   old agents can't cope.
 - Collectors are compiled into the agent. Never add a way to run commands or ship code to
   agents. Actions need the agent's `--allow-actions` opt-in plus the user's confirmation.
+- Modules reach agents only through the core (`core/src/modules/manager.ts`): `agent.sample`
+  per approved `agentCollectors`, `sdk.agents.list()`, and `ctx.agents.act` only with the
+  grant `ActionService.run` gives a confirmed run. Keep the fake core (`sdk/src/testing.ts`)
+  enforcing the same.
+- The e2e run (`e2e/first-run.sh`) starts two real agents on the machine's Docker
+  (`e2e/docker-hosts.sh`) for `docker.spec.ts`: CI only, like the rest of first-run.sh.
 - Cross-compile check (the Go image of `./dev` builds for the host only):
   `docker run --rm -v "$PWD:/repo" -w /repo/agent -e CGO_ENABLED=0 -e GOOS=windows -e GOARCH=amd64 golang:1.27-alpine go build -o /dev/null ./cmd/colony-agent`
   (also `freebsd/amd64`, `linux/arm64`); `deploy/build-agents.sh` builds them all.
