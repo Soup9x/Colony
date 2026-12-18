@@ -22,6 +22,8 @@ export interface ManifestWidget {
   optionsSchema?: JsonSchemaObject;
   integrationTypes?: string[];
   data?: { provider: string; intervalSec?: number; staleAfterSec?: number };
+  /** How a new item looks until the admin changes it (e.g. app tiles have no title bar). */
+  appearance?: { showTitle?: boolean; card?: 'solid' | 'transparent'; border?: boolean };
 }
 
 export interface ManifestPage {
@@ -30,6 +32,8 @@ export interface ManifestPage {
   element: string;
   nav?: boolean;
   icon?: string;
+  /** Only admins see it (tools such as bulk import). */
+  admin?: boolean;
 }
 
 export interface ManifestAction {

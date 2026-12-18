@@ -38,6 +38,12 @@ export interface ManifestWidget {
         intervalSec?: number;
         staleAfterSec?: number;
     };
+    /** How a new item looks until the admin changes it (e.g. app tiles have no title bar). */
+    appearance?: {
+        showTitle?: boolean;
+        card?: 'solid' | 'transparent';
+        border?: boolean;
+    };
 }
 export interface ManifestPage {
     id: string;
@@ -45,6 +51,8 @@ export interface ManifestPage {
     element: string;
     nav?: boolean;
     icon?: string;
+    /** Only admins see it (tools such as bulk import). */
+    admin?: boolean;
 }
 export interface ManifestAction {
     id: string;
@@ -854,6 +862,10 @@ export declare class RpcPeer {
       "items": {
         "additionalProperties": false,
         "properties": {
+          "admin": {
+            "description": "Only admins see this page (tools such as bulk import).",
+            "type": "boolean"
+          },
           "element": {
             "$ref": "#/$defs/element"
           },
@@ -974,6 +986,25 @@ export declare class RpcPeer {
       "items": {
         "additionalProperties": false,
         "properties": {
+          "appearance": {
+            "additionalProperties": false,
+            "description": "How the widget's items look until an admin changes them.",
+            "properties": {
+              "border": {
+                "type": "boolean"
+              },
+              "card": {
+                "enum": [
+                  "solid",
+                  "transparent"
+                ]
+              },
+              "showTitle": {
+                "type": "boolean"
+              }
+            },
+            "type": "object"
+          },
           "data": {
             "additionalProperties": false,
             "properties": {

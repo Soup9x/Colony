@@ -99,7 +99,9 @@ export const CSP = [
   "connect-src 'self'",
   "worker-src 'self'",
   "manifest-src 'self'",
-  "frame-src 'self'",
+  // App tiles and the iframe widget embed your services. Framed pages are other origins,
+  // so they can't reach Colony; images already load from anywhere.
+  "frame-src 'self' http: https:",
   "object-src 'none'",
   "base-uri 'self'",
   "form-action 'self'",

@@ -230,11 +230,12 @@ function WidgetCard({
   const { t } = useTranslation();
   const type = item.widget ? ctx.widgets.get(item.widget) : undefined;
   const title = item.title || type?.name || item.widget || '';
-  const card = item.appearance.card ?? 'solid';
+  const look = { ...type?.appearance, ...item.appearance };
+  const card = look.card ?? 'solid';
   const accent = item.appearance.accent;
   return (
     <article
-      className={`board-item colony-item colony-item--widget card-${card}${item.appearance.border === false ? ' no-border' : ''}`}
+      className={`board-item colony-item colony-item--widget card-${card}${look.border === false ? ' no-border' : ''}${look.showTitle === false && !look.icon ? ' no-head' : ''}`}
       data-badge={item.appearance.badge ?? 'pill'}
       // An item accent re-themes the widget inside too (tokens inherit into shadow DOM).
       style={
@@ -255,7 +256,7 @@ function WidgetCard({
             size={ICON_SIZES[item.appearance.iconSize ?? 'md']}
           />
         ) : null}
-        {item.appearance.showTitle !== false ? <h3 className="item-title">{title}</h3> : null}
+        {look.showTitle !== false ? <h3 className="item-title">{title}</h3> : null}
       </header>
       <div className="item-body">
         {type ? (

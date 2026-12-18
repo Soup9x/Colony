@@ -226,7 +226,7 @@ export function ItemSettingsDialog({
         <label className="check">
           <input
             type="checkbox"
-            checked={appearance.showTitle !== false}
+            checked={(appearance.showTitle ?? type?.appearance?.showTitle) !== false}
             onChange={(e) => set({ showTitle: e.target.checked })}
           />
           <span>{t('board.itemSettings.showTitle')}</span>

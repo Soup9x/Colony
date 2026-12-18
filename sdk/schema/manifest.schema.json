@@ -190,6 +190,22 @@
                 "minimum": 1
               }
             }
+          },
+          "appearance": {
+            "description": "How the widget's items look until an admin changes them.",
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "showTitle": {
+                "type": "boolean"
+              },
+              "card": {
+                "enum": ["solid", "transparent"]
+              },
+              "border": {
+                "type": "boolean"
+              }
+            }
           }
         }
       }
@@ -217,6 +233,10 @@
           },
           "icon": {
             "type": "string"
+          },
+          "admin": {
+            "description": "Only admins see this page (tools such as bulk import).",
+            "type": "boolean"
           }
         }
       }

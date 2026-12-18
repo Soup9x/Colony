@@ -289,6 +289,8 @@ export interface WidgetType {
   integrationTypes?: string[];
   /** Has a data provider: the hub pushes data on `widget:<board>:<item>`. */
   data?: { provider: string; intervalSec?: number; staleAfterSec?: number };
+  /** Manifest defaults; an item's own appearance wins. */
+  appearance?: { showTitle?: boolean; card?: 'solid' | 'transparent'; border?: boolean };
   script: string;
 }
 
