@@ -11,7 +11,7 @@ let admin: Page;
 // Its own board, so the specs after this one find Home as they expect.
 const BOARD = 'apps-e2e';
 // An address the Colony server itself can reach (the check runs in the core).
-const SELF = process.env.COLONY_E2E_SELF_URL ?? 'http://localhost:8080/readyz';
+const SELF = process.env.COLONY_E2E_SELF_URL || 'http://localhost:8080/readyz';
 
 test.beforeAll(async ({ browser }) => {
   admin = await (await browser.newContext({ storageState: AUTH_FILE })).newPage();
