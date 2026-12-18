@@ -8,7 +8,7 @@ import { deleteUserSessions } from './sessions.js';
 
 const ALPHABET = 'abcdefghjkmnpqrstuvwxyz23456789'; // no look-alikes
 
-function temporaryPassword(): string {
+export function temporaryPassword(): string {
   const chars = Array.from({ length: 16 }, () => ALPHABET[randomInt(ALPHABET.length)]).join('');
   return chars.match(/.{4}/g)!.join('-');
 }

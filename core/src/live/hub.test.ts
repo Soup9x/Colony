@@ -200,4 +200,33 @@ describe('live hub', () => {
     await vi.advanceTimersByTimeAsync(LIVE_LIMITS.revalidateMs);
     expect(s.closed).toBe(4401);
   });
+
+  it('lets guests follow only boards they may see, and drops them when that changes', async () => {
+    let publicBoards = new Set([1]);
+    const g = new FakeSocket();
+    hub.attachGuest(g, async (id) => publicBoards.has(id));
+    g.msg('sub', T, 'widget:2:abc', 'board:1');
+    await vi.advanceTimersByTimeAsync(0);
+    expect(g.last(T)?.status).toBe('ok');
+    expect(g.last('widget:2:abc')).toMatchObject({ status: 'error', error: 'forbidden' });
+
+    // Board 1 stops being public: the guest loses it.
+    publicBoards = new Set();
+    bus.emit({ type: 'board.updated', payload: { id: 1, revision: 2 } });
+    await vi.advanceTimersByTimeAsync(0);
+    expect(g.last('board:1')).toMatchObject({ status: 'error', error: 'forbidden' });
+    expect(hub.stats.feeds).toBe(0);
+  });
+
+  it('caps guest sockets', () => {
+    for (let i = 0; i < LIVE_LIMITS.guestSockets; i++)
+      hub.attachGuest(new FakeSocket(), async () => true);
+    const extra = new FakeSocket();
+    hub.attachGuest(extra, async () => true);
+    expect(extra.closed).toBe(1013);
+    // Signed-in sockets don't count against it.
+    const user = new FakeSocket();
+    hub.attach(user);
+    expect(user.closed).toBeNull();
+  });
 });

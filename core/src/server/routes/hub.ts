@@ -89,10 +89,11 @@ export const hubRoutes: FastifyPluginAsyncZod<AppDeps> = async (app, { hub }) =>
     items: hub.contributions.integrationTypes(),
   }));
 
+  // Runs a provider with any options: admins only (boards get data over the live hub).
   app.post(
     '/widgets/:key/data',
     {
-      config: { access: 'user' },
+      config: { access: 'admin' },
       schema: {
         params: Key,
         body: z.object({

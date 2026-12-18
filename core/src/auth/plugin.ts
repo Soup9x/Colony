@@ -92,7 +92,8 @@ const plugin: FastifyPluginAsync<AppDeps> = async (app, deps) => {
     req.auth = { ...found, state };
   });
 
-  app.addHook('preHandler', async (req) => {
+  // preValidation, so a caller without access is refused before their input is looked at.
+  app.addHook('preValidation', async (req) => {
     // API routes are closed unless they opt in. The web UI's static files (and the SPA
     // fallback) are public: they contain no data, only the app that asks for sign-in.
     const access =

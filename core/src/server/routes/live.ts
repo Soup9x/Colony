@@ -5,11 +5,17 @@ import type { AppDeps } from '../app.js';
 
 /**
  * GET /api/v1/live: the live hub's WebSocket (ARCHITECTURE §5.8). The auth plugin has
- * already checked the session and that the upgrade comes from our own origin; the session is
- * checked again every minute so signing out closes the socket.
+ * already checked that the upgrade comes from our own origin. A signed-in user gets every
+ * board; the session is checked again every minute so signing out closes the socket.
+ * Signed out (a kiosk), the socket may only follow boards that are public, and only while
+ * they stay public.
  */
 export const liveRoutes: FastifyPluginAsync<AppDeps> = async (app, deps) => {
-  app.get('/live', { websocket: true, config: { access: 'user' } }, (socket, req) => {
+  app.get('/live', { websocket: true, config: { access: 'public' } }, (socket, req) => {
+    if (req.auth?.state !== 'ok') {
+      deps.hub.live.attachGuest(socket, (boardId) => deps.hub.boards.isPublic(boardId));
+      return;
+    }
     const token = req.cookies[SESSION_COOKIE];
     deps.hub.live.attach(socket, async () => {
       if (!token) return false;

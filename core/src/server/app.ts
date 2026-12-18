@@ -5,7 +5,7 @@ import {
 } from '@fastify/type-provider-zod';
 import Fastify, { LogController, type FastifyInstance } from 'fastify';
 import type pg from 'pg';
-import { authPlugin } from '../auth/plugin.js';
+import { authPlugin, type Access } from '../auth/plugin.js';
 import type { Limiters } from '../auth/rateLimit.js';
 import type { Config } from '../config.js';
 import type { Hub } from '../hub/hub.js';
@@ -25,12 +25,25 @@ import { hubRoutes } from './routes/hub.js';
 import { appearanceRoutes, uploadRoutes } from './routes/appearance.js';
 import { iconApiRoutes, iconFileRoutes } from './routes/icons.js';
 import { integrationRoutes } from './routes/integrations.js';
+import { userRoutes } from './routes/users.js';
 import { liveRoutes } from './routes/live.js';
 import { moduleAssetRoutes } from './routes/moduleAssets.js';
 import { moduleRoutes } from './routes/modules.js';
 import { settingsRoutes } from './routes/settings.js';
 import { setupRoutes } from './routes/setup.js';
 import { serveWeb } from './static.js';
+
+export interface RouteInfo {
+  method: string;
+  url: string;
+  access: Access;
+}
+
+declare module 'fastify' {
+  interface FastifyInstance {
+    colonyRoutes: RouteInfo[];
+  }
+}
 
 export type AppState = {
   /** True once migrations finished and services started. */
@@ -142,6 +155,19 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
   await app.register(fastifyWebsocket, {
     options: { maxPayload: LIVE_LIMITS.maxMessageBytes, perMessageDeflate: false },
   });
+  // Every route and who may call it, for tests that check the whole API (e.g. that a viewer
+  // can't change anything).
+  const routeTable: RouteInfo[] = [];
+  app.decorate('colonyRoutes', routeTable);
+  app.addHook('onRoute', (r) => {
+    for (const method of [r.method].flat()) {
+      routeTable.push({
+        method,
+        url: r.url,
+        access: r.config?.access ?? (r.url.startsWith('/api/') ? 'user' : 'public'),
+      });
+    }
+  });
   await app.register(authPlugin, deps);
   await app.register(healthRoutes, deps);
   await app.register(authRoutes, { ...deps, prefix: '/api/v1/auth' });
@@ -154,6 +180,7 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
   await app.register(moduleRoutes, { ...deps, prefix: '/api/v1' });
   await app.register(integrationRoutes, { ...deps, prefix: '/api/v1' });
   await app.register(liveRoutes, { ...deps, prefix: '/api/v1' });
+  await app.register(userRoutes, { ...deps, prefix: '/api/v1' });
   await app.register(appearanceRoutes, { ...deps, prefix: '/api/v1' });
   await app.register(uploadRoutes, deps);
   await app.register(iconApiRoutes, { ...deps, prefix: '/api/v1' });

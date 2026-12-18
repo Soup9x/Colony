@@ -8,6 +8,9 @@
  *    once when the module did something (published an event, ran an action) and when the
  *    board changes.
  *  - `board:<id>`: `{ revision }` when the board is saved, so other tabs can reload it.
+ *
+ * Guests (signed out, for kiosk boards) may only follow boards for which `canSee` says yes,
+ * checked on every subscription and again whenever the board changes.
  *  - `modules` is sent to every socket without subscribing: a module was installed, upgraded,
  *    enabled… The browser reloads widget types and, if it already ran that module's
  *    frontend.js, the page.
@@ -28,6 +31,8 @@ export const LIVE_LIMITS = {
   refreshDebounceMs: 150,
   pingMs: 30_000,
   revalidateMs: 60_000,
+  /** Signed-out (kiosk) sockets at once. */
+  guestSockets: 50,
 } as const;
 
 export type LiveStatus = 'ok' | 'loading' | 'error' | 'unavailable';
@@ -91,10 +96,20 @@ const ClientMessage = z.object({
 const WIDGET_TOPIC = /^widget:(\d{1,10}):([A-Za-z0-9_-]{1,64})$/;
 const BOARD_TOPIC = /^board:(\d{1,10})$/;
 
+/** The board a widget or board topic belongs to, else null. */
+function boardOf(topic: string): number | null {
+  const m = WIDGET_TOPIC.exec(topic) ?? BOARD_TOPIC.exec(topic);
+  return m ? Number(m[1]) : null;
+}
+
 class Client {
   readonly topics = new Set<string>();
   alive = true;
-  constructor(readonly socket: LiveSocket) {}
+  constructor(
+    readonly socket: LiveSocket,
+    /** Set for guests: may this socket follow that board? */
+    readonly canSee?: (boardId: number) => Promise<boolean>,
+  ) {}
   send(p: LivePayload) {
     if (this.socket.readyState === OPEN) this.socket.send(JSON.stringify(p));
   }
@@ -136,7 +151,18 @@ export class LiveHub {
    * session expired) the socket is closed with 4401.
    */
   attach(socket: LiveSocket, revalidate?: () => Promise<boolean>): void {
-    const client = new Client(socket);
+    this.serve(new Client(socket), revalidate);
+  }
+
+  /** Serve a signed-out socket that may only follow boards `canSee` allows (kiosks). */
+  attachGuest(socket: LiveSocket, canSee: (boardId: number) => Promise<boolean>): void {
+    const guests = [...this.clients].filter((c) => c.canSee).length;
+    if (guests >= LIVE_LIMITS.guestSockets) return socket.close(1013, 'too many kiosks');
+    this.serve(new Client(socket, canSee));
+  }
+
+  private serve(client: Client, revalidate?: () => Promise<boolean>): void {
+    const socket = client.socket;
     this.clients.add(client);
     socket.on('message', (raw) => this.onMessage(client, raw));
     socket.on('pong', () => (client.alive = true));
@@ -183,7 +209,20 @@ export class LiveHub {
     }
     for (const topic of msg.topics) {
       if (msg.type === 'unsub') this.leave(client, topic);
-      else if (!client.topics.has(topic)) {
+      else if (client.canSee && boardOf(topic) !== null) {
+        const boardId = boardOf(topic)!;
+        client.canSee(boardId).then(
+          (ok) => {
+            if (!this.clients.has(client) || client.topics.has(topic)) return;
+            if (!ok) return client.send({ topic, status: 'error', error: 'forbidden' });
+            if (client.topics.size >= LIVE_LIMITS.topicsPerSocket) {
+              return client.send({ topic, status: 'error', error: 'too_many_topics' });
+            }
+            this.join(client, topic);
+          },
+          () => client.send({ topic, status: 'error', error: 'forbidden' }),
+        );
+      } else if (!client.topics.has(topic)) {
         if (client.topics.size >= LIVE_LIMITS.topicsPerSocket) {
           client.send({ topic, status: 'error', error: 'too_many_topics' });
           continue;
@@ -344,6 +383,24 @@ export class LiveHub {
     feed.pending.unref?.();
   }
 
+  /** A board changed: guests following it lose it if it's no longer public. */
+  private recheckGuests(boardId: number) {
+    for (const c of this.clients) {
+      if (!c.canSee) continue;
+      const mine = [...c.topics].filter((t) => boardOf(t) === boardId);
+      if (!mine.length) continue;
+      void c.canSee(boardId).then(
+        (ok) => ok || this.revoke(c, boardId, mine),
+        () => this.revoke(c, boardId, mine),
+      );
+    }
+  }
+
+  private revoke(c: Client, boardId: number, topics: string[]) {
+    for (const t of topics) this.leave(c, t);
+    c.send({ topic: `board:${boardId}`, status: 'error', error: 'forbidden' });
+  }
+
   // ---- bus -------------------------------------------------------------------------------
 
   private onEvent(e: ColonyEvent) {
@@ -367,6 +424,7 @@ export class LiveHub {
 
     if (e.type === 'board.updated' || e.type === 'board.deleted') {
       const id = Number(payload.id);
+      this.recheckGuests(id);
       for (const f of this.feeds.values()) if (f.boardId === id) void this.resolve(f);
       const topic = `board:${id}`;
       const msg: LivePayload = {

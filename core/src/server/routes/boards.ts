@@ -21,7 +21,7 @@ function mapError(err: unknown): never {
  * saved whole with the revision it was based on, so concurrent edits can't overwrite each
  * other silently (409 board_conflict with the current revision).
  */
-export const boardRoutes: FastifyPluginAsyncZod<AppDeps> = async (app, { hub }) => {
+export const boardRoutes: FastifyPluginAsyncZod<AppDeps> = async (app, { hub, settings }) => {
   const boards = hub.boards;
   const admin = { config: { access: 'admin' as const } };
   const actor = (req: { auth?: { user: { id: string } } | null; ip: string }) => ({
@@ -47,6 +47,43 @@ export const boardRoutes: FastifyPluginAsyncZod<AppDeps> = async (app, { hub }) 
       const doc = await boards.get(key);
       if (!doc) throw new HttpError(404, 'board_not_found', `There's no board "${ref}".`);
       return doc;
+    },
+  );
+
+  /**
+   * A public board for a kiosk / wall display, signed out (SPEC: Access). Only boards marked
+   * public; anything else is "not found" so private slugs can't be probed. Comes with the
+   * widget types it uses, since /widgets needs a sign-in.
+   */
+  app.get(
+    '/kiosk/:slug',
+    {
+      config: { access: 'public' },
+      schema: { params: z.object({ slug: z.string().min(1).max(40) }) },
+    },
+    async (req) => {
+      const doc = await boards.get(req.params.slug);
+      if (!doc?.public) {
+        throw new HttpError(
+          404,
+          'board_not_found',
+          `There's no public board "${req.params.slug}".`,
+        );
+      }
+      const used = new Set(doc.items.flatMap((i) => (i.widget ? [i.widget] : [])));
+      const s = await settings.get();
+      return {
+        board: doc,
+        // How widgets show times and units (GET /settings needs a sign-in).
+        format: {
+          timezone: s.timezone,
+          timeFormat: s.timeFormat,
+          dateFormat: s.dateFormat,
+          temperatureUnit: s.temperatureUnit,
+          dataUnit: s.dataUnit,
+        },
+        widgets: hub.contributions.widgets().filter((w) => used.has(w.key)),
+      };
     },
   );
 

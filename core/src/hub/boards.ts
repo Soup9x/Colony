@@ -258,6 +258,27 @@ export class BoardService {
       .then((r) => r[0]);
   }
 
+  /** Shown signed out, as a kiosk (SPEC: Access). */
+  async isPublic(id: number): Promise<boolean> {
+    const [b] = await this.db
+      .select({ public: boards.public })
+      .from(boards)
+      .where(eq(boards.id, id));
+    return b?.public ?? false;
+  }
+
+  /** Modules with a widget on a public board: their frontend.js is served signed out. */
+  async publicWidgetModules(): Promise<Set<string>> {
+    const rows = await this.db
+      .selectDistinct({ widget: boardItems.widget })
+      .from(boardItems)
+      .innerJoin(boards, eq(boards.id, boardItems.boardId))
+      .where(eq(boards.public, true));
+    return new Set(
+      rows.flatMap((r) => (r.widget ? [r.widget.slice(0, r.widget.indexOf('.'))] : [])),
+    );
+  }
+
   /** One item, or undefined. */
   async item(boardId: number, itemId: string): Promise<ItemRow | undefined> {
     const [row] = await this.db
