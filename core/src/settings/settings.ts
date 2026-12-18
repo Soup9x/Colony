@@ -47,6 +47,15 @@ export const AgentSettings = z.object({
   agentAutoUpdate: z.boolean(),
 });
 
+export const UpdateSettings = z.object({
+  /** Hours between update checks with GitHub; 0 = only when the admin clicks "Check now". */
+  updateCheckHours: z
+    .number()
+    .int()
+    .min(0)
+    .max(24 * 30),
+});
+
 /** Internal flags set by the first-run wizard. */
 export const WizardSettings = z.object({
   wizardComplete: z.boolean(),
@@ -59,6 +68,7 @@ export const AllSettings = z.object({
   ...GeneralSettings.shape,
   ...SecuritySettings.shape,
   ...AgentSettings.shape,
+  ...UpdateSettings.shape,
   ...WizardSettings.shape,
 });
 export type AllSettings = z.infer<typeof AllSettings>;
@@ -78,6 +88,7 @@ export const DEFAULT_SETTINGS: AllSettings = {
   ],
   require2fa: false,
   agentAutoUpdate: true,
+  updateCheckHours: 6,
   wizardComplete: false,
   starterBoard: null,
   bundledInstalled: [],

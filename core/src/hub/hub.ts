@@ -28,6 +28,7 @@ import { NotifyService } from './notify.js';
 import { JobService } from './jobs.js';
 import { StatusService } from './status.js';
 import { AgentService } from '../agents/service.js';
+import { UPDATE_TICK, UpdateService } from '../updates/service.js';
 import { loadBuilds, type AgentBuilds } from '../agents/builds.js';
 
 type Log = {
@@ -60,6 +61,8 @@ export class Hub {
   readonly store: PackageStore;
   readonly modules: ModuleManager;
   readonly agents: AgentService;
+  readonly updates: UpdateService;
+  #firstUpdateCheck: NodeJS.Timeout | null = null;
   /** Agent binaries bundled in the image (null in dev unless COLONY_AGENT_DIR is set). */
   agentBuilds: AgentBuilds | null = null;
   private started = false;
@@ -150,6 +153,15 @@ export class Hub {
           .map((m) => m.manifest),
       builds: () => this.agentBuilds,
       autoUpdate: async () => (await deps.settings.get()).agentAutoUpdate,
+      log,
+    });
+    this.updates = new UpdateService({
+      db,
+      settings: deps.settings,
+      secretBox: deps.secretBox,
+      build: config.build,
+      apiUrl: config.githubApiUrl,
+      envToken: config.githubToken,
       log,
     });
     this.live = new LiveHub({
@@ -252,6 +264,12 @@ export class Hub {
       housekeeping('integrations', () => this.integrations.checkAll()),
       { owner: 'core', name: 'integration-health' },
     );
+    // Update checks: the tick only checks once the configured interval has passed, so a new
+    // interval applies without rescheduling. The first look comes a minute after start.
+    const updates = housekeeping('updates', () => this.updates.tick());
+    this.scheduler.every(UPDATE_TICK, updates, { owner: 'core', name: 'update-check' });
+    this.#firstUpdateCheck = setTimeout(updates, 60_000);
+    this.#firstUpdateCheck.unref();
     this.scheduler.cron(
       '17 3 * * *',
       housekeeping('jobs', async () => {
@@ -272,6 +290,7 @@ export class Hub {
   async stop(): Promise<void> {
     if (!this.started) return;
     this.started = false;
+    if (this.#firstUpdateCheck) clearTimeout(this.#firstUpdateCheck);
     this.live.stop();
     this.agents.stop();
     this.checks.stop();
