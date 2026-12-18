@@ -10,7 +10,9 @@ import { Scheduler } from '../scheduler/scheduler.js';
 import type { SecretBox } from '../secrets/secretBox.js';
 import type { SettingsStore } from '../settings/settings.js';
 import { CORE_VERSION } from '../version.js';
+import { DeviceService } from './devices.js';
 import { EventBus } from './events.js';
+import { MetricsService } from './metrics.js';
 import { JobService } from './jobs.js';
 import { StatusService } from './status.js';
 
@@ -28,6 +30,8 @@ export class Hub {
   readonly bus: EventBus;
   readonly status: StatusService;
   readonly jobs: JobService;
+  readonly devices: DeviceService;
+  readonly metrics: MetricsService;
   readonly scheduler: Scheduler;
   readonly registry: RegistryService;
   readonly store: PackageStore;
@@ -55,6 +59,8 @@ export class Hub {
     );
     this.status = new StatusService(db, this.bus);
     this.jobs = new JobService(config.databaseUrl, db, this.bus, log);
+    this.devices = new DeviceService(db, this.bus, manifests);
+    this.metrics = new MetricsService(db, (ids) => this.devices.existing(ids));
     this.store = new PackageStore(config.dataDir);
     this.registry = new RegistryService({
       bundledDir: config.registryDir ?? null,
@@ -78,6 +84,8 @@ export class Hub {
       bus: this.bus,
       status: this.status,
       jobs: this.jobs,
+      devices: this.devices,
+      metrics: this.metrics,
       log,
     });
   }

@@ -75,6 +75,10 @@ export interface MetricQuery {
   /** Picks raw, 5m or 1h data automatically when omitted. */
   resolution?: 'raw' | '5m' | '1h';
   agg?: 'avg' | 'min' | 'max' | 'last';
+  /** Writer module id. Defaults to the calling module; '*' for any module. */
+  module?: string;
+  /** Only samples whose tags include all of these. */
+  tags?: Record<string, string>;
 }
 
 export interface Device {

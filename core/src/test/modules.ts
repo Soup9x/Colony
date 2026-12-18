@@ -5,7 +5,9 @@ import { join } from 'node:path';
 import { DEFAULT_FORMAT_PREFS, type ManifestPermissions } from '@colony/sdk';
 import { createDb } from '../db/client.js';
 import { runMigrations } from '../db/migrate.js';
+import { DeviceService } from '../hub/devices.js';
 import { EventBus } from '../hub/events.js';
+import { MetricsService } from '../hub/metrics.js';
 import { JobService } from '../hub/jobs.js';
 import { StatusService } from '../hub/status.js';
 import { ModuleManager, type ModuleManagerDeps } from '../modules/manager.js';
@@ -120,6 +122,12 @@ export async function createManagerHarness(over: Partial<ModuleManagerDeps> = {}
     { pollingIntervalSeconds: 0.5 },
   );
   await jobs.start();
+  const devices = new DeviceService(
+    db,
+    bus,
+    () => modulesRef.current?.list().map((m) => m.manifest) ?? [],
+  );
+  const metrics = new MetricsService(db, (ids) => devices.existing(ids));
   const manager = new ModuleManager({
     db,
     pool,
@@ -136,6 +144,8 @@ export async function createManagerHarness(over: Partial<ModuleManagerDeps> = {}
     bus,
     status,
     jobs,
+    devices,
+    metrics,
     policy: { backoffBaseMs: 20, backoffMaxMs: 100, maxCrashes: 3 },
     log: { info() {}, warn() {}, error() {} },
     ...over,
@@ -147,6 +157,8 @@ export async function createManagerHarness(over: Partial<ModuleManagerDeps> = {}
     bus,
     status,
     jobs,
+    devices,
+    metrics,
     db,
     pool,
     dataDir,

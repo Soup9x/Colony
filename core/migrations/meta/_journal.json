@@ -64,6 +64,20 @@
       "when": 1797564556379,
       "tag": "0008_activity_search",
       "breakpoints": true
+    },
+    {
+      "idx": 9,
+      "version": "7",
+      "when": 1797565146444,
+      "tag": "0009_devices",
+      "breakpoints": true
+    },
+    {
+      "idx": 10,
+      "version": "7",
+      "when": 1797565147103,
+      "tag": "0010_metrics",
+      "breakpoints": true
     }
   ]
 }

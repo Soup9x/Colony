@@ -13,13 +13,15 @@ import { moduleKv, moduleLogs, modules, secrets } from '../db/schema/index.js';
 import type { Scheduler } from '../scheduler/scheduler.js';
 import type { SecretBox } from '../secrets/secretBox.js';
 import type { AllSettings, SettingsStore } from '../settings/settings.js';
+import type { DeviceRow, DeviceService } from '../hub/devices.js';
 import type { EventBus } from '../hub/events.js';
 import type { JobService } from '../hub/jobs.js';
+import { MetricError, type MetricsService } from '../hub/metrics.js';
 import { SUBJECT, type StatusService } from '../hub/status.js';
 import { ModuleDb } from './moduleDb.js';
 import { sha256Hex, validateManifest, type ModulePackage } from './package.js';
 import { addedPermissions, describePermissions, type PermissionItem } from './permissions.js';
-import { SdkHost, type ModuleContext, type SdkHostDeps } from './sdkHost.js';
+import { permissionError, SdkHost, type ModuleContext, type SdkHostDeps } from './sdkHost.js';
 import type { PackageStore } from './store.js';
 import { Supervisor, type CrashPolicy, type ModuleRunInfo } from './supervisor.js';
 import type { LogEntry, WorkerSpec } from './worker.js';
@@ -72,6 +74,8 @@ export interface ModuleManagerDeps {
   bus: EventBus;
   status: StatusService;
   jobs: JobService;
+  devices: DeviceService;
+  metrics: MetricsService;
   policy?: Partial<CrashPolicy>;
   resolver?: SdkHostDeps['resolver'];
   log: {
@@ -161,6 +165,7 @@ export class ModuleManager {
     );
     this.registerServices();
     this.registerHub();
+    this.registerData();
     this.supervisor = new Supervisor({
       safeMode: deps.safeMode,
       ...(deps.policy ? { policy: deps.policy } : {}),
@@ -508,6 +513,77 @@ export class ModuleManager {
         await this.deps.jobs.progress(p.jobId, p.fraction, p.message);
         return null;
       },
+    );
+  }
+
+  private registerData() {
+    const needDevices = (ctx: ModuleContext) => {
+      if (!ctx.permissions.devices) throw permissionError('devices: read');
+    };
+    const toSdk = (d: DeviceRow) => ({
+      id: d.id,
+      name: d.name,
+      address: d.address,
+      icon: d.icon,
+      tags: d.tags,
+      parentId: d.parentId,
+      typeId: d.typeId,
+      fields: d.fields as Record<string, Json>,
+    });
+    this.host.register(
+      'devices.list',
+      z.object({
+        filter: z
+          .object({ tag: z.string().max(40).optional(), typeId: z.string().max(100).optional() })
+          .nullish(),
+      }),
+      async (ctx, p) => {
+        needDevices(ctx);
+        return (await this.deps.devices.list(p.filter ?? {})).map(toSdk);
+      },
+    );
+    this.host.register('devices.get', z.object({ id: z.number().int() }), async (ctx, p) => {
+      needDevices(ctx);
+      const d = await this.deps.devices.get(p.id);
+      return d ? toSdk(d) : null;
+    });
+    const wrap = async <T>(fn: () => Promise<T>) => {
+      try {
+        return await fn();
+      } catch (err) {
+        if (err instanceof MetricError) throw new RpcError(err.message, 'ERR_INVALID');
+        throw err;
+      }
+    };
+    this.host.register(
+      'metrics.write',
+      z.object({ samples: z.array(z.any()).max(1000) }),
+      (ctx, p) =>
+        wrap(async () => {
+          await this.deps.metrics.write(ctx.id, p.samples);
+          return null;
+        }),
+    );
+    this.host.register(
+      'metrics.query',
+      z.object({
+        key: z.string().max(100),
+        deviceId: z.number().int().optional(),
+        from: z.string().max(40),
+        to: z.string().max(40).optional(),
+        resolution: z.enum(['raw', '5m', '1h']).optional(),
+        agg: z.enum(['avg', 'min', 'max', 'last']).optional(),
+        module: z.string().max(40).optional(),
+        tags: z.record(z.string(), z.string()).optional(),
+      }),
+      (ctx, p) =>
+        wrap(() => {
+          const { module, ...q } = p;
+          return this.deps.metrics.query({
+            ...q,
+            ...(module === '*' ? {} : { module: module ?? ctx.id }),
+          } as never);
+        }),
     );
   }
 
