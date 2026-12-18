@@ -175,11 +175,37 @@ show_result() {
   printf '%s\n\n' "${G}+${bar}+${N}"
 }
 
+# Build args describing the clone's commit (empty when git isn't there or it isn't a clone).
+build_info=()
+collect_build_info() {
+  local src="$1" sha="" branch="" date="" repo="" dirty=0 url
+  if command -v git >/dev/null 2>&1 && sha="$(git -C "$src" rev-parse HEAD 2>/dev/null)"; then
+    branch="$(git -C "$src" rev-parse --abbrev-ref HEAD 2>/dev/null || true)"
+    date="$(git -C "$src" log -1 --format=%cI 2>/dev/null || true)"
+    [ -z "$(git -C "$src" status --porcelain --untracked-files=no 2>/dev/null)" ] || dirty=1
+    # owner/name of a GitHub remote; nothing else (a URL may carry credentials).
+    url="$(git -C "$src" remote get-url origin 2>/dev/null || true)"
+    repo="$(printf '%s\n' "$url" | sed -nE 's#^(https://([^/@]+@)?github\.com/|git@github\.com:|ssh://git@github\.com/)([A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+)$#\3#p' | sed 's/\.git$//')"
+  fi
+  build_info=(
+    --build-arg "COLONY_BUILD_SHA=$sha" --build-arg "COLONY_BUILD_BRANCH=$branch"
+    --build-arg "COLONY_BUILD_COMMIT_DATE=$date" --build-arg "COLONY_BUILD_REPO=$repo"
+    --build-arg "COLONY_BUILD_DIRTY=$dirty"
+    --build-arg "COLONY_BUILD_TIME=$(date -u +%Y-%m-%dT%H:%M:%SZ)"
+  )
+}
+
 start_stack() {
   if [ "$BUILD" -eq 1 ]; then
+    collect_build_info "$(dirname "$SCRIPT_DIR")"
     info "Building the Colony image from $(dirname "$SCRIPT_DIR")..."
+    # What was built, from where, for where: Admin -> About shows it, and the update check
+    # compares the commit with GitHub and prints the upgrade command with these folders.
+    local src; src="$(dirname "$SCRIPT_DIR")"
     docker build -f "$SCRIPT_DIR/Dockerfile" --build-arg COLONY_LOCAL_BUILD=1 \
-      -t ghcr.io/soup9x/colony:local "$(dirname "$SCRIPT_DIR")"
+      "${build_info[@]}" \
+      --build-arg "COLONY_BUILD_SOURCE_DIR=$src" --build-arg "COLONY_BUILD_INSTALL_DIR=$DIR" \
+      -t ghcr.io/soup9x/colony:local "$src"
     # The Docker agent's image, for the install command Colony shows (Admin -> Agents).
     info "Building the Colony agent image..."
     docker build -f "$(dirname "$SCRIPT_DIR")/agent/Dockerfile" \
@@ -277,6 +303,8 @@ COLONY_PORT=$PORT
 # This host's address on the LAN, offered for agent install commands (Admin -> Agents).
 COLONY_LAN_URL=http://$(lan_ip):$PORT
 COLONY_VERSION=$VERSION
+# This folder, for the upgrade command Colony shows (Admin -> Updates).
+COLONY_INSTALL_DIR=$DIR
 # Generated secrets. Keep this file private; back up your recovery kit from the web UI.
 COLONY_DB_PASSWORD=$(random_hex 24)
 COLONY_MASTER_KEY=$(random_b64 32)

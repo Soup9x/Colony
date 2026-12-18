@@ -1,4 +1,6 @@
 import { z } from 'zod';
+import { readBuildInfo, type BuildInfo } from './updates/buildInfo.js';
+import { CORE_VERSION } from './version.js';
 
 /**
  * Runtime configuration, read once from environment variables.
@@ -37,13 +39,15 @@ const EnvSchema = z.object({
   COLONY_REGISTRY_URL: z.string().url().startsWith('https://').optional(),
   /** Optional token for GitHub-hosted registries/packages (private repos, rate limits). */
   COLONY_GITHUB_TOKEN: z.string().optional(),
-  /** Default memory cap per module worker (MB); a manifest may ask for up to 1024. */
+  /** GitHub's API, for update checks. Changed only by tests (a stand-in GitHub). */
+  COLONY_GITHUB_API_URL: z.url({ protocol: /^https?$/ }).default('https://api.github.com'),
   /** Where icon sets are downloaded from (a jsDelivr-compatible mirror). Cached under data. */
   COLONY_ICON_CDN: z.string().url().default('https://cdn.jsdelivr.net'),
   /** Folder with bundled agent binaries and builds.json (in the image: /app/agent). */
   COLONY_AGENT_DIR: z.string().optional(),
   COLONY_LOCAL_BUILD: z.enum(['0', '1']).optional(),
   COLONY_LAN_URL: z.url({ protocol: /^https?$/ }).optional(),
+  /** Default memory cap per module worker (MB); a manifest may ask for up to 1024. */
   COLONY_MODULE_MEMORY_MB: z.coerce.number().int().min(32).max(1024).default(128),
   /** 1 = module widgets use their mock fixtures (module development). */
   COLONY_MODULE_MOCK: bool.default(false),
@@ -67,6 +71,9 @@ export type Config = {
   registryDir: string | undefined;
   registryUrl: string | undefined;
   githubToken: string | undefined;
+  githubApiUrl: string;
+  /** What this image was built from (deploy/Dockerfile COLONY_BUILD_*). */
+  build: BuildInfo;
   moduleMemoryMb: number;
   iconCdn: string;
   moduleMock: boolean;
@@ -104,6 +111,8 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
     registryDir: e.COLONY_REGISTRY_DIR,
     registryUrl: e.COLONY_REGISTRY_URL,
     githubToken: e.COLONY_GITHUB_TOKEN,
+    githubApiUrl: e.COLONY_GITHUB_API_URL.replace(/\/+$/, ''),
+    build: readBuildInfo(env, env.COLONY_BUILD_VERSION || CORE_VERSION),
     moduleMemoryMb: e.COLONY_MODULE_MEMORY_MB,
     iconCdn: e.COLONY_ICON_CDN,
     moduleMock: e.COLONY_MODULE_MOCK,

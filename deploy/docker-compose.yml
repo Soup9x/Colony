@@ -49,6 +49,7 @@ services:
       COLONY_GITHUB_TOKEN: ${COLONY_GITHUB_TOKEN:-}
       COLONY_ICON_CDN: ${COLONY_ICON_CDN:-}
       COLONY_LAN_URL: ${COLONY_LAN_URL:-}
+      COLONY_INSTALL_DIR: ${COLONY_INSTALL_DIR:-}
     volumes:
       - colony-data:/data
     healthcheck:

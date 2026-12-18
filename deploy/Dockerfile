@@ -80,6 +80,27 @@ ENV NODE_ENV=production \
 USER node
 VOLUME /data
 EXPOSE 8080
+# Build info (Admin -> About, /api/v1/version, the update check). Last, so a new commit
+# doesn't invalidate the layers above. install.sh --build and the release workflow set them.
+ARG COLONY_BUILD_SHA= \
+    COLONY_BUILD_BRANCH= \
+    COLONY_BUILD_COMMIT_DATE= \
+    COLONY_BUILD_TIME= \
+    COLONY_BUILD_REPO= \
+    COLONY_BUILD_DIRTY=0 \
+    COLONY_BUILD_SOURCE_DIR= \
+    COLONY_BUILD_INSTALL_DIR=
+ENV COLONY_BUILD_SHA=${COLONY_BUILD_SHA} \
+    COLONY_BUILD_BRANCH=${COLONY_BUILD_BRANCH} \
+    COLONY_BUILD_COMMIT_DATE=${COLONY_BUILD_COMMIT_DATE} \
+    COLONY_BUILD_TIME=${COLONY_BUILD_TIME} \
+    COLONY_BUILD_REPO=${COLONY_BUILD_REPO} \
+    COLONY_BUILD_DIRTY=${COLONY_BUILD_DIRTY} \
+    COLONY_BUILD_SOURCE_DIR=${COLONY_BUILD_SOURCE_DIR} \
+    COLONY_BUILD_INSTALL_DIR=${COLONY_BUILD_INSTALL_DIR}
+LABEL org.opencontainers.image.revision=${COLONY_BUILD_SHA} \
+      org.opencontainers.image.created=${COLONY_BUILD_TIME} \
+      org.opencontainers.image.version=${COLONY_VERSION}
 HEALTHCHECK --interval=10s --timeout=3s --start-period=60s --retries=3 \
   CMD node -e "fetch('http://127.0.0.1:8080/readyz').then(r=>process.exit(r.ok?0:1),()=>process.exit(1))"
 ENTRYPOINT ["/sbin/tini", "--"]

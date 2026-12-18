@@ -42,6 +42,23 @@ Optional: put `COLONY_PORT=9000` (and other settings from
 | Start without modules | Set `COLONY_SAFE_MODE=1` in `.env`, then `docker compose up -d`                |
 | HTTPS / reverse proxy | See [REVERSE_PROXY.md](REVERSE_PROXY.md)                                       |
 
+## Checking for updates
+
+**Admin → Updates** compares this Colony with GitHub every 6 hours (or on **Check now**) and
+shows what changed: for a build from a clone, how many commits it is behind `main` with the
+merged pull requests; for a published image, the newer release and its notes. A badge in the
+top bar tells admins when there is one. The page also shows the exact upgrade command for
+your install (with your folders) and the backup command; **Admin → About** shows the commit
+the running image was built from.
+
+While the repository is private, the check needs a **GitHub token**: create a
+[fine-grained personal access token](https://github.com/settings/personal-access-tokens/new)
+with access to only the `Soup9x/Colony` repository and the repository permission
+**Contents: Read-only** (nothing else), and paste it under Admin → Updates. Colony stores it
+encrypted and never shows it again. If a check fails, the page says why (no token, token
+rejected, no access, rate limit, GitHub unreachable). Colony never upgrades itself; you run
+the command.
+
 ## Upgrading
 
 Colony keeps everything in its Docker volumes and `.env`; an upgrade only replaces the
@@ -60,8 +77,9 @@ kit). Keep both: the dump is no use without the key.
 
 ### 2. Upgrade
 
-Which command depends on how you installed. The installer prints the right one at the end,
-and `COLONY_VERSION` in `.env` tells you: `local` means you built from a clone.
+Which command depends on how you installed. Admin → Updates shows the right one with your
+folders; so does the installer at the end. `COLONY_VERSION=local` in `.env` means you built
+from a clone.
 
 **Published images (GHCR)**, the default:
 
@@ -88,5 +106,5 @@ check your boards.
 ### If something goes wrong
 
 Keep the dump and the `.env` (or recovery kit) and don't delete any volumes. A tested restore
-procedure comes with the backup and restore feature (Phase 7); until then, ask for help in
+procedure comes with the backup and restore feature (Phase 6); until then, ask for help in
 an issue with the `docker logs colony` output.

@@ -48,6 +48,11 @@ jobs:
             echo "::error::The COLONY_AGENT_SIGNING_KEY secret isn't set. Create it with deploy/agent-signing-key.sh."
             exit 1
           fi
+      - id: build
+        name: Build info
+        run: |
+          echo "time=$(date -u +%Y-%m-%dT%H:%M:%SZ)" >> "$GITHUB_OUTPUT"
+          echo "commit-date=$(git log -1 --format=%cI)" >> "$GITHUB_OUTPUT"
       - uses: docker/build-push-action@v7
         with:
           context: .
@@ -59,6 +64,11 @@ jobs:
           build-args: |
             COLONY_VERSION=${{ steps.meta.outputs.version }}
             COLONY_REQUIRE_SIGNED=1
+            COLONY_BUILD_SHA=${{ github.sha }}
+            COLONY_BUILD_BRANCH=main
+            COLONY_BUILD_COMMIT_DATE=${{ steps.build.outputs.commit-date }}
+            COLONY_BUILD_TIME=${{ steps.build.outputs.time }}
+            COLONY_BUILD_REPO=${{ github.repository }}
           secrets: |
             agent_signing_key=${{ secrets.COLONY_AGENT_SIGNING_KEY }}
           cache-from: type=gha

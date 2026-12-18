@@ -529,7 +529,9 @@
     "integrations": "Integrations",
     "appearance": "Appearance",
     "users": "Users",
-    "agents": "Agents"
+    "agents": "Agents",
+    "updates": "Updates",
+    "about": "About"
   },
   "live": {
     "moduleUpdated": "The {{id}} module was updated. Reload to use the new version.",
@@ -854,5 +856,86 @@
       "status_degraded": "{{who}} has a problem",
       "status_unknown": "{{who}}'s state is unknown"
     }
+  },
+  "updates": {
+    "title": "Updates",
+    "badge": "Update available",
+    "badgeTitle": "A newer Colony is available: see what changed and how to upgrade",
+    "checkNow": "Check now",
+    "upToDate": "Up to date",
+    "notChecked": "Not checked yet",
+    "behind_one": "{{count}} commit behind",
+    "behind_other": "{{count}} commits behind",
+    "newVersion": "Version {{version}} is available",
+    "lastChecked": "Last checked {{when}}",
+    "showingLast": "Showing what the last successful check found ({{when}}).",
+    "localCommits_one": "This build has {{count}} commit that isn’t on GitHub.",
+    "localCommits_other": "This build has {{count}} commits that aren’t on GitHub.",
+    "dirty": "This build was made with uncommitted changes in the clone.",
+    "current": "Running",
+    "latest": "Latest",
+    "branch": "Branch",
+    "whatsNew": "What’s new",
+    "pullRequests": "Merged pull requests",
+    "commits_one": "{{count}} commit",
+    "commits_other": "{{count}} commits",
+    "moreCommits_one": "…and {{count}} older commit (see GitHub).",
+    "moreCommits_other": "…and {{count}} older commits (see GitHub).",
+    "noNotes": "No release notes.",
+    "howTo": "How to upgrade",
+    "howToIntro": {
+      "local": "This Colony was built from a clone with install.sh --build. Upgrading pulls the new code into that clone, rebuilds the image and restarts Colony; your settings and data stay. Run these on the host:",
+      "release": "This Colony runs a published image. Upgrading pulls the new image and restarts Colony; your settings and data stay. Run these on the host, in the install folder:",
+      "dev": "This is a development run (./dev). Pull the new code and restart it; for an installed Colony the commands are:"
+    },
+    "backupFirst": "Back up the database first. Colony also takes its own backup before migrating, but keep one you control.",
+    "backupCommand": "1. Back up",
+    "upgradeCommand": "2. Upgrade",
+    "foldersUnknown": "This image doesn’t know the folders it was built from and installed in (built before Colony recorded them). Replace the placeholders; after this upgrade they’re filled in.",
+    "settings": "Update checks",
+    "interval": "Check automatically",
+    "intervalOff": "Never (only “Check now”)",
+    "intervalHours_one": "Every hour",
+    "intervalHours_other": "Every {{count}} hours",
+    "token": "GitHub token",
+    "tokenHelp": "Needed while {{repo}} is private, and avoids GitHub’s rate limit. A fine-grained personal access token with read-only “Contents” access to {{repo}} is enough. It’s stored encrypted and never shown again.",
+    "tokenFromEnv": "Using COLONY_GITHUB_TOKEN from .env until you save one here.",
+    "tokenSaved": "A token is saved. Enter a new one to replace it.",
+    "tokenSave": "Save and check",
+    "tokenRemove": "Remove token",
+    "error": {
+      "no_build_info": "This image doesn’t know which commit it was built from, so there’s nothing to compare. Upgrade once with the command below; later builds record it.",
+      "repo_not_found": "GitHub doesn’t show {{repo}} without a token: it’s private (or the name is wrong). Add a GitHub token below.",
+      "token_invalid": "GitHub rejected the token: it’s wrong, expired or revoked. Create a new one and save it below.",
+      "token_no_access": "The token works but can’t read {{repo}}. Give it read-only “Contents” access to that repository.",
+      "commit_unknown": "GitHub doesn’t know this build’s commit ({{detail}}): it was built from local commits that were never pushed.",
+      "branch_unknown": "The branch “{{branch}}” this was built from isn’t on GitHub.",
+      "no_releases": "{{repo}} has no releases yet.",
+      "rate_limited": "GitHub’s rate limit was reached. It accepts requests again at {{when}}. A token raises the limit.",
+      "offline": "Couldn’t reach GitHub ({{detail}}). Is this host offline, or is api.github.com blocked?",
+      "github_error": "GitHub answered with an error: {{detail}}"
+    },
+    "couldNotCheck": "Couldn’t check"
+  },
+  "about": {
+    "title": "About",
+    "version": "Version",
+    "installType": "Installed as",
+    "installTypes": {
+      "local": "Built from a clone (install.sh --build)",
+      "release": "Published image",
+      "dev": "Development run"
+    },
+    "commit": "Commit",
+    "commitTitle": "Commit {{sha}} on GitHub",
+    "dirty": "with uncommitted changes",
+    "branch": "Branch",
+    "commitDate": "Commit date",
+    "buildTime": "Built",
+    "repo": "Repository",
+    "sourceDir": "Built from",
+    "installDir": "Install folder",
+    "unknown": "Not recorded",
+    "checkUpdates": "Check for updates"
   }
 }

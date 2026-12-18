@@ -40,6 +40,14 @@ export function AdminLayout() {
             <colony-icon name="activity" size={16}></colony-icon>
             {t('admin.activity')}
           </NavLink>
+          <NavLink to="/admin/updates">
+            <colony-icon name="download" size={16}></colony-icon>
+            {t('admin.updates')}
+          </NavLink>
+          <NavLink to="/admin/about">
+            <colony-icon name="info" size={16}></colony-icon>
+            {t('admin.about')}
+          </NavLink>
         </nav>
         <div className="admin-content">
           <Outlet />
