@@ -137,7 +137,7 @@ describe.runIf(TEST_DB_URL)('actions, widgets and search API (integration)', () 
   it('asks for confirmation with a one-time token bound to the request', async () => {
     const target = `device:${deviceId}`;
     const first = await admin.post('/api/v1/actions/greeter.reboot/run', { target });
-    expect(first.body).toMatchObject({ status: 'confirm', message: `Run "Reboot" on ${target}?` });
+    expect(first.body).toMatchObject({ status: 'confirm', message: 'Run "Reboot" on pi-hole?' });
     const other = await admin.post('/api/v1/actions/greeter.reboot/run', {
       target: `device:${deviceId + 0}`,
       confirmToken: 'made-up',
