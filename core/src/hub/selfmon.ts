@@ -91,6 +91,8 @@ export class SelfMonitor {
     this.lastCollect = Date.now();
     this.timer = setInterval(() => void this.collect().catch(() => {}), 60_000);
     this.timer.unref();
+    // A first reading soon after start, so Admin → System isn't empty for a minute.
+    setTimeout(() => void this.collect().catch(() => {}), 10_000).unref();
     this.d.settings.onChange((s) => this.scheduleBeat(s.heartbeatIntervalSec));
     void this.d.settings.get().then((s) => this.scheduleBeat(s.heartbeatIntervalSec));
   }

@@ -46,6 +46,7 @@ export const systemRoutes: FastifyPluginAsyncZod<AppDeps> = async (app, deps) =>
 
   app.get('/backups', admin, async () => ({
     ...(await hub.backups.list()),
+    status: await hub.status.get('backup').then((x) => ({ state: x.state, reason: x.reason })),
     last: await hub.backups.last(),
     settings: await backupSettings(),
   }));

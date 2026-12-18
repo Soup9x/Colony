@@ -162,7 +162,7 @@ export class BackupService {
         databaseUrl: this.d.databaseUrl,
         dataDir: this.d.dataDir,
         kind,
-        label: label ?? (kind === 'scheduled' ? `Scheduled (${s.backupSchedule})` : 'Manual'),
+        label: label ?? '',
         coreVersion: this.d.coreVersion,
         keep,
       });
@@ -251,12 +251,9 @@ export class BackupService {
     const age = lastOk ? this.now() - Date.parse(lastOk.createdAt) : Infinity;
     // A schedule just turned on isn't overdue until its first run had a chance.
     if (age > period + 3 * 3_600_000 && last) {
-      return void (await set(
-        'degraded',
-        lastOk ? `No backup since ${lastOk.createdAt}.` : 'No backup yet.',
-      ));
+      return void (await set('degraded', 'The scheduled backup is overdue.'));
     }
-    await set('up', lastOk ? `Last backup ${lastOk.createdAt}.` : 'Waiting for the first backup.');
+    await set('up', lastOk ? 'The last backup worked.' : 'Waiting for the first backup.');
   }
 
   async list(): Promise<{ items: BackupView[]; pendingRestore: string | null }> {
