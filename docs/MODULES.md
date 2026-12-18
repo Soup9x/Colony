@@ -1,0 +1,258 @@
+# Writing a Colony module
+
+> **Draft (Phase 2).** Everything here works today, except that widgets and pages don't
+> appear on a board until Phase 3. Until then you see a module through Admin → Modules (status,
+> settings, logs), its actions and search results, and the API.
+
+A module adds things to Colony: widgets, pages, actions, search results, integration types,
+device types, metrics and events. It is a small package (a zip) that Colony installs at
+runtime. Its backend runs in its own sandboxed process and can only do what its manifest
+asks for and the admin approved.
+
+The [`hello`](../modules/hello) module is the reference: it uses every feature below, and
+the contract tests run it against a real Colony. Read `modules/hello/src/backend.ts` next to
+this guide.
+
+## Quick start
+
+Modules are developed inside a clone of the Colony repo for now (the SDK isn't published to
+npm yet). Everything runs in containers through `./dev`; only Docker is needed.
+
+```sh
+./dev pnpm install && ./dev sh -c 'pnpm --filter @colony/sdk build'   # once
+./dev sh -c 'cd modules && node ../sdk/bin/colony.js module create my-nas'
+./dev pnpm install --no-frozen-lockfile    # links @colony/sdk into the new module
+./dev sh -c 'cd modules/my-nas && pnpm test && pnpm run pack'
+```
+
+That gives `modules/my-nas/my-nas-0.1.0.zip`. In Colony, open **Admin → Modules → Upload a
+module (.zip)**. It installs and starts; its settings and logs are on its page.
+
+Inside a module folder, the commands are also `package.json` scripts:
+
+| Command                | What it does                                                                |
+| ---------------------- | --------------------------------------------------------------------------- |
+| `colony module create` | Scaffold a working module: a widget, a setting, a mock fixture and a test.  |
+| `colony module build`  | Bundle into `dist/` and run the same package checks Colony runs on install. |
+| `colony module pack`   | Production build, then a reproducible `<id>-<version>.zip` and `.sha256`.   |
+| `colony module dev`    | Rebuild on every change into a dev folder that a running Colony reloads.    |
+
+### Live reload with `colony module dev`
+
+1. Start a Colony for development with `COLONY_MODULE_DEV_DIR=/some/folder` (and
+   `COLONY_MODULE_MOCK=1` if you want your mock data instead of live services). Colony installs
+   every module in that folder as a **dev** module, approves its permissions, and reloads it
+   whenever its files change. Never set this on an instance you rely on.
+2. In your module folder: `pnpm run dev --to /some/folder`.
+3. Edit `src/backend.ts`; the worker restarts with your change within a second. Errors appear
+   in the `dev` output and in the module's logs (Admin → Modules → your module).
+
+A module installed from the catalog or an upload is never replaced by a dev folder.
+
+## Layout
+
+```
+my-nas/
+  manifest.json          what the module is and what it may do
+  src/backend.ts         default-exports defineModule({...}); runs in a sandboxed worker
+  src/frontend.ts        optional; registers the custom elements for widgets and pages
+  src/backend.test.ts    unit tests against the fake core
+  migrations/001_*.sql   optional; tables in the module's own schema
+  icon.svg  README.md  CHANGELOG.md  assets/
+```
+
+The package (zip) contains `manifest.json`, `backend.js`, and optionally `frontend.js`,
+`icon.svg`, `README.md`, `CHANGELOG.md`, `migrations/` and `assets/`. Nothing else is
+accepted. Packages are at most 20 MB.
+
+## The manifest
+
+```jsonc
+{
+  "id": "my-nas", // 2–32 chars, lowercase kebab. Also names the DB schema (mod_my_nas)
+  "name": "My NAS",
+  "version": "1.0.0", // semver; upgrades must increase it
+  "description": "One sentence.",
+  "colonyApi": 1,
+  "permissions": {
+    "network": ["nas.lan:5001", "*.example.com", "integration"],
+    "secrets": true, // sdk.secrets
+    "actions": true, // offer actions
+    "devices": "read", // sdk.devices
+  },
+  "requires": { "core": ">=1.0.0", "modules": { "docker": "^1" } },
+  "provides": ["nas-stats@1"], // services other modules can call
+  "consumes": ["host-metrics@1"],
+  "settingsSchema": { "type": "object", "properties": {} },
+  "widgets": [],
+  "pages": [],
+  "actions": [],
+  "events": [],
+  "jobs": [],
+  "integrationTypes": [],
+  "deviceTypes": [],
+  "search": true,
+  "resources": { "memoryMb": 128 },
+}
+```
+
+The full schema is [`sdk/schema/manifest.schema.json`](../sdk/schema/manifest.schema.json);
+editors that read `$schema` validate as you type. `colony module build` reports problems in
+the same words Colony would.
+
+### Permissions
+
+The admin sees each permission in plain language before installing, and again when an upgrade
+asks for more. Ask for as little as you can.
+
+- **network**: hosts the backend may reach with `sdk.http.fetch`, as `host`, `host:port` or
+  `*.domain`. `"integration"` means "the hosts of the integrations the admin links to this
+  module". Loopback (`localhost`, `127.0.0.1`) is allowed only when listed literally, and is
+  flagged on the approval screen. A name that _resolves_ to a loopback or link-local address
+  is refused, so DNS can't be used to sneak past the list.
+- **secrets**: store values encrypted with `sdk.secrets`.
+- **actions**: offer actions (always admin-only, always logged).
+- **devices**: `read` the device inventory.
+
+### Settings
+
+`settingsSchema` is JSON Schema (object at the top). Colony renders the form, validates it,
+and gives the result to `sdk.settings.get()`. The form handles strings (`enum` becomes a
+select), numbers, booleans, string arrays, enum arrays and nested objects, with `title`,
+`description`, `default` and `required`. Anything else gets a JSON editor. Colony validates
+the full schema (`minLength`, `pattern`, `format`, `minimum`, …) when settings are saved.
+
+Fields marked **`"writeOnly": true`** (or `"format": "password"`) are secrets: stored
+encrypted, never sent back to the browser, and shown as "Stored. Leave blank to keep it." Your
+backend still receives them in `sdk.settings.get()`.
+
+When a new version renames settings, implement `migrateSettings(from, to, settings)`.
+
+## The backend
+
+```ts
+import { defineModule } from '@colony/sdk';
+
+export default defineModule({
+  async onEnable(sdk) {
+    sdk.schedule.every('1m', async () => {
+      const res = await sdk.http.fetch('https://nas.lan:5001/api/status');
+      await sdk.status.set(
+        res.ok ? { state: 'up' } : { state: 'down', reason: `HTTP ${res.status}` },
+      );
+    });
+  },
+  widgets: { summary: async (options, { sdk }) => ({ used: 0.42 }) },
+  actions: { reboot: async (target, params, { sdk }) => ({ ok: true, message: 'Rebooting.' }) },
+});
+```
+
+### Lifecycle
+
+| Hook                        | When                                                                |
+| --------------------------- | ------------------------------------------------------------------- |
+| `onInstall(sdk)`            | Once, after the first install. If it throws, the install is undone. |
+| `onEnable(sdk)`             | Every start: after install, enable, restart, upgrade, Colony boot.  |
+| `onDisable(sdk)`            | Before the worker stops.                                            |
+| `onUpgrade(sdk, {from,to})` | Once, after an upgrade's migrations ran.                            |
+| `onUninstall(sdk)`          | Before uninstall. Colony drops your schema and data afterwards.     |
+
+An upgrade that fails (a hook throws, the code doesn't load, a migration fails) is rolled
+back automatically: the old version, its settings and its data come back.
+
+### The `sdk`
+
+| Area                     | Calls                                                                                      |
+| ------------------------ | ------------------------------------------------------------------------------------------ |
+| `sdk.log`                | `debug/info/warn/error(msg, data?)`, shown on the module's page                            |
+| `sdk.settings`           | `get()`, `onChange(fn)`                                                                    |
+| `sdk.kv`                 | `get/set(key, value, {ttlSec?})/delete/list(prefix)`: small JSON values                    |
+| `sdk.db`                 | `query(sql, params)` in your schema, created by `migrations/`                              |
+| `sdk.secrets`            | `get/set/delete(name)`: encrypted at rest                                                  |
+| `sdk.http`               | `fetch(url, {method, headers, body, timeoutMs, insecureTls})`                              |
+| `sdk.schedule`           | `every('5m', fn)` (or milliseconds), `cron('0 3 * * *', fn)`; overlapping runs are skipped |
+| `sdk.status`             | `set({state, reason, subject?})`: `up`, `degraded`, `down`, `unknown`                      |
+| `sdk.events`             | `publish(type, payload)` for declared types; `subscribe('device.*', fn)`                   |
+| `sdk.metrics`            | `write([{key, value, deviceId?, tags?}])`, `query({key, from, ...})`                       |
+| `sdk.devices`            | `list({tag?, typeId?})`, `get(id)`                                                         |
+| `sdk.jobs`               | `enqueue(type, data)` for durable work; handlers in `jobs:` get `progress`                 |
+| `sdk.notify`             | `notify({title, body, severity, dedupKey})`                                                |
+| `sdk.services`           | `call('other-service@1', method, args)`                                                    |
+| `sdk.format`             | dates, times, relative time, bytes, temperatures in the user's settings                    |
+| `sdk.mock`, `sdk.module` | whether mock mode is on; your id and version                                               |
+
+Every call goes to the core and is checked against your manifest. Errors carry a `code`:
+`ERR_PERMISSION` (not allowed), `ERR_INVALID` (bad input, undeclared event or job),
+`ERR_RATE_LIMIT`, `ERR_LIMIT` and `ERR_TOO_LARGE` (rate, count and size limits),
+`ERR_TIMEOUT`, `ERR_HTTP`, `ERR_NO_PROVIDER` (no module provides a service you call).
+
+The sandbox: no direct network, no file writes, no child processes, no database connection,
+and no environment beyond `NODE_ENV` and `TZ`. If you need something that isn't in the SDK, open an issue rather
+than looking for a way around it.
+
+### Contributions
+
+- **widgets**: a data provider per manifest widget (`data.provider`). It gets the widget's
+  options and returns JSON; the shell refreshes it every `intervalSec`. Return `mock.widgets`
+  fixtures for mock mode.
+- **actions**: `(target, params, ctx)` → `{ ok, message?, data? }`. Colony validates `params`
+  against `paramsSchema`, checks the target (`device:<id>`, `container:…`, `integration:…`),
+  asks for confirmation when `confirm: true`, and logs every run. Only admins can run actions.
+- **search**: `(query, ctx)` → up to a few `{ title, subtitle?, icon?, href?, actionId? }`.
+  Results get 2 seconds; `href` must be a relative path or http(s) URL.
+- **jobs**: durable, retried work. Declare in `manifest.jobs`, handle in `jobs:`.
+- **integrations**: `test(config, secrets, ctx)` → status, for "Test connection".
+- **services**: `services: { 'nas-stats': { query(args, ctx) {...} } }` for `provides`.
+  Modules never import each other.
+
+### Events
+
+Declare what you publish in `manifest.events` (type `noun.pastTense`, with an optional JSON
+Schema for the payload). You can subscribe to anything: core events (`device.created`,
+`status.changed`, `module.enabled`, …) or other modules'. A module never receives the events
+it published itself.
+
+## The frontend
+
+`frontend.js` is an ES module that exports `register()`, which calls
+`customElements.define()` for the elements your manifest names (they must start with
+`colony-<id>-`). The shell sets properties on your element: `data` (what your provider
+returned), `status`, `stale`, `options`, `size` and `context` (`{ format, t, runAction,
+navigate }`). Render into shadow DOM, use the design-system elements (`<colony-stat>`,
+`<colony-meter>`, `<colony-badge>`, …) and tokens (`var(--colony-color-text)`,
+`var(--colony-space-3)`, …) so your widget follows every theme. Put text in with
+`textContent`, never `innerHTML`.
+
+## Testing
+
+`@colony/sdk/testing` runs your module in-process against a fake core:
+
+```ts
+import { createFakeCore } from '@colony/sdk/testing';
+import manifest from '../manifest.json' with { type: 'json' };
+import mod from './backend.ts';
+
+const core = createFakeCore(mod, {
+  manifest,
+  settings: { host: 'nas.lan' },
+  http: (req) => ({ status: 200, body: '{"ok":true}' }),
+});
+await core.start(); // onInstall + onEnable
+expect(await core.widget('summary')).toEqual({ used: 0.42 });
+expect(core.statuses.at(-1)).toMatchObject({ state: 'up' });
+```
+
+It enforces your manifest like Colony does (hosts, secrets, devices, declared events and
+jobs, services) and records what the module did: `statuses`, `published`, `metrics`,
+`notifications`, `jobs`, `httpCalls`, `logs`, `kv`, `secrets`, `schedules`. Drive it with
+`widget()`, `action()`, `search()`, `job()`, `service()`, `integrationTest()`,
+`setSettings()`, `emit(event)` and `runSchedules()`. For SQL, pass a `db` function, or test
+against a real Colony as the contract suite does.
+
+## Stability
+
+`colonyApi: 1` is a promise: within it, Colony only adds (new optional fields, new SDK
+methods), never changes or removes. The published surface is pinned in
+[`sdk/contract/colony-api-1.d.ts`](../sdk/contract/colony-api-1.d.ts), and CI fails if it
+changes by accident. The contract suite (`core/src/contract`) installs `hello` into a real
+Colony on every CI run.

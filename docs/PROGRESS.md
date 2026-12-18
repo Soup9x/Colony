@@ -5,12 +5,11 @@ A new session should read `docs/SPEC.md` (source of truth), this file, `docs/PLA
 
 ## Current state — 2026-12-18
 
-**Phase 1** is merged to `main` (PR #1). **Phase 2** (core hub + module system) is in progress
-on branch `phase-2-core-hub` (not pushed): steps 2.1–2.9 are done, **2.10 is next** (SDK CLI,
-mock mode, fake-core harness, `hello` module, contract tests, `docs/MODULES.md`, bundled
-official modules). Then the end-of-phase checks and a stop for review.
+**Phase 1** is merged to `main` (PR #1). **Phase 2** (core hub + module system) is **complete
+and awaiting review** on branch `phase-2-core-hub` (not pushed, not merged). Next: Phase 3
+(dashboard engine), after the owner's go-ahead.
 
-### Done (Phase 2 so far)
+### Done (Phase 2)
 
 - 2.1–2.3: package format + manifest schema, registry (bundled + remote, ETag cache, offline),
   package store; sandboxed workers (Node permission model + process lockdown) under a
@@ -30,7 +29,15 @@ official modules). Then the end-of-phase checks and a stop for review.
   form with component tests; secret settings sealed at rest. Walkthrough done with Playwright
   against a throwaway instance (upload → approve → settings → logs → disable/enable → activity
   → uninstall with export).
-- Tests: core 152, web 16, sdk 5, all passing; lint and typecheck clean.
+- 2.10: `colony module create|build|pack|dev` (esbuild; pack is reproducible), template
+  module, fake core (`@colony/sdk/testing`), `hello` reference module using every SDK
+  feature, the dev folder a core reloads from (`COLONY_MODULE_DEV_DIR`), the contract report
+  (`sdk/contract/colony-api-1.d.ts`) and the runtime contract suite (`core/src/contract`).
+  Done-when checked against a throwaway instance: a module from `create` + `pack` uploads,
+  installs and serves widget data through the admin UI; `colony module dev` reloads a running
+  module on each edit. `docs/MODULES.md` (draft) and CLAUDE.md "How to add a module" written.
+- Tests: core 167 (incl. contract), web 16, sdk 14, hello 10, all passing; lint, typecheck,
+  build and the Docker image build are clean.
 
 ### Done (Phase 1)
 
@@ -65,7 +72,7 @@ official modules). Then the end-of-phase checks and a stop for review.
 
 ### In progress
 
-- Phase 2, step 2.10.
+- Nothing. Waiting for review of Phase 2.
 
 ### Decisions (and why)
 
@@ -102,16 +109,28 @@ official modules). Then the end-of-phase checks and a stop for review.
 | 2026-12-18 | Device types come from the core list + manifests (no table)                                        | One source of truth; a device keeps its type and fields if the module goes away.                      |
 | 2026-12-18 | Secret module settings (`writeOnly`/`password`) sealed in `core.secrets`                           | SPEC: secrets encrypted at rest and never returned to the frontend.                                   |
 | 2026-12-18 | The web reuses `@colony/sdk`'s formatter via the `colony-source` condition                         | Modules and the shell format dates and units identically, with no SDK build step for the web.         |
+| 2026-12-18 | `colony module dev` writes to a folder the core watches (`COLONY_MODULE_DEV_DIR`), not the API     | No credentials in the CLI (API keys are Phase 7); works through a volume mount; opt-in.               |
+| 2026-12-18 | Contract report = generated `.d.ts` + manifest schema, compared by a test                          | Same protection as API Extractor without the dependency.                                              |
+| 2026-12-18 | Package validation and `hostAllowed` live in the SDK; the core re-exports them                     | The CLI, the fake core and the core can't drift apart.                                                |
+| 2026-12-18 | `integrations.<type>.test(config, secrets, ctx)` gets the handler context                          | Without `sdk.http` a connection test couldn't reach anything. Additive, so still colonyApi 1.         |
+| 2026-12-18 | esbuild is an optional peer of the SDK                                                             | Only the CLI needs it; keeps 11 MB out of the image.                                                  |
+| 2026-12-18 | Bundling official modules + auto-install on first boot left for Phase 4.3                          | That's where PLAN.md puts it, with the first official modules (Apps, Essentials).                     |
 
 ### Known issues / risks
 
-- **ARCHITECTURE.md** still needs a pass for Phase 2 details (scheduler callbacks run via the
-  core, the `process.*` lockdown, secret settings). §6.4 is already updated.
+- **`@colony/sdk` isn't published to npm.** Modules are developed inside a clone (in
+  `modules/`, as `docs/MODULES.md` says). `create` outside the repo writes `^0.1.0`, which
+  won't install until the SDK is published. Publishing needs the owner's go-ahead, and the
+  `colony-source` export condition must be stripped from the published `package.json`.
+- Module frontend loading (`/modules/<id>/<version>/frontend.js`, the `module.reload` push)
+  and widgets on boards are Phase 3. Until then a module is visible through Admin, actions,
+  search and the API.
+- Not tested yet: a dev reload whose upgrade fails. The automatic rollback restores the
+  previous version's files, and for a same-version dev rebuild those were just overwritten.
+  Dev mode only; uninstalling the module from Admin recovers.
 - Modules can read devices but not create/edit them yet, even with `devices: write`. Add when a
   module needs it.
 - Metrics retention periods are fixed; making them a setting is planned for later.
-- Module frontends (`/modules/<id>/<version>/frontend.js`) aren't served yet; Phase 3 renders
-  widgets.
 - The static file server indexes `web/dist` at startup, so a dev rebuild needs a core restart
   (never an issue in the image).
 - **Don't run `./e2e/first-run.sh` on the owner's host (mh-colony)**: it installs with the fixed

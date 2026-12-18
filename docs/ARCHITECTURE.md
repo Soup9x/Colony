@@ -244,6 +244,9 @@ can't run actions.
 - **Scheduler** (croner): lightweight recurring callbacks registered by core services and
   modules (`sdk.schedule.every('30s', fn)` / `.cron('0 3 * * *', fn)`). They're in memory and
   re-registered when a worker starts. Every run has a timeout, and overlapping runs are skipped.
+  For modules the core owns the timer: the worker keeps the callback and sends `schedule.add`;
+  on each tick the core calls `scheduleRun` on the worker (5 min timeout). At most 50
+  schedules per module; they're dropped when the worker stops.
 - **Job queue** (pg-boss): durable work with retries, exponential backoff and progress
   (`job.progress(0.4, 'Dumping database')`), shown in Admin → Jobs. Used for backups,
   module install/upgrade, agent updates, imports and restores. Modules can enqueue their own
@@ -385,16 +388,25 @@ repo, latest, colonyApi: "^1", versions: [{ version, url, sha256, colonyApi }] }
 Workers start with:
 
 ```
-node --permission --allow-fs-read=<package dir>,<sdk runtime dir> \
-     --max-old-space-size=<memMB> --disallow-code-generation-from-strings worker.js
+node --permission --allow-fs-read=<package dir> --allow-fs-read=<sdk runtime dir> \
+     --max-old-space-size=<memMB> --disallow-code-generation-from-strings \
+     --disable-proto=throw --no-addons worker.js
 ```
 
 There's **no** `--allow-net`, `--allow-child-process`, `--allow-worker`, `--allow-fs-write` or
 `--allow-addons`. So a module _physically cannot_ open sockets, spawn processes or write files.
 All outbound HTTP goes through `sdk.http.fetch()`, which the core runs after checking the
 `network` allowlist and a per-module token-bucket rate limit, with timeout and response-size
-caps. (To verify in Phase 2: the IPC channel still works under `--permission` without
-`--allow-child-process`. If it doesn't, we fall back to a Unix-socket IPC.)
+caps. Verified in Phase 2: the IPC channel works under `--permission` without
+`--allow-child-process`.
+
+The permission model doesn't cover everything, so before importing any module code the worker
+runtime also **locks down `process`**: `kill`, `_kill`, `_debugProcess`, `dlopen`, the
+`set*id`/`setgroups` family, `send` and `disconnect` are replaced with functions that throw
+(every process in the container is the same user, so `process.kill` could otherwise signal the
+core). The worker's environment is only `NODE_ENV` and `TZ`: nothing from the core's env (DB
+URL, master key) reaches it. Each module connects to nothing itself; its SQL runs through the
+core on the module's own login role (§6.4).
 If a module keeps going over its limits, it's throttled and then disabled, with the reason
 recorded in the status model.
 
@@ -430,8 +442,17 @@ The settings UI is auto-generated from JSON Schema. We support a documented **su
 `string` (formats `uri`, `email`, `password`/`secret`, `color`, `icon`, `textarea`,
 `markdown`), `number`/`integer` (min/max/step), `boolean`, `enum` (with `enumNames`),
 `array` of primitives or objects, nested `object`, `default`, `description`, plus `x-colony-`
-hints (`x-colony-device`, `x-colony-integration`, `x-colony-timezone`). Fields marked secret
-are stored through the secrets service. Ajv validates on the server. The renderer is our own
+hints (`x-colony-device`, `x-colony-integration`, `x-colony-timezone`). _Implemented so far
+(Phase 2): strings (enum → select, long → textarea), numbers, booleans, string and enum
+arrays, nested objects, and a JSON editor for anything else; the formats and `x-colony-`
+hints come with the screens that need them._
+
+**Secret settings**: top-level fields marked `writeOnly: true` or `format: password` are
+sealed in `core.secrets` (owner `module:<id>`, name `_setting.<key>`, the AAD binds both) and
+never stored in the settings column or returned by the API, which reports only
+`secretSettings: { key: true }`. On save, a string sets the secret, `null` clears it, and
+leaving it out keeps it (the other settings are replaced as a whole). The worker receives the
+merged settings, secrets included. Ajv validates on the server. The renderer is our own
 (~400 lines) and built from the design system. Widget `optionsSchema` uses the same renderer.
 
 ### 6.7 Provides/consumes
@@ -450,7 +471,7 @@ export default defineModule({
   widgets:  { counter: async (opts, ctx) => ({ value: 42 }) },   // data providers
   actions:  { restart: async (target, params, ctx) => ({ ok: true }) },
   search:   async (query, ctx) => [{ title, subtitle, icon, href | actionId }],
-  integrations: { myType: { test: async (cfg, secrets) => Status } },
+  integrations: { myType: { test: async (cfg, secrets, ctx) => Status } },
 });
 // sdk.*: log, settings, kv, db, secrets, http, devices, metrics, events, schedule,
 //        jobs, status, notify, actions, services, agents (collector data + actions), format, mock
@@ -458,7 +479,8 @@ export default defineModule({
 
 `sdk.format` is the single place for time zone, 12/24h, units and dates, driven by the global
 settings. **Mock mode** (`COLONY_MODULE_MOCK=1` or `colony module dev --mock`) makes data
-providers use the module's `mock.ts` fixtures, so widgets can be designed without live services.
+providers use the fixtures in the definition's `mock.widgets`, so widgets can be designed
+without live services.
 
 ### 6.9 Frontend modules
 
@@ -485,17 +507,28 @@ providers use the module's `mock.ts` fixtures, so widgets can be designed withou
 
 - `colony module create <name>` copies `sdk/templates/module`, which already contains a
   working widget, a settings schema, a mock fixture and a test.
-- `colony module dev [dir]` builds with esbuild in watch mode and registers the folder with a
-  running Colony over the API (as a `dev` install). On each rebuild the core restarts that
-  worker and pushes a `module.reload` message, so the browser re-imports `frontend.js`.
-- `colony module build | pack` produce `dist/` and `<id>-<version>.zip` + `.sha256`.
-- **Fake core** (`@colony/sdk/testing`): `createFakeCore({ settings, devices, httpMocks })`
-  gives back an in-memory `sdk` with the same types, plus assertions (`fake.notifications`,
-  `fake.metrics`, `fake.events`).
-- **Contract tests**: `sdk/contract/` holds the published `colonyApi: 1` type surface (API
-  Extractor-style report) plus a runtime suite that boots the real core against Postgres and
-  runs the `hello` reference module through every SDK call. CI fails if the report changes
-  without a version bump, or if `hello` fails.
+- `colony module build | pack` bundle with esbuild into `dist/` and run the same package
+  checks the core runs on install (`readPackage` lives in the SDK and the core re-exports it).
+  `pack` writes a reproducible `<id>-<version>.zip` (sorted entries, fixed timestamps) and a
+  `.sha256`.
+- `colony module dev [dir] --to <folder>` rebuilds on every change into `<folder>/<id>/`.
+  A core started with `COLONY_MODULE_DEV_DIR=<folder>` installs each module there as a `dev`
+  install (permissions approved: the setting is opt-in and the folder is the operator's),
+  and reinstalls it when its files change: same version, new sha256, worker restarted.
+  Registry and upload installs are never replaced. (We chose a watched folder over "register
+  over the API" so the CLI needs no credentials and it works through a volume mount.) The
+  browser-side `module.reload` push comes with frontend loading in Phase 3.
+- **Fake core** (`@colony/sdk/testing`): `createFakeCore(definition, { manifest, settings,
+devices, http, db, services, mock, now })` gives an in-memory `sdk` that enforces the
+  manifest like the core (shared `hostAllowed`, declared events and jobs, consumes, status
+  subjects, no own events delivered back) and records `statuses`, `published`, `metrics`,
+  `notifications`, `jobs`, `httpCalls`, `logs`, `kv`, `secrets`, `schedules`.
+- **Contract tests**: `sdk/contract/colony-api-1.d.ts` is the published `colonyApi: 1`
+  surface (generated declarations of the module-facing entry points + the manifest schema);
+  `sdk/src/contract.test.ts` fails when it changes until the report is regenerated, so every
+  change is a reviewed diff (only additions within version 1). `core/src/contract/` packs
+  `hello` with the CLI, installs it into a real core (Postgres, workers, pg-boss) and drives
+  every SDK feature through the HTTP API. Both run in CI's test step.
 
 ## 7. Dashboard engine
 
