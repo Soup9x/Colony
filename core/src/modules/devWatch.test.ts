@@ -78,7 +78,8 @@ describe.runIf(TEST_DB_URL)('module dev folder (COLONY_MODULE_DEV_DIR)', () => {
       version: helloManifest.version,
       state: 'enabled',
     });
-    expect(messages).toContain('info dev module reloaded');
+    // Logged after the row changes; wait for it rather than racing it.
+    await until(() => messages.includes('info dev module reloaded'), 'reload logged');
   });
 
   it('never replaces a module installed another way, and checks folder names', async () => {
