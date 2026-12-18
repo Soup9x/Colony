@@ -1,5 +1,13 @@
 # Changelog
 
+## 1.1.0
+
+- Weather: search for the place by city or ZIP/postal code and pick it; the widget shows its
+  name instead of coordinates. Coordinates accept a typographic minus (−86.25) and
+  hemispheres (86.25° W): a pasted western longitude no longer loses its sign.
+- Bookmarks: a link without a favicon shows its first letter (or a link icon) instead of an
+  empty box, also when the site answers with a blank image.
+
 ## 1.0.0
 
 - Clock, weather (Open-Meteo), search bar, bookmarks, notes (Markdown, edited in place),

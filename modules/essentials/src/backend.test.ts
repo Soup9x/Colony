@@ -57,6 +57,56 @@ describe('essentials', () => {
     expect(urls[1]).toContain('latitude=60.3900');
   });
 
+  it('finds a place by city or ZIP and keeps a western (negative) longitude', async () => {
+    const urls: string[] = [];
+    const core = createFakeCore(mod, {
+      manifest,
+      http: ({ url }) => {
+        urls.push(url);
+        if (url.includes('geocoding'))
+          return {
+            status: 200,
+            body: JSON.stringify({
+              results: [
+                {
+                  name: 'North Muskegon',
+                  latitude: 43.25612,
+                  longitude: -86.26757,
+                  country: 'United States',
+                  country_code: 'US',
+                  admin1: 'Michigan',
+                  postcodes: ['49445'],
+                },
+              ],
+            }),
+          };
+        return {
+          status: 200,
+          body: JSON.stringify({
+            current: { temperature_2m: -2, weather_code: 71, is_day: 0 },
+            daily: { time: [], weather_code: [], temperature_2m_max: [], temperature_2m_min: [] },
+          }),
+        };
+      },
+    });
+    expect(await core.lookup('place', 'x')).toEqual([]); // too short to search
+    const [hit] = await core.lookup('place', '49445');
+    expect(urls[0]).toContain('name=49445');
+    expect(hit).toEqual({
+      label: 'North Muskegon, Michigan, US',
+      detail: 'United States · 43.26, -86.27 · 49445',
+      value: { place: 'North Muskegon, Michigan, US', latitude: 43.2561, longitude: -86.2676 },
+    });
+
+    // What the settings dialog saves when that result is picked: the name is shown, and the
+    // forecast is asked for west of Greenwich, without geocoding again.
+    const data = await core.widget('weather', { ...hit!.value, days: 0 });
+    expect(data).toMatchObject({ place: 'North Muskegon, Michigan, US' });
+    expect(urls.at(-1)).toContain('latitude=43.2561');
+    expect(urls.at(-1)).toContain('longitude=-86.2676');
+    expect(urls.filter((u) => u.includes('geocoding'))).toHaveLength(1);
+  });
+
   it('fetches feeds and calendars only from the addresses in the widget options', async () => {
     const core = createFakeCore(mod, {
       manifest,

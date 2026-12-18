@@ -1,7 +1,7 @@
 import { defineModule, type Json } from '@colony/sdk';
 import { parseCalendar, type CalEvent } from './ical.ts';
 import { parseFeed, type Feed } from './feed.ts';
-import { weather, type WeatherData, type WeatherOptions } from './weather.ts';
+import { searchPlaces, weather, type WeatherData, type WeatherOptions } from './weather.ts';
 
 /**
  * Essentials: the everyday widgets. Most live entirely in the browser (clock, search,
@@ -47,6 +47,11 @@ const MOCK_FEED: FeedData = {
 };
 
 export default defineModule({
+  // The weather widget's place field: search by city or ZIP/postal code.
+  lookups: {
+    place: (query, { sdk }) => searchPlaces(sdk, query),
+  },
+
   widgets: {
     weather: (o, { sdk }) => weather(sdk, o as WeatherOptions),
 
