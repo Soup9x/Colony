@@ -5,9 +5,12 @@ import { join } from 'node:path';
 import { DEFAULT_FORMAT_PREFS, type ManifestPermissions } from '@colony/sdk';
 import { createDb } from '../db/client.js';
 import { runMigrations } from '../db/migrate.js';
+import { ActionService } from '../hub/actions.js';
+import { ContributionService } from '../hub/contributions.js';
 import { DeviceService } from '../hub/devices.js';
 import { EventBus } from '../hub/events.js';
 import { MetricsService } from '../hub/metrics.js';
+import { NotifyService } from '../hub/notify.js';
 import { JobService } from '../hub/jobs.js';
 import { StatusService } from '../hub/status.js';
 import { ModuleManager, type ModuleManagerDeps } from '../modules/manager.js';
@@ -128,6 +131,7 @@ export async function createManagerHarness(over: Partial<ModuleManagerDeps> = {}
     () => modulesRef.current?.list().map((m) => m.manifest) ?? [],
   );
   const metrics = new MetricsService(db, (ids) => devices.existing(ids));
+  const notify = new NotifyService(db);
   const manager = new ModuleManager({
     db,
     pool,
@@ -146,12 +150,15 @@ export async function createManagerHarness(over: Partial<ModuleManagerDeps> = {}
     jobs,
     devices,
     metrics,
+    notify,
     policy: { backoffBaseMs: 20, backoffMaxMs: 100, maxCrashes: 3 },
     log: { info() {}, warn() {}, error() {} },
     ...over,
   });
   modulesRef.current = manager;
   await manager.init();
+  const actions = new ActionService(db, manager, devices, bus);
+  const contributions = new ContributionService(manager);
   return {
     manager,
     bus,
@@ -159,6 +166,9 @@ export async function createManagerHarness(over: Partial<ModuleManagerDeps> = {}
     jobs,
     devices,
     metrics,
+    notify,
+    actions,
+    contributions,
     db,
     pool,
     dataDir,

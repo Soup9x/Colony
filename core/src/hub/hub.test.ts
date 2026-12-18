@@ -4,6 +4,7 @@ import { recordActivity, searchActivity } from '../activity/activity.js';
 import { createManagerHarness } from '../test/modules.js';
 import { TEST_DB_URL } from '../test/db.js';
 import { EventBus, matches } from './events.js';
+import { NOTIFY_LIMITS, NotifyService } from './notify.js';
 import { worst } from './status.js';
 
 const flush = () => new Promise((r) => setTimeout(r, 0));
@@ -250,5 +251,59 @@ describe.runIf(TEST_DB_URL)('hub services (integration)', () => {
     const p3 = await searchActivity(h.db, { actorId: 'alice', limit: 2, before: p2.next! });
     expect(p3.items.map((r) => r.subject)).toEqual(['device:0']);
     expect(p3.next).toBeNull();
+  });
+
+  it('records notifications with dedup, cooldown and a rate limit', async () => {
+    let now = 1_000_000;
+    const n = new NotifyService(h.db, () => now);
+    expect(
+      await n.send('module:x', { title: 'Disk full', subject: 'device:1', severity: 'warning' }),
+    ).toBe('sent');
+    expect(await n.send('module:x', { title: 'Disk full', subject: 'device:1' })).toBe(
+      'deduplicated',
+    );
+    expect(await n.send('module:x', { title: 'Disk full', subject: 'device:2' })).toBe('sent');
+    now += NOTIFY_LIMITS.cooldownMs;
+    expect(await n.send('module:x', { title: 'Disk full', subject: 'device:1' })).toBe('sent');
+    now += 60_000;
+    const results = [];
+    for (let i = 0; i < NOTIFY_LIMITS.perSourcePerMinute + 2; i++)
+      results.push(await n.send('module:spam', { title: `n${i}` }));
+    expect(results.filter((r) => r === 'rate_limited')).toHaveLength(2);
+    const log = await searchActivity(h.db, { action: 'notification.sent', actorId: 'module:x' });
+    expect(log.items).toHaveLength(3);
+    expect(log.items.at(-1)?.details).toEqual({
+      title: 'Disk full',
+      severity: 'warning',
+      channels: [],
+    });
+  });
+
+  it('lets modules notify through the SDK', async () => {
+    const { readPackage } = await import('../modules/package.js');
+    const { makePackage, testManifest } = await import('../test/packages.js');
+    await h.manager.install(
+      readPackage(
+        makePackage(testManifest({ id: 'pinger' }), {
+          'backend.js':
+            "export default { widgets: { go: async (o, { sdk }) => { await sdk.notify({ title: 'Host down', subject: 'device:5', severity: 'critical' }); return 'ok'; } } };",
+        }),
+      ),
+      { source: 'upload', approve: false, actor: { actorType: 'system' } },
+    );
+    expect(
+      await h.manager.supervisor
+        .worker('pinger')!
+        .call('widget', { provider: 'go', options: {}, widgetId: 't' }),
+    ).toBe('ok');
+    const log = await searchActivity(h.db, {
+      action: 'notification.sent',
+      actorId: 'module:pinger',
+    });
+    expect(log.items[0]).toMatchObject({
+      actorType: 'module',
+      subject: 'device:5',
+      details: { title: 'Host down', severity: 'critical' },
+    });
   });
 });

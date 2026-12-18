@@ -1,0 +1,159 @@
+import type { FastifyPluginAsyncZod } from '@fastify/type-provider-zod';
+import type { FastifyRequest } from 'fastify';
+import { z } from 'zod';
+import { ActionError, type ActionActor } from '../../hub/actions.js';
+import { ContributionError } from '../../hub/contributions.js';
+import type { AppDeps } from '../app.js';
+import { HttpError } from '../errors.js';
+
+const ACTION_STATUS = {
+  not_found: 404,
+  forbidden: 403,
+  unavailable: 409,
+  invalid: 400,
+  bad_confirmation: 409,
+} as const;
+const CONTRIB_STATUS = { not_found: 404, unavailable: 409, failed: 502 } as const;
+
+function mapError(err: unknown): never {
+  if (err instanceof ActionError)
+    throw new HttpError(ACTION_STATUS[err.code], `action_${err.code}`, err.message);
+  if (err instanceof ContributionError)
+    throw new HttpError(CONTRIB_STATUS[err.code], `module_${err.code}`, err.message);
+  throw err;
+}
+
+const Key = z.object({
+  key: z.string().regex(/^[a-z][a-z0-9-]*\.[a-z][a-z0-9-]*$/, 'Expected <module>.<id>'),
+});
+
+/** Actions, widget/page/integration registries and search (ARCHITECTURE §5.6, §7). */
+export const hubRoutes: FastifyPluginAsyncZod<AppDeps> = async (app, { hub }) => {
+  const actor = (req: FastifyRequest): ActionActor => ({
+    type: 'user',
+    id: req.auth!.user.id,
+    role: req.auth!.user.role,
+    ip: req.ip,
+  });
+  const user = (req: FastifyRequest) => ({ type: 'user' as const, id: req.auth!.user.id });
+
+  app.get('/actions', { config: { access: 'user' } }, async () => ({ items: hub.actions.list() }));
+
+  app.post(
+    '/actions/:key/run',
+    {
+      config: { access: 'admin' },
+      schema: {
+        params: Key,
+        body: z
+          .object({
+            target: z.string().max(220).nullish(),
+            params: z.record(z.string(), z.unknown()).optional(),
+            confirmToken: z.string().max(100).optional(),
+            via: z.enum(['api', 'widget', 'device', 'search']).optional(),
+          })
+          .default({}),
+      },
+    },
+    (req) => hub.actions.run(actor(req), req.params.key, req.body).catch(mapError),
+  );
+
+  app.get(
+    '/actions/log',
+    {
+      config: { access: 'admin' },
+      schema: {
+        querystring: z.object({
+          action: z.string().max(100).optional(),
+          before: z.coerce.number().int().positive().optional(),
+          limit: z.coerce.number().int().min(1).max(200).optional(),
+        }),
+      },
+    },
+    async (req) => ({
+      items: await hub.actions.log({
+        ...(req.query.action ? { actionId: req.query.action } : {}),
+        ...(req.query.before ? { before: req.query.before } : {}),
+        ...(req.query.limit ? { limit: req.query.limit } : {}),
+      }),
+    }),
+  );
+
+  app.get('/widgets', { config: { access: 'user' } }, async () => ({
+    items: hub.contributions.widgets(),
+  }));
+  app.get('/pages', { config: { access: 'user' } }, async () => ({
+    items: hub.contributions.pages(),
+  }));
+  app.get('/integration-types', { config: { access: 'user' } }, async () => ({
+    items: hub.contributions.integrationTypes(),
+  }));
+
+  app.post(
+    '/widgets/:key/data',
+    {
+      config: { access: 'user' },
+      schema: {
+        params: Key,
+        body: z.object({
+          widgetId: z.string().min(1).max(100),
+          options: z.record(z.string(), z.unknown()).default({}),
+        }),
+      },
+    },
+    async (req) => ({
+      data: await hub.contributions
+        .widgetData(req.params.key, req.body.options as never, {
+          widgetId: req.body.widgetId,
+          actor: user(req),
+        })
+        .catch(mapError),
+    }),
+  );
+
+  /** Ctrl/Cmd+K: devices and (for admins) actions from the core, plus module providers. */
+  app.get(
+    '/search',
+    {
+      config: { access: 'user' },
+      schema: { querystring: z.object({ q: z.string().min(1).max(200) }) },
+    },
+    async (req) => {
+      const q = req.query.q.trim();
+      const lower = q.toLowerCase();
+      const [devices, modules] = await Promise.all([
+        hub.devices.list({ q }),
+        hub.contributions.search(q, user(req)),
+      ]);
+      const actions =
+        req.auth!.user.role === 'admin'
+          ? hub.actions
+              .list()
+              .filter(
+                (a) => a.available && a.target === 'none' && a.name.toLowerCase().includes(lower),
+              )
+              .slice(0, 10)
+              .map((a) => ({
+                kind: 'action' as const,
+                title: a.name,
+                subtitle: a.moduleName,
+                actionId: a.key,
+                ...(a.icon ? { icon: a.icon } : {}),
+              }))
+          : [];
+      return {
+        items: [
+          ...devices.slice(0, 20).map((d) => ({
+            kind: 'device' as const,
+            title: d.name,
+            ...(d.address ? { subtitle: d.address } : {}),
+            href: `/devices/${d.id}`,
+            ...(d.icon ? { icon: d.icon } : {}),
+          })),
+          ...actions,
+          ...modules.map((m) => ({ kind: 'module' as const, ...m })),
+        ],
+      };
+    },
+  );
+};

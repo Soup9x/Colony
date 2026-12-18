@@ -17,6 +17,7 @@ import type { DeviceRow, DeviceService } from '../hub/devices.js';
 import type { EventBus } from '../hub/events.js';
 import type { JobService } from '../hub/jobs.js';
 import { MetricError, type MetricsService } from '../hub/metrics.js';
+import type { NotifyService } from '../hub/notify.js';
 import { SUBJECT, type StatusService } from '../hub/status.js';
 import { ModuleDb } from './moduleDb.js';
 import { sha256Hex, validateManifest, type ModulePackage } from './package.js';
@@ -76,6 +77,7 @@ export interface ModuleManagerDeps {
   jobs: JobService;
   devices: DeviceService;
   metrics: MetricsService;
+  notify: NotifyService;
   policy?: Partial<CrashPolicy>;
   resolver?: SdkHostDeps['resolver'];
   log: {
@@ -166,6 +168,22 @@ export class ModuleManager {
     this.registerServices();
     this.registerHub();
     this.registerData();
+    this.host.register(
+      'notify',
+      z.object({
+        title: z.string().min(1).max(200),
+        body: z.string().max(4000).optional(),
+        severity: z.enum(['info', 'warning', 'critical']).optional(),
+        subject: z.string().max(200).optional(),
+        dedupKey: z.string().max(200).optional(),
+      }),
+      async (ctx, p) => {
+        const r = await this.deps.notify.send(`module:${ctx.id}`, p);
+        if (r === 'rate_limited')
+          throw new RpcError('Too many notifications; slow down.', 'ERR_RATE_LIMIT');
+        return null;
+      },
+    );
     this.supervisor = new Supervisor({
       safeMode: deps.safeMode,
       ...(deps.policy ? { policy: deps.policy } : {}),

@@ -10,9 +10,12 @@ import { Scheduler } from '../scheduler/scheduler.js';
 import type { SecretBox } from '../secrets/secretBox.js';
 import type { SettingsStore } from '../settings/settings.js';
 import { CORE_VERSION } from '../version.js';
+import { ActionService } from './actions.js';
+import { ContributionService } from './contributions.js';
 import { DeviceService } from './devices.js';
 import { EventBus } from './events.js';
 import { MetricsService } from './metrics.js';
+import { NotifyService } from './notify.js';
 import { JobService } from './jobs.js';
 import { StatusService } from './status.js';
 
@@ -32,6 +35,9 @@ export class Hub {
   readonly jobs: JobService;
   readonly devices: DeviceService;
   readonly metrics: MetricsService;
+  readonly notify: NotifyService;
+  readonly actions: ActionService;
+  readonly contributions: ContributionService;
   readonly scheduler: Scheduler;
   readonly registry: RegistryService;
   readonly store: PackageStore;
@@ -61,6 +67,7 @@ export class Hub {
     this.jobs = new JobService(config.databaseUrl, db, this.bus, log);
     this.devices = new DeviceService(db, this.bus, manifests);
     this.metrics = new MetricsService(db, (ids) => this.devices.existing(ids));
+    this.notify = new NotifyService(db);
     this.store = new PackageStore(config.dataDir);
     this.registry = new RegistryService({
       bundledDir: config.registryDir ?? null,
@@ -86,8 +93,11 @@ export class Hub {
       jobs: this.jobs,
       devices: this.devices,
       metrics: this.metrics,
+      notify: this.notify,
       log,
     });
+    this.actions = new ActionService(db, this.modules, this.devices, this.bus);
+    this.contributions = new ContributionService(this.modules);
   }
 
   async start(): Promise<void> {
@@ -106,7 +116,10 @@ export class Hub {
     );
     this.scheduler.cron(
       '17 3 * * *',
-      housekeeping('jobs', () => this.jobs.prune()),
+      housekeeping('jobs', async () => {
+        await this.jobs.prune();
+        await this.actions.prune();
+      }),
       {
         owner: 'core',
         name: 'prune-jobs',

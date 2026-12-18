@@ -1,0 +1,196 @@
+import type {
+  Json,
+  JsonSchemaObject,
+  ManifestPage,
+  ManifestWidget,
+  SearchResult,
+} from '@colony/sdk';
+import type { ModuleManager } from '../modules/manager.js';
+
+/**
+ * What enabled modules contribute to the UI: widget types (and their data), pages, search
+ * results and integration types. Phase 3 renders them; this is the registry and data path.
+ */
+
+export interface WidgetType extends ManifestWidget {
+  /** `<moduleId>.<widgetId>`. */
+  key: string;
+  moduleId: string;
+  /** The module's frontend bundle that defines `element`. */
+  script: string;
+}
+
+export interface PageInfo extends ManifestPage {
+  key: string;
+  moduleId: string;
+  script: string;
+}
+
+export interface IntegrationType {
+  key: string;
+  moduleId: string;
+  id: string;
+  name: string;
+  icon: string | null;
+  configSchema: JsonSchemaObject;
+}
+
+export interface SearchHit extends SearchResult {
+  moduleId: string;
+}
+
+export class ContributionError extends Error {
+  constructor(
+    readonly code: 'not_found' | 'unavailable' | 'failed',
+    message: string,
+  ) {
+    super(message);
+  }
+}
+
+export const CONTRIBUTION_LIMITS = {
+  widgetTimeoutMs: 15_000,
+  searchTimeoutMs: 2_000,
+  searchResultsPerModule: 20,
+};
+
+export class ContributionService {
+  constructor(private readonly modules: ModuleManager) {}
+
+  private enabled() {
+    return this.modules.list().filter((m) => m.state === 'enabled');
+  }
+
+  private script(id: string, version: string) {
+    return `/modules/${id}/${version}/frontend.js`;
+  }
+
+  widgets(): WidgetType[] {
+    return this.enabled().flatMap((m) =>
+      (m.manifest.widgets ?? []).map((w) => ({
+        ...w,
+        key: `${m.id}.${w.id}`,
+        moduleId: m.id,
+        script: this.script(m.id, m.version),
+      })),
+    );
+  }
+
+  pages(): PageInfo[] {
+    return this.enabled().flatMap((m) =>
+      (m.manifest.pages ?? []).map((p) => ({
+        ...p,
+        key: `${m.id}.${p.id}`,
+        moduleId: m.id,
+        script: this.script(m.id, m.version),
+      })),
+    );
+  }
+
+  integrationTypes(): IntegrationType[] {
+    return this.enabled().flatMap((m) =>
+      (m.manifest.integrationTypes ?? []).map((t) => ({
+        key: `${m.id}.${t.id}`,
+        moduleId: m.id,
+        id: t.id,
+        name: t.name,
+        icon: t.icon ?? null,
+        configSchema: t.configSchema,
+      })),
+    );
+  }
+
+  /** Data for one widget instance, from its module's data provider. */
+  async widgetData(
+    key: string,
+    options: Record<string, Json>,
+    ctx: { widgetId: string; actor?: { type: 'user'; id: string } },
+  ): Promise<unknown> {
+    const w = this.widgets().find((x) => x.key === key);
+    if (!w) throw new ContributionError('not_found', `There's no widget type "${key}".`);
+    if (!w.data) return null;
+    const worker = this.worker(w.moduleId);
+    try {
+      return await worker.call(
+        'widget',
+        {
+          provider: w.data.provider,
+          options,
+          widgetId: ctx.widgetId,
+          ...(ctx.actor ? { actor: ctx.actor } : {}),
+        },
+        CONTRIBUTION_LIMITS.widgetTimeoutMs,
+      );
+    } catch (err) {
+      throw new ContributionError('failed', (err as Error).message);
+    }
+  }
+
+  /** Ask every module with search: true; slow or failing modules are skipped. */
+  async search(query: string, actor?: { type: 'user'; id: string }): Promise<SearchHit[]> {
+    const q = query.trim().slice(0, 200);
+    if (!q) return [];
+    const providers = this.enabled().filter(
+      (m) => m.manifest.search && m.run.capabilities?.search && m.run.state === 'running',
+    );
+    const results = await Promise.all(
+      providers.map(async (m) => {
+        try {
+          const r = await this.worker(m.id).call(
+            'search',
+            { query: q, ...(actor ? { actor } : {}) },
+            CONTRIBUTION_LIMITS.searchTimeoutMs,
+          );
+          if (!Array.isArray(r)) return [];
+          return r
+            .filter(
+              (x): x is SearchResult =>
+                !!x && typeof x === 'object' && typeof (x as SearchResult).title === 'string',
+            )
+            .slice(0, CONTRIBUTION_LIMITS.searchResultsPerModule)
+            .map((x) => ({
+              title: x.title.slice(0, 200),
+              ...(typeof x.subtitle === 'string' ? { subtitle: x.subtitle.slice(0, 200) } : {}),
+              ...(typeof x.icon === 'string' ? { icon: x.icon } : {}),
+              // Only same-origin paths or http(s) links; never javascript: and friends.
+              ...(typeof x.href === 'string' && /^(\/(?!\/)|https?:\/\/)/i.test(x.href)
+                ? { href: x.href }
+                : {}),
+              ...(typeof x.actionId === 'string'
+                ? { actionId: x.actionId.includes('.') ? x.actionId : `${m.id}.${x.actionId}` }
+                : {}),
+              moduleId: m.id,
+            }));
+        } catch {
+          return [];
+        }
+      }),
+    );
+    return results.flat();
+  }
+
+  /** Check an integration's settings with its module (used by the integrations UI). */
+  async testIntegration(
+    key: string,
+    config: Record<string, Json>,
+    secrets: Record<string, string>,
+  ): Promise<{ state: string; reason?: string }> {
+    const t = this.integrationTypes().find((x) => x.key === key);
+    if (!t) throw new ContributionError('not_found', `There's no integration type "${key}".`);
+    try {
+      return (await this.worker(t.moduleId).call(
+        'integrationTest',
+        { type: t.id, config, secrets },
+        30_000,
+      )) as { state: string; reason?: string };
+    } catch (err) {
+      return { state: 'down', reason: (err as Error).message };
+    }
+  }
+
+  private worker(id: string) {
+    const w = this.modules.supervisor.worker(id);
+    if (!w) throw new ContributionError('unavailable', `The ${id} module isn't running.`);
+    return w;
+  }
+}

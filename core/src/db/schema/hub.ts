@@ -1,4 +1,13 @@
-import { index, integer, jsonb, primaryKey, real, text, timestamp } from 'drizzle-orm/pg-core';
+import {
+  bigserial,
+  index,
+  integer,
+  jsonb,
+  primaryKey,
+  real,
+  text,
+  timestamp,
+} from 'drizzle-orm/pg-core';
 import { core } from './core.js';
 
 /**
@@ -51,5 +60,31 @@ export const jobs = core.table(
   (t) => [
     index('jobs_created').on(t.createdAt.desc()),
     index('jobs_owner_state').on(t.owner, t.state),
+  ],
+);
+
+/** Every action run, whatever started it (ARCHITECTURE §5.6). */
+export const actionsLog = core.table(
+  'actions_log',
+  {
+    id: bigserial('id', { mode: 'number' }).primaryKey(),
+    /** `<moduleId>.<action>`. */
+    actionId: text('action_id').notNull(),
+    moduleId: text('module_id').notNull(),
+    target: text('target'),
+    params: jsonb('params').notNull().default({}),
+    state: text('state', { enum: ['pending', 'ok', 'error'] }).notNull(),
+    message: text('message'),
+    result: jsonb('result'),
+    actorType: text('actor_type').notNull(),
+    actorId: text('actor_id'),
+    /** Where it was started from: api, widget, device, search, automation. */
+    via: text('via').notNull().default('api'),
+    startedAt: timestamp('started_at', { withTimezone: true }).notNull().defaultNow(),
+    finishedAt: timestamp('finished_at', { withTimezone: true }),
+  },
+  (t) => [
+    index('actions_log_started').on(t.startedAt.desc()),
+    index('actions_log_action').on(t.actionId),
   ],
 );
