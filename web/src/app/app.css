@@ -158,6 +158,7 @@
   display: grid;
   grid-template-columns: 1fr 1fr;
   gap: var(--colony-space-3);
+  align-items: start;
 }
 @media (max-width: 480px) {
   .field-pair {

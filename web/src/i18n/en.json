@@ -541,7 +541,9 @@
     "updates": "Updates",
     "about": "About",
     "notifications": "Notifications",
-    "alerts": "Alerts"
+    "alerts": "Alerts",
+    "backups": "Backups",
+    "system": "System"
   },
   "live": {
     "moduleUpdated": "The {{id}} module was updated. Reload to use the new version.",
@@ -1122,5 +1124,84 @@
       "status_degraded_other": "Unhealthy for {{count}} min",
       "event": "On {{type}}"
     }
+  },
+  "backups": {
+    "title": "Backups",
+    "now": "Back up now",
+    "intro": "A backup holds the database and Colony's data folder (modules, uploads, certificates). The master key isn't in it: keep your recovery kit to restore secrets.",
+    "running": "Backing up… this can take a minute.",
+    "pending": "Backup {{id}} will be restored the next time Colony starts.",
+    "listTitle": "Saved backups",
+    "none": "No backups yet.",
+    "when": "When",
+    "kind": "Kind",
+    "version": "Colony version",
+    "size": "Size",
+    "kinds": {
+      "pre-update": "Before an update",
+      "manual": "Manual",
+      "scheduled": "Scheduled"
+    },
+    "restore": "Restore",
+    "delete": "Delete",
+    "deleteNamed": "Delete the backup from {{when}}",
+    "deleteTitle": "Delete the backup from {{when}}?",
+    "deleteBody": "It's removed from Colony's data folder. Copies in the copy folder are kept.",
+    "schedule": "Scheduled backups",
+    "schedules": {
+      "daily": "Every day",
+      "weekly": "Every Sunday",
+      "off": "Off"
+    },
+    "hour": "At",
+    "hourHint": "Colony's time zone ({{tz}}).",
+    "keep": "Scheduled backups to keep",
+    "keepHint": "Older scheduled backups are deleted. Up to 10 manual and 3 pre-update backups are kept as well.",
+    "copyDir": "Also copy to (optional)",
+    "copyDirHint": "A folder under /backups, /mnt or /media inside the container, for example a NAS share mounted in docker-compose.yml. Leave empty to keep backups only in the data folder.",
+    "restoreTitle": "Restore the backup from {{when}}?",
+    "restoreBody": "Colony restarts and goes back to this backup (Colony {{version}}): boards, devices, settings, modules and their data. Anything newer is lost.",
+    "restoreSafety": "A backup of the current state is made first, so you can go back.",
+    "password": "Your password",
+    "restoreAction": "Restore and restart",
+    "restarting": "Colony is restarting to restore the backup. This page reloads when it's back.",
+    "newest": "Newest: {{when}}."
+  },
+  "system": {
+    "title": "System",
+    "intro": "How Colony itself is doing. These numbers are also stored as metrics (module core), so alert rules can watch them.",
+    "uptime": "Running for",
+    "modules": "Modules running",
+    "modulesFailed_one": "{{count}} failed",
+    "modulesFailed_other": "{{count}} failed",
+    "alerts": "Alerts firing",
+    "backups": "Backups",
+    "channels": "Notification channels",
+    "failing_one": "{{count}} failing",
+    "failing_other": "{{count}} failing",
+    "ok": "OK",
+    "memory": "Memory",
+    "database": "Database size",
+    "clients": "Live connections",
+    "jobsWaiting_one": "{{count}} job waiting",
+    "jobsWaiting_other": "{{count}} jobs waiting",
+    "firstMinute": "The first measurements arrive a minute after Colony starts.",
+    "noData": "No data yet.",
+    "charts": {
+      "memory_rss_bytes": "Memory (24 h)",
+      "events_per_min": "Events per minute (24 h)",
+      "event_loop_p99_ms": "Event loop delay, p99 (24 h)",
+      "db_size_bytes": "Database size (24 h)"
+    },
+    "heartbeat": "Heartbeat",
+    "heartbeatIntro": "Colony calls this URL regularly while it and its database are healthy. Use a service such as Healthchecks.io: it alerts you when the calls stop, so you hear about it even if Colony is down.",
+    "heartbeatUrl": "Heartbeat URL",
+    "heartbeatUrlHint": "Kept encrypted; it's never shown again.",
+    "heartbeatInterval": "Every (seconds)",
+    "heartbeatRemove": "Remove the URL",
+    "pingOk": "Last ping {{when}}",
+    "pingFailed": "The last ping failed",
+    "pingWaiting": "Waiting for the first ping.",
+    "backupLast": "Last run {{when}}"
   }
 }
