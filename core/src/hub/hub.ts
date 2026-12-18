@@ -2,7 +2,9 @@ import { join } from 'node:path';
 import type pg from 'pg';
 import { purgeExpiredSessions } from '../auth/sessions.js';
 import type { Config } from '../config.js';
+import { lt } from 'drizzle-orm';
 import type { Db } from '../db/client.js';
+import { moduleLogs } from '../db/schema/index.js';
 import { ModuleManager } from '../modules/manager.js';
 import { RegistryService } from '../modules/registry.js';
 import { PackageStore } from '../modules/store.js';
@@ -119,6 +121,9 @@ export class Hub {
       housekeeping('jobs', async () => {
         await this.jobs.prune();
         await this.actions.prune();
+        await db
+          .delete(moduleLogs)
+          .where(lt(moduleLogs.time, new Date(Date.now() - 7 * 86_400_000)));
       }),
       {
         owner: 'core',
