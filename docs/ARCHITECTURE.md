@@ -397,8 +397,17 @@ recovery?})`: a per-source rate limit (modules 20/min, the core's own sources 30
   connections ended) and the old database dropped; the data entries are replaced. Recorded as
   `backup.restore` once the core is up. A failed restore leaves the current database alone
   and the request in place.
-- Phase 8 adds scheduled backups (a pg-boss job, a target path, retention, health in the
-  status model) and restore from the UI, on the same format.
+- Scheduled and on-demand backups (`core/src/backup/service.ts`): job queue `core.backup`
+  (one at a time, in Admin → Jobs); cron `0 <backupHour> * * *` (weekly: Sundays) in
+  Colony's time zone; retention `backupKeep` for scheduled, 10 manual, 3 pre-update; an
+  optional copy folder, only under `/backups`, `/mnt` or `/media` (written as `.tmp-<id>`,
+  then renamed; same retention). The last result is in `core.meta` (`backup.last`) and the
+  `backup` status subject: down after a failure (including a failed copy), degraded when
+  a scheduled backup is overdue, unknown when the schedule is off.
+- Restore from the UI (`POST /backups/:id/restore`): the admin's password (failures share
+  the login limiter), a `manual` safety backup labelled "Before restoring <id>", the restore
+  request, then SIGTERM after the answer; Docker's restart policy starts the core, which
+  restores at startup as above.
 
 ### 5.12 API, keys, webhooks, observability
 
@@ -410,9 +419,14 @@ recovery?})`: a per-source rate limit (modules 20/min, the core's own sources 30
 - **Deprecation policy:** within `/v1` we only add things. Breaking changes go to `/v2`.
   Deprecated endpoints return `Deprecation` and `Sunset` headers and stay for at least one
   minor release, plus 90 days.
-- Core metrics (queue depth, WS clients, module restarts, DB size, event rate) are written to
-  the `metrics` schema under device `core`, so they're charted like everything else.
-- Self-heartbeat: an optional outbound URL, pinged every N seconds while the core is healthy.
+- Self-heartbeat (`core/src/hub/selfmon.ts`): an optional http(s) URL (sealed in
+  `core.secrets`, owner `core`), GET every `heartbeatIntervalSec` (30–3600, default 60) only
+  after `select 1` on the database works, so a stuck Colony goes quiet.
+- Core metrics, written every minute as module `core` with no device (`/metrics?module=core`):
+  `core.memory_rss_bytes`, `core.event_loop_p99_ms`, `core.db_size_bytes`,
+  `core.ws_clients`, `core.events_per_min`, `core.jobs_waiting`, `core.module_crashes`
+  (since the last reading), `core.notify_queue`. Admin → System (`GET /system`) shows them
+  with module, alert, backup, channel and heartbeat health.
 
 ### 5.13 Build info and update checks (`core/src/updates/`)
 

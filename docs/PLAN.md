@@ -141,8 +141,8 @@ local registry and a fake release feed. Builds from a clone first only _show_ ho
 - 8.1 ✅ Notification hub (Discord webhook, SMTP), maintenance windows, dedup/cooldown.
 - 8.2 ✅ Alert rules engine (metric + event rules, scopes, recovery notices, parent/child
   suppression) + UI.
-- 8.3 Self-heartbeat URL, core metrics, admin observability page.
-- 8.4 Scheduled backups + retention + one-click restore + backup status (on the 6.2 engine).
+- 8.3 ✅ Self-heartbeat URL, core metrics, admin observability page.
+- 8.4 ✅ Scheduled backups + retention + one-click restore + backup status (on the 6.2 engine).
 - 8.5 API keys (scoped), OpenAPI published, incoming webhooks, deprecation policy doc.
 - 8.6 YAML export/import (minus secrets).
 - 8.7 Passkeys (stretch), release notes after upgrade polish.

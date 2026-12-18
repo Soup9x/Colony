@@ -174,5 +174,31 @@ database is untouched) and `docker logs colony` says why.
 
 If Colony itself doesn't start (so `docker exec` can't reach it), run the command in a
 one-off container from the install folder instead:
-`docker compose run --rm --no-deps colony colony backup restore <id>`. Scheduled backups and
-restoring from the web UI come in Phase 8.
+`docker compose run --rm --no-deps colony colony backup restore <id>`.
+
+### From the web UI
+
+**Admin → Backups** shows every backup, makes one on demand (**Back up now**) and runs
+**scheduled backups**: every day at 03:00 in Colony's time zone by default, keeping the
+newest 7 (manual ones: 10, pre-update: 3). The `backup` status turns degraded when a
+scheduled backup is overdue and down when one failed, so an alert rule can watch it.
+
+**Restore** asks for your password, makes a backup of the current state first (so the
+restore can be undone), then stops Colony; Docker's restart policy (`unless-stopped` in the
+Compose file) starts it again, and it restores at that start. The page reloads by itself
+when Colony is back. Without a restart policy, start Colony again yourself.
+
+**A copy on another disk or a NAS:** mount the folder into the `colony` container under
+`/backups`, `/mnt` or `/media`, then enter it under **Also copy to**. Each backup is copied
+there too, with the same retention. The container runs as user `node` (uid 1000), which
+must be able to write to it:
+
+```yaml
+# docker-compose.yml, service colony:
+volumes:
+  - colony-data:/data
+  - /mnt/nas/colony-backups:/backups # this host's folder : the container's
+```
+
+Restores always use the copy in the data folder; to restore from the share, copy the backup
+folder back into `/data/backups/` first.
