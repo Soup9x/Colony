@@ -4,3 +4,4 @@ export * from './activity.js';
 export * from './modules.js';
 export * from './hub.js';
 export * from './devices.js';
+export * from './boards.js';

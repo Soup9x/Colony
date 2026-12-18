@@ -12,6 +12,7 @@ import { Scheduler } from '../scheduler/scheduler.js';
 import type { SecretBox } from '../secrets/secretBox.js';
 import type { SettingsStore } from '../settings/settings.js';
 import { CORE_VERSION } from '../version.js';
+import { BoardService } from './boards.js';
 import { ActionService } from './actions.js';
 import { ContributionService } from './contributions.js';
 import { DeviceService } from './devices.js';
@@ -36,6 +37,7 @@ export class Hub {
   readonly status: StatusService;
   readonly jobs: JobService;
   readonly devices: DeviceService;
+  readonly boards: BoardService;
   readonly metrics: MetricsService;
   readonly notify: NotifyService;
   readonly actions: ActionService;
@@ -100,6 +102,7 @@ export class Hub {
     });
     this.actions = new ActionService(db, this.modules, this.devices, this.bus);
     this.contributions = new ContributionService(this.modules);
+    this.boards = new BoardService(db, this.bus, () => this.contributions.widgets());
   }
 
   async start(): Promise<void> {

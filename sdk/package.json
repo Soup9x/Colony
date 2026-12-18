@@ -25,6 +25,11 @@
       "types": "./dist/format.d.ts",
       "default": "./dist/format.js"
     },
+    "./board": {
+      "colony-source": "./src/board.ts",
+      "types": "./dist/board.d.ts",
+      "default": "./dist/board.js"
+    },
     "./package": {
       "colony-source": "./src/package.ts",
       "types": "./dist/package.d.ts",

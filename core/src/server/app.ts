@@ -16,6 +16,7 @@ import { CORE_VERSION } from '../version.js';
 import { HttpError } from './errors.js';
 import { activityRoutes } from './routes/activity.js';
 import { authRoutes } from './routes/auth.js';
+import { boardRoutes } from './routes/boards.js';
 import { deviceRoutes } from './routes/devices.js';
 import { healthRoutes } from './routes/health.js';
 import { hubRoutes } from './routes/hub.js';
@@ -109,6 +110,7 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
   await app.register(settingsRoutes, { ...deps, prefix: '/api/v1/settings' });
   await app.register(activityRoutes, { ...deps, prefix: '/api/v1/activity' });
   await app.register(deviceRoutes, { ...deps, prefix: '/api/v1' });
+  await app.register(boardRoutes, { ...deps, prefix: '/api/v1' });
   await app.register(hubRoutes, { ...deps, prefix: '/api/v1' });
   await app.register(moduleRoutes, { ...deps, prefix: '/api/v1' });
   await serveWeb(app, deps.config.webDir);

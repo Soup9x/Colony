@@ -534,11 +534,27 @@ devices, http, db, services, mock, now })` gives an in-memory `sdk` that enforce
 
 - **Boards** have a slug, name, icon, `isDefault`, `public` (kiosk), theme override, background,
   custom CSS and options (title, favicon, columns, header, clock).
-- **Items** are `app | widget | section`. A section has its own child grid. Items store
-  per-item appearance (title, icon size, card style, border, accent, badge style).
-- **Layouts** are stored per board per breakpoint: `lg` (≥1200), `md` (≥768), `sm` (<768). `sm`
-  is auto-generated (a stacked single column following `lg` order) until it's edited for the
-  first time.
+- **Items** are `widget | section`. App tiles are widgets of the Apps module (SPEC lists Apps
+  as a module installed through the loader), so the core needs no special case for them. A
+  section has its own child grid, as many columns wide as the section, and sections nest up
+  to 3 deep. Items store options (validated against the widget's `optionsSchema` while its
+  module is enabled; kept as they are when it isn't) and per-item appearance (title, icon,
+  icon size, card style, border, accent, badge style). Item ids are client-generated, so the
+  editor can refer to new items before saving.
+- **Content saves** replace the board's items in one transaction, based on a `revision`; a
+  stale revision gets `409 board_conflict` with the current one. Every change (content,
+  settings, restore) keeps a snapshot in `board_revisions` (last 100), which can be restored.
+  Copying items to another board, and duplicating a board, happen on the server.
+- **Layout rules** live in `@colony/sdk/board` (internal, not part of `colonyApi`), shared by
+  the core and the editor: columns per breakpoint (`lg` = the board's column count, default
+  12; `md` ≤ 8; `sm` ≤ 4), generated `md`/`sm` layouts and structural checks. The API returns
+  each item's `effective` position per breakpoint, so viewers and kiosks render exactly what
+  the editor shows.
+- **Layouts** are stored on each item per breakpoint: `lg` (≥1200), `md` (≥768), `sm` (<768).
+  `md` (scaled from `lg`) and `sm` (a stacked single column in `lg` reading order) are
+  generated until that breakpoint is edited for the first time (board option
+  `customLayouts`); items added afterwards go to the bottom. Reducing the column count clamps
+  the `lg` layout and resets the custom breakpoints.
 - **Editor**: an edit-mode toggle. react-grid-layout gives drag/resize/snap with mouse + touch.
   A client-side command stack gives undo/redo, plus duplicate and copy to another board.
   Saves are debounced, with optimistic concurrency (`board.revision`).

@@ -23,6 +23,9 @@ export const CORE_EVENT_TYPES: Record<string, string> = {
   'device.created': 'A device was added to the inventory.',
   'device.updated': 'A device was changed.',
   'device.deleted': 'A device was removed.',
+  'board.created': 'A board was added.',
+  'board.updated': 'A board or its content changed (payload has the new revision).',
+  'board.deleted': 'A board was removed.',
 };
 
 export class EventError extends Error {}
