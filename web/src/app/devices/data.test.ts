@@ -1,39 +1,86 @@
 import { describe, expect, it } from 'vitest';
-import { agentCommands } from './data.js';
+import { agentCommands, agentServer } from './commands.js';
 
 const conn = {
   fingerprint: 'ab'.repeat(32),
   spkiPin: 'ZEl7bl6qADVHfrksfFATBwXac7n00z0GGnzqbyunrLI=',
   dockerImage: 'ghcr.io/soup9x/colony-agent:1.2.0',
+  collectors: [] as string[],
 };
 
+/** LAN over plain HTTP, the same on port 80, a public name behind a proxy, and an IPv6 LAN. */
+const ADDRESSES = [
+  ['http://192.168.1.5:8080', 'https://192.168.1.5:8080'],
+  ['http://nas.lan', 'https://nas.lan:80'],
+  ['https://colony.example.com', 'https://colony.example.com'],
+  ['http://[fd00::5]:8080', 'https://[fd00::5]:8080'],
+] as const;
+
 describe('agent install commands', () => {
-  it('pin Colony’s certificate on a plain-HTTP install, same host and port', () => {
-    const c = agentCommands('http://192.168.1.5:8080', conn, 'cet_abc', false);
-    expect(c.server).toBe('https://192.168.1.5:8080');
-    expect(c.pinned).toBe(true);
-    expect(c.linux).toBe(
+  it.each(ADDRESSES)(
+    'for %s: every command carries the fingerprint and connects to %s',
+    (address, server) => {
+      const c = agentCommands(address, conn, 'cet_abc', false);
+      expect(c.server).toBe(server);
+      expect(c.pinned).toBe(true);
+      // Linux / FreeBSD
+      expect(c.linux).toContain(`'${server}/agent/install.sh'`);
+      expect(c.linux).toContain(`--server '${server}'`);
+      expect(c.linux).toContain(`--fingerprint ${conn.fingerprint}`);
+      // Windows: the script download and the installer both get it.
+      expect(c.windows).toContain(`-eq '${conn.fingerprint}'`);
+      expect(c.windows).toContain(`'${server}/agent/install.ps1'`);
+      expect(c.windows).toContain(
+        `Install-ColonyAgent -Server '${server}' -Token 'cet_abc' -Fingerprint '${conn.fingerprint}'`,
+      );
+      // Docker
+      expect(c.docker).toContain(`-e COLONY_SERVER='${server}'`);
+      expect(c.docker).toContain(`-e COLONY_FINGERPRINT=${conn.fingerprint}`);
+      expect(c.docker).toContain('ghcr.io/soup9x/colony-agent:1.2.0');
+      // No command turns verification off: curl's -k only ever comes with the pin, and
+      // PowerShell accepts Windows' own verification or the fingerprint, nothing else.
+      if (c.linux.includes('-k'))
+        expect(c.linux).toContain(`--pinnedpubkey 'sha256//${conn.spkiPin}'`);
+      expect(c.windows).not.toMatch(/\{ ?\$true ?\}/);
+      expect(c.windows).toContain("($e -eq 'None') -or");
+    },
+  );
+
+  it('pin curl to Colony’s key on its own port, and use normal checks through a proxy', () => {
+    expect(agentCommands('http://192.168.1.5:8080', conn, 'cet_abc', false).linux).toBe(
       `curl -fsSLk --pinnedpubkey 'sha256//${conn.spkiPin}' 'https://192.168.1.5:8080/agent/install.sh'` +
         ` | sudo sh -s -- --server 'https://192.168.1.5:8080' --token 'cet_abc' --fingerprint ${conn.fingerprint}`,
     );
-    expect(c.windows).toContain(`-eq '${conn.fingerprint}'`);
-    expect(c.windows).toContain(
-      `Install-ColonyAgent -Server 'https://192.168.1.5:8080' -Token 'cet_abc' -Fingerprint '${conn.fingerprint}'`,
+    expect(agentCommands('https://colony.example.com', conn, 'cet_abc', true).linux).toBe(
+      `curl -fsSL 'https://colony.example.com/agent/install.sh' | sudo sh -s -- --server 'https://colony.example.com'` +
+        ` --token 'cet_abc' --fingerprint ${conn.fingerprint} --allow-actions`,
     );
-    expect(c.docker).toContain(`-e COLONY_FINGERPRINT=${conn.fingerprint}`);
-    expect(c.docker).toContain('ghcr.io/soup9x/colony-agent:1.2.0');
   });
 
-  it('use normal certificate checks behind an HTTPS reverse proxy', () => {
-    const c = agentCommands('https://colony.example.com', conn, 'cet_abc', true);
-    expect(c.server).toBe('https://colony.example.com');
-    expect(c.pinned).toBe(false);
-    expect(c.linux).toBe(
-      `curl -fsSL 'https://colony.example.com/agent/install.sh' | sudo sh -s -- --server 'https://colony.example.com' --token 'cet_abc' --allow-actions`,
-    );
-    expect(c.windows).not.toContain('ServerCertificateValidationCallback');
+  it('pass the actions opt-in to every platform', () => {
+    const c = agentCommands('http://192.168.1.5:8080', conn, 'cet_abc', true);
+    expect(c.linux).toContain('--allow-actions');
     expect(c.windows).toContain('-AllowActions');
     expect(c.docker).toContain('-e COLONY_ALLOW_ACTIONS=1');
-    expect(c.docker).not.toContain('FINGERPRINT');
+  });
+
+  it('give the Docker agent the Docker socket only when the docker collector is needed', () => {
+    const without = agentCommands('http://192.168.1.5:8080', conn, 'cet_abc', false);
+    expect(without.dockerSocket).toBe(false);
+    expect(without.docker).not.toContain('docker.sock');
+    const withDocker = agentCommands(
+      'http://192.168.1.5:8080',
+      { ...conn, collectors: ['docker'] },
+      'cet_abc',
+      false,
+    );
+    expect(withDocker.dockerSocket).toBe(true);
+    expect(withDocker.docker).toContain('-v /var/run/docker.sock:/var/run/docker.sock');
+    // The image stays last, after every option.
+    expect(withDocker.docker.trimEnd().endsWith('ghcr.io/soup9x/colony-agent:1.2.0')).toBe(true);
+  });
+
+  it('agentServer keeps the port, which carries both HTTP and Colony’s TLS', () => {
+    expect(agentServer('http://10.0.0.2:18191/some/page')).toBe('https://10.0.0.2:18191');
   });
 });

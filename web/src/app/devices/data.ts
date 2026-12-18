@@ -62,7 +62,14 @@ export interface AgentConnection {
   fingerprint: string | null;
   spkiPin: string | null;
   builds: { version: string; platforms: { os: string; arch: string }[] } | null;
+  /** Always a pinned tag: the release's version, or `:local` for a local build. */
   dockerImage: string;
+  /** Built by `install.sh --build`: the agent image exists only where that ran. */
+  localBuild: boolean;
+  /** Collectors enabled modules need (e.g. `docker`): what the Docker agent must reach. */
+  collectors: string[];
+  /** This host's LAN address as the installer recorded it (`COLONY_LAN_URL`), if known. */
+  lanUrl: string | null;
   autoUpdate: boolean;
 }
 
@@ -102,67 +109,4 @@ export const useDeviceSections = () =>
     staleTime: 60_000,
   });
 
-export interface AgentCommands {
-  server: string;
-  /** False when Colony is reached over a real certificate (reverse proxy). */
-  pinned: boolean;
-  linux: string;
-  windows: string;
-  docker: string;
-}
-
-const q = (s: string) => `'${s.replace(/'/g, `'\\''`)}'`;
-
-/**
- * The install one-liners for a token (SPEC: install one-liners per OS). On plain HTTP the
- * agent uses TLS to the same host and port, pinned to Colony's certificate; behind an HTTPS
- * reverse proxy it uses the page's own origin and normal certificate checks.
- */
-export function agentCommands(
-  origin: string,
-  conn: Pick<AgentConnection, 'fingerprint' | 'spkiPin' | 'dockerImage'>,
-  token: string,
-  allowActions: boolean,
-): AgentCommands {
-  const url = new URL(origin);
-  const pinned = url.protocol === 'http:' && Boolean(conn.fingerprint && conn.spkiPin);
-  const server = pinned ? `https://${url.host}` : url.origin;
-  const fp = pinned ? conn.fingerprint! : '';
-
-  const shArgs = [
-    `--server ${q(server)}`,
-    `--token ${q(token)}`,
-    ...(pinned ? [`--fingerprint ${fp}`] : []),
-    ...(allowActions ? ['--allow-actions'] : []),
-  ].join(' ');
-  const curl = pinned
-    ? `curl -fsSLk --pinnedpubkey ${q(`sha256//${conn.spkiPin}`)} ${q(`${server}/agent/install.sh`)}`
-    : `curl -fsSL ${q(`${server}/agent/install.sh`)}`;
-  const linux = `${curl} | sudo sh -s -- ${shArgs}`;
-
-  const ps = (s: string) => `'${s.replace(/'/g, "''")}'`;
-  const windows = [
-    '[Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12',
-    ...(pinned
-      ? [
-          `[Net.ServicePointManager]::ServerCertificateValidationCallback = { param($s, $c) $c.GetCertHashString([Security.Cryptography.HashAlgorithmName]::SHA256) -eq ${ps(fp)} }`,
-        ]
-      : []),
-    `iex (New-Object Net.WebClient).DownloadString(${ps(`${server}/agent/install.ps1`)})`,
-    `Install-ColonyAgent -Server ${ps(server)} -Token ${ps(token)}${pinned ? ` -Fingerprint ${ps(fp)}` : ''}${allowActions ? ' -AllowActions' : ''}`,
-  ].join('; ');
-
-  const docker = [
-    'docker run -d --name colony-agent --restart unless-stopped',
-    `-e COLONY_SERVER=${q(server)}`,
-    `-e COLONY_TOKEN=${q(token)}`,
-    ...(pinned ? [`-e COLONY_FINGERPRINT=${fp}`] : []),
-    ...(allowActions ? ['-e COLONY_ALLOW_ACTIONS=1'] : []),
-    '-e COLONY_AGENT_HOSTNAME="$(hostname)"',
-    '-v colony-agent:/var/lib/colony-agent',
-    '-v /etc/os-release:/host/etc/os-release:ro',
-    conn.dockerImage,
-  ].join(' \\\n  ');
-
-  return { server, pinned, linux, windows, docker };
-}
+export { agentCommands, agentServer, type AgentCommands } from './commands.js';

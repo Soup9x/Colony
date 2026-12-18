@@ -2,16 +2,23 @@ import type { AgentBuilds } from './builds.js';
 
 /**
  * Install scripts served at /agent/install.sh and /agent/install.ps1 (ARCHITECTURE §8.4).
- * They embed the SHA-256 of every bundled binary. The one-liner shown in the UI fetches the
- * script over TLS pinned to Colony's certificate, so the script is authentic; the binary
- * download then only needs its checksum, which works with any downloader.
+ * The one-liner shown in the UI fetches the script over TLS pinned to Colony's certificate.
+ * The script downloads the binary the same way, accepting only Colony's own certificate (the
+ * pin) or one the system trusts for that name (a reverse proxy), then checks the SHA-256
+ * embedded here. Nothing turns certificate verification off.
  */
+
+/** What the scripts pin: Colony's self-signed agent certificate. */
+export interface InstallPin {
+  /** base64 SHA-256 of the certificate's public key (curl --pinnedpubkey). */
+  spkiPin: string;
+}
 
 function table(builds: AgentBuilds | null): string {
   return (builds?.files ?? []).map((f) => `${f.os} ${f.arch} ${f.sha256}`).join('\n');
 }
 
-export function installSh(builds: AgentBuilds | null): string {
+export function installSh(builds: AgentBuilds | null, pin: InstallPin | null): string {
   return `#!/bin/sh
 # Colony agent installer for Linux and FreeBSD, served by your Colony.
 # Usage (copy the full command from Colony → Admin → Agents):
@@ -20,6 +27,7 @@ set -eu
 
 VERSION='${builds?.version ?? ''}'
 BUILDS='${table(builds)}'
+SPKI_PIN='${pin?.spkiPin ?? ''}'
 
 SERVER='' TOKEN='' FINGERPRINT='' ALLOW=''
 while [ $# -gt 0 ]; do
@@ -51,20 +59,17 @@ esac
 SUM=$(printf '%s\\n' "$BUILDS" | awk -v o="$OS" -v a="$ARCH" '$1 == o && $2 == a { print $3 }')
 [ -n "$SUM" ] || fail "no agent build for $OS/$ARCH."
 
+command -v curl >/dev/null 2>&1 || fail "need curl."
 TMP=$(mktemp)
 trap 'rm -f "$TMP"' EXIT
 URL="$SERVER/agent/download/$OS/$ARCH"
 echo "Downloading the Colony agent $VERSION for $OS/$ARCH..."
-# The checksum below is what makes this download trustworthy, so certificate checks are off
-# here (Colony's own certificate is self-signed).
-if command -v curl >/dev/null 2>&1; then
-  curl -fsSLk -o "$TMP" "$URL"
-elif command -v wget >/dev/null 2>&1; then
-  wget -q --no-check-certificate -O "$TMP" "$URL"
-elif command -v fetch >/dev/null 2>&1; then
-  fetch -q --no-verify-peer -o "$TMP" "$URL"
-else
-  fail "need curl, wget or fetch."
+# Colony's own certificate is self-signed: accept exactly its key (-k turns off only the CA
+# check; curl still enforces the pin). Behind a reverse proxy with a real certificate, the
+# pin doesn't match and the normal CA-verified download is used instead.
+if ! { [ -n "$SPKI_PIN" ] && curl -fsSLk --pinnedpubkey "sha256//$SPKI_PIN" -o "$TMP" "$URL" 2>/dev/null; }; then
+  curl -fsSL -o "$TMP" "$URL" ||
+    fail "couldn't download from $SERVER: its certificate is neither Colony's own nor trusted by this system."
 fi
 
 if command -v sha256sum >/dev/null 2>&1; then GOT=$(sha256sum "$TMP" | cut -d' ' -f1)
@@ -110,8 +115,16 @@ function Install-ColonyAgent {
   $tmp = "$exe.download"
   Write-Host "Downloading the Colony agent $version..."
   [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
-  # The checksum below is what makes the download trustworthy.
-  [Net.ServicePointManager]::ServerCertificateValidationCallback = { $true }
+  # Accept only Colony's own certificate (the fingerprint) or one Windows already trusts for
+  # this name (a reverse proxy). Without a fingerprint, Windows' normal checks apply.
+  if ($Fingerprint) {
+    $pin = $Fingerprint.ToLower()
+    [Net.ServicePointManager]::ServerCertificateValidationCallback = {
+      param($s, $cert, $chain, $errors)
+      ($errors -eq [Net.Security.SslPolicyErrors]::None) -or
+        ($cert.GetCertHashString([Security.Cryptography.HashAlgorithmName]::SHA256).ToLower() -eq $pin)
+    }.GetNewClosure()
+  }
   try {
     (New-Object Net.WebClient).DownloadFile("$Server/agent/download/windows/amd64", $tmp)
   } finally {
@@ -119,14 +132,47 @@ function Install-ColonyAgent {
   }
   $got = (Get-FileHash -Algorithm SHA256 $tmp).Hash.ToLower()
   if ($got -ne $sha256) { Remove-Item $tmp; throw 'Checksum mismatch: the download is not the agent Colony offered.' }
-  if (Test-Path $exe) { & $exe uninstall 2>$null | Out-Null }
-  Move-Item -Force $tmp $exe
+
+  # A previous (possibly failed) install: remove its service first. Only call uninstall when
+  # the service exists; a native command's stderr is a terminating error under
+  # $ErrorActionPreference = 'Stop' in Windows PowerShell 5.1.
+  if (Get-Service -Name colony-agent -ErrorAction SilentlyContinue) {
+    $prev = $ErrorActionPreference
+    $ErrorActionPreference = 'Continue'
+    try {
+      if (Test-Path $exe) { & $exe uninstall 2>&1 | Out-Null }
+      else { Stop-Service colony-agent -ErrorAction SilentlyContinue; sc.exe delete colony-agent | Out-Null }
+    } finally { $ErrorActionPreference = $prev }
+  }
+  # A stopped service can hold the file for a moment.
+  for ($i = 0; ; $i++) {
+    try { Move-Item -Force $tmp $exe; break }
+    catch { if ($i -ge 15) { throw "Couldn't replace $exe (still in use?): $_" }; Start-Sleep -Seconds 1 }
+  }
 
   $a = @('install', '--server', $Server, '--token', $Token)
   if ($Fingerprint) { $a += @('--fingerprint', $Fingerprint) }
   if ($AllowActions) { $a += '--allow-actions' }
-  & $exe @a
-  if ($LASTEXITCODE -ne 0) { throw "colony-agent install failed ($LASTEXITCODE)." }
+  $prev = $ErrorActionPreference
+  $ErrorActionPreference = 'Continue'
+  try { & $exe @a 2>&1 | ForEach-Object { "$_" } | Write-Host } finally { $ErrorActionPreference = $prev }
+  if ($LASTEXITCODE -ne 0) { throw "colony-agent install failed (exit code $LASTEXITCODE). See the messages above." }
+
+  # The service must actually run, not just exist.
+  $svc = Get-Service -Name colony-agent -ErrorAction SilentlyContinue
+  if (-not $svc) { throw 'The colony-agent service was not created.' }
+  $running = $false
+  try {
+    $svc.WaitForStatus([ServiceProcess.ServiceControllerStatus]::Running, [TimeSpan]::FromSeconds(30))
+    Start-Sleep -Seconds 3 # still running, not crashing straight away
+    $svc.Refresh()
+    $running = $svc.Status -eq [ServiceProcess.ServiceControllerStatus]::Running
+  } catch { }
+  if (-not $running) {
+    $log = Join-Path $env:ProgramData 'Colony Agent\\agent.log'
+    throw "The colony-agent service is installed but not running ($($svc.Status)). Check $log and 'sc.exe qc colony-agent'."
+  }
+  Write-Host 'The Colony agent service is running.'
 }
 `;
 }

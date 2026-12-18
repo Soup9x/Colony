@@ -15,7 +15,10 @@ import { ensureSetupCode } from '../setup/setupCode.js';
 import { createTestDatabase } from './db.js';
 
 /** A real app on a throwaway, migrated database, with a pending setup code. */
-export async function createTestApp(env: Record<string, string> = {}) {
+export async function createTestApp(
+  env: Record<string, string> = {},
+  opts: { agentCert?: AppDeps['agentCert'] } = {},
+) {
   const t = await createTestDatabase();
   const dataDir = await mkdtemp(join(tmpdir(), 'colony-app-'));
   await runMigrations({ databaseUrl: t.url, dataDir, coreVersion: '1.0.0', log: { info() {} } });
@@ -40,6 +43,7 @@ export async function createTestApp(env: Record<string, string> = {}) {
     settings,
     limiters: createLimiters(),
     hub,
+    agentCert: opts.agentCert ?? null,
   };
   const app = await buildApp(deps);
   const setup = await ensureSetupCode(db, dataDir);

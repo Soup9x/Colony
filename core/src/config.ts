@@ -42,6 +42,8 @@ const EnvSchema = z.object({
   COLONY_ICON_CDN: z.string().url().default('https://cdn.jsdelivr.net'),
   /** Folder with bundled agent binaries and builds.json (in the image: /app/agent). */
   COLONY_AGENT_DIR: z.string().optional(),
+  COLONY_LOCAL_BUILD: z.enum(['0', '1']).optional(),
+  COLONY_LAN_URL: z.url({ protocol: /^https?$/ }).optional(),
   COLONY_MODULE_MEMORY_MB: z.coerce.number().int().min(32).max(1024).default(128),
   /** 1 = module widgets use their mock fixtures (module development). */
   COLONY_MODULE_MOCK: bool.default(false),
@@ -70,6 +72,10 @@ export type Config = {
   moduleMock: boolean;
   moduleDevDir: string | undefined;
   agentDir: string | undefined;
+  /** Built by `install.sh --build` (no published images; agent image tagged `:local`). */
+  localBuild: boolean;
+  /** This host's LAN address (written by install.sh), offered for agent install commands. */
+  lanUrl: string | null;
 };
 
 export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
@@ -103,5 +109,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
     moduleMock: e.COLONY_MODULE_MOCK,
     moduleDevDir: e.COLONY_MODULE_DEV_DIR,
     agentDir: e.COLONY_AGENT_DIR,
+    localBuild: e.COLONY_LOCAL_BUILD === '1',
+    lanUrl: e.COLONY_LAN_URL ? new URL(e.COLONY_LAN_URL).origin : null,
   };
 }

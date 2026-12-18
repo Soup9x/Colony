@@ -4,6 +4,7 @@ import type { FastifyPluginAsyncZod } from '@fastify/type-provider-zod';
 import { z } from 'zod';
 import { AgentError, EnrollInput } from '../../agents/service.js';
 import { findBuild } from '../../agents/builds.js';
+import { checkAddress } from '../../agents/address.js';
 import { installPs1, installSh } from '../../agents/install.js';
 import type { AppDeps } from '../app.js';
 import { HttpError, tooManyAttempts } from '../errors.js';
@@ -111,7 +112,7 @@ export const agentEndpointRoutes: FastifyPluginAsyncZod<AppDeps> = async (app, d
   app.get('/agent/install.sh', { config: { access: 'agent' } }, async (_req, reply) =>
     reply
       .header('content-type', 'text/x-shellscript; charset=utf-8')
-      .send(installSh(hub.agentBuilds)),
+      .send(installSh(hub.agentBuilds, deps.agentCert ?? null)),
   );
   app.get('/agent/install.ps1', { config: { access: 'agent' } }, async (_req, reply) =>
     reply.header('content-type', 'text/plain; charset=utf-8').send(installPs1(hub.agentBuilds)),
@@ -119,6 +120,17 @@ export const agentEndpointRoutes: FastifyPluginAsyncZod<AppDeps> = async (app, d
 };
 
 /** Admin API for agents under /api/v1. */
+/**
+ * The Docker agent image to suggest, always pinned. A local build (`install.sh --build`) or a
+ * development core has no published images: it points at the `:local` tag that
+ * `install.sh --build` builds. A release points at the agent of the same version.
+ */
+export function agentImage(localBuild: boolean, version: string | null): string {
+  const repo = 'ghcr.io/soup9x/colony-agent';
+  if (localBuild || !version || version.startsWith('0.0.0-')) return `${repo}:local`;
+  return `${repo}:${version}`;
+}
+
 export const agentApiRoutes: FastifyPluginAsyncZod<AppDeps> = async (app, deps) => {
   const { hub, settings } = deps;
 
@@ -143,10 +155,25 @@ export const agentApiRoutes: FastifyPluginAsyncZod<AppDeps> = async (app, deps) 
             platforms: builds.files.map((f) => ({ os: f.os, arch: f.arch })),
           }
         : null,
-      dockerImage: `ghcr.io/soup9x/colony-agent:${builds?.version && !builds.version.includes('-') ? builds.version : 'latest'}`,
+      dockerImage: agentImage(deps.config.localBuild, builds?.version ?? null),
+      localBuild: deps.config.localBuild,
+      // This host's LAN address (install.sh writes it), offered next to the page's address.
+      lanUrl: deps.config.lanUrl,
+      // What the Docker agent must be given access to (the docker collector needs the socket).
+      collectors: hub.agents.requiredCollectors(),
       autoUpdate: (await settings.get()).agentAutoUpdate,
     };
   });
+
+  // Does an address for install commands work? (DNS + Colony's /readyz, from the server.)
+  app.post(
+    '/agents/check-address',
+    {
+      config: { access: 'admin' },
+      schema: { body: z.object({ url: z.string().min(1).max(300) }) },
+    },
+    (req) => checkAddress(req.body.url),
+  );
 
   app.post(
     '/agents/tokens',

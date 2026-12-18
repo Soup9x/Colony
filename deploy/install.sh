@@ -178,7 +178,12 @@ show_result() {
 start_stack() {
   if [ "$BUILD" -eq 1 ]; then
     info "Building the Colony image from $(dirname "$SCRIPT_DIR")..."
-    docker build -f "$SCRIPT_DIR/Dockerfile" -t ghcr.io/soup9x/colony:local "$(dirname "$SCRIPT_DIR")"
+    docker build -f "$SCRIPT_DIR/Dockerfile" --build-arg COLONY_LOCAL_BUILD=1 \
+      -t ghcr.io/soup9x/colony:local "$(dirname "$SCRIPT_DIR")"
+    # The Docker agent's image, for the install command Colony shows (Admin -> Agents).
+    info "Building the Colony agent image..."
+    docker build -f "$(dirname "$SCRIPT_DIR")/agent/Dockerfile" \
+      -t ghcr.io/soup9x/colony-agent:local "$(dirname "$SCRIPT_DIR")"
     compose pull db
   else
     info "Pulling images..."
@@ -234,7 +239,8 @@ if [ -f "$DIR/docker-compose.yml" ]; then
     port)
       PORT="${PORT:-}"
       new_port="$(choose_port "${current_port:-$DEFAULT_PORT}")"
-      sed -i.bak "s/^COLONY_PORT=.*/COLONY_PORT=$new_port/" "$DIR/.env" && rm -f "$DIR/.env.bak"
+      sed -i.bak -e "s/^COLONY_PORT=.*/COLONY_PORT=$new_port/" \
+        -e "s|^COLONY_LAN_URL=.*|COLONY_LAN_URL=http://$(lan_ip):$new_port|" "$DIR/.env" && rm -f "$DIR/.env.bak"
       info "Port changed to $new_port. Restarting Colony..."
       compose up -d
       wait_healthy
@@ -268,6 +274,8 @@ chmod 644 "$DIR/docker-compose.yml"
 # Colony settings, written by install.sh on $(date -u +%Y-%m-%d).
 # Change the port: edit COLONY_PORT, then run "docker compose up -d" in this folder.
 COLONY_PORT=$PORT
+# This host's address on the LAN, offered for agent install commands (Admin -> Agents).
+COLONY_LAN_URL=http://$(lan_ip):$PORT
 COLONY_VERSION=$VERSION
 # Generated secrets. Keep this file private; back up your recovery kit from the web UI.
 COLONY_DB_PASSWORD=$(random_hex 24)

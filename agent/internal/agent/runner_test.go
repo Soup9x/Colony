@@ -142,3 +142,18 @@ func TestSessionWrongPin(t *testing.T) {
 		t.Fatal("connected despite a wrong certificate pin")
 	}
 }
+
+// A used or expired code is told apart from other refusals, so `install` can keep a saved
+// enrollment when the same command is run again after a failed install.
+func TestEnrollUsedToken(t *testing.T) {
+	srv := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.WriteHeader(http.StatusUnauthorized)
+		_, _ = w.Write([]byte(`{"error":"agent_invalid_token","message":"That enrollment code is invalid, used or expired."}`))
+	}))
+	defer srv.Close()
+	sum := sha256.Sum256(srv.Certificate().Raw)
+	_, err := Enroll(context.Background(), srv.URL, hex.EncodeToString(sum[:]), "cet_x", "1.0.0", false, false)
+	if !errors.Is(err, ErrTokenRejected) {
+		t.Fatalf("got %v, want ErrTokenRejected", err)
+	}
+}

@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -35,6 +36,9 @@ type enrollResponse struct {
 
 // Enroll trades a one-time token for the agent's long-lived credential and returns the
 // config to save.
+// ErrTokenRejected means Colony refused the enrollment code: used, expired or unknown.
+var ErrTokenRejected = errors.New("the enrollment code was refused")
+
 func Enroll(ctx context.Context, server, fingerprint, token, version string, allowActions, container bool) (*config.Config, error) {
 	server, err := config.NormalizeServer(server)
 	if err != nil {
@@ -71,6 +75,9 @@ func Enroll(ctx context.Context, server, fingerprint, token, version string, all
 		msg := out.Message
 		if msg == "" {
 			msg = res.Status
+		}
+		if out.Error == "agent_invalid_token" {
+			return nil, fmt.Errorf("%w: %s", ErrTokenRejected, msg)
 		}
 		return nil, fmt.Errorf("Colony refused the enrollment: %s", msg)
 	}
