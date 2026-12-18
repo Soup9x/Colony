@@ -21,6 +21,7 @@
     "@node-rs/argon2": "2.2.2",
     "ajv": "8.20.0",
     "ajv-formats": "3.0.1",
+    "croner": "11.2.0",
     "drizzle-orm": "0.45.4",
     "fastify": "5.12.10",
     "fastify-plugin": "6.0.1",
