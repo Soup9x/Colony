@@ -12,7 +12,10 @@
 #   3. writes docker-compose.yml and .env (generated DB password + master key, mode 600)
 #   4. pulls (or builds) the images and starts the stack, then waits until healthy
 #   5. prints the URL and the one-time setup code
-# Re-running it on an existing install changes nothing unless you pick an option.
+# Re-running it on an existing install changes nothing unless you pick an option, except:
+#   ./deploy/install.sh --build --dir DIR    on an existing local-build install upgrades it:
+#   rebuilds the image from this clone and restarts. .env, docker-compose.yml and the data
+#   volumes are left as they are.
 set -euo pipefail
 
 REPO_RAW="${COLONY_RAW_BASE:-https://raw.githubusercontent.com/Soup9x/Colony/main}"
@@ -29,6 +32,7 @@ Usage: install.sh [options]
   --port PORT      web port (default $DEFAULT_PORT)
   --yes            don't ask questions; use flags and defaults
   --build          build images from this clone instead of pulling them
+                   (on an existing --build install: rebuild and restart = upgrade)
   --version TAG    image tag to use (default 1 = latest 1.x)
   -h, --help       show this help
 EOF
@@ -123,6 +127,17 @@ lan_ip() {
   printf '%s' "${ip:-localhost}"
 }
 
+# How to upgrade this install later (printed at the end).
+upgrade_hint() {
+  if [ "$BUILD" -eq 1 ]; then
+    # Run the installer with sudo only if this run needed it; git pull stays as the user.
+    local sudo=""; [ "$(id -u)" -eq 0 ] && sudo="sudo "
+    printf '%s' "cd $(dirname "$SCRIPT_DIR") && git pull && ${sudo}./deploy/install.sh --build --dir $DIR"
+  else
+    printf '%s' "cd $DIR && docker compose pull && docker compose up -d"
+  fi
+}
+
 compose() { docker compose --project-directory "$DIR" -f "$DIR/docker-compose.yml" "$@"; }
 
 wait_healthy() {
@@ -181,8 +196,24 @@ DIR="${DIR:-$(ask "Install folder" "$DEFAULT_DIR")}"
 
 # ---- existing install: change nothing unless asked -------------------------------------
 if [ -f "$DIR/docker-compose.yml" ]; then
+  DIR="$(cd "$DIR" && pwd)"
   info "Colony is already installed in $DIR."
   [ -f "$DIR/.env" ] || die "$DIR/.env is missing; not touching anything."
+  [ -r "$DIR/.env" ] || die "Can't read $DIR/.env (it's private to its owner). Run with sudo."
+
+  # --build on an existing install = upgrade from this clone. Settings and data stay.
+  if [ "$BUILD" -eq 1 ]; then
+    installed="$(grep -E '^COLONY_VERSION=' "$DIR/.env" | cut -d= -f2 || true)"
+    [ "$installed" = local ] || die "This install uses published images (COLONY_VERSION=${installed:-1}), not a local build.
+  Upgrade it with: cd $DIR && docker compose pull && docker compose up -d"
+    [ -z "$PORT" ] || warn "--port is ignored while upgrading; run again with only --port to change it."
+    info "Upgrading Colony in $DIR from $(dirname "$SCRIPT_DIR")."
+    info "On start, Colony backs up its database before applying any new migrations."
+    start_stack
+    show_result
+    echo "Upgraded. Next time: $(upgrade_hint)"
+    exit 0
+  fi
   current_port="$(grep -E '^COLONY_PORT=' "$DIR/.env" | cut -d= -f2)"
   if [ -n "$PORT" ] && [ "$PORT" != "$current_port" ]; then
     choice=port # --port on an existing install means "change the port"
@@ -217,6 +248,7 @@ fi
 mkdir -p "$DIR" 2>/dev/null ||
   die "Can't create $DIR. Run with sudo, or choose another folder with --dir."
 [ -w "$DIR" ] || die "Can't write to $DIR. Run with sudo, or choose another folder with --dir."
+DIR="$(cd "$DIR" && pwd)"
 
 PORT="$(choose_port "${PORT:-$DEFAULT_PORT}")"
 
@@ -248,4 +280,4 @@ start_stack
 
 # ---- 5. result ---------------------------------------------------------------------------------------
 show_result
-echo "Installed in $DIR. Upgrade later with: cd $DIR && docker compose pull && docker compose up -d"
+echo "Installed in $DIR. Upgrade later with: $(upgrade_hint)"
