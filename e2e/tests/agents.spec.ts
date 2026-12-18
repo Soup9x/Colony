@@ -115,6 +115,8 @@ test('the install command enrolls an agent, which shows up live with its device'
   await expect(card.getByLabel('Online', { exact: true })).toBeVisible();
   // Hello's device section and the timeline.
   await expect(admin.getByText(`Hello, ${HOST}!`)).toBeVisible();
+  // …with data from Hello's backend (its device section provider).
+  await expect(admin.getByText(/Greeted \d+ times in total\./)).toBeVisible();
   await expect(admin.locator('.timeline')).toContainText('The agent was installed');
 
   // Going offline shows up live too.

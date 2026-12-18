@@ -46,6 +46,8 @@ export interface ManifestDeviceSection {
   deviceTypes?: string[];
   /** Only on devices that have an agent. */
   agentOnly?: boolean;
+  /** Key in the backend's `deviceSections`: its result is the element's `data`. */
+  provider?: string;
 }
 
 export interface ManifestAction {

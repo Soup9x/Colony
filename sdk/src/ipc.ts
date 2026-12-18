@@ -3,7 +3,13 @@
  * Only types and plain JS: the sandboxed worker runtime loads this file.
  */
 import type { FormatPrefs } from './format.ts';
-import type { ColonyEvent, HandlerContext, Json, WidgetIntegration } from './module.ts';
+import type {
+  ColonyEvent,
+  DeviceSectionTarget,
+  HandlerContext,
+  Json,
+  WidgetIntegration,
+} from './module.ts';
 
 export * from './rpc.ts';
 
@@ -22,6 +28,8 @@ export interface WorkerCapabilities {
   hooks: string[];
   widgets: string[];
   mockWidgets: string[];
+  /** Absent from workers built with an SDK before device sections had data. */
+  deviceSections?: string[];
   actions: string[];
   jobs: string[];
   integrations: string[];
@@ -50,6 +58,10 @@ export interface CoreToWorker {
       integration?: WidgetIntegration;
       actor?: Actor;
     };
+    result: unknown;
+  };
+  deviceSection: {
+    params: { provider: string; device: DeviceSectionTarget; actor?: Actor };
     result: unknown;
   };
   action: {

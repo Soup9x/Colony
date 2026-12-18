@@ -80,7 +80,8 @@
       "id": "hello",
       "title": "Hello",
       "element": "colony-hello-device",
-      "icon": "info"
+      "icon": "info",
+      "provider": "device"
     }
   ],
   "integrationTypes": [

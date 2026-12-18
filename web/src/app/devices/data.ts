@@ -76,6 +76,7 @@ export interface DeviceSection {
   icon?: string;
   deviceTypes?: string[];
   agentOnly?: boolean;
+  provider?: string;
 }
 
 export const useDevices = () =>

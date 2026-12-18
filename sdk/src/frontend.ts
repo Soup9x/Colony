@@ -55,8 +55,10 @@ export interface BoardSummaryInfo {
   isDefault: boolean;
 }
 
-/** A page element's `context` (manifest.pages; `/m/<module>/<page>`). */
-/** What a device section element (manifest.deviceSections) gets as `context`. */
+/**
+ * What a device section element (manifest.deviceSections) gets as `context`. It also gets
+ * `deviceId`, and `data` (the result of its `provider`, refreshed every 30 s) when it has one.
+ */
 export interface DeviceSectionContext extends ElementContext {
   deviceId: number;
   /** The device as the core stores it. */
@@ -70,6 +72,7 @@ export interface DeviceSectionContext extends ElementContext {
   };
 }
 
+/** A page element's `context` (manifest.pages; `/m/<module>/<page>`). */
 export interface PageElementContext extends ElementContext {
   /** Admins only: boards, in the admin's own session. */
   boards?: {

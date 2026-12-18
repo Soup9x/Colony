@@ -110,6 +110,29 @@ export class ContributionService {
     );
   }
 
+  /**
+   * Data for a device section on one device, from its module's provider. Null when the
+   * section has no provider.
+   */
+  async deviceSectionData(
+    key: string,
+    device: { id: number; typeId: string | null; agentId: string | null },
+    actor?: { type: 'user'; id: string },
+  ): Promise<unknown> {
+    const s = this.deviceSections().find((x) => x.key === key);
+    if (!s) throw new ContributionError('not_found', `There's no device section "${key}".`);
+    if (!s.provider) return null;
+    try {
+      return await this.worker(s.moduleId).call(
+        'deviceSection',
+        { provider: s.provider, device, ...(actor ? { actor } : {}) },
+        CONTRIBUTION_LIMITS.widgetTimeoutMs,
+      );
+    } catch (err) {
+      throw new ContributionError('failed', (err as Error).message);
+    }
+  }
+
   integrationTypes(): IntegrationType[] {
     return this.enabled().flatMap((m) =>
       (m.manifest.integrationTypes ?? []).map((t) => ({

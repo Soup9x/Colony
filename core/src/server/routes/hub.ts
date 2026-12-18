@@ -86,6 +86,29 @@ export const hubRoutes: FastifyPluginAsyncZod<AppDeps> = async (app, { hub }) =>
     items: hub.contributions.deviceSections(),
   }));
 
+  // A device section's data on one device (its module's provider, as the signed-in user).
+  app.get(
+    '/device-sections/:key/data',
+    {
+      config: { access: 'user' },
+      schema: {
+        params: Key,
+        querystring: z.object({ deviceId: z.coerce.number().int().positive() }),
+      },
+    },
+    async (req) => {
+      const d = await hub.devices.get(req.query.deviceId);
+      if (!d)
+        throw new HttpError(404, 'device_not_found', `Device ${req.query.deviceId} doesn't exist.`);
+      const target = { id: d.id, typeId: d.typeId ?? null, agentId: d.agentId ?? null };
+      return {
+        data: await hub.contributions
+          .deviceSectionData(req.params.key, target, user(req))
+          .catch(mapError),
+      };
+    },
+  );
+
   // Pages marked `admin` (tools such as bulk import) aren't listed for viewers.
   app.get('/pages', { config: { access: 'user' } }, async (req) => ({
     items: hub.contributions.pages().filter((p) => !p.admin || req.auth!.user.role === 'admin'),

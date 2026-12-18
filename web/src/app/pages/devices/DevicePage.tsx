@@ -263,6 +263,16 @@ function SectionHost({ section, device }: { section: DeviceSection; device: Devi
   const host = useRef<HTMLDivElement>(null);
   const [el, setEl] = useState<(HTMLElement & Record<string, unknown>) | null>(null);
   const [error, setError] = useState<string | null>(null);
+  // The module's data for this device, when the section has a provider.
+  const data = useQuery({
+    queryKey: ['device-sections', 'data', section.key, device.id],
+    queryFn: () =>
+      get<{ data: unknown }>(
+        `/device-sections/${encodeURIComponent(section.key)}/data?deviceId=${device.id}`,
+      ).then((r) => r.data),
+    enabled: Boolean(section.provider),
+    refetchInterval: 30_000,
+  });
 
   useEffect(() => {
     let gone = false;
@@ -310,9 +320,13 @@ function SectionHost({ section, device }: { section: DeviceSection; device: Devi
     el.deviceId = device.id;
     el.context = context;
   }, [el, context, device.id]);
+  useEffect(() => {
+    if (el && data.data !== undefined) el.data = data.data;
+  }, [el, data.data]);
 
   return (
     <>
+      {data.error ? <ErrorNote error={data.error} /> : null}
       {error ? (
         <p className="error-note" role="alert">
           {t('board.widget.loadFailed')} <small>{error}</small>

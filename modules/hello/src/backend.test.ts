@@ -84,6 +84,16 @@ describe('hello', () => {
     expect(await core.sdk.kv.get('deviceEvents')).toBe(1);
   });
 
+  it('serves data for its device page section', async () => {
+    const core = setup();
+    await core.start();
+    await core.action('greet', null, { name: 'Grace' });
+    expect(await core.deviceSection('device', { id: 3, agentId: 'ag_1' })).toEqual({
+      greeting: 'Hello',
+      greetings: 1,
+    });
+  });
+
   it('serves widget data, and fixtures in mock mode', async () => {
     const core = setup();
     await core.start();

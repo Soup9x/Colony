@@ -4,7 +4,7 @@
  * navigate }). Everything renders in shadow DOM with design-system tokens, so it follows the
  * active theme. Text goes in with textContent, never innerHTML.
  */
-import type { GreetingData } from './backend.ts';
+import type { DeviceData, GreetingData } from './backend.ts';
 
 interface ShellContext {
   runAction?(key: string, target: string | null, params: Record<string, unknown>): Promise<unknown>;
@@ -101,6 +101,13 @@ class HelloPage extends HTMLElement {
 class HelloDevice extends HTMLElement {
   readonly #root = this.attachShadow({ mode: 'open' });
   #context: { device?: { name: string; agentId: string | null } } = {};
+  #data: DeviceData | null = null;
+
+  /** From the backend's `deviceSections.device` provider (manifest deviceSections[].provider). */
+  set data(d: DeviceData | null) {
+    this.#data = d;
+    this.#render();
+  }
 
   get context() {
     return this.#context;
@@ -119,11 +126,14 @@ class HelloDevice extends HTMLElement {
     style.textContent = STYLE;
     const d = this.#context.device;
     const wrap = el('div', 'wrap');
-    wrap.append(el('p', 'text', d ? `Hello, ${d.name}!` : 'Hello!'));
+    const greeting = this.#data?.greeting ?? 'Hello';
+    wrap.append(el('p', 'text', d ? `${greeting}, ${d.name}!` : `${greeting}!`));
     if (d)
       wrap.append(
         el('span', 'meta', d.agentId ? 'This device has an agent.' : 'No agent on this device.'),
       );
+    if (this.#data)
+      wrap.append(el('span', 'meta', `Greeted ${this.#data.greetings} times in total.`));
     this.#root.replaceChildren(style, wrap);
   }
 }

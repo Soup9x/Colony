@@ -264,6 +264,10 @@
           "icon": {
             "type": "string"
           },
+          "provider": {
+            "description": "Key in the backend's `deviceSections` handlers. Its result is set as the element's `data`.",
+            "$ref": "#/$defs/localId"
+          },
           "deviceTypes": {
             "description": "Only on devices of these types (`core.server`, `<moduleId>.<type>`). Default: every device.",
             "type": "array",

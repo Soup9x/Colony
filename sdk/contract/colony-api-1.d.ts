@@ -64,6 +64,8 @@ export interface ManifestDeviceSection {
     deviceTypes?: string[];
     /** Only on devices that have an agent. */
     agentOnly?: boolean;
+    /** Key in the backend's `deviceSections`: its result is the element's `data`. */
+    provider?: string;
 }
 export interface ManifestAction {
     id: string;
@@ -364,6 +366,13 @@ export interface HandlerContext {
         id?: string;
     };
 }
+/** The device a device section's data provider is asked about. */
+export interface DeviceSectionTarget {
+    id: number;
+    typeId: string | null;
+    /** The agent on this device, if any (match it with agent data from the core). */
+    agentId: string | null;
+}
 /** The integration a widget is bound to, as its data provider receives it. */
 export interface WidgetIntegration {
     id: number;
@@ -421,6 +430,8 @@ export interface ModuleDefinition {
     migrateSettings?(from: string, to: string, settings: Record<string, Json>): Record<string, Json>;
     /** Widget data providers, keyed by manifest widgets[].data.provider. */
     widgets?: Record<string, (options: Record<string, Json>, ctx: WidgetContext) => unknown>;
+    /** Device section data providers, keyed by manifest deviceSections[].provider. */
+    deviceSections?: Record<string, (device: DeviceSectionTarget, ctx: HandlerContext) => unknown>;
     /** Action handlers, keyed by manifest actions[].id. */
     actions?: Record<string, (target: string | null, params: Record<string, Json>, ctx: HandlerContext) => unknown>;
     search?(query: string, ctx: HandlerContext): SearchResult[] | Promise<SearchResult[]>;
@@ -480,7 +491,7 @@ export declare function hostAllowed(url: URL, allow: string[]): boolean;
  */
 import { type FormatPrefs } from './format.ts';
 import type { Manifest } from './manifest.ts';
-import type { ColonyEvent, Device, HttpRequest, HttpResponse, Json, CheckResult, MetricSample, ModuleDefinition, Notification, Sdk, Status, WidgetIntegration } from './module.ts';
+import type { ColonyEvent, Device, DeviceSectionTarget, HttpRequest, HttpResponse, Json, CheckResult, MetricSample, ModuleDefinition, Notification, Sdk, Status, WidgetIntegration } from './module.ts';
 export interface FakeHttpRequest extends HttpRequest {
     url: string;
 }
@@ -533,6 +544,10 @@ export declare function createFakeCore(def: ModuleDefinition, opts?: FakeCoreOpt
     upgrade: (from: string, to: string) => unknown;
     /** Run a data provider; pass `integration` to test a bound widget. */
     widget(provider: string, options?: Record<string, Json>, integration?: WidgetIntegration): Promise<unknown>;
+    /** Run a device section's data provider (manifest deviceSections[].provider). */
+    deviceSection(provider: string, device?: Partial<DeviceSectionTarget> & {
+        id: number;
+    }): Promise<unknown>;
     action(actionId: string, target?: string | null, params?: Record<string, Json>): Promise<unknown>;
     search: (query: string) => Promise<import("./module.ts").SearchResult[]>;
     job(jobId: string, data?: Json): Promise<{
@@ -776,6 +791,10 @@ export declare class RpcPeer {
           },
           "id": {
             "$ref": "#/$defs/localId"
+          },
+          "provider": {
+            "$ref": "#/$defs/localId",
+            "description": "Key in the backend's `deviceSections` handlers. Its result is set as the element's `data`."
           },
           "title": {
             "maxLength": 60,
