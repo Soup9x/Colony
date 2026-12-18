@@ -122,7 +122,7 @@ describe.runIf(TEST_DB_URL)('contract: hello reference module (colonyApi 1)', ()
           key: 'hello.greeting',
           element: 'colony-hello-greeting',
           script: expect.stringMatching(
-            /^\/modules\/hello\/1\.0\.0\/frontend\.js\?h=[0-9a-f]{12}$/,
+            /^\/modules\/hello\/1\.1\.0\/frontend\.js\?h=[0-9a-f]{12}$/,
           ),
         }),
       ]),

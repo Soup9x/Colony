@@ -4,6 +4,7 @@ import type {
   ManifestPage,
   ManifestWidget,
   SearchResult,
+  WidgetIntegration,
 } from '@colony/sdk';
 import type { ModuleManager } from '../modules/manager.js';
 
@@ -106,7 +107,11 @@ export class ContributionService {
   async widgetData(
     key: string,
     options: Record<string, Json>,
-    ctx: { widgetId: string; actor?: { type: 'user'; id: string } },
+    ctx: {
+      widgetId: string;
+      actor?: { type: 'user'; id: string };
+      integration?: WidgetIntegration | null;
+    },
   ): Promise<unknown> {
     const w = this.widgets().find((x) => x.key === key);
     if (!w) throw new ContributionError('not_found', `There's no widget type "${key}".`);
@@ -119,6 +124,7 @@ export class ContributionService {
           provider: w.data.provider,
           options,
           widgetId: ctx.widgetId,
+          ...(ctx.integration ? { integration: ctx.integration } : {}),
           ...(ctx.actor ? { actor: ctx.actor } : {}),
         },
         CONTRIBUTION_LIMITS.widgetTimeoutMs,

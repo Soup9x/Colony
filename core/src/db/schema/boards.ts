@@ -12,6 +12,7 @@ import {
   uniqueIndex,
 } from 'drizzle-orm/pg-core';
 import { core } from './core.js';
+import { integrations } from './integrations.js';
 
 /**
  * Dashboard boards (SPEC "Dashboard engine", ARCHITECTURE §7). A board's content (items and
@@ -67,6 +68,10 @@ export const boardItems = core.table(
     /** { lg: {x,y,w,h}, md?: ..., sm?: ... }; md/sm only once customized. */
     layout: jsonb('layout').$type<Record<string, unknown>>().notNull(),
     collapsed: boolean('collapsed').notNull().default(false),
+    /** The integration a widget is bound to (its module receives config + secrets). */
+    integrationId: integer('integration_id').references(() => integrations.id, {
+      onDelete: 'set null',
+    }),
     position: integer('position').notNull().default(0),
   },
   (t) => [primaryKey({ columns: [t.boardId, t.id] }), index('board_items_widget').on(t.widget)],

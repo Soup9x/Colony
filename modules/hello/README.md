@@ -21,5 +21,5 @@ reaching the Colony host itself), store secrets, offer actions, read devices.
 
 ```sh
 pnpm test         # unit tests against the fake core
-pnpm run pack     # hello-1.0.0.zip
+pnpm run pack     # hello-1.1.0.zip
 ```

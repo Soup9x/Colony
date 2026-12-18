@@ -3,7 +3,7 @@
  * Only types and plain JS: the sandboxed worker runtime loads this file.
  */
 import type { FormatPrefs } from './format.ts';
-import type { ColonyEvent, HandlerContext, Json } from './module.ts';
+import type { ColonyEvent, HandlerContext, Json, WidgetIntegration } from './module.ts';
 
 export * from './rpc.ts';
 
@@ -47,6 +47,7 @@ export interface CoreToWorker {
       options: Record<string, Json>;
       widgetId: string;
       integrationId?: number;
+      integration?: WidgetIntegration;
       actor?: Actor;
     };
     result: unknown;

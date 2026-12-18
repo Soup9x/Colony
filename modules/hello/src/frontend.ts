@@ -63,6 +63,7 @@ class HelloGreeting extends HTMLElement {
       count.setAttribute('value', String(d.count));
       wrap.append(count);
       if (d.lastName) wrap.append(el('span', 'meta', `Last: ${d.lastName}, ${d.lastAt ?? ''}`));
+      if (d.endpoint) wrap.append(el('span', 'meta', `Endpoint: ${d.endpoint}`));
     }
     this.#root.replaceChildren(style, wrap);
   }

@@ -6,7 +6,7 @@ export declare const SDK_API_VERSION = 1;
 export * from './manifest.ts';
 export * from './module.ts';
 export * from './format.ts';
-export { hostAllowed } from './network.ts';
+export { hostAllowed, integrationHosts } from './network.ts';
 
 // ==== manifest.ts ====
 /** Types for manifest.json. Must stay in sync with ../schema/manifest.schema.json. */
@@ -309,9 +309,22 @@ export interface HandlerContext {
         id?: string;
     };
 }
+/** The integration a widget is bound to, as its data provider receives it. */
+export interface WidgetIntegration {
+    id: number;
+    /** `<moduleId>.<typeId>`. */
+    type: string;
+    name: string;
+    /** The non-secret settings. */
+    config: Record<string, Json>;
+    /** Secret settings; only for integrations of this module's own types (else empty). */
+    secrets: Record<string, string>;
+}
 export interface WidgetContext extends HandlerContext {
     widgetId: string;
     integrationId?: number;
+    /** Set when the widget is bound to an integration (manifest widgets[].integrationTypes). */
+    integration?: WidgetIntegration;
 }
 export interface ActionResult {
     ok: boolean;
@@ -381,6 +394,11 @@ export declare function createFormat(prefs: FormatPrefs, now?: () => number): Fo
 // ==== network.ts ====
 /** Does `allow` (manifest permissions.network + integration hosts) permit this URL? Shared by
  * the core's HTTP proxy and the fake core, so tests and production agree. */
+/**
+ * What `"integration"` in permissions.network allows for one integration: `hostname:port` of
+ * each top-level config value that is an http(s) URL. Shared by the core and the fake core.
+ */
+export declare function integrationHosts(config: Record<string, unknown>): string[];
 export declare function hostAllowed(url: URL, allow: string[]): boolean;
 
 // ==== testing.ts ====
@@ -397,7 +415,7 @@ export declare function hostAllowed(url: URL, allow: string[]): boolean;
  */
 import { type FormatPrefs } from './format.ts';
 import type { Manifest } from './manifest.ts';
-import type { ColonyEvent, Device, HttpRequest, HttpResponse, Json, MetricSample, ModuleDefinition, Notification, Sdk, Status } from './module.ts';
+import type { ColonyEvent, Device, HttpRequest, HttpResponse, Json, MetricSample, ModuleDefinition, Notification, Sdk, Status, WidgetIntegration } from './module.ts';
 export interface FakeHttpRequest extends HttpRequest {
     url: string;
 }
@@ -423,6 +441,8 @@ export interface FakeCoreOptions {
     services?: (ref: string, method: string, args: Json) => unknown;
     /** Fixed clock for sdk.format and kv TTLs. */
     now?: () => number;
+    /** Hosts `"integration"` in permissions.network allows (the module's integrations). */
+    integrationHosts?: string[];
 }
 export interface FakeSchedule {
     id: string;
@@ -439,7 +459,8 @@ export declare function createFakeCore(def: ModuleDefinition, opts?: FakeCoreOpt
     stop(): Promise<void>;
     hook: (name: "onInstall" | "onEnable" | "onDisable" | "onUninstall") => unknown;
     upgrade: (from: string, to: string) => unknown;
-    widget(provider: string, options?: Record<string, Json>): Promise<unknown>;
+    /** Run a data provider; pass `integration` to test a bound widget. */
+    widget(provider: string, options?: Record<string, Json>, integration?: WidgetIntegration): Promise<unknown>;
     action(actionId: string, target?: string | null, params?: Record<string, Json>): Promise<unknown>;
     search: (query: string) => Promise<import("./module.ts").SearchResult[]>;
     job(jobId: string, data?: Json): Promise<{

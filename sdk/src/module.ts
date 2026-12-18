@@ -178,9 +178,23 @@ export interface HandlerContext {
   actor?: { type: 'user' | 'apiKey' | 'system'; id?: string };
 }
 
+/** The integration a widget is bound to, as its data provider receives it. */
+export interface WidgetIntegration {
+  id: number;
+  /** `<moduleId>.<typeId>`. */
+  type: string;
+  name: string;
+  /** The non-secret settings. */
+  config: Record<string, Json>;
+  /** Secret settings; only for integrations of this module's own types (else empty). */
+  secrets: Record<string, string>;
+}
+
 export interface WidgetContext extends HandlerContext {
   widgetId: string;
   integrationId?: number;
+  /** Set when the widget is bound to an integration (manifest widgets[].integrationTypes). */
+  integration?: WidgetIntegration;
 }
 
 export interface ActionResult {

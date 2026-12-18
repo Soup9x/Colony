@@ -52,6 +52,8 @@ export type ResolvedWidget =
       options: Record<string, unknown>;
       /** The widget type has a data provider. */
       hasData: boolean;
+      /** Bound integration, if any. */
+      integrationId?: number | null;
       intervalSec?: number;
       staleAfterSec?: number;
     }
@@ -60,7 +62,12 @@ export type ResolvedWidget =
 export interface LiveDeps {
   bus: Pick<EventBus, 'subscribe'>;
   resolveWidget(boardId: number, itemId: string): Promise<ResolvedWidget>;
-  widgetData(key: string, options: Record<string, unknown>, widgetId: string): Promise<unknown>;
+  widgetData(
+    key: string,
+    options: Record<string, unknown>,
+    widgetId: string,
+    integrationId?: number | null,
+  ): Promise<unknown>;
   log?: { warn(obj: unknown, msg?: string): void };
   now?: () => number;
 }
@@ -255,6 +262,7 @@ export class LiveHub {
       first ||
       !before ||
       before.key !== r.key ||
+      before.integrationId !== r.integrationId ||
       JSON.stringify(before.options) !== JSON.stringify(r.options);
     if (!r.hasData) {
       this.stopFeed(feed);
@@ -291,7 +299,7 @@ export class LiveHub {
     feed.lastRun = this.now();
     feed.running = (async () => {
       try {
-        const data = await this.deps.widgetData(w.key, w.options, feed.itemId);
+        const data = await this.deps.widgetData(w.key, w.options, feed.itemId, w.integrationId);
         if (this.feeds.get(feed.topic) !== feed || feed.widget !== w) return;
         this.broadcast(feed, {
           topic: feed.topic,
@@ -349,6 +357,12 @@ export class LiveHub {
     }
     if (moduleId) {
       for (const f of this.feeds.values()) if (f.widget?.moduleId === moduleId) this.soon(f);
+    }
+
+    if (e.type === 'integration.updated' || e.type === 'integration.deleted') {
+      const id = Number(payload.id);
+      for (const f of this.feeds.values())
+        if (f.widget?.integrationId === id) void this.resolve(f, true);
     }
 
     if (e.type === 'board.updated' || e.type === 'board.deleted') {

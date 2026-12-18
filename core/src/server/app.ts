@@ -22,6 +22,7 @@ import { healthRoutes } from './routes/health.js';
 import fastifyWebsocket from '@fastify/websocket';
 import { LIVE_LIMITS } from '../live/hub.js';
 import { hubRoutes } from './routes/hub.js';
+import { integrationRoutes } from './routes/integrations.js';
 import { liveRoutes } from './routes/live.js';
 import { moduleAssetRoutes } from './routes/moduleAssets.js';
 import { moduleRoutes } from './routes/modules.js';
@@ -149,6 +150,7 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
   await app.register(boardRoutes, { ...deps, prefix: '/api/v1' });
   await app.register(hubRoutes, { ...deps, prefix: '/api/v1' });
   await app.register(moduleRoutes, { ...deps, prefix: '/api/v1' });
+  await app.register(integrationRoutes, { ...deps, prefix: '/api/v1' });
   await app.register(liveRoutes, { ...deps, prefix: '/api/v1' });
   await app.register(moduleAssetRoutes, deps);
   await serveWeb(app, deps.config.webDir);

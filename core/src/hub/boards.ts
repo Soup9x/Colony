@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { Ajv2020, type ValidateFunction } from 'ajv/dist/2020.js';
-import { and, asc, desc, eq, lt, sql } from 'drizzle-orm';
+import { and, asc, desc, eq, inArray, lt, sql } from 'drizzle-orm';
 import { z } from 'zod';
 import {
   boardColumns,
@@ -17,7 +17,7 @@ import {
 } from '@colony/sdk/board';
 import { recordActivity, type ActivityEntry } from '../activity/activity.js';
 import type { Db } from '../db/client.js';
-import { boardItems, boardRevisions, boards } from '../db/schema/index.js';
+import { boardItems, boardRevisions, boards, integrations } from '../db/schema/index.js';
 import type { WidgetType } from './contributions.js';
 import type { EventBus } from './events.js';
 
@@ -88,6 +88,8 @@ export const ItemInput = z
     appearance: Appearance.default({}),
     layout: z.object({ lg: PosSchema, md: PosSchema.optional(), sm: PosSchema.optional() }),
     collapsed: z.boolean().default(false),
+    /** Widgets only: the integration it's bound to (one of the widget's integrationTypes). */
+    integrationId: z.number().int().positive().nullable().default(null),
   })
   .superRefine((it, ctx) => {
     if (it.kind === 'widget' && !it.widget) {
@@ -189,6 +191,7 @@ const toItem = (r: ItemRow): BoardItem => ({
   appearance: r.appearance as BoardItem['appearance'],
   layout: r.layout as BoardItem['layout'],
   collapsed: r.collapsed,
+  integrationId: r.integrationId,
 });
 
 export function slugify(name: string): string {
@@ -509,6 +512,7 @@ export class BoardService {
         ...(input.customLayouts ? { customLayouts: input.customLayouts } : {}),
       };
       const items = this.validateItems(input.items, options);
+      await this.checkBindings(tx, items);
       await this.writeItems(tx, id, items);
       const [row] = await tx
         .update(boards)
@@ -522,9 +526,49 @@ export class BoardService {
     return this.doc(result.row, result.items);
   }
 
+  /** Bound integrations must exist and be of a type the widget accepts. */
+  private async checkBindings(tx: Tx, items: BoardItem[]) {
+    const bound = items.filter((it) => it.integrationId != null);
+    if (!bound.length) return;
+    const rows = await tx
+      .select({ id: integrations.id, type: integrations.type })
+      .from(integrations)
+      .where(inArray(integrations.id, [...new Set(bound.map((it) => it.integrationId!))]));
+    const typeOf = new Map(rows.map((r) => [r.id, r.type]));
+    const widgets = new Map(this.widgets().map((w) => [w.key, w]));
+    for (const it of bound) {
+      if (it.kind !== 'widget') {
+        throw new BoardError('invalid', 'Only widgets can be bound to an integration.');
+      }
+      const type = typeOf.get(it.integrationId!);
+      if (!type) throw new BoardError('invalid', `There's no integration ${it.integrationId}.`);
+      const w = widgets.get(it.widget!);
+      // A widget whose module is off keeps its binding; it renders as unavailable.
+      if (w && !bindingTypes(w).includes(type)) {
+        throw new BoardError('invalid', `${w.name} can't use a ${type} integration.`, {
+          problems: [{ itemId: it.id, message: `Wrong integration type ${type}.` }],
+        });
+      }
+    }
+  }
+
   private async writeItems(tx: Tx, boardId: number, items: BoardItem[]) {
     await tx.delete(boardItems).where(eq(boardItems.boardId, boardId));
     if (!items.length) return;
+    // Restored revisions and copies may point at integrations deleted since: unbind those.
+    const wanted = [
+      ...new Set(items.flatMap((it) => (it.integrationId ? [it.integrationId] : []))),
+    ];
+    const existing = wanted.length
+      ? new Set(
+          (
+            await tx
+              .select({ id: integrations.id })
+              .from(integrations)
+              .where(inArray(integrations.id, wanted))
+          ).map((r) => r.id),
+        )
+      : new Set<number>();
     await tx.insert(boardItems).values(
       items.map((it, position) => ({
         id: it.id,
@@ -537,6 +581,10 @@ export class BoardService {
         appearance: it.appearance,
         layout: it.layout,
         collapsed: it.collapsed,
+        integrationId:
+          it.kind === 'widget' && it.integrationId && existing.has(it.integrationId)
+            ? it.integrationId
+            : null,
         position,
       })),
     );
@@ -752,3 +800,11 @@ export class BoardService {
 }
 
 type Tx = Parameters<Parameters<Db['transaction']>[0]>[0];
+
+/**
+ * The integration types a widget accepts, as full keys: manifest entries are a type id of the
+ * widget's own module (`"endpoint"`) or a full `"<module>.<type>"`.
+ */
+export function bindingTypes(w: { moduleId: string; integrationTypes?: string[] }): string[] {
+  return (w.integrationTypes ?? []).map((t) => (t.includes('.') ? t : `${w.moduleId}.${t}`));
+}

@@ -26,6 +26,9 @@ export const CORE_EVENT_TYPES: Record<string, string> = {
   'board.created': 'A board was added.',
   'board.updated': 'A board or its content changed (payload has the new revision).',
   'board.deleted': 'A board was removed.',
+  'integration.created': 'An integration was added.',
+  'integration.updated': 'An integration was changed.',
+  'integration.deleted': 'An integration was removed.',
 };
 
 export class EventError extends Error {}

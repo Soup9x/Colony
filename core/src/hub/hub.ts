@@ -17,6 +17,7 @@ import { LiveHub } from '../live/hub.js';
 import { BoardService } from './boards.js';
 import { ActionService } from './actions.js';
 import { ContributionService } from './contributions.js';
+import { IntegrationService } from './integrations.js';
 import { DeviceService } from './devices.js';
 import { EventBus } from './events.js';
 import { MetricsService } from './metrics.js';
@@ -45,6 +46,7 @@ export class Hub {
   readonly notify: NotifyService;
   readonly actions: ActionService;
   readonly contributions: ContributionService;
+  readonly integrations: IntegrationService;
   readonly scheduler: Scheduler;
   readonly registry: RegistryService;
   readonly store: PackageStore;
@@ -105,6 +107,15 @@ export class Hub {
     });
     this.actions = new ActionService(db, this.modules, this.devices, this.bus);
     this.contributions = new ContributionService(this.modules);
+    this.integrations = new IntegrationService(
+      db,
+      this.bus,
+      this.status,
+      deps.secretBox,
+      this.modules,
+      this.contributions,
+    );
+    this.modules.integrationHosts = (id) => this.integrations.hostsFor(id);
     this.boards = new BoardService(db, this.bus, () => this.contributions.widgets());
     this.live = new LiveHub({
       bus: this.bus,
@@ -124,18 +135,28 @@ export class Hub {
             item.options as Record<string, unknown>,
           ),
           hasData: Boolean(type.data),
+          integrationId: item.integrationId,
           ...(type.data?.intervalSec ? { intervalSec: type.data.intervalSec } : {}),
           ...(type.data?.staleAfterSec ? { staleAfterSec: type.data.staleAfterSec } : {}),
         };
       },
-      widgetData: (key, options, widgetId) =>
-        this.contributions.widgetData(key, options as Record<string, Json>, { widgetId }),
+      widgetData: async (key, options, widgetId, integrationId) => {
+        const moduleId = key.slice(0, key.indexOf('.'));
+        const integration = integrationId
+          ? await this.integrations.forWidget(integrationId, moduleId)
+          : null;
+        return this.contributions.widgetData(key, options as Record<string, Json>, {
+          widgetId,
+          integration,
+        });
+      },
     });
   }
 
   async start(): Promise<void> {
     const { db, log } = this.deps;
     await this.jobs.start();
+    await this.integrations.init();
     await this.modules.init();
     const housekeeping = (name: string, fn: () => Promise<unknown>) => () =>
       fn().catch((err: unknown) => log.warn({ err, task: name }, 'housekeeping failed'));
@@ -146,6 +167,11 @@ export class Hub {
         owner: 'core',
         name: 'purge-sessions',
       },
+    );
+    this.scheduler.every(
+      '5m',
+      housekeeping('integrations', () => this.integrations.checkAll()),
+      { owner: 'core', name: 'integration-health' },
     );
     this.scheduler.cron(
       '17 3 * * *',

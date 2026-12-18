@@ -230,6 +230,7 @@ async function handle(method: string, params: unknown): Promise<unknown> {
         ...ctx(p.actor),
         widgetId: p.widgetId,
         ...(p.integrationId !== undefined ? { integrationId: p.integrationId } : {}),
+        ...(p.integration ? { integration: p.integration, integrationId: p.integration.id } : {}),
       });
     }
     case 'action': {

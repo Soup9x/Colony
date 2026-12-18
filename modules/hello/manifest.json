@@ -1,13 +1,13 @@
 {
   "id": "hello",
   "name": "Hello",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "description": "Reference module that uses every SDK feature. Install it to try Colony's module system.",
   "author": "Colony",
   "license": "MIT",
   "colonyApi": 1,
   "permissions": {
-    "network": ["localhost"],
+    "network": ["localhost", "integration"],
     "secrets": true,
     "actions": true,
     "devices": "read"
@@ -46,6 +46,7 @@
       "description": "Greets someone and shows how often Hello has greeted",
       "element": "colony-hello-greeting",
       "sizes": ["2x1", "2x2"],
+      "integrationTypes": ["endpoint"],
       "optionsSchema": {
         "type": "object",
         "properties": {
@@ -63,7 +64,15 @@
       "configSchema": {
         "type": "object",
         "required": ["url"],
-        "properties": { "url": { "type": "string", "title": "URL", "format": "uri" } }
+        "properties": {
+          "url": { "type": "string", "title": "URL", "format": "uri" },
+          "token": {
+            "type": "string",
+            "title": "Token",
+            "description": "Sent as a Bearer token, if set",
+            "format": "password"
+          }
+        }
       }
     }
   ],
