@@ -216,11 +216,16 @@ export class BackupService {
     await rm(tmp, { recursive: true, force: true });
     await cp(join(this.d.dataDir, 'backups', b.id), tmp, { recursive: true });
     await rename(tmp, join(target, b.id));
-    const mine = (await readdir(target))
-      .filter((n) => isBackupId(n) && n.includes(`-${b.kind}-`))
+    // Same retention as the data folder: keep what's kept there, plus older copies up to `keep`.
+    const kept = new Set(
+      (await listBackups(this.d.dataDir)).filter((x) => x.kind === b.kind).map((x) => x.id),
+    );
+    const others = (await readdir(target))
+      .filter((n) => isBackupId(n) && n.includes(`-${b.kind}-`) && !kept.has(n))
       .sort()
       .reverse();
-    for (const old of mine.slice(keep)) await rm(join(target, old), { recursive: true });
+    for (const old of others.slice(Math.max(keep - kept.size, 0)))
+      await rm(join(target, old), { recursive: true });
   }
 
   private async setLast(last: LastBackup) {

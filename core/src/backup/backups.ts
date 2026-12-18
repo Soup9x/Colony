@@ -109,7 +109,7 @@ export async function createBackup(opts: {
     };
     await writeFile(join(tmp, 'manifest.json'), JSON.stringify(manifest, null, 2), { mode: 0o600 });
     await rename(tmp, dir);
-    await prune(opts.dataDir, opts.kind, opts.keep ?? 3);
+    await prune(opts.dataDir, opts.kind, opts.keep ?? 3, id);
     return manifest;
   } catch (err) {
     await rm(tmp, { recursive: true, force: true });
@@ -125,7 +125,8 @@ export async function listBackups(dataDir: string): Promise<BackupManifest[]> {
     const m = await readManifest(dataDir, n).catch(() => null);
     if (m) out.push(m);
   }
-  return out.sort((a, b) => b.id.localeCompare(a.id));
+  // Newest first: by time (ms), then id (two backups can share a second).
+  return out.sort((a, b) => b.createdAt.localeCompare(a.createdAt) || b.id.localeCompare(a.id));
 }
 
 export async function readManifest(dataDir: string, id: string): Promise<BackupManifest> {
@@ -136,9 +137,11 @@ export async function readManifest(dataDir: string, id: string): Promise<BackupM
   return m;
 }
 
-async function prune(dataDir: string, kind: BackupKind, keep: number) {
-  const mine = (await listBackups(dataDir)).filter((b) => b.kind === kind);
-  for (const b of mine.slice(keep)) await rm(join(backupsDir(dataDir), b.id), { recursive: true });
+/** Keep the newest `keep` of a kind; never the one just made (`made`), whatever the clock says. */
+async function prune(dataDir: string, kind: BackupKind, keep: number, made: string) {
+  const mine = (await listBackups(dataDir)).filter((b) => b.kind === kind && b.id !== made);
+  for (const b of mine.slice(Math.max(keep - 1, 0)))
+    await rm(join(backupsDir(dataDir), b.id), { recursive: true });
 }
 
 // ---- restore ------------------------------------------------------------------------------

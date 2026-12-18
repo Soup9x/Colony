@@ -172,6 +172,37 @@ describe.runIf(TEST_DB_URL)('module database isolation (integration)', () => {
     expect((await mdb.query('alpha', 'SELECT 1 AS one', [])).rows).toEqual([{ one: 1 }]);
   });
 
+  it("gives the module its objects back after a restore made them Colony's", async () => {
+    await mdb.migrate('beta-mod', [
+      mig(
+        '050_restore.sql',
+        `CREATE TYPE mood AS ENUM ('ok', 'meh');
+         CREATE TABLE items (id serial PRIMARY KEY, m mood);
+         CREATE SEQUENCE tickets;
+         CREATE VIEW item_ids AS SELECT id FROM items;
+         CREATE FUNCTION two() RETURNS int LANGUAGE sql AS 'SELECT 2';`,
+      ),
+    ]);
+    // What pg_restore --no-owner leaves behind: everything owned by the admin role.
+    const admin = (await pool.query<{ u: string }>('SELECT current_user AS u')).rows[0]!.u;
+    for (const stmt of [
+      'ALTER TABLE mod_beta_mod.items OWNER TO',
+      'ALTER SEQUENCE mod_beta_mod.tickets OWNER TO',
+      'ALTER VIEW mod_beta_mod.item_ids OWNER TO',
+      'ALTER FUNCTION mod_beta_mod.two() OWNER TO',
+      'ALTER TYPE mod_beta_mod.mood OWNER TO',
+      'ALTER TABLE mod_beta_mod._colony_migrations OWNER TO',
+    ])
+      await pool.query(`${stmt} "${admin}"`);
+    await expect(mdb.query('beta-mod', 'SELECT * FROM items', [])).rejects.toThrow(/permission/);
+    await mdb.provision('beta-mod');
+    await mdb.query('beta-mod', "INSERT INTO items (m) VALUES ('ok')", []);
+    expect((await mdb.query('beta-mod', 'SELECT id FROM item_ids', [])).rows).toEqual([{ id: 1 }]);
+    expect(
+      (await mdb.query('beta-mod', "SELECT nextval('tickets') AS n, two() AS t", [])).rows,
+    ).toEqual([{ n: '1', t: 2 }]);
+  });
+
   it('drops schema and role on uninstall', async () => {
     await mdb.provision('gone');
     await mdb.drop('gone');
