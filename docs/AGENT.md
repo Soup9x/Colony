@@ -148,6 +148,47 @@ won't offer the same version again for an hour.
 This is automatic by default. Turn off **Update agents automatically** under Admin → Agents
 to update each agent with its **Update** button instead.
 
+### Signed updates
+
+An agent installs an update only if the build carries a valid **release signature**:
+Ed25519, over the version, the platform and the binary's SHA-256, made in CI when a release
+is tagged. The public keys are compiled into the agent (`agent/internal/update/keys/`). The
+private key lives only in the release workflow's `COLONY_AGENT_SIGNING_KEY` secret and in the
+maintainer's offline backup, never on a Colony server. So whoever controls a Colony server
+can't push a binary of their own to the agents.
+
+An agent refuses, and reports as **rejected**, an update that is unsigned, has a signature
+that doesn't match, or isn't newer than what it runs. Colony logs each refusal (Admin →
+Activity, `agent.update.rejected`). Colony doesn't offer unsigned builds at all; local builds
+and forks have no signed builds or keys, so their agents are updated by running a new install
+command.
+
+Maintainers: create the key pair once with `deploy/agent-signing-key.sh`, on your own
+machine. It writes the public key for you to commit and can store the private key as the
+repository secret with `gh`. The release workflow refuses to publish an image without signed
+agent builds.
+
+### Per-host settings: self-update and actions
+
+Each host decides for itself, and Colony can't change it:
+
+- **Self-update**: on by default. Untick **Let this agent update itself** in the install
+  dialog (`--no-self-update`, `-NoSelfUpdate`) to keep an agent at its version until you run
+  a new install command.
+- **Actions** (like restarting a container): off unless installed with `--allow-actions`.
+
+Change them later on the host (as root/Administrator); the service restarts:
+
+```
+colony-agent settings                              # show them
+colony-agent settings --self-update off --actions off
+```
+
+**Domain controllers**: an agent that finds itself on a domain controller (Windows Server
+with the AD DS role, or a Samba AD DC) turns both off, whatever the install command said.
+Only `colony-agent settings` on that host turns them back on. The device page shows the
+role and both settings.
+
 The Docker agent doesn't update itself: pull the new image and recreate the container.
 
 Colony and the agent speak a numbered protocol. An agent outside the range Colony supports
@@ -199,8 +240,13 @@ new one.
 - Gateway: `core/src/agents/` (certificate, TLS sniffing on the web port, enrollment, sessions,
   builds, install scripts) and `core/src/server/routes/agents.ts`.
 - Protocol (JSON over WebSocket at `/agent/connect`, `Authorization: Bearer <id>.<secret>`):
-  the agent sends `hello` (protocol, version, OS, collectors), Colony replies `config`
+  the agent sends `hello` (protocol, version, OS, collectors, `selfUpdate`,
+  `domainController`), Colony replies `config`
   (enabled collectors + intervals); then `sample`, `action.request`/`action.result`,
-  `update.offer`/`update.status`. Types: `agent/internal/protocol`.
+  `update.offer` (with `signature`)/`update.status` (`rejected` when the agent refuses it).
+  Types: `agent/internal/protocol`.
+- Signing: `agent/internal/update/signature.go` (message format, verification),
+  `agent/cmd/colony-sign` (signs `builds.json` in `deploy/build-agents.sh` when
+  `COLONY_AGENT_SIGNING_KEY_FILE` is set).
 - A module asks for a collector with `requires.collectors` (e.g. `{"docker": ">=1"}`) and
   receives samples through the core.

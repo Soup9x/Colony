@@ -45,6 +45,9 @@ export interface Agent {
   container: boolean;
   allowActions: boolean;
   canUpdate: boolean;
+  /** The host's self-update setting (`colony-agent settings`). */
+  selfUpdate: boolean;
+  domainController: boolean;
   compatible: boolean;
   online: boolean;
   collectors: { name: string; version: number }[];
@@ -56,6 +59,8 @@ export interface Agent {
   revokedAt: string | null;
   update: { version: string; state: string; error?: string; at: string } | null;
   updateAvailable: string | null;
+  /** A newer build exists but isn't offered: turned off on the host, or not signed. */
+  updateBlocked: 'self_update_off' | 'unsigned' | null;
 }
 
 export interface AgentConnection {

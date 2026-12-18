@@ -17,6 +17,16 @@ const BuildsFile = z.object({
         file: z.string().regex(/^[A-Za-z0-9._-]+$/),
         sha256: z.string().regex(/^[0-9a-f]{64}$/),
         size: z.number().int().nonnegative(),
+        /**
+         * Release signature (base64 Ed25519 over the version, platform and sha256; see
+         * agent/internal/update/signature.go), added by `colony-sign` in CI. The signing key
+         * never reaches Colony. Agents refuse builds without one, so only signed builds are
+         * offered.
+         */
+        signature: z
+          .string()
+          .regex(/^[A-Za-z0-9+/]{86}==$/)
+          .optional(),
       }),
     )
     .max(20),

@@ -786,7 +786,19 @@
     "addressOther": "Another address…",
     "addressHint": "The host you install on must reach this address. Agents use TLS on Colony's port and trust Colony's own certificate by its fingerprint, which every command includes.",
     "addressOk": "Reachable from the Colony server.",
-    "addressProblem": "Hosts probably can’t reach it either. Pick another address, or fix DNS first."
+    "addressProblem": "Hosts probably can’t reach it either. Pick another address, or fix DNS first.",
+    "selfUpdate": "Let this agent update itself",
+    "selfUpdateHint": "When this Colony has a newer, signed agent build. Off: update it by running a new install command. Change it later on the host with \"colony-agent settings\".",
+    "selfUpdateFact": "Self-update",
+    "selfUpdateOn": "On (signed builds only)",
+    "selfUpdateOff": "Off (set on the host)",
+    "selfUpdateDocker": "Follows its Docker image",
+    "role": "Role",
+    "domainController": "Domain controller (self-update and actions are off unless set on the host)",
+    "updateBlocked": {
+      "self_update_off": "Self-update is off on this host",
+      "unsigned": "This Colony's agent builds aren't signed"
+    }
   },
   "devices": {
     "title": "Devices",

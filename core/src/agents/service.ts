@@ -81,6 +81,9 @@ const Hello = z.object({
   container: z.boolean().default(false),
   allowActions: z.boolean().default(false),
   canUpdate: z.boolean().default(false),
+  // Agents from before signed updates don't send these: they update as before.
+  selfUpdate: z.boolean().default(true),
+  domainController: z.boolean().default(false),
   collectors: z.array(CollectorInfo).max(50),
 });
 type Hello = z.infer<typeof Hello>;
@@ -93,7 +96,8 @@ const Sample = z.object({
 });
 const UpdateStatus = z.object({
   type: z.literal('update.status'),
-  state: z.enum(['downloading', 'installed', 'failed', 'skipped']),
+  // rejected: the agent refused the build (unsigned, bad signature, not newer).
+  state: z.enum(['downloading', 'installed', 'failed', 'skipped', 'rejected']),
   version: z.string().max(64),
   error: z.string().max(2000).optional(),
 });
@@ -118,6 +122,9 @@ export interface AgentView {
   container: boolean;
   allowActions: boolean;
   canUpdate: boolean;
+  /** The host's self-update setting. */
+  selfUpdate: boolean;
+  domainController: boolean;
   compatible: boolean;
   online: boolean;
   collectors: { name: string; version: number; actions?: string[] }[];
@@ -130,6 +137,8 @@ export interface AgentView {
   update: AgentRow['update'];
   /** The version Colony would update it to, when newer than its own. */
   updateAvailable: string | null;
+  /** Why a newer bundled build isn't offered: the host turned self-update off, or unsigned. */
+  updateBlocked: 'self_update_off' | 'unsigned' | null;
 }
 
 interface Session {
@@ -374,6 +383,8 @@ export class AgentService {
         container: h.container,
         allowActions: h.allowActions,
         canUpdate: h.canUpdate,
+        selfUpdate: h.selfUpdate,
+        domainController: h.domainController,
         collectors: h.collectors,
         connectedAt: now,
         lastSeenAt: now,
@@ -436,13 +447,19 @@ export class AgentService {
       ...(m.error ? { error: m.error } : {}),
     };
     await this.deps.db.update(agents).set({ update }).where(eq(agents.id, s.agentId));
-    if (m.state === 'failed' || m.state === 'installed') {
+    if (m.state === 'rejected') {
+      this.deps.log.warn(
+        { agent: s.agentId, version: m.version, error: m.error },
+        'agent rejected an update',
+      );
+    }
+    if (m.state === 'failed' || m.state === 'installed' || m.state === 'rejected') {
       await recordActivity(this.deps.db, {
         actorType: 'agent',
         actorId: s.agentId,
-        action: 'agent.update',
+        action: m.state === 'rejected' ? 'agent.update.rejected' : 'agent.update',
         subject: `agent:${s.agentId}`,
-        result: m.state === 'failed' ? 'error' : 'ok',
+        result: m.state === 'installed' ? 'ok' : 'error',
         details: { version: m.version, ...(m.error ? { error: m.error } : {}) },
       });
     }
@@ -519,15 +536,34 @@ export class AgentService {
 
   // ---- updates ---------------------------------------------------------------------------
 
-  /** The newer bundled version for this agent, if any. */
-  updateFor(row: Pick<AgentRow, 'version' | 'os' | 'arch' | 'canUpdate'>): string | null {
+  /** The newer bundled build for this agent's platform, signed or not. */
+  private newerBuild(row: Pick<AgentRow, 'version' | 'os' | 'arch' | 'canUpdate'>) {
     const builds = this.deps.builds();
     if (!builds || !row.canUpdate || !row.version || !row.os || !row.arch) return null;
-    if (!builds.files.some((f) => f.os === row.os && f.arch === row.arch)) return null;
+    const file = builds.files.find((f) => f.os === row.os && f.arch === row.arch);
     const have = semver.valid(row.version);
     const next = semver.valid(builds.version);
-    if (!have || !next) return null;
-    return semver.gt(next, have) ? next : null;
+    if (!file || !have || !next || !semver.gt(next, have)) return null;
+    return { version: next, file };
+  }
+
+  /** Why the newer build can't be offered, if there is one. */
+  updateBlocked(
+    row: Pick<AgentRow, 'version' | 'os' | 'arch' | 'canUpdate' | 'selfUpdate'>,
+  ): AgentView['updateBlocked'] {
+    const b = this.newerBuild(row);
+    if (!b) return null;
+    if (!row.selfUpdate) return 'self_update_off';
+    if (!b.file.signature) return 'unsigned';
+    return null;
+  }
+
+  /** The newer bundled version Colony would offer this agent, if any. */
+  updateFor(
+    row: Pick<AgentRow, 'version' | 'os' | 'arch' | 'canUpdate' | 'selfUpdate'>,
+  ): string | null {
+    const b = this.newerBuild(row);
+    return b && !this.updateBlocked(row) ? b.version : null;
   }
 
   private async maybeOffer(s: Session, row: AgentRow, manual: boolean): Promise<boolean> {
@@ -548,6 +584,7 @@ export class AgentService {
       version,
       url: `/agent/download/${file.os}/${file.arch}`,
       sha256: file.sha256,
+      signature: file.signature,
     });
     this.deps.log.info(
       { agent: s.agentId, from: row.version, to: version },
@@ -560,6 +597,16 @@ export class AgentService {
     const s = this.sessions.get(id);
     const row = await this.row(id);
     if (!s?.hello) throw new AgentError('not_connected', 'The agent is offline.');
+    const blocked = this.updateBlocked(row);
+    if (blocked === 'self_update_off') {
+      throw new AgentError('no_update', 'Self-update is turned off on this host.');
+    }
+    if (blocked === 'unsigned') {
+      throw new AgentError(
+        'no_update',
+        "This Colony's agent builds aren't signed, so agents won't install them.",
+      );
+    }
     if (!(await this.maybeOffer(s, row, true))) {
       throw new AgentError('no_update', 'There is no newer agent build for this host.');
     }
@@ -599,6 +646,8 @@ export class AgentService {
       container: row.container,
       allowActions: row.allowActions,
       canUpdate: row.canUpdate,
+      selfUpdate: row.selfUpdate,
+      domainController: row.domainController,
       compatible:
         row.protocol == null ||
         (row.protocol >= AGENT_PROTOCOL.min && row.protocol <= AGENT_PROTOCOL.max),
@@ -612,6 +661,7 @@ export class AgentService {
       revokedAt: row.revokedAt?.toISOString() ?? null,
       update: row.update,
       updateAvailable: row.revokedAt ? null : this.updateFor(row),
+      updateBlocked: row.revokedAt ? null : this.updateBlocked(row),
     };
   }
 

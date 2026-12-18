@@ -233,6 +233,11 @@ export function AgentsPage() {
                   </td>
                   <td className="end">
                     <div className="colony-row row-end">
+                      {a.updateBlocked && a.online ? (
+                        <span className="colony-muted">
+                          {t(`agents.updateBlocked.${a.updateBlocked}`)}
+                        </span>
+                      ) : null}
                       {a.updateAvailable && a.online ? (
                         <colony-button
                           size="sm"
@@ -419,6 +424,7 @@ export function AgentInstaller({
   const agents = useAgents();
   const [platform, setPlatform] = useState<Platform>('linux');
   const [allowActions, setAllowActions] = useState(false);
+  const [selfUpdate, setSelfUpdate] = useState(true);
   const [linkTo, setLinkTo] = useState<number | ''>(deviceId ?? '');
   // Default: the LAN address when the installer recorded one (hosts on the LAN can reach it
   // even when a public name doesn't resolve yet), else this page's address.
@@ -455,7 +461,7 @@ export function AgentInstaller({
 
   const cmds =
     conn.data && token.data
-      ? agentCommands(chosen, conn.data, token.data.token, allowActions)
+      ? agentCommands(chosen, conn.data, token.data.token, allowActions, selfUpdate)
       : null;
   const free = (devices.data?.items ?? []).filter((d) => !d.agentId || d.id === deviceId);
 
@@ -483,6 +489,17 @@ export function AgentInstaller({
             <span>
               {t('agents.allowActions')}
               <small className="colony-muted"> {t('agents.allowActionsHint')}</small>
+            </span>
+          </label>
+          <label className="check">
+            <input
+              type="checkbox"
+              checked={selfUpdate}
+              onChange={(e) => setSelfUpdate(e.target.checked)}
+            />
+            <span>
+              {t('agents.selfUpdate')}
+              <small className="colony-muted"> {t('agents.selfUpdateHint')}</small>
             </span>
           </label>
           {deviceId === undefined ? (

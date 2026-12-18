@@ -13,7 +13,14 @@ COPY agent/go.mod agent/go.sum agent/
 RUN cd agent && go mod download
 COPY agent agent
 COPY deploy/build-agents.sh deploy/
-RUN sh deploy/build-agents.sh /out/agent "$COLONY_VERSION"
+# Release builds pass the signing key as a BuildKit secret (never stored in a layer) and
+# COLONY_REQUIRE_SIGNED=1; local builds are unsigned, so their agents don't self-update.
+ARG COLONY_REQUIRE_SIGNED=0
+RUN --mount=type=secret,id=agent_signing_key \
+    if [ -s /run/secrets/agent_signing_key ]; then \
+      export COLONY_AGENT_SIGNING_KEY_FILE=/run/secrets/agent_signing_key; \
+    fi; \
+    COLONY_REQUIRE_SIGNED="$COLONY_REQUIRE_SIGNED" sh deploy/build-agents.sh /out/agent "$COLONY_VERSION"
 
 # ---- build: install deps, compile TypeScript, build the web UI --------------------------
 FROM ${NODE_IMAGE} AS build
