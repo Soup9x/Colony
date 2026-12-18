@@ -1,0 +1,73 @@
+#!/usr/bin/env bash
+# End-to-end test of deploy/install.sh against the real Docker daemon.
+# Builds the image locally (--build), so it works while the repo is private.
+#
+#   ./deploy/test-install.sh [port] [second-port]
+#
+# Covers: missing Docker, fresh non-interactive install, .env permissions, setup code in the
+# output, re-run changes nothing, port change via --port, port-in-use refusal, teardown.
+set -euo pipefail
+
+ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+P1="${1:-18080}"
+P2="${2:-18081}"
+WORK="$(mktemp -d)"
+DIR="$WORK/colony"
+pass() { printf '  \e[32m✓\e[0m %s\n' "$*"; }
+fail() { printf '  \e[31m✗\e[0m %s\n' "$*"; exit 1; }
+
+cleanup() {
+  [ -f "$DIR/docker-compose.yml" ] &&
+    docker compose --project-directory "$DIR" -f "$DIR/docker-compose.yml" down -v >/dev/null 2>&1
+  rm -rf "$WORK"
+}
+trap cleanup EXIT
+
+grep -qx colony <<<"$(docker ps -a --format '{{.Names}}')" &&
+  { echo "A container named 'colony' already exists; stop it before running this test." >&2; exit 1; }
+
+echo "Installer test (ports $P1, $P2)"
+start=$(date +%s)
+
+# 1. No Docker on PATH -> clear message, nothing created.
+fakebin="$WORK/fakebin"; mkdir -p "$fakebin"
+for c in bash dirname cat head od tr base64 grep; do ln -s "$(command -v "$c")" "$fakebin/$c"; done
+if out="$(PATH="$fakebin" "$ROOT/deploy/install.sh" --yes --dir "$DIR" 2>&1)"; then fail "should fail without docker"; fi
+grep -q "Docker is not installed" <<<"$out" || fail "missing-docker message: $out"
+[ ! -e "$DIR" ] || fail "created $DIR without docker"
+pass "missing Docker: clear message, nothing changed"
+
+# 2. Fresh, non-interactive install.
+out="$("$ROOT/deploy/install.sh" --build --yes --dir "$DIR" --port "$P1" 2>&1)" || { echo "$out"; fail "install failed"; }
+code="$(grep -oE '[0-9A-Z]{4}-[0-9A-Z]{4}-[0-9A-Z]{4}' <<<"$out" | head -1)"
+[ -n "$code" ] || { echo "$out"; fail "no setup code in output"; }
+grep -q "http://.*:$P1" <<<"$out" || fail "no URL with port $P1 in output"
+pass "fresh install prints URL and setup code ($code)"
+
+[ "$(stat -c %a "$DIR/.env")" = 600 ] || fail ".env is not mode 600"
+grep -qE '^COLONY_MASTER_KEY=.{40,}' "$DIR/.env" || fail "master key not generated"
+grep -qE '^COLONY_DB_PASSWORD=[0-9a-f]{48}$' "$DIR/.env" || fail "db password not generated"
+pass ".env is 600 with generated secrets"
+
+grep -q ready <<<"$(curl -fsS "http://127.0.0.1:$P1/readyz")" || fail "readyz not ready on $P1"
+pass "Colony answers /readyz on $P1"
+
+# 3. Re-run: changes nothing, shows the same code again.
+before="$(sha256sum "$DIR/.env" "$DIR/docker-compose.yml")"
+out="$("$ROOT/deploy/install.sh" --yes --dir "$DIR" 2>&1)" || { echo "$out"; fail "re-run failed"; }
+[ "$before" = "$(sha256sum "$DIR/.env" "$DIR/docker-compose.yml")" ] || fail "re-run modified files"
+grep -q "$code" <<<"$out" || fail "re-run didn't show the setup code again"
+pass "re-run changes nothing and shows the setup code again"
+
+# 4. Port already in use -> refused (P1 is taken by Colony itself).
+if out="$("$ROOT/deploy/install.sh" --yes --dir "$WORK/other" --port "$P1" 2>&1)"; then fail "accepted a busy port"; fi
+grep -q "already in use" <<<"$out" || fail "busy-port message: $out"
+pass "busy port is refused with a clear message"
+
+# 5. Change the port on the existing install.
+out="$("$ROOT/deploy/install.sh" --yes --dir "$DIR" --port "$P2" 2>&1)" || { echo "$out"; fail "port change failed"; }
+grep -q "^COLONY_PORT=$P2$" "$DIR/.env" || fail ".env port not updated"
+grep -q ready <<<"$(curl -fsS "http://127.0.0.1:$P2/readyz")" || fail "readyz not ready on $P2"
+pass "port change via --port works ($P1 -> $P2)"
+
+echo "All installer checks passed in $(( $(date +%s) - start ))s."

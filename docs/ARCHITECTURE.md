@@ -1,7 +1,7 @@
 # Colony — Architecture
 
 Status: **approved 2026-12-17**. `docs/SPEC.md` is the source of truth. This document
-explains *how* Colony meets it. Items marked **(Qn)** were open questions; the answers are in
+explains _how_ Colony meets it. Items marked **(Qn)** were open questions; the answers are in
 `docs/PLAN.md` § "Resolved questions".
 
 ---
@@ -77,26 +77,26 @@ All versions below were checked against npm, Docker Hub and the Go/GitHub releas
 2026-12-17. Each phase re-checks them before adding a dependency. Pin exact versions in the
 lockfile.
 
-| Concern | Choice | Why |
-|---|---|---|
-| Runtime | Node **26 LTS** | Current LTS. Its permission model (`--permission`, `--allow-net`, `--allow-fs-read`) lets us sandbox module workers (§6.3). |
-| HTTP/WS | **Fastify 5** + `@fastify/websocket`, `@fastify/cookie`, `@fastify/rate-limit`, `@fastify/static`, `@fastify/swagger` | Mature, first-party plugins for everything we need. Schema-first routes give OpenAPI for free. Hono would need more custom glue on Node. |
-| Validation | **Zod 4** (API, config), **Ajv 8** (module JSON Schemas) | Zod for our own types, Ajv because manifests and settings are JSON Schema. |
-| DB | **PostgreSQL 18 + TimescaleDB 2.32** (`timescale/timescaledb:2.32.x-pg18`, *non-OSS* image) | The `-oss` image lacks retention policies, compression and continuous aggregates. The Timescale License is free for self-hosting. |
-| DB access / migrations | **Drizzle ORM 0.45 + drizzle-kit**, driver `postgres` (postgres.js) | Typed schema, SQL migration files we commit and review. Timescale DDL goes in custom SQL migrations. |
-| Password hashing | `@node-rs/argon2` (Argon2id) | Prebuilt binaries (glibc + musl, amd64 + arm64), so no node-gyp in the image. |
-| TOTP | `otplib` | Boring, maintained. Passkeys (stretch): `@simplewebauthn/server` + `/browser`. |
-| Scheduler | `croner` | Small, handles time zones and cron syntax. Used for in-memory interval and cron jobs. |
-| Job queue | **pg-boss** | Postgres-backed, so there's no extra service. Gives retries, backoff, survives restarts, and we store progress in its job data. |
-| Logging | `pino` (Fastify default) | Per-module log capture goes into a ring buffer + DB table. |
-| Email | `nodemailer` | Standard SMTP client. Writing SMTP ourselves isn't "20 lines". |
-| YAML | `yaml` | Config-as-code export/import. |
-| Frontend | **React 19, Vite 8, TypeScript, React Router**, TanStack Query | Spec stack. TanStack Query handles REST caching. Live data comes from our own WS store (`useSyncExternalStore`, no state library). |
-| Grid | **react-grid-layout 3** | Responsive breakpoints, drag + resize with snap, touch support. |
-| Charts | `uPlot` (wrapped in `<colony-chart>`) | ~50 KB, fast with time series, easy to theme with tokens. |
-| i18n | `i18next` + `react-i18next` | Every UI string goes through `t()`. English only in v1. |
-| Agent | **Go 1.27**, `github.com/coder/websocket`, `github.com/kardianos/service` | Static binary. One library covers systemd, Windows service and FreeBSD rc.d. Docker uses the Engine API over the socket with stdlib `net/http`, not the large moby client. |
-| Release | goreleaser v2, docker buildx (amd64 + arm64), GHCR | Spec. |
+| Concern                | Choice                                                                                                                | Why                                                                                                                                                                        |
+| ---------------------- | --------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Runtime                | Node **26 LTS**                                                                                                       | Current LTS. Its permission model (`--permission`, `--allow-net`, `--allow-fs-read`) lets us sandbox module workers (§6.3).                                                |
+| HTTP/WS                | **Fastify 5** + `@fastify/websocket`, `@fastify/cookie`, `@fastify/rate-limit`, `@fastify/static`, `@fastify/swagger` | Mature, first-party plugins for everything we need. Schema-first routes give OpenAPI for free. Hono would need more custom glue on Node.                                   |
+| Validation             | **Zod 4** (API, config), **Ajv 8** (module JSON Schemas)                                                              | Zod for our own types, Ajv because manifests and settings are JSON Schema.                                                                                                 |
+| DB                     | **PostgreSQL 18 + TimescaleDB 2.32** (`timescale/timescaledb:2.32.x-pg18`, _non-OSS_ image)                           | The `-oss` image lacks retention policies, compression and continuous aggregates. The Timescale License is free for self-hosting.                                          |
+| DB access / migrations | **Drizzle ORM 0.45 + drizzle-kit**, driver `pg` (node-postgres 8)                                                     | Typed schema, SQL migration files we commit and review. Timescale DDL goes in custom SQL migrations.                                                                       |
+| Password hashing       | `@node-rs/argon2` (Argon2id)                                                                                          | Prebuilt binaries (glibc + musl, amd64 + arm64), so no node-gyp in the image.                                                                                              |
+| TOTP                   | `otplib`                                                                                                              | Boring, maintained. Passkeys (stretch): `@simplewebauthn/server` + `/browser`.                                                                                             |
+| Scheduler              | `croner`                                                                                                              | Small, handles time zones and cron syntax. Used for in-memory interval and cron jobs.                                                                                      |
+| Job queue              | **pg-boss**                                                                                                           | Postgres-backed, so there's no extra service. Gives retries, backoff, survives restarts, and we store progress in its job data.                                            |
+| Logging                | `pino` (Fastify default)                                                                                              | Per-module log capture goes into a ring buffer + DB table.                                                                                                                 |
+| Email                  | `nodemailer`                                                                                                          | Standard SMTP client. Writing SMTP ourselves isn't "20 lines".                                                                                                             |
+| YAML                   | `yaml`                                                                                                                | Config-as-code export/import.                                                                                                                                              |
+| Frontend               | **React 19, Vite 8, TypeScript, React Router**, TanStack Query                                                        | Spec stack. TanStack Query handles REST caching. Live data comes from our own WS store (`useSyncExternalStore`, no state library).                                         |
+| Grid                   | **react-grid-layout 3**                                                                                               | Responsive breakpoints, drag + resize with snap, touch support.                                                                                                            |
+| Charts                 | `uPlot` (wrapped in `<colony-chart>`)                                                                                 | ~50 KB, fast with time series, easy to theme with tokens.                                                                                                                  |
+| i18n                   | `i18next` + `react-i18next`                                                                                           | Every UI string goes through `t()`. English only in v1.                                                                                                                    |
+| Agent                  | **Go 1.27**, `github.com/coder/websocket`, `github.com/kardianos/service`                                             | Static binary. One library covers systemd, Windows service and FreeBSD rc.d. Docker uses the Engine API over the socket with stdlib `net/http`, not the large moby client. |
+| Release                | goreleaser v2, docker buildx (amd64 + arm64), GHCR                                                                    | Spec.                                                                                                                                                                      |
 
 Deliberately **not** added: a state library (Redux/Zustand), a CSS framework (Tailwind/MUI),
 a JSON-Schema form library (`@rjsf` is heavy and React-only, §6.6), `cmdk`, `vite-plugin-pwa`.
@@ -105,18 +105,20 @@ Each of these is a small amount of our own code.
 ## 4. Deployment
 
 ### 4.1 Images and Compose
+
 - `ghcr.io/soup9x/colony:<version>`: multi-stage build. The runtime is Node 26 Alpine (3.25)
   plus `postgresql18-client` for `pg_dump`/`pg_restore`, tini, and the built web assets. The
   official module `.zip` packages are copied into `/app/bundled-modules` (§6.1).
 - `ghcr.io/soup9x/colony-agent:<version>`: the Docker build of the agent (distroless/static).
 - `deploy/docker-compose.yml`: services `colony` and `db`, named volumes `colony-data` and
   `colony-db`, `restart: unless-stopped`, health checks on both, `colony` `depends_on: db:
-  condition: service_healthy`. Only `colony` publishes a port (`${COLONY_PORT:-8080}`). The
+condition: service_healthy`. Only `colony` publishes a port (`${COLONY_PORT:-8080}`). The
   DB is only reachable on the internal network.
 - The image tag comes from `COLONY_VERSION` in `.env` (installer default `1`, i.e. the latest
   1.x), so `docker compose pull && up -d` upgrades within a major version.
 
 ### 4.2 Secrets with zero file editing **(Q2)**
+
 - The installer writes `COLONY_DB_PASSWORD` and `COLONY_MASTER_KEY` (32 random bytes, base64)
   into `.env` with mode `0600`.
 - **Manual Compose path** (no `.env`): the DB password falls back to a fixed internal default.
@@ -126,10 +128,11 @@ Each of these is a small amount of our own code.
   why the recovery kit exists.
 
 ### 4.3 Startup sequence
+
 1. Load config from env (validated with Zod). Resolve the master key.
 2. Connect to Postgres with retries. Take a Postgres advisory lock.
 3. If there are pending migrations and the DB isn't empty: `pg_dump -Fc` to
-   `/data/backups/pre-migrate-<from>-<to>-<ts>.dump`. If the dump fails, abort.
+   `/data/backups/pre-migrate-<ts>-<from>-to-<to>.dump`. If the dump fails, abort.
 4. Run core migrations (Drizzle migrator). Release the lock.
 5. If no admin exists: make sure a setup code exists (§5.2), print it boxed to stdout, and
    write `/data/setup-code.txt`.
@@ -140,6 +143,7 @@ Each of these is a small amount of our own code.
    The UI then shows release notes (the CHANGELOG section embedded at build time).
 
 ### 4.4 Installer (`deploy/install.sh`)
+
 Plain bash, `set -euo pipefail`, every step commented. Prompts read from `/dev/tty`.
 Flags: `--dir`, `--port`, `--yes`, `--build` (build images from the local clone instead of
 pulling), `--version`. Steps follow the spec exactly:
@@ -149,19 +153,20 @@ falling back to `/dev/tcp`) → write `docker-compose.yml` and `.env` (`umask 07
 message) → `docker compose exec colony colony setup-code` → print a box with the URL (LAN IP
 from `ip route get 1.1.1.1`, falling back to `hostname -I`) and the code.
 If `docker-compose.yml` is already in the folder, it changes nothing and offers a menu:
-*show setup code* (only if setup isn't finished, via `colony setup-code --status`), *change
-port* (rewrites only `COLONY_PORT`, then `up -d`), *exit*.
+_show setup code_ (only if setup isn't finished, via `colony setup-code --status`), _change
+port_ (rewrites only `COLONY_PORT`, then `up -d`), _exit_.
 
 ## 5. Core
 
 ### 5.1 Data model (Postgres)
+
 - Schema `core`: users, sessions, api_keys, settings (global), setup_state, boards,
   board_items, sections, layouts, themes, devices, device_types, device_fields,
   integrations, secrets, modules, module_versions, module_migrations, module_kv,
   status_current, activity_log, actions_log, notification_channels,
   maintenance_windows, alert_rules, alert_state, agents, agent_tokens, backups.
 - Schema `metrics`: hypertable `samples(time, device_id, module_id, key, value float8,
-  tags jsonb)`. Continuous aggregates `samples_5m` and `samples_1h` (avg/min/max/last).
+tags jsonb)`. Continuous aggregates `samples_5m` and `samples_1h` (avg/min/max/last).
   Default retention: raw 14 d, 5 m for 90 d, 1 h for 2 y, configurable in settings.
   Compression on chunks older than 2 d.
 - Schema `pgboss`: owned by pg-boss.
@@ -170,6 +175,7 @@ port* (rewrites only `COLONY_PORT`, then `up -d`), *exit*.
   `changed_at` and `checked_at`.
 
 ### 5.2 Auth
+
 - Argon2id, with parameters set in the OWASP-recommended range and stored with the hash.
 - Sessions: random 256-bit id. The DB stores the SHA-256 of the id. The cookie `colony_sid`
   is `HttpOnly; SameSite=Lax; Path=/`, plus `Secure` when the request is HTTPS
@@ -192,6 +198,7 @@ port* (rewrites only `COLONY_PORT`, then `up -d`), *exit*.
   per-board public flag. Actions and settings are never reachable without a session.
 
 ### 5.3 Secrets and recovery kit
+
 - AES-256-GCM. The data key is derived from the master key with HKDF-SHA256 (info
   `colony-secrets-v1`). Each secret has a random 96-bit nonce and a `key_version` column so the
   key can be rotated later.
@@ -203,16 +210,18 @@ port* (rewrites only `COLONY_PORT`, then `up -d`), *exit*.
   recovery code.
 
 ### 5.4 Status model
+
 `Status = { state: 'up'|'degraded'|'down'|'unknown', reason?: string, changedAt, checkedAt }`.
 The subject key is `<kind>:<id>` (`device:12`, `module:docker`, `integration:7`,
 `widget:abc`, `agent:3`, `backup`, `core`). `status.set()` writes `status_current`. A state
-*transition* appends to the activity log and emits `status.changed`. Rollups are computed in
+_transition_ appends to the activity log and emits `status.changed`. Rollups are computed in
 the core: a device's status is the worst of its own state and anything linked to it; a board's
 is the worst of its items; global is the count of non-`up` subjects ("MH-STARR: 1 problem").
 `unknown` never counts as a problem, `stale` is a freshness flag rather than a state, and
 the UI renders all of these through one `<colony-status>` component.
 
 ### 5.5 Event bus
+
 In-process and typed. Envelope: `{ id, type, source: 'core'|'module:<id>'|'agent:<id>',
 subject?, time, payload }`. Event types are **declared**: core types live in the core, module
 types in `manifest.events[]` with a JSON Schema for the payload. Publishing an undeclared type
@@ -221,6 +230,7 @@ is rejected. Subscribers are core services (alerts, activity, live hub) and modu
 records. A v2 automations engine just becomes another subscriber.
 
 ### 5.6 Actions
+
 Registry entry: `{ id: '<module>.<name>', name, icon, target: 'device'|'container'|
 'integration'|'none', permission: 'actions', confirm: boolean, paramsSchema }`.
 There's one execution path, `ActionService.run(actor, actionId, target, params)`: permission
@@ -230,6 +240,7 @@ module worker handler → result → activity log. Widgets, device pages, Ctrl+K
 can't run actions.
 
 ### 5.7 Scheduler vs job queue
+
 - **Scheduler** (croner): lightweight recurring callbacks registered by core services and
   modules (`sdk.schedule.every('30s', fn)` / `.cron('0 3 * * *', fn)`). They're in memory and
   re-registered when a worker starts. Every run has a timeout, and overlapping runs are skipped.
@@ -239,6 +250,7 @@ can't run actions.
   job types.
 
 ### 5.8 Live hub (WebSocket)
+
 `/api/v1/live`, authenticated by the session cookie (or a kiosk board token). Client messages
 are `sub`/`unsub` on topics: `widget:<instanceId>`, `status:*`, `board:<id>`, `jobs`,
 `activity`. The server pushes `{ topic, data, updatedAt, status }`. For widget topics, the hub
@@ -248,29 +260,33 @@ subscribed**, and fans the same payload out to every subscriber. There's one soc
 browser tab and no per-widget polling.
 
 ### 5.9 Activity log
+
 `activity_log(id, time, actor_type, actor_id, action, subject, result, details jsonb)`.
 Written by a single helper, so every route that changes something produces exactly one entry.
 Full-text search via a `tsvector` column. Device timelines filter by subject. A retention job
 runs daily.
 
 ### 5.10 Devices
+
 `devices(id, name, address, icon, tags[], parent_id, agent_id, type_id, fields jsonb)`.
 Modules register device types and typed custom fields (validated with JSON Schema), and
 contribute **device page sections** (web components that get `deviceId`). Modules attach data
 by device id. They never keep their own host lists.
 
 ### 5.11 Notifications, alerts, backups (Phase 7, designed now)
+
 - Hub: channels (Discord webhook, SMTP email). `sdk.notify({ title, body, severity,
-  subject })` goes into one queue with dedup key, cooldown and maintenance-window checks.
+subject })` goes into one queue with dedup key, cooldown and maintenance-window checks.
 - Alert engine: rules evaluated every 30 s (metric rules query the 1-minute window from
   Timescale) or on bus events. There's a per-(rule, subject) state machine `ok → pending →
-  firing → resolved`, with recovery notices, and parent/child suppression (skip if any ancestor
+firing → resolved`, with recovery notices, and parent/child suppression (skip if any ancestor
   device is `down`).
 - Backups: a pg-boss job does `pg_dump -Fc` + a tar of `/data` (excluding `backups/`,
   `secrets/`) into a target path, keeps N copies, and records health in the status model.
   Restore stops workers, restores, and restarts the core.
 
 ### 5.12 API, keys, webhooks, observability
+
 - `/api/v1/*`, the only API the web UI uses too. OpenAPI generated by `@fastify/swagger` and
   served at `/api/v1/openapi.json`.
 - API keys: `colony_<id>_<secret>`, with the hash stored and scopes `read`, `write`, `actions`.
@@ -286,32 +302,58 @@ by device id. They never keep their own host lists.
 ## 6. Module system
 
 ### 6.1 Package and store
+
 ```
 hello-1.2.0.zip
   manifest.json  backend.js  frontend.js  icon.svg  README.md  CHANGELOG.md
   migrations/001_init.sql ...        (optional)
 ```
+
 `manifest.json` (validated against `sdk/schema/manifest.schema.json`):
+
 ```jsonc
 {
-  "id": "hello", "name": "Hello", "version": "1.2.0", "description": "...",
-  "icon": "icon.svg", "author": "...", "repo": "https://github.com/...",
+  "id": "hello",
+  "name": "Hello",
+  "version": "1.2.0",
+  "description": "...",
+  "icon": "icon.svg",
+  "author": "...",
+  "repo": "https://github.com/...",
   "colonyApi": 1,
   "permissions": {
     "network": ["api.open-meteo.com", "integration"], // hosts, or "integration" = bound integration hosts
-    "secrets": true, "agentCollectors": ["docker"], "actions": true
+    "secrets": true,
+    "agentCollectors": ["docker"],
+    "actions": true,
   },
-  "requires": { "core": ">=1.0.0", "modules": { "foo": "^1" },
-                "collectors": { "docker": ">=1.0.0" } },
-  "provides": ["host-metrics@1"], "consumes": ["host-metrics@1"],
-  "settingsSchema": { /* JSON Schema subset, §6.6 */ },
-  "widgets": [{ "id": "counter", "name": "Counter", "sizes": ["1x1","2x1","2x2"],
-                "element": "colony-hello-counter", "optionsSchema": {}, "integrationTypes": [],
-                "data": { "provider": "counter", "intervalSec": 10, "staleAfterSec": 60 } }],
+  "requires": {
+    "core": ">=1.0.0",
+    "modules": { "foo": "^1" },
+    "collectors": { "docker": ">=1.0.0" },
+  },
+  "provides": ["host-metrics@1"],
+  "consumes": ["host-metrics@1"],
+  "settingsSchema": {/* JSON Schema subset, §6.6 */},
+  "widgets": [
+    {
+      "id": "counter",
+      "name": "Counter",
+      "sizes": ["1x1", "2x1", "2x2"],
+      "element": "colony-hello-counter",
+      "optionsSchema": {},
+      "integrationTypes": [],
+      "data": { "provider": "counter", "intervalSec": 10, "staleAfterSec": 60 },
+    },
+  ],
   "pages": [{ "id": "main", "title": "Hello", "element": "colony-hello-page", "nav": true }],
-  "integrationTypes": [], "deviceTypes": [], "events": [], "actions": []
+  "integrationTypes": [],
+  "deviceTypes": [],
+  "events": [],
+  "actions": [],
 }
 ```
+
 - Store layout: `/data/modules/<id>/<version>/…`, with `/data/modules/<id>/current` pointing to
   the active version (tracked in DB; the previous version is kept for one-step rollback).
 - Verification: the sha256 must match `registry.json` (or the hash the user confirms for a
@@ -321,12 +363,13 @@ hello-1.2.0.zip
   the core installs them **through the same loader** (checksum-verified against the bundled
   registry). This works offline and while the repo is private.
 - Registry: `registry.json` has `{ schemaVersion, modules: [{ id, name, description, icon,
-  repo, latest, colonyApi: "^1", versions: [{ version, url, sha256, colonyApi }] }] }`.
+repo, latest, colonyApi: "^1", versions: [{ version, url, sha256, colonyApi }] }] }`.
   v1 reads the bundled copy plus an optional remote URL (the GitHub raw URL once public).
   Responses are cached in `/data/cache` with ETag, and `COLONY_GITHUB_TOKEN` is optional.
   `registries[]` in settings is the v2 extension point.
 
 ### 6.2 Worker process and IPC
+
 - One `child_process.fork()` per enabled module, running `sdk/runtime/worker.js`, which loads
   the module's `backend.js`.
 - IPC: JSON-RPC 2.0 over Node's IPC channel. Both directions: worker → core for SDK calls,
@@ -338,13 +381,16 @@ hello-1.2.0.zip
   log (ring buffer + `module_logs` table with retention).
 
 ### 6.3 Sandboxing and resource limits
+
 Workers start with:
+
 ```
 node --permission --allow-fs-read=<package dir>,<sdk runtime dir> \
      --max-old-space-size=<memMB> --disallow-code-generation-from-strings worker.js
 ```
+
 There's **no** `--allow-net`, `--allow-child-process`, `--allow-worker`, `--allow-fs-write` or
-`--allow-addons`. So a module *physically cannot* open sockets, spawn processes or write files.
+`--allow-addons`. So a module _physically cannot_ open sockets, spawn processes or write files.
 All outbound HTTP goes through `sdk.http.fetch()`, which the core runs after checking the
 `network` allowlist and a per-module token-bucket rate limit, with timeout and response-size
 caps. (To verify in Phase 2: the IPC channel still works under `--permission` without
@@ -353,6 +399,7 @@ If a module keeps going over its limits, it's throttled and then disabled, with 
 recorded in the status model.
 
 ### 6.4 Data access
+
 - `sdk.kv.get/set/delete/list`: rows in `core.module_kv` scoped by module id.
 - Module tables: migrations run by the core inside the module's own schema `mod_<id>`, as a
   per-module Postgres role `colony_mod_<id>` (NOLOGIN, owns only that schema).
@@ -364,6 +411,7 @@ recorded in the status model.
   `/data/exports`, then `DROP SCHEMA … CASCADE`, `DROP ROLE`, and delete the kv rows.
 
 ### 6.5 Lifecycle
+
 `install → (approve permissions) → enable ⇄ disable → upgrade → uninstall`.
 Hooks in `backend.js`: `onInstall`, `onEnable`, `onDisable`, `onUpgrade(from, to)`,
 `onUninstall`, `migrateSettings(from, to, settings)`.
@@ -374,6 +422,7 @@ health check. If any step fails: stop the worker, restore the schema snapshot, p
 settings and `current` pointer, start the old version. The result goes to the activity log.
 
 ### 6.6 Settings and options forms
+
 The settings UI is auto-generated from JSON Schema. We support a documented **subset**:
 `string` (formats `uri`, `email`, `password`/`secret`, `color`, `icon`, `textarea`,
 `markdown`), `number`/`integer` (min/max/step), `boolean`, `enum` (with `enumNames`),
@@ -383,6 +432,7 @@ are stored through the secrets service. Ajv validates on the server. The rendere
 (~400 lines) and built from the design system. Widget `optionsSchema` uses the same renderer.
 
 ### 6.7 Provides/consumes
+
 `provides: ["host-metrics@1"]` registers a named service version. The provider implements
 handlers (`sdk.services.provide('host-metrics', { query(...) })`). Consumers call
 `sdk.services.call('host-metrics@^1', 'query', args)`, and the core routes it to whichever
@@ -390,6 +440,7 @@ installed module provides a compatible version. Missing providers are reported a
 and as `degraded` status at runtime.
 
 ### 6.8 SDK surface (`@colony/sdk`, `colonyApi: 1`)
+
 ```ts
 export default defineModule({
   async onEnable(sdk) { ... },
@@ -401,11 +452,13 @@ export default defineModule({
 // sdk.*: log, settings, kv, db, secrets, http, devices, metrics, events, schedule,
 //        jobs, status, notify, actions, services, agents (collector data + actions), format, mock
 ```
+
 `sdk.format` is the single place for time zone, 12/24h, units and dates, driven by the global
 settings. **Mock mode** (`COLONY_MODULE_MOCK=1` or `colony module dev --mock`) makes data
 providers use the module's `mock.ts` fixtures, so widgets can be designed without live services.
 
 ### 6.9 Frontend modules
+
 - `frontend.js` is an ES module, loaded with `import()` from
   `/modules/<id>/<version>/frontend.js` (immutable URL, long cache). It exports
   `register(colony)`, which calls `customElements.define()` for the elements its manifest
@@ -421,11 +474,12 @@ providers use the module's `mock.ts` fixtures, so widgets can be designed withou
   natively), so the shell and modules look identical. A module can use any framework, or none
   (the template uses plain TS + a ~30-line `html` helper).
 - **Trust boundary (Q4):** frontend code runs in the page with the user's session. Manifest
-  permissions limit the *backend* only. For v1 this is mitigated by checksums, a strict CSP
+  permissions limit the _backend_ only. For v1 this is mitigated by checksums, a strict CSP
   (no inline scripts, `connect-src 'self'`), and official modules only. Before a third-party
   marketplace (v2) we decide on signing as a gate and/or sandboxed iframes.
 
 ### 6.10 Developer experience
+
 - `colony module create <name>` copies `sdk/templates/module`, which already contains a
   working widget, a settings schema, a mock fixture and a test.
 - `colony module dev [dir]` builds with esbuild in watch mode and registers the folder with a
@@ -474,6 +528,7 @@ providers use the module's `mock.ts` fixtures, so widgets can be designed withou
 ## 8. Agent and gateway
 
 ### 8.1 Transport and trust **(Q1)**
+
 - On first start the core generates an ECDSA P-256 self-signed certificate in `/data/certs`.
 - Recommended: **one port**. The core listens on `COLONY_PORT` with a small TCP front that
   peeks at the first byte. `0x16` (a TLS ClientHello) goes to an internal HTTPS server used for
@@ -489,6 +544,7 @@ providers use the module's `mock.ts` fixtures, so widgets can be designed withou
   (`0600`).
 
 ### 8.2 Protocol
+
 JSON messages over WebSocket: `hello` (os, arch, version, collectors+versions) → `config`
 (enabled collectors + intervals, computed from installed modules' `requires.collectors`) →
 `sample` / `snapshot` streams → `action.request` / `action.result` → `update.offer`.
@@ -496,6 +552,7 @@ Compatibility: the core declares `agentRange` (e.g. `>=1.0 <2`). Agents outside 
 connect in a limited mode, flagged "needs update".
 
 ### 8.3 Collectors and actions
+
 - `heartbeat`: online, OS, version, uptime. `docker`: containers (state, image, ports, health,
   CPU/mem) through the Engine API on the local socket. Collectors are compiled in, and modules
   can't send code. There's no shell or exec, now or later.
@@ -505,6 +562,7 @@ connect in a limited mode, flagged "needs update".
   confirms in the UI.
 
 ### 8.4 Packaging
+
 goreleaser builds `linux/amd64`, `linux/arm64`, `windows/amd64`, `freebsd/amd64`
 (CGO off). The core image bundles the agent binaries for the matching agent version, so
 install one-liners and self-update download them **from Colony itself**
@@ -515,6 +573,7 @@ restart through the service manager → report the new version, or roll back if 
 reconnect.
 
 ## 9. Security checklist (applies to every phase)
+
 No secrets in the repo or logs (pino redaction on known paths). `.env.example` only. A strict
 CSP and security headers. Every input validated (Zod or Ajv). Uploads are size-limited, and
 SVGs are sanitized or served with `Content-Disposition` + CSP. The DB is never published.
@@ -522,6 +581,7 @@ Least-privilege module roles. Dependency audit in CI. No arbitrary command execu
 agent.
 
 ## 10. Testing strategy
+
 - Unit: Vitest (core services, SDK, web logic), `go test` (agent).
 - Integration: Vitest against a real TimescaleDB container (CI service container).
 - Contract: §6.10.

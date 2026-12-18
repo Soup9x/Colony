@@ -1,0 +1,251 @@
+#!/usr/bin/env bash
+# Colony installer.
+#
+#   curl -fsSL https://raw.githubusercontent.com/Soup9x/Colony/main/deploy/install.sh | bash
+#   ./deploy/install.sh                      # from a clone
+#   ./deploy/install.sh --build              # from a clone, build images locally (private repo)
+#   ./deploy/install.sh --dir /opt/colony --port 9000 --yes   # non-interactive
+#
+# What it does, in order (nothing else, no hidden steps):
+#   1. checks Docker + Compose v2 are installed (changes nothing if not)
+#   2. asks for an install folder and a free web port
+#   3. writes docker-compose.yml and .env (generated DB password + master key, mode 600)
+#   4. pulls (or builds) the images and starts the stack, then waits until healthy
+#   5. prints the URL and the one-time setup code
+# Re-running it on an existing install changes nothing unless you pick an option.
+set -euo pipefail
+
+REPO_RAW="${COLONY_RAW_BASE:-https://raw.githubusercontent.com/Soup9x/Colony/main}"
+DEFAULT_DIR=/opt/colony
+DEFAULT_PORT=8080
+HEALTH_TIMEOUT=240 # seconds
+
+DIR="" PORT="" ASSUME_YES=0 BUILD=0 VERSION=1
+
+usage() {
+  cat <<EOF
+Usage: install.sh [options]
+  --dir DIR        install folder (default $DEFAULT_DIR)
+  --port PORT      web port (default $DEFAULT_PORT)
+  --yes            don't ask questions; use flags and defaults
+  --build          build images from this clone instead of pulling them
+  --version TAG    image tag to use (default 1 = latest 1.x)
+  -h, --help       show this help
+EOF
+}
+
+while [ $# -gt 0 ]; do
+  case "$1" in
+    --dir) DIR="${2:?--dir needs a value}"; shift 2 ;;
+    --port) PORT="${2:?--port needs a value}"; shift 2 ;;
+    --yes | -y) ASSUME_YES=1; shift ;;
+    --build) BUILD=1; shift ;;
+    --version) VERSION="${2:?--version needs a value}"; shift 2 ;;
+    -h | --help) usage; exit 0 ;;
+    *) echo "Unknown option: $1" >&2; usage >&2; exit 2 ;;
+  esac
+done
+
+# ---- output helpers ------------------------------------------------------------------
+if [ -t 1 ]; then B=$'\e[1m' R=$'\e[31m' G=$'\e[32m' Y=$'\e[33m' N=$'\e[0m'; else B="" R="" G="" Y="" N=""; fi
+info() { printf '%s\n' "${B}==>${N} $*"; }
+warn() { printf '%s\n' "${Y}!${N} $*" >&2; }
+die() { printf '%s\n' "${R}✗ $*${N}" >&2; exit 1; }
+
+# Prompts read from /dev/tty so they work when this script is piped from curl.
+TTY_OK=0
+if [ "$ASSUME_YES" -eq 0 ] && { : </dev/tty; } 2>/dev/null; then TTY_OK=1; fi
+
+# ask "Question" "default" -> prints the answer (or the default with --yes / no terminal).
+ask() {
+  local answer
+  if [ "$TTY_OK" -eq 0 ]; then printf '%s' "$2"; return; fi
+  read -r -p "$1 [$2]: " answer </dev/tty
+  printf '%s' "${answer:-$2}"
+}
+
+# ---- 1. prerequisites ----------------------------------------------------------------
+command -v docker >/dev/null 2>&1 ||
+  die "Docker is not installed. Install it first: https://docs.docker.com/engine/install/"
+docker compose version >/dev/null 2>&1 ||
+  die "Docker Compose v2 is not installed (the 'docker compose' plugin). See https://docs.docker.com/compose/install/"
+docker info >/dev/null 2>&1 ||
+  die "Can't talk to Docker. Is it running, and are you allowed to use it? Try again with sudo, or add your user to the 'docker' group."
+
+# Running from a clone? Then use its files instead of downloading them.
+SCRIPT_DIR=""
+if [ -n "${BASH_SOURCE[0]:-}" ] && [ -f "${BASH_SOURCE[0]}" ]; then
+  SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+  [ -f "$SCRIPT_DIR/docker-compose.yml" ] || SCRIPT_DIR=""
+fi
+if [ "$BUILD" -eq 1 ]; then
+  [ -n "$SCRIPT_DIR" ] && [ -f "$SCRIPT_DIR/Dockerfile" ] ||
+    die "--build only works from a clone of the repository: ./deploy/install.sh --build"
+  VERSION=local
+fi
+
+# ---- helpers ---------------------------------------------------------------------------
+valid_port() { [[ "$1" =~ ^[0-9]+$ ]] && [ "$1" -ge 1 ] && [ "$1" -le 65535 ]; }
+
+port_in_use() {
+  if command -v ss >/dev/null 2>&1; then
+    [ -n "$(ss -Hltn "sport = :$1" 2>/dev/null)" ]
+  else
+    (exec 3<>"/dev/tcp/127.0.0.1/$1") 2>/dev/null
+  fi
+}
+
+# choose_port DEFAULT -> keeps asking until the port is valid and free.
+choose_port() {
+  local p="${PORT:-$(ask "Web port" "$1")}"
+  while :; do
+    if ! valid_port "$p"; then
+      [ "$TTY_OK" -eq 1 ] || die "Invalid port: $p"
+      warn "'$p' is not a valid port (1-65535)."
+    elif port_in_use "$p"; then
+      [ "$TTY_OK" -eq 1 ] || die "Port $p is already in use. Pick another with --port."
+      warn "Port $p is already in use by another program."
+    else
+      printf '%s' "$p"; return
+    fi
+    p="$(ask "Web port" "$1")"
+  done
+}
+
+random_hex() { head -c "$1" /dev/urandom | od -An -tx1 | tr -d ' \n'; }
+random_b64() { head -c "$1" /dev/urandom | base64 | tr -d '\n'; }
+
+lan_ip() {
+  local ip=""
+  command -v ip >/dev/null 2>&1 &&
+    ip="$(ip -4 route get 1.1.1.1 2>/dev/null | awk '{for (i = 1; i < NF; i++) if ($i == "src") { print $(i + 1); exit }}')"
+  [ -n "$ip" ] || ip="$(hostname -I 2>/dev/null | awk '{print $1}')"
+  printf '%s' "${ip:-localhost}"
+}
+
+compose() { docker compose --project-directory "$DIR" -f "$DIR/docker-compose.yml" "$@"; }
+
+wait_healthy() {
+  info "Waiting for Colony to report healthy (up to $((HEALTH_TIMEOUT / 60)) minutes)..."
+  local id status waited=0
+  while [ "$waited" -lt "$HEALTH_TIMEOUT" ]; do
+    id="$(compose ps -q colony 2>/dev/null || true)"
+    status="$( [ -n "$id" ] && docker inspect -f '{{.State.Health.Status}}' "$id" 2>/dev/null || echo starting)"
+    [ "$status" = healthy ] && return 0
+    sleep 3; waited=$((waited + 3))
+  done
+  die "Colony did not become healthy in time. Check the logs: docker logs colony"
+}
+
+# Prints the final box with the URL and, if setup isn't finished yet, the setup code.
+show_result() {
+  local port code url
+  port="$(grep -E '^COLONY_PORT=' "$DIR/.env" | cut -d= -f2)"
+  url="http://$(lan_ip):${port:-$DEFAULT_PORT}"
+  code=""
+  if [ "$(compose exec -T colony colony setup-code --status 2>/dev/null || true)" = pending ]; then
+    code="$(compose exec -T colony colony setup-code --plain)"
+  fi
+  local lines=("Colony is running." "" "Open:        $url")
+  if [ -n "$code" ]; then
+    lines+=("Setup code:  $code" "" "Enter the code in your browser to create the admin account.")
+  else
+    lines+=("" "Setup is complete. Sign in with your admin account.")
+  fi
+  local w=0 l
+  for l in "${lines[@]}"; do [ "${#l}" -gt "$w" ] && w=${#l}; done
+  local bar; bar="$(printf '%*s' $((w + 4)) '' | tr ' ' '-')"
+  printf '\n%s\n' "${G}+${bar}+${N}"
+  for l in "${lines[@]}"; do printf '%s  %-*s  %s\n' "${G}|${N}" "$w" "$l" "${G}|${N}"; done
+  printf '%s\n\n' "${G}+${bar}+${N}"
+}
+
+start_stack() {
+  if [ "$BUILD" -eq 1 ]; then
+    info "Building the Colony image from $(dirname "$SCRIPT_DIR")..."
+    docker build -f "$SCRIPT_DIR/Dockerfile" -t ghcr.io/soup9x/colony:local "$(dirname "$SCRIPT_DIR")"
+    compose pull db
+  else
+    info "Pulling images..."
+    compose pull || die "Couldn't pull the images. While the repository is private, either run
+  'docker login ghcr.io' (with a GitHub token that can read packages) and try again, or
+  run './deploy/install.sh --build' from a clone of the repository."
+  fi
+  info "Starting Colony..."
+  compose up -d
+  wait_healthy
+}
+
+# ---- 2. install folder -------------------------------------------------------------------
+DIR="${DIR:-$(ask "Install folder" "$DEFAULT_DIR")}"
+
+# ---- existing install: change nothing unless asked -------------------------------------
+if [ -f "$DIR/docker-compose.yml" ]; then
+  info "Colony is already installed in $DIR."
+  [ -f "$DIR/.env" ] || die "$DIR/.env is missing; not touching anything."
+  current_port="$(grep -E '^COLONY_PORT=' "$DIR/.env" | cut -d= -f2)"
+  if [ -n "$PORT" ] && [ "$PORT" != "$current_port" ]; then
+    choice=port # --port on an existing install means "change the port"
+  elif [ "$TTY_OK" -eq 1 ]; then
+    echo "  1) Show the URL and setup code (if setup isn't finished)"
+    echo "  2) Change the web port (now ${current_port:-$DEFAULT_PORT})"
+    echo "  3) Exit"
+    case "$(ask "Choose" 1)" in 1) choice=show ;; 2) choice=port ;; *) choice="exit" ;; esac
+  else
+    choice=show
+  fi
+  case "$choice" in
+    show)
+      # Make sure it's running (no-op if it already is), then print the result.
+      compose up -d >/dev/null 2>&1 || true
+      wait_healthy
+      show_result ;;
+    port)
+      PORT="${PORT:-}"
+      new_port="$(choose_port "${current_port:-$DEFAULT_PORT}")"
+      sed -i.bak "s/^COLONY_PORT=.*/COLONY_PORT=$new_port/" "$DIR/.env" && rm -f "$DIR/.env.bak"
+      info "Port changed to $new_port. Restarting Colony..."
+      compose up -d
+      wait_healthy
+      show_result ;;
+    *) echo "Nothing changed." ;;
+  esac
+  exit 0
+fi
+
+# ---- 3. fresh install ------------------------------------------------------------------------
+mkdir -p "$DIR" 2>/dev/null ||
+  die "Can't create $DIR. Run with sudo, or choose another folder with --dir."
+[ -w "$DIR" ] || die "Can't write to $DIR. Run with sudo, or choose another folder with --dir."
+
+PORT="$(choose_port "${PORT:-$DEFAULT_PORT}")"
+
+info "Writing $DIR/docker-compose.yml and $DIR/.env"
+if [ -n "$SCRIPT_DIR" ]; then
+  cp "$SCRIPT_DIR/docker-compose.yml" "$DIR/docker-compose.yml"
+else
+  curl -fsSL "$REPO_RAW/deploy/docker-compose.yml" -o "$DIR/docker-compose.yml" ||
+    die "Couldn't download docker-compose.yml from $REPO_RAW"
+fi
+chmod 644 "$DIR/docker-compose.yml"
+
+# .env holds secrets: create it readable by the owner only.
+(
+  umask 077
+  cat >"$DIR/.env" <<EOF
+# Colony settings, written by install.sh on $(date -u +%Y-%m-%d).
+# Change the port: edit COLONY_PORT, then run "docker compose up -d" in this folder.
+COLONY_PORT=$PORT
+COLONY_VERSION=$VERSION
+# Generated secrets. Keep this file private; back up your recovery kit from the web UI.
+COLONY_DB_PASSWORD=$(random_hex 24)
+COLONY_MASTER_KEY=$(random_b64 32)
+EOF
+)
+
+# ---- 4. start --------------------------------------------------------------------------------------
+start_stack
+
+# ---- 5. result ---------------------------------------------------------------------------------------
+show_result
+echo "Installed in $DIR. Upgrade later with: cd $DIR && docker compose pull && docker compose up -d"

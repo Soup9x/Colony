@@ -7,6 +7,7 @@ that are installed at runtime.
 (where we are) → `docs/PLAN.md` (phases) → `docs/ARCHITECTURE.md` (how).
 
 ## Working rules
+
 - Work one phase at a time on branch `phase-N-<name>`. Commit in small steps. `main` must
   always run. Stop at the end of each phase for review.
 - Update `docs/PROGRESS.md` at the end of every session: done, in progress, decisions + why,
@@ -17,7 +18,35 @@ that are installed at runtime.
 - If the spec is unclear, contradictory or a bad idea, stop and ask.
 - Every UI string goes through i18n (`t()`). Every visual uses design-system tokens/components.
 
+## Dev commands (everything runs in containers; only Docker is needed on the host)
+
+```
+./dev pnpm install            # install workspace deps
+./dev pnpm lint|typecheck|test|build
+./dev db up                   # dev TimescaleDB (url: ./dev db url); down / reset / psql
+./dev go test ./...           # Go agent (runs in agent/)
+./dev shell                   # bash in the Node dev image
+./dev e2e                     # Playwright (COLONY_URL, COLONY_SETUP_CODE; COLONY_SCREENSHOTS=dir)
+./e2e/first-run.sh            # acceptance test: fresh install -> dashboard in < 5 min (must always pass)
+./deploy/test-install.sh      # installer paths
+./deploy/install.sh --build   # run a full local stack from this clone
+DEV_PORTS="8080" ./dev ...    # publish ports
+```
+
+TypeScript is pinned to 6.0.x (typescript-eslint doesn't support TS 7 yet).
+DB integration tests need `COLONY_TEST_DATABASE_URL="$(./dev db url)"`. Without it they skip,
+unless `COLONY_REQUIRE_DB_TESTS=1` is set (as CI does).
+
+## Conventions so far
+
+- API: `/api/v1/...`. Errors are `{error, message, retryAfter?}`, where `error` is a stable code
+  that the web maps to `errors.<code>` in i18n. `/api/` routes are signed-in-only unless they
+  opt out with `config: { access: 'public' }`. Writes need same-origin + `x-colony-csrf`.
+- Web: pages in `web/src/app/pages`, API calls through `web/src/app/api.ts`, server state with
+  TanStack Query. Use `<colony-*>` elements and `.colony-*` utility classes, never raw colors.
+
 ## Folder layout
+
 ```
 core/      backend (Fastify): API, auth, services, module supervisor, agent gateway, `colony` CLI
 web/       React shell + design system (web/src/design-system)
@@ -31,6 +60,7 @@ e2e/       Playwright tests (incl. the 5-minute first-run test)
 ```
 
 ## Module contract (summary; full details in ARCHITECTURE.md §6 and docs/MODULES.md)
+
 - A package is a zip: `manifest.json`, `backend.js`, `frontend.js`, `icon.svg`, `README.md`,
   `CHANGELOG.md`, optional `migrations/*.sql`.
 - The backend runs in its own sandboxed worker process and talks to the core **only** through
@@ -44,9 +74,11 @@ e2e/       Playwright tests (incl. the 5-minute first-run test)
   execution.
 
 ## Naming
+
 - Module ids: lowercase kebab (`docker`, `essentials`). Actions: `<moduleId>.<verb>`. Events:
   `<noun>.<pastTense>` (`container.stopped`). Elements: `colony-<moduleId>-<name>`.
 - Branches: `phase-N-<name>`. Commits: imperative, scoped (`core: add setup-code CLI`).
 
 ## How to add a module
+
 _To be written in Phase 2 (`colony module create <name>` → `docs/MODULES.md`)._

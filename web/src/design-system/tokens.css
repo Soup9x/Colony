@@ -1,0 +1,106 @@
+/*
+ * Colony design tokens. Everything visual is driven by these custom properties:
+ * the theme editor, per-board overrides and custom CSS work by changing them, and they
+ * inherit into module widgets' shadow DOM, so modules re-theme automatically.
+ * Documented in docs/THEMING.md. Names are a stable public API: don't rename.
+ */
+:root,
+[data-theme='dark'] {
+  color-scheme: dark;
+
+  /* Base palette */
+  --colony-color-bg: #0e1013;
+  --colony-color-surface: #16191e;
+  --colony-color-surface-raised: #1d2128;
+  --colony-color-border: #272c35;
+  --colony-color-text: #e7e9ec;
+  --colony-color-text-muted: #8a929f;
+  --colony-color-text-faint: #5d6470;
+  --colony-color-accent: #6d9eff;
+  --colony-color-accent-contrast: #0b1220;
+  --colony-color-focus: color-mix(in srgb, var(--colony-color-accent) 55%, transparent);
+
+  /* Status: color is reserved mainly for these. */
+  --colony-color-up: #3fb950;
+  --colony-color-degraded: #d6a23a;
+  --colony-color-down: #f2564a;
+  --colony-color-unknown: #6b7380;
+
+  /* Cards: background opacity lets board backgrounds show through. */
+  --colony-card-opacity: 1;
+  --colony-card-bg: color-mix(
+    in srgb,
+    var(--colony-color-surface) calc(var(--colony-card-opacity) * 100%),
+    transparent
+  );
+  --colony-card-border: 1px solid var(--colony-color-border);
+  --colony-shadow: 0 1px 2px rgb(0 0 0 / 0.3);
+  --colony-overlay: rgb(0 0 0 / 0.6);
+}
+
+[data-theme='light'] {
+  color-scheme: light;
+  --colony-color-bg: #f3f4f6;
+  --colony-color-surface: #ffffff;
+  --colony-color-surface-raised: #f8f9fa;
+  --colony-color-border: #e1e4e8;
+  --colony-color-text: #1a1d21;
+  --colony-color-text-muted: #5b6370;
+  --colony-color-text-faint: #8a919c;
+  --colony-color-accent: #2f6fe4;
+  --colony-color-accent-contrast: #ffffff;
+  --colony-color-up: #1f9d3a;
+  --colony-color-degraded: #b7800f;
+  --colony-color-down: #d93a2e;
+  --colony-color-unknown: #8a919c;
+  --colony-shadow: 0 1px 3px rgb(16 24 40 / 0.08);
+  --colony-overlay: rgb(16 24 40 / 0.4);
+}
+
+:root {
+  /* Spacing: a 4 px scale multiplied by density (0.75 compact … 1.25 roomy). */
+  --colony-density: 1;
+  --colony-space-1: calc(4px * var(--colony-density));
+  --colony-space-2: calc(8px * var(--colony-density));
+  --colony-space-3: calc(12px * var(--colony-density));
+  --colony-space-4: calc(16px * var(--colony-density));
+  --colony-space-5: calc(24px * var(--colony-density));
+  --colony-space-6: calc(32px * var(--colony-density));
+  --colony-space-7: calc(48px * var(--colony-density));
+
+  /* Radius: small, restrained corners. */
+  --colony-radius: 8px;
+  --colony-radius-sm: calc(var(--colony-radius) * 0.5);
+  --colony-radius-lg: calc(var(--colony-radius) * 1.5);
+  --colony-radius-pill: 999px;
+
+  /* Typography: system fonts, so nothing is fetched from the internet. */
+  --colony-font-sans:
+    'Inter', 'Segoe UI Variable', system-ui, -apple-system, 'Segoe UI', Roboto, 'Helvetica Neue',
+    sans-serif;
+  --colony-font-mono: ui-monospace, 'SF Mono', 'Cascadia Mono', Menlo, Consolas, monospace;
+  --colony-text-xs: 0.75rem;
+  --colony-text-sm: 0.8125rem;
+  --colony-text-md: 0.9375rem;
+  --colony-text-lg: 1.125rem;
+  --colony-text-xl: 1.5rem;
+  --colony-text-2xl: 2rem;
+  --colony-weight-normal: 400;
+  --colony-weight-medium: 500;
+  --colony-weight-bold: 600;
+  --colony-line-height: 1.5;
+
+  /* Motion: subtle, and zeroed when the user prefers reduced motion. */
+  --colony-motion-fast: 120ms;
+  --colony-motion-normal: 200ms;
+  --colony-motion-slow: 320ms;
+  --colony-ease: cubic-bezier(0.2, 0, 0, 1);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  :root {
+    --colony-motion-fast: 0ms;
+    --colony-motion-normal: 0ms;
+    --colony-motion-slow: 0ms;
+  }
+}

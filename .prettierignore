@@ -1,0 +1,7 @@
+.cache
+dist
+pnpm-lock.yaml
+core/src/db/migrations
+docs/SPEC.md
+playwright-report/
+test-results/

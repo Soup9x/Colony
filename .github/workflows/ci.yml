@@ -1,0 +1,82 @@
+# Pull requests and main. Uses the same ./dev containers as local development, so CI and a
+# laptop run identical toolchains (only Docker is needed on the runner).
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  checks:
+    name: Lint, typecheck, tests, build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/cache@v6
+        with:
+          path: |
+            .cache/home
+            .cache/go
+          key: dev-${{ runner.os }}-${{ hashFiles('pnpm-lock.yaml', 'agent/go.sum', 'deploy/dev/Dockerfile') }}
+          restore-keys: dev-${{ runner.os }}-
+      - name: Install dependencies
+        run: ./dev pnpm install --frozen-lockfile
+      - name: Lint (ESLint + Prettier)
+        run: ./dev pnpm lint
+      - name: Typecheck
+        run: ./dev pnpm typecheck
+      - name: Start test database (TimescaleDB)
+        run: ./dev db up
+      - name: Unit and integration tests
+        # COLONY_REQUIRE_DB_TESTS makes DB tests fail instead of skip if the DB is missing.
+        run: COLONY_TEST_DATABASE_URL="$(./dev db url)" COLONY_REQUIRE_DB_TESTS=1 ./dev pnpm test
+      - name: Build
+        run: ./dev pnpm build
+      - name: Go agent (vet + tests)
+        run: ./dev go vet ./... && ./dev go test ./...
+      - name: Shell scripts (shellcheck)
+        run: >
+          docker run --rm -v "$PWD:/mnt" -w /mnt koalaman/shellcheck:stable
+          dev deploy/install.sh deploy/test-install.sh deploy/colony-cli.sh e2e/first-run.sh
+
+  installer:
+    name: Installer paths
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+      - run: ./deploy/test-install.sh
+
+  first-run:
+    name: First run in under 5 minutes (E2E)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/cache@v6
+        with:
+          path: .cache/home
+          key: dev-${{ runner.os }}-${{ hashFiles('pnpm-lock.yaml', 'agent/go.sum', 'deploy/dev/Dockerfile') }}
+          restore-keys: dev-${{ runner.os }}-
+      - name: Install e2e dependencies
+        run: ./dev pnpm install --frozen-lockfile --filter @colony/e2e
+      - name: Nothing -> signed in on a dashboard
+        run: ./e2e/first-run.sh
+      - name: Upload Playwright report
+        if: failure()
+        uses: actions/upload-artifact@v7
+        with:
+          name: playwright-report
+          path: |
+            e2e/playwright-report
+            e2e/test-results
+          retention-days: 7

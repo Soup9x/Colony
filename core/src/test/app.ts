@@ -1,0 +1,86 @@
+import { randomBytes } from 'node:crypto';
+import { mkdtemp } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import type { FastifyInstance, InjectOptions } from 'fastify';
+import { createLimiters } from '../auth/rateLimit.js';
+import { loadConfig } from '../config.js';
+import { createDb } from '../db/client.js';
+import { runMigrations } from '../db/migrate.js';
+import { SecretBox } from '../secrets/secretBox.js';
+import { buildApp, type AppDeps } from '../server/app.js';
+import { SettingsStore } from '../settings/settings.js';
+import { ensureSetupCode } from '../setup/setupCode.js';
+import { createTestDatabase } from './db.js';
+
+/** A real app on a throwaway, migrated database, with a pending setup code. */
+export async function createTestApp(env: Record<string, string> = {}) {
+  const t = await createTestDatabase();
+  const dataDir = await mkdtemp(join(tmpdir(), 'colony-app-'));
+  await runMigrations({ databaseUrl: t.url, dataDir, coreVersion: '1.0.0', log: { info() {} } });
+  const { db, pool } = createDb(t.url);
+  const masterKey = randomBytes(32);
+  const deps: AppDeps = {
+    config: { ...loadConfig({ COLONY_LOG_LEVEL: 'silent', ...env }), dataDir, databaseUrl: t.url },
+    pool,
+    db,
+    state: { ready: true },
+    masterKey,
+    secretBox: new SecretBox(masterKey),
+    settings: new SettingsStore(db),
+    limiters: createLimiters(),
+  };
+  const app = await buildApp(deps);
+  const setup = await ensureSetupCode(db, dataDir);
+  if (setup.status !== 'pending') throw new Error('expected a pending setup code');
+  return {
+    app,
+    deps,
+    setupCode: setup.code,
+    close: async () => {
+      await app.close();
+      await pool.end();
+      await t.drop();
+    },
+  };
+}
+
+/**
+ * A tiny browser: keeps the session cookie and CSRF token, and sends a same-origin
+ * Origin header on writes, like the real web UI does.
+ */
+export class TestClient {
+  cookie = '';
+  csrf = '';
+  constructor(private readonly app: FastifyInstance) {}
+
+  async req(
+    method: InjectOptions['method'],
+    url: string,
+    body?: unknown,
+    headers: Record<string, string> = {},
+  ) {
+    const res = await this.app.inject({
+      method,
+      url,
+      payload: body as InjectOptions['payload'],
+      headers: {
+        host: 'colony.test',
+        origin: 'http://colony.test',
+        ...(this.cookie ? { cookie: this.cookie } : {}),
+        ...(this.csrf ? { 'x-colony-csrf': this.csrf } : {}),
+        ...headers,
+      },
+    });
+    const set = res.cookies.find((c) => c.name === 'colony_sid');
+    if (set) this.cookie = set.value ? `colony_sid=${set.value}` : '';
+    const json = res.body ? (JSON.parse(res.body) as Record<string, unknown>) : {};
+    if (typeof json.csrfToken === 'string') this.csrf = json.csrfToken;
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any -- tests read arbitrary JSON
+    return { status: res.statusCode, body: json as Record<string, any>, headers: res.headers };
+  }
+  get = (url: string) => this.req('GET', url);
+  post = (url: string, body: unknown = {}, headers?: Record<string, string>) =>
+    this.req('POST', url, body, headers);
+  patch = (url: string, body: unknown) => this.req('PATCH', url, body);
+}
