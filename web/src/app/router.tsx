@@ -6,7 +6,7 @@ import { AdminLayout } from './pages/admin/AdminLayout.js';
 import { JobsPage } from './pages/admin/JobsPage.js';
 import { ModulePage } from './pages/admin/ModulePage.js';
 import { ModulesPage } from './pages/admin/ModulesPage.js';
-import { DashboardPage } from './pages/DashboardPage.js';
+import { BoardPage } from './pages/BoardPage.js';
 import { LoginPage } from './pages/LoginPage.js';
 import { PasswordPage } from './pages/PasswordPage.js';
 import { GeneralSettings } from './pages/settings/GeneralSettings.js';
@@ -39,7 +39,8 @@ export const router = createBrowserRouter([
       {
         Component: Shell,
         children: [
-          { index: true, Component: DashboardPage },
+          { index: true, Component: BoardPage },
+          { path: '/b/:slug', Component: BoardPage },
           {
             path: '/admin',
             Component: AdminLayout,

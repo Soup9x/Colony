@@ -5,7 +5,11 @@ import { ApiError } from '../api.js';
 /** Human text for an error: translated by code when we know it, the server's message otherwise. */
 export function errorText(t: TFunction, err: unknown): string {
   if (err instanceof ApiError) {
-    return t(`errors.${err.code}`, { defaultValue: err.message, seconds: err.retryAfter ?? 0 });
+    return t(`errors.${err.code}`, {
+      defaultValue: err.message,
+      message: err.message,
+      seconds: err.retryAfter ?? 0,
+    });
   }
   if (err instanceof TypeError) return t('errors.network');
   return err instanceof Error ? err.message : String(err);

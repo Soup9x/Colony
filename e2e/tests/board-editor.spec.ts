@@ -1,0 +1,97 @@
+import { expect, test, type Page } from '@playwright/test';
+import { buttonOf } from './helpers.js';
+
+/**
+ * The board editor (Phase 3.2): add and rename a section, resize it, undo, and the result
+ * survives a reload. Then copy it to a new board. Runs signed in as the first-run admin.
+ */
+test.describe.configure({ mode: 'serial' });
+
+let page: Page;
+let button: ReturnType<typeof buttonOf>;
+
+test.beforeAll(async ({ browser }) => {
+  page = await browser.newPage();
+  button = buttonOf(page);
+});
+
+const sections = () => page.locator('.board-section');
+const saved = () => expect(page.locator('.save-status')).toHaveText('Saved');
+
+test('edit, resize, undo, and the result persists after a reload', async () => {
+  await page.goto('/');
+  await expect(page.getByRole('heading', { name: 'Home' })).toBeVisible();
+  await button(/Edit/).click();
+
+  await button(/Add/).click();
+  await page
+    .locator('colony-modal')
+    .getByRole('button', { name: /Section/ })
+    .click();
+  await expect(sections()).toHaveCount(1);
+  const title = page.getByLabel('Section title');
+  await title.fill('Media');
+  await title.press('Enter');
+
+  await button(/Add/).click();
+  await page
+    .locator('colony-modal')
+    .getByRole('button', { name: /Section/ })
+    .click();
+  await expect(sections()).toHaveCount(2);
+
+  // Resize the first section to about half width with its corner handle.
+  const cell = page.locator('.top-grid > .board-cell').first();
+  const full = (await cell.boundingBox())!;
+  const handle = (await cell.locator('.react-resizable-handle').boundingBox())!;
+  await page.mouse.move(handle.x + handle.width / 2, handle.y + handle.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(full.x + full.width / 2, handle.y + handle.height / 2, { steps: 12 });
+  await page.mouse.up();
+  await expect.poll(async () => (await cell.boundingBox())!.width).toBeLessThan(full.width * 0.7);
+
+  // Undo the resize with the button, the second section with the keyboard.
+  await button('Undo').click();
+  await expect.poll(async () => (await cell.boundingBox())!.width).toBeCloseTo(full.width, -1);
+  await page.locator('body').click({ position: { x: 5, y: 5 } });
+  await page.keyboard.press('Control+z');
+  await expect(sections()).toHaveCount(1);
+  await saved();
+  await button(/Done/).click();
+
+  await page.reload();
+  await expect(sections()).toHaveCount(1);
+  await expect(page.getByRole('heading', { name: 'Media' })).toBeVisible();
+  // Still full width (compared with the grid: the scrollbar differs between modes).
+  const after = (await page.locator('.top-grid > .board-cell').first().boundingBox())!;
+  const grid = (await page.locator('.top-grid').boundingBox())!;
+  expect(after.width).toBeGreaterThan(grid.width * 0.95);
+});
+
+test('a section collapses and stays collapsed', async () => {
+  await page.getByRole('button', { name: 'Collapse section' }).click();
+  await expect(page.locator('.board-section.is-collapsed')).toHaveCount(1);
+  await page.reload();
+  await expect(page.locator('.board-section.is-collapsed')).toHaveCount(1);
+  await page.getByRole('button', { name: 'Expand section' }).click();
+});
+
+test('items can be copied to another board', async () => {
+  await button(/Edit/).click();
+  await page.getByRole('button', { name: 'New board' }).click();
+  await page.getByLabel('Name').fill('Lab');
+  await button('Create').click();
+  await expect(page).toHaveURL(/\/b\/lab$/);
+  await expect(page.getByRole('heading', { name: 'Lab' })).toBeVisible();
+
+  await page.getByRole('link', { name: 'Home' }).click();
+  await button(/Edit/).click();
+  await page.getByRole('button', { name: 'Copy to another board' }).click();
+  await page.locator('colony-modal').getByRole('button', { name: 'Lab' }).click();
+  await expect(page.getByText('Copied to Lab.')).toBeVisible();
+  await page.locator('colony-modal [slot=footer]').getByRole('button', { name: 'Close' }).click();
+  await button(/Done/).click();
+
+  await page.getByRole('link', { name: 'Lab' }).click();
+  await expect(page.getByRole('heading', { name: 'Media' })).toBeVisible();
+});

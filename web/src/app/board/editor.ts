@@ -1,0 +1,249 @@
+/**
+ * Board editor state: the board's items plus undo/redo. Pure functions, no React, so every
+ * command is unit-tested. Positions follow @colony/sdk/board, the same rules the core uses.
+ */
+import {
+  effectiveLayouts,
+  MAX_SECTION_DEPTH,
+  nextPosition,
+  type Breakpoint,
+  type Pos,
+} from '@colony/sdk/board';
+import type { BoardItem } from '../api.js';
+
+export const HISTORY_LIMIT = 100;
+
+export interface EditorDoc {
+  items: BoardItem[];
+  customLayouts: ('md' | 'sm')[];
+}
+
+export interface EditorState {
+  doc: EditorDoc;
+  /** Board column count (option), needed to generate layouts. */
+  columns: number;
+  past: EditorDoc[];
+  future: EditorDoc[];
+  /** Changed since the last save. */
+  dirty: boolean;
+}
+
+export type GridPos = Pos & { i: string };
+
+export type Command =
+  /** Positions of one container's items after a drag or resize, at a breakpoint. */
+  | { type: 'layout'; container: string | null; bp: Breakpoint; positions: GridPos[] }
+  /** An item dragged into another container (section or top level). */
+  | {
+      type: 'transfer';
+      id: string;
+      to: string | null;
+      bp: Breakpoint;
+      source: GridPos[];
+      target: GridPos[];
+    }
+  | { type: 'add'; item: Omit<BoardItem, 'layout'> & { size: { w: number; h: number } } }
+  | { type: 'remove'; id: string }
+  | { type: 'duplicate'; id: string }
+  | {
+      type: 'update';
+      id: string;
+      patch: Partial<Pick<BoardItem, 'title' | 'collapsed' | 'appearance' | 'options'>>;
+    }
+  /** Go back to generated tablet and phone layouts. */
+  | { type: 'resetLayouts' }
+  | { type: 'undo' }
+  | { type: 'redo' }
+  /** Replace everything (load from the server); clears history. */
+  | { type: 'load'; doc: EditorDoc; columns: number }
+  /** The server saved this doc. */
+  | { type: 'saved' };
+
+/** Short random id; works on plain-HTTP LAN addresses where crypto.randomUUID doesn't. */
+export function newId(): string {
+  const bytes = crypto.getRandomValues(new Uint8Array(12));
+  return Array.from(bytes, (b) => b.toString(36).padStart(2, '0'))
+    .join('')
+    .slice(0, 20);
+}
+
+export function initialState(doc: EditorDoc, columns: number): EditorState {
+  return { doc, columns, past: [], future: [], dirty: false };
+}
+
+/** Each item's position at each breakpoint, as rendered. */
+export const effective = (s: Pick<EditorState, 'doc' | 'columns'>) =>
+  effectiveLayouts(s.doc.items, { columns: s.columns, customLayouts: s.doc.customLayouts });
+
+const strip = ({ i: _i, ...p }: GridPos): Pos => ({ x: p.x, y: p.y, w: p.w, h: p.h });
+
+/** The ids of an item and everything inside it. */
+export function subtree(items: BoardItem[], id: string): Set<string> {
+  const out = new Set([id]);
+  let grew = true;
+  while (grew) {
+    grew = false;
+    for (const it of items) {
+      if (it.parentId && out.has(it.parentId) && !out.has(it.id)) {
+        out.add(it.id);
+        grew = true;
+      }
+    }
+  }
+  return out;
+}
+
+const sectionDepth = (items: BoardItem[], id: string | null): number => {
+  let d = 0;
+  for (let p = id; p !== null; p = items.find((x) => x.id === p)?.parentId ?? null) d++;
+  return d;
+};
+
+/** How deep the deepest section inside `id` goes (0 for a widget). */
+const innerDepth = (items: BoardItem[], id: string): number => {
+  const it = items.find((x) => x.id === id);
+  if (!it || it.kind !== 'section') return 0;
+  return (
+    1 + Math.max(0, ...items.filter((x) => x.parentId === id).map((c) => innerDepth(items, c.id)))
+  );
+};
+
+/** May `id` move into container `to`? Not into itself, and not past the nesting limit. */
+export function canMove(items: BoardItem[], id: string, to: string | null): boolean {
+  if (to !== null && subtree(items, id).has(to)) return false;
+  return sectionDepth(items, to) + innerDepth(items, id) <= MAX_SECTION_DEPTH;
+}
+
+/**
+ * Before the first hand edit at a tablet/phone breakpoint, store the generated layout on every
+ * item, so editing one container doesn't send the others to the bottom.
+ */
+function materialize(doc: EditorDoc, columns: number, bp: Breakpoint): EditorDoc {
+  if (bp === 'lg' || doc.customLayouts.includes(bp)) return doc;
+  const eff = effectiveLayouts(doc.items, { columns, customLayouts: doc.customLayouts });
+  return {
+    customLayouts: [...doc.customLayouts, bp],
+    items: doc.items.map((it) => ({ ...it, layout: { ...it.layout, [bp]: eff.get(it.id)![bp] } })),
+  };
+}
+
+function setPositions(items: BoardItem[], bp: Breakpoint, positions: GridPos[]): BoardItem[] {
+  const by = new Map(positions.map((p) => [p.i, strip(p)]));
+  return items.map((it) => {
+    const p = by.get(it.id);
+    return p ? { ...it, layout: { ...it.layout, [bp]: p } } : it;
+  });
+}
+
+function apply(s: EditorState, cmd: Command): EditorDoc | null {
+  const { doc, columns } = s;
+  const items = doc.items;
+  switch (cmd.type) {
+    case 'layout': {
+      const d = materialize(doc, columns, cmd.bp);
+      return { ...d, items: setPositions(d.items, cmd.bp, cmd.positions) };
+    }
+    case 'transfer': {
+      if (!canMove(items, cmd.id, cmd.to)) return null;
+      const d = materialize(doc, columns, cmd.bp);
+      let next = d.items.map((it) => (it.id === cmd.id ? { ...it, parentId: cmd.to } : it));
+      next = setPositions(next, cmd.bp, [...cmd.source, ...cmd.target]);
+      if (cmd.bp !== 'lg') {
+        // Give the moved item a desktop position too: the bottom of its new container.
+        const eff = effectiveLayouts(next, { columns, customLayouts: d.customLayouts });
+        const width = cmd.to ? eff.get(cmd.to)!.lg.w : Math.max(columns, 1);
+        const moved = next.find((x) => x.id === cmd.id)!;
+        const w = Math.min(moved.layout.lg.w, width);
+        const pos = nextPosition(
+          next.filter((x) => x.id !== cmd.id),
+          cmd.to,
+          w,
+          moved.layout.lg.h,
+        );
+        next = next.map((it) =>
+          it.id === cmd.id ? { ...it, layout: { ...it.layout, lg: pos } } : it,
+        );
+      }
+      return { ...d, items: next };
+    }
+    case 'add': {
+      const { size, ...rest } = cmd.item;
+      const lg = nextPosition(items, rest.parentId, Math.min(size.w, columns), size.h);
+      return { ...doc, items: [...items, { ...rest, layout: { lg } }] };
+    }
+    case 'remove': {
+      const gone = subtree(items, cmd.id);
+      return { ...doc, items: items.filter((it) => !gone.has(it.id)) };
+    }
+    case 'duplicate': {
+      const ids = subtree(items, cmd.id);
+      const map = new Map([...ids].map((i) => [i, newId()]));
+      const top = items.find((x) => x.id === cmd.id);
+      if (!top) return null;
+      const lg = nextPosition(items, top.parentId, top.layout.lg.w, top.layout.lg.h);
+      const copies = items
+        .filter((it) => ids.has(it.id))
+        .map((it) => ({
+          ...structuredClone(it),
+          id: map.get(it.id)!,
+          parentId: it.id === cmd.id ? it.parentId : map.get(it.parentId!)!,
+          // Copies follow the desktop layout; tablet/phone place them at the bottom.
+          layout: { lg: it.id === cmd.id ? lg : { ...it.layout.lg } },
+        }));
+      return { ...doc, items: [...items, ...copies] };
+    }
+    case 'update':
+      if (!items.some((x) => x.id === cmd.id)) return null;
+      return {
+        ...doc,
+        items: items.map((it) => (it.id === cmd.id ? { ...it, ...cmd.patch } : it)),
+      };
+    case 'resetLayouts':
+      if (!doc.customLayouts.length) return null;
+      return {
+        customLayouts: [],
+        items: items.map((it) => ({ ...it, layout: { lg: it.layout.lg } })),
+      };
+    default:
+      return null;
+  }
+}
+
+const same = (a: EditorDoc, b: EditorDoc) => JSON.stringify(a) === JSON.stringify(b);
+
+export function reduce(s: EditorState, cmd: Command): EditorState {
+  switch (cmd.type) {
+    case 'load':
+      return initialState(cmd.doc, cmd.columns);
+    case 'saved':
+      return { ...s, dirty: false };
+    case 'undo': {
+      const prev = s.past.at(-1);
+      if (!prev) return s;
+      return {
+        ...s,
+        doc: prev,
+        past: s.past.slice(0, -1),
+        future: [s.doc, ...s.future],
+        dirty: true,
+      };
+    }
+    case 'redo': {
+      const [next, ...rest] = s.future;
+      if (!next) return s;
+      return { ...s, doc: next, past: [...s.past, s.doc], future: rest, dirty: true };
+    }
+    default: {
+      const doc = apply(s, cmd);
+      // Nothing changed (e.g. a click that didn't move anything): no history entry.
+      if (!doc || same(doc, s.doc)) return s;
+      return {
+        ...s,
+        doc,
+        past: [...s.past, s.doc].slice(-HISTORY_LIMIT),
+        future: [],
+        dirty: true,
+      };
+    }
+  }
+}

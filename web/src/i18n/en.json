@@ -31,7 +31,8 @@
     "copy": "Copy",
     "copied": "Copied",
     "download": "Download",
-    "retry": "Retry"
+    "retry": "Retry",
+    "close": "Close"
   },
   "errors": {
     "network": "Can't reach Colony. Check that it's running.",
@@ -44,7 +45,11 @@
     "bad_csrf": "Your session expired. Reload the page.",
     "bad_origin": "Blocked a cross-site request. Open Colony from its own address.",
     "required": "Your admin requires two-factor authentication for every account.",
-    "internal": "Something went wrong. Check the Colony logs."
+    "internal": "Something went wrong. Check the Colony logs.",
+    "board_not_found": "That board doesn't exist.",
+    "board_invalid": "The board couldn't be saved: {{message}}",
+    "board_conflict": "This board was changed somewhere else. Load the latest version and try again.",
+    "board_last_board": "You can't delete the last board."
   },
   "nav": {
     "main": "Main",
@@ -174,7 +179,57 @@
     "doneEditing": "Done",
     "emptyTitle": "This board is empty",
     "emptyIntro": "Apps and widgets come from modules. The first ones (Apps and Essentials) arrive in an upcoming update.",
-    "emptyEditing": "Edit mode is on. Once modules are installed you'll add apps and widgets here and drag them into place."
+    "emptyEditing": "Edit mode is on. Use Add to place a section or a widget, then drag it into place.",
+    "boards": "Boards",
+    "newBoard": "New board",
+    "toolbar": "Board editing",
+    "add": "Add",
+    "addTitle": "Add to this board",
+    "noWidgets": "No widgets yet: install and enable a module that provides some.",
+    "undo": "Undo",
+    "redo": "Redo",
+    "undoHint": "Undo (Ctrl+Z)",
+    "redoHint": "Redo (Ctrl+Shift+Z)",
+    "resetLayouts": "Reset tablet and phone layouts",
+    "settings": "Board settings",
+    "settingsTitle": "{{name}} settings",
+    "name": "Name",
+    "isDefault": "This is the default board.",
+    "makeDefault": "Make default",
+    "duplicate": "Duplicate board",
+    "delete": "Delete board",
+    "deleteConfirm": "Delete {{name}} and everything on it? Its history goes too.",
+    "create": "Create",
+    "editHint": "Drag the handle to move, the corner to resize. Changes save automatically; layouts you change on a tablet or phone are kept separately.",
+    "conflict": "This board was changed somewhere else, so your latest changes weren't saved.",
+    "reload": "Load the latest version",
+    "copyTitle": "Copy to another board",
+    "copyNoBoards": "There's no other board yet. Create one first.",
+    "copied": "Copied to {{board}}.",
+    "save": {
+      "saving": "Saving…",
+      "saved": "Saved",
+      "error": "Not saved",
+      "conflict": "Not saved"
+    },
+    "item": {
+      "move": "Move",
+      "duplicate": "Duplicate",
+      "copyTo": "Copy to another board",
+      "remove": "Remove",
+      "unavailable": "This widget's module isn't enabled."
+    },
+    "section": {
+      "name": "Section",
+      "description": "A titled group that can hold widgets and other sections, and collapse.",
+      "defaultTitle": "New section",
+      "untitled": "Untitled section",
+      "title": "Section title",
+      "expand": "Expand section",
+      "collapse": "Collapse section",
+      "empty": "Nothing here yet.",
+      "emptyEditing": "Drag widgets here."
+    }
   },
   "schemaForm": {
     "none": "—",
