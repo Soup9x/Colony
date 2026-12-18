@@ -1,0 +1,28 @@
+{
+  "id": "{{id}}",
+  "name": "{{name}}",
+  "version": "0.1.0",
+  "description": "Describe what {{name}} does in one sentence.",
+  "colonyApi": 1,
+  "settingsSchema": {
+    "type": "object",
+    "properties": {
+      "greeting": {
+        "type": "string",
+        "title": "Greeting",
+        "description": "Shown on the widget",
+        "default": "Hello from {{name}}"
+      }
+    }
+  },
+  "widgets": [
+    {
+      "id": "greeting",
+      "name": "Greeting",
+      "description": "Shows the greeting from the module settings",
+      "element": "colony-{{id}}-greeting",
+      "sizes": ["2x1", "2x2"],
+      "data": { "provider": "greeting", "intervalSec": 60 }
+    }
+  ]
+}
