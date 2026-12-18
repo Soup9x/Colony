@@ -119,6 +119,17 @@ export const agentEndpointRoutes: FastifyPluginAsyncZod<AppDeps> = async (app, d
 };
 
 /** Admin API for agents under /api/v1. */
+/**
+ * The Docker agent image to suggest, always pinned. A local build (`install.sh --build`) or a
+ * development core has no published images: it points at the `:local` tag that
+ * `install.sh --build` builds. A release points at the agent of the same version.
+ */
+export function agentImage(localBuild: boolean, version: string | null): string {
+  const repo = 'ghcr.io/soup9x/colony-agent';
+  if (localBuild || !version || version.startsWith('0.0.0-')) return `${repo}:local`;
+  return `${repo}:${version}`;
+}
+
 export const agentApiRoutes: FastifyPluginAsyncZod<AppDeps> = async (app, deps) => {
   const { hub, settings } = deps;
 
@@ -143,7 +154,10 @@ export const agentApiRoutes: FastifyPluginAsyncZod<AppDeps> = async (app, deps) 
             platforms: builds.files.map((f) => ({ os: f.os, arch: f.arch })),
           }
         : null,
-      dockerImage: `ghcr.io/soup9x/colony-agent:${builds?.version && !builds.version.includes('-') ? builds.version : 'latest'}`,
+      dockerImage: agentImage(deps.config.localBuild, builds?.version ?? null),
+      localBuild: deps.config.localBuild,
+      // What the Docker agent must be given access to (the docker collector needs the socket).
+      collectors: hub.agents.requiredCollectors(),
       autoUpdate: (await settings.get()).agentAutoUpdate,
     };
   });

@@ -5,6 +5,7 @@ const conn = {
   fingerprint: 'ab'.repeat(32),
   spkiPin: 'ZEl7bl6qADVHfrksfFATBwXac7n00z0GGnzqbyunrLI=',
   dockerImage: 'ghcr.io/soup9x/colony-agent:1.2.0',
+  collectors: [] as string[],
 };
 
 describe('agent install commands', () => {
@@ -35,5 +36,21 @@ describe('agent install commands', () => {
     expect(c.windows).toContain('-AllowActions');
     expect(c.docker).toContain('-e COLONY_ALLOW_ACTIONS=1');
     expect(c.docker).not.toContain('FINGERPRINT');
+  });
+
+  it('give the Docker agent the Docker socket only when the docker collector is needed', () => {
+    const without = agentCommands('http://192.168.1.5:8080', conn, 'cet_abc', false);
+    expect(without.dockerSocket).toBe(false);
+    expect(without.docker).not.toContain('docker.sock');
+    const withDocker = agentCommands(
+      'http://192.168.1.5:8080',
+      { ...conn, collectors: ['docker'] },
+      'cet_abc',
+      false,
+    );
+    expect(withDocker.dockerSocket).toBe(true);
+    expect(withDocker.docker).toContain('-v /var/run/docker.sock:/var/run/docker.sock');
+    // The image stays last, after every option.
+    expect(withDocker.docker.trimEnd().endsWith('ghcr.io/soup9x/colony-agent:1.2.0')).toBe(true);
   });
 });

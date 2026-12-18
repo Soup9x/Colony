@@ -85,10 +85,19 @@ docker run -d --name colony-agent --restart unless-stopped \
 
 It enrolls on first start and keeps its credential in the `colony-agent` volume; the token
 variables are ignored after that. The hostname and `os-release` mounts let it report the
-host instead of the container. (The Docker module will add the Docker socket mount.)
+host instead of the container.
 
-> **While the repository is private** the GHCR image isn't public. Build it from a clone
-> instead: `docker build -f agent/Dockerfile -t ghcr.io/soup9x/colony-agent:latest .`
+When an installed module needs the `docker` collector (the Docker module), the command also
+has `-v /var/run/docker.sock:/var/run/docker.sock`: the collector lists containers through
+the Docker Engine API on that socket, and, if you allowed actions, starts, stops or restarts
+them after you confirm. Access to the socket amounts to control of Docker on that host, which
+is why Colony only adds it when a module needs it, and why the UI says so.
+
+The image tag is always pinned, never `latest`: a release suggests the agent of its own
+version. A Colony installed with `install.sh --build` suggests `ghcr.io/soup9x/colony-agent:local`,
+which the same `--build` run builds on that machine. On other hosts, build it from a clone
+first: `docker build -f agent/Dockerfile -t ghcr.io/soup9x/colony-agent:local .`
+(Published images are private while the repository is.)
 
 ### By hand
 

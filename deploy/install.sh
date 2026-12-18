@@ -178,7 +178,12 @@ show_result() {
 start_stack() {
   if [ "$BUILD" -eq 1 ]; then
     info "Building the Colony image from $(dirname "$SCRIPT_DIR")..."
-    docker build -f "$SCRIPT_DIR/Dockerfile" -t ghcr.io/soup9x/colony:local "$(dirname "$SCRIPT_DIR")"
+    docker build -f "$SCRIPT_DIR/Dockerfile" --build-arg COLONY_LOCAL_BUILD=1 \
+      -t ghcr.io/soup9x/colony:local "$(dirname "$SCRIPT_DIR")"
+    # The Docker agent's image, for the install command Colony shows (Admin -> Agents).
+    info "Building the Colony agent image..."
+    docker build -f "$(dirname "$SCRIPT_DIR")/agent/Dockerfile" \
+      -t ghcr.io/soup9x/colony-agent:local "$(dirname "$SCRIPT_DIR")"
     compose pull db
   else
     info "Pulling images..."

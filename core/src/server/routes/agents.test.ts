@@ -1,6 +1,7 @@
 import type { AddressInfo } from 'node:net';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { createTestApp, TestClient } from '../../test/app.js';
+import { agentImage } from './agents.js';
 import { TEST_DB_URL } from '../../test/db.js';
 
 type Msg = Record<string, unknown>;
@@ -62,6 +63,16 @@ const until = async <T>(fn: () => Promise<T>, ok: (v: T) => boolean) => {
   throw new Error('condition not reached');
 };
 
+describe('agentImage', () => {
+  it('pins releases to their version and everything else to :local', () => {
+    expect(agentImage(false, '1.2.3')).toBe('ghcr.io/soup9x/colony-agent:1.2.3');
+    expect(agentImage(false, '1.3.0-rc.1')).toBe('ghcr.io/soup9x/colony-agent:1.3.0-rc.1');
+    expect(agentImage(true, '1.2.3')).toBe('ghcr.io/soup9x/colony-agent:local');
+    expect(agentImage(false, '0.0.0-dev')).toBe('ghcr.io/soup9x/colony-agent:local');
+    expect(agentImage(false, null)).toBe('ghcr.io/soup9x/colony-agent:local');
+  });
+});
+
 describe.runIf(TEST_DB_URL)('agent gateway (integration)', () => {
   let t: Awaited<ReturnType<typeof createTestApp>>;
   let admin: TestClient;
@@ -84,6 +95,17 @@ describe.runIf(TEST_DB_URL)('agent gateway (integration)', () => {
 
   let agentId = '';
   let credential = '';
+
+  it('describes the connection: pinned Docker image, collectors modules need', async () => {
+    const r = await admin.get('/api/v1/agents/connection');
+    expect(r.status).toBe(200);
+    // A test core isn't a release: the image is the locally built one, never `latest`.
+    expect(r.body).toMatchObject({
+      dockerImage: 'ghcr.io/soup9x/colony-agent:local',
+      localBuild: false,
+      collectors: [],
+    });
+  });
 
   it('enrolls with a one-time token and creates the device', async () => {
     const tok = await admin.post('/api/v1/agents/tokens', {});

@@ -748,7 +748,9 @@
       "windows-service": "Windows service",
       "linux-rcs": "rc.d service",
       "linux-procd": "procd service"
-    }
+    },
+    "dockerSocket": "The command gives the agent the host's Docker socket because a module you installed (such as Docker) shows this host's containers. The agent uses it only to list containers and, if you allowed actions, to start, stop or restart them after you confirm. Anything with the socket can control Docker on this host, so only run this agent image from Colony.",
+    "localImage": "This Colony was built from a clone (install.sh --build), so {{image}} exists only on the machine where that ran. On other hosts, build it first from a clone of the repository: docker build -f agent/Dockerfile -t {{image}} ."
   },
   "devices": {
     "title": "Devices",
