@@ -22,20 +22,21 @@ export function installSh(builds: AgentBuilds | null, pin: InstallPin | null): s
   return `#!/bin/sh
 # Colony agent installer for Linux and FreeBSD, served by your Colony.
 # Usage (copy the full command from Colony → Admin → Agents):
-#   curl -fsSL <colony>/agent/install.sh | sudo sh -s -- --server URL --token TOKEN [--fingerprint SHA256] [--allow-actions]
+#   curl -fsSL <colony>/agent/install.sh | sudo sh -s -- --server URL --token TOKEN [--fingerprint SHA256] [--allow-actions] [--no-self-update]
 set -eu
 
 VERSION='${builds?.version ?? ''}'
 BUILDS='${table(builds)}'
 SPKI_PIN='${pin?.spkiPin ?? ''}'
 
-SERVER='' TOKEN='' FINGERPRINT='' ALLOW=''
+SERVER='' TOKEN='' FINGERPRINT='' ALLOW='' NOUPDATE=''
 while [ $# -gt 0 ]; do
   case "$1" in
     --server) SERVER=$2; shift 2 ;;
     --token) TOKEN=$2; shift 2 ;;
     --fingerprint) FINGERPRINT=$2; shift 2 ;;
     --allow-actions) ALLOW=--allow-actions; shift ;;
+    --no-self-update) NOUPDATE=--no-self-update; shift ;;
     *) echo "Unknown option: $1" >&2; exit 2 ;;
   esac
 done
@@ -80,9 +81,9 @@ fi
 
 install -m 0755 "$TMP" /usr/local/bin/colony-agent
 if [ -n "$FINGERPRINT" ]; then
-  /usr/local/bin/colony-agent install --server "$SERVER" --token "$TOKEN" --fingerprint "$FINGERPRINT" $ALLOW
+  /usr/local/bin/colony-agent install --server "$SERVER" --token "$TOKEN" --fingerprint "$FINGERPRINT" $ALLOW $NOUPDATE
 else
-  /usr/local/bin/colony-agent install --server "$SERVER" --token "$TOKEN" $ALLOW
+  /usr/local/bin/colony-agent install --server "$SERVER" --token "$TOKEN" $ALLOW $NOUPDATE
 fi
 `;
 }
@@ -98,7 +99,8 @@ function Install-ColonyAgent {
     [Parameter(Mandatory)] [string] $Server,
     [Parameter(Mandatory)] [string] $Token,
     [string] $Fingerprint = '',
-    [switch] $AllowActions
+    [switch] $AllowActions,
+    [switch] $NoSelfUpdate
   )
   $version = '${builds?.version ?? ''}'
   $sha256 = '${win?.sha256 ?? ''}'
@@ -153,6 +155,7 @@ function Install-ColonyAgent {
   $a = @('install', '--server', $Server, '--token', $Token)
   if ($Fingerprint) { $a += @('--fingerprint', $Fingerprint) }
   if ($AllowActions) { $a += '--allow-actions' }
+  if ($NoSelfUpdate) { $a += '--no-self-update' }
   $prev = $ErrorActionPreference
   $ErrorActionPreference = 'Continue'
   try { & $exe @a 2>&1 | ForEach-Object { "$_" } | Write-Host } finally { $ErrorActionPreference = $prev }

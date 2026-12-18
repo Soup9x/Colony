@@ -26,6 +26,10 @@ export const agents = core.table('agents', {
   /** Chosen on the host at install time; the agent refuses actions without it. */
   allowActions: boolean('allow_actions').notNull().default(false),
   canUpdate: boolean('can_update').notNull().default(false),
+  /** The host's self-update setting (`colony-agent settings`); agents before it: on. */
+  selfUpdate: boolean('self_update').notNull().default(true),
+  /** The host is a domain controller: self-update and actions default to off there. */
+  domainController: boolean('domain_controller').notNull().default(false),
   /** Collectors the agent has: `[{name, version, actions?}]`. */
   collectors: jsonb('collectors')
     .$type<{ name: string; version: number; actions?: string[] }[]>()

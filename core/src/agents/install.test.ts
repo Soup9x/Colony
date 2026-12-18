@@ -34,6 +34,15 @@ describe('install scripts', () => {
     expect(() => execFileSync('sh', ['-n'], { input: sh })).not.toThrow();
   });
 
+  it('pass the host settings chosen in the install dialog on to the agent', () => {
+    const sh = installSh(builds, pin);
+    expect(sh).toContain('--no-self-update) NOUPDATE=--no-self-update; shift ;;');
+    expect(sh.match(/colony-agent install [^\n]*\$ALLOW \$NOUPDATE/g)).toHaveLength(2);
+    const ps1 = installPs1(builds);
+    expect(ps1).toContain('[switch] $NoSelfUpdate');
+    expect(ps1).toContain("if ($NoSelfUpdate) { $a += '--no-self-update' }");
+  });
+
   it('refuse to run without bundled builds', () => {
     expect(installSh(null, null)).toContain("VERSION=''");
     expect(installPs1(null)).toContain("$sha256 = ''");
