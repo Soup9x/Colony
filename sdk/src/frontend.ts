@@ -74,6 +74,11 @@ export interface DeviceSectionContext extends ElementContext {
 
 /** A page element's `context` (manifest.pages; `/m/<module>/<page>`). */
 export interface PageElementContext extends ElementContext {
+  /**
+   * Fetch the page's `data` now (manifest pages[].data), e.g. after an action. The element
+   * gets it as its `data` property, also every `intervalSec` on its own.
+   */
+  refresh?(): void;
   /** Admins only: boards, in the admin's own session. */
   boards?: {
     list(): Promise<BoardSummaryInfo[]>;

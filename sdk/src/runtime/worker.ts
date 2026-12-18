@@ -185,6 +185,7 @@ function makeSdk(i: WorkerInit): Sdk {
       call: (ref, method, args) =>
         call('services.call', { ref, method, args: args ?? null }, 30_000),
     },
+    agents: { list: () => call('agents.list', {}) },
   };
 }
 
@@ -245,10 +246,30 @@ async function handle(method: string, params: unknown): Promise<unknown> {
         def.deviceSections?.[p.provider] ?? notFound(`device section provider "${p.provider}"`);
       return fn(p.device, ctx(p.actor));
     }
+    case 'page': {
+      const p = params as P<'page'>;
+      const fn = def.pages?.[p.provider] ?? notFound(`page data provider "${p.provider}"`);
+      return fn(ctx(p.actor));
+    }
     case 'action': {
       const p = params as P<'action'>;
       const fn = def.actions?.[p.id] ?? notFound(`action "${p.id}"`);
-      return fn(p.target, p.params, ctx(p.actor));
+      const runId = p.runId;
+      return fn(p.target, p.params, {
+        ...ctx(p.actor),
+        agents: {
+          // The core accepts the run's grant only while this action runs.
+          act: (agentId, collector, action, actParams) => {
+            if (!runId)
+              return Promise.reject(new Error('This Colony is too old for agent actions.'));
+            return call(
+              'agents.act',
+              { runId, agentId, collector, action, params: actParams ?? null },
+              130_000,
+            );
+          },
+        },
+      });
     }
     case 'search': {
       const p = params as P<'search'>;
@@ -326,6 +347,7 @@ async function start(i: WorkerInit): Promise<WorkerCapabilities> {
     widgets: keys(def.widgets),
     mockWidgets: keys(def.mock?.widgets),
     deviceSections: keys(def.deviceSections),
+    pages: keys(def.pages),
     actions: keys(def.actions),
     jobs: keys(def.jobs),
     integrations: keys(def.integrations),

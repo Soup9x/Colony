@@ -121,6 +121,35 @@ export interface CheckResult {
   checkedAt: string | null;
 }
 
+/** An agent, as modules with `permissions.agentCollectors` see it (sdk.agents.list). */
+export interface AgentInfo {
+  id: string;
+  /** The name shown in Colony (the hostname unless someone renamed it). */
+  name: string;
+  hostname: string | null;
+  /** `linux`, `windows`, `freebsd`. */
+  os: string | null;
+  online: boolean;
+  lastSeenAt: string | null;
+  /** The host allows actions (installed with --allow-actions). */
+  allowActions: boolean;
+  /** The device this agent belongs to. */
+  deviceId: number | null;
+  /** Collectors compiled into this agent (only the ones this module may read). */
+  collectors: string[];
+}
+
+/** An agent collector's reading, the payload of an `agent.sample` event. */
+export interface AgentSample<T = Json> {
+  agentId: string;
+  collector: string;
+  /** When the agent took it (RFC 3339). */
+  at: string;
+  data?: T;
+  /** Set instead of `data` when the collector failed. */
+  error?: string;
+}
+
 export interface Sdk {
   readonly module: { id: string; version: string };
   readonly mock: boolean;
@@ -191,6 +220,12 @@ export interface Sdk {
   };
   /** Call a service another module provides ("host-metrics@^1"). */
   services: { call<T = Json>(ref: string, method: string, args?: Json): Promise<T> };
+  /**
+   * Agents (permissions.agentCollectors). Readings arrive as `agent.sample` events (subscribe
+   * to them); only collectors this module may read are delivered. To act on an agent, use
+   * `ctx.agents.act` in an action handler.
+   */
+  agents: { list(): Promise<AgentInfo[]> };
 }
 
 export interface ColonyEvent {
@@ -235,6 +270,19 @@ export interface WidgetContext extends HandlerContext {
   integrationId?: number;
   /** Set when the widget is bound to an integration (manifest widgets[].integrationTypes). */
   integration?: WidgetIntegration;
+}
+
+/** What an action handler gets: what every handler gets, plus agent actions. */
+export interface ActionContext extends HandlerContext {
+  agents: {
+    /**
+     * Run a collector's action on an agent (e.g. `docker` `restart`). Only while this action
+     * runs, so only after the user confirmed it; needs permissions.actions and the collector
+     * in permissions.agentCollectors, and the host must allow actions. Resolves with the
+     * agent's answer; rejects when the agent refuses or fails.
+     */
+    act(agentId: string, collector: string, action: string, params?: Json): Promise<Json>;
+  };
 }
 
 export interface ActionResult {
@@ -284,10 +332,12 @@ export interface ModuleDefinition {
   widgets?: Record<string, (options: Record<string, Json>, ctx: WidgetContext) => unknown>;
   /** Device section data providers, keyed by manifest deviceSections[].provider. */
   deviceSections?: Record<string, (device: DeviceSectionTarget, ctx: HandlerContext) => unknown>;
+  /** Page data providers, keyed by manifest pages[].data.provider. */
+  pages?: Record<string, (ctx: HandlerContext) => unknown>;
   /** Action handlers, keyed by manifest actions[].id. */
   actions?: Record<
     string,
-    (target: string | null, params: Record<string, Json>, ctx: HandlerContext) => unknown
+    (target: string | null, params: Record<string, Json>, ctx: ActionContext) => unknown
   >;
   search?(query: string, ctx: HandlerContext): SearchResult[] | Promise<SearchResult[]>;
   /**

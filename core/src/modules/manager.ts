@@ -1,3 +1,4 @@
+import { randomBytes } from 'node:crypto';
 import { mkdir, readdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { Ajv2020 } from 'ajv/dist/2020.js';
@@ -8,6 +9,7 @@ import { z } from 'zod';
 import type { FormatPrefs, Json, Manifest, ManifestPermissions, StatusState } from '@colony/sdk';
 import { RpcError } from '@colony/sdk/ipc';
 import { recordActivity, type ActivityEntry } from '../activity/activity.js';
+import type { AgentView } from '../agents/service.js';
 import type { Db } from '../db/client.js';
 import { moduleKv, moduleLogs, modules, secrets } from '../db/schema/index.js';
 import type { Scheduler } from '../scheduler/scheduler.js';
@@ -172,6 +174,33 @@ export class ModuleManager {
   /** Hosts of the module's integrations (set by the hub; `"integration"` in permissions.network). */
   integrationHosts: (moduleId: string) => string[] = () => [];
   widgetHosts: (moduleId: string) => string[] = () => [];
+  /** The agent gateway, for sdk.agents and ctx.agents.act (set by the hub). */
+  agentAccess: {
+    list(): Promise<AgentView[]>;
+    act(
+      id: string,
+      collector: string,
+      action: string,
+      params: unknown,
+    ): Promise<{ ok: boolean; error?: string; data?: unknown }>;
+  } | null = null;
+  /**
+   * Grants for ctx.agents.act, one per running action (ActionService): runId → module. An
+   * agent action is only possible while an action the user confirmed is running.
+   */
+  private readonly agentGrants = new Map<
+    string,
+    { moduleId: string; expires: number; calls: number }
+  >();
+
+  /** Let `moduleId` act on agents while one of its actions runs; revoke when it ends. */
+  grantAgentActions(moduleId: string, ttlMs: number): { runId: string; revoke(): void } {
+    const now = Date.now();
+    for (const [k, g] of this.agentGrants) if (g.expires < now) this.agentGrants.delete(k);
+    const runId = randomBytes(18).toString('base64url');
+    this.agentGrants.set(runId, { moduleId, expires: now + ttlMs, calls: 0 });
+    return { runId, revoke: () => void this.agentGrants.delete(runId) };
+  }
 
   constructor(private readonly deps: ModuleManagerDeps) {
     this.moduleDb = new ModuleDb(deps.databaseUrl, deps.db, deps.pool, deps.secretBox);
@@ -591,6 +620,12 @@ export class ModuleManager {
           this.deps.bus.subscribe(p.type, (event) => {
             // A module doesn't receive its own events back.
             if (event.source === `module:${ctx.id}`) return;
+            // Agent readings only for collectors it may read (permissions as approved now).
+            if (event.type === 'agent.sample') {
+              const c = (event.payload as { collector?: unknown } | null)?.collector;
+              const allowed = this.context(ctx.id)?.permissions.agentCollectors ?? [];
+              if (typeof c !== 'string' || !allowed.includes(c)) return;
+            }
             this.supervisor.worker(ctx.id)?.notify('event', { subId: p.subId, event });
           }),
         );
@@ -655,6 +690,71 @@ export class ModuleManager {
       typeId: d.typeId,
       fields: d.fields as Record<string, Json>,
     });
+    const agentAccess = () => {
+      if (!this.agentAccess) throw new RpcError('Agents are not available.', 'ERR_UNAVAILABLE');
+      return this.agentAccess;
+    };
+    this.host.register('agents.list', z.object({}), async (ctx) => {
+      const allowed = ctx.permissions.agentCollectors ?? [];
+      if (!allowed.length) throw permissionError('agents (permissions.agentCollectors)');
+      return (await agentAccess().list())
+        .filter((a) => !a.revokedAt)
+        .map((a) => ({
+          id: a.id,
+          name: a.name,
+          hostname: a.hostname,
+          os: a.os,
+          online: a.online,
+          lastSeenAt: a.lastSeenAt,
+          allowActions: a.allowActions,
+          deviceId: a.deviceId,
+          collectors: a.collectors.map((c) => c.name).filter((n) => allowed.includes(n)),
+        }));
+    });
+    this.host.register(
+      'agents.act',
+      z.object({
+        runId: z.string().min(1).max(100),
+        agentId: z.string().min(1).max(100),
+        collector: z.string().regex(/^[a-z][a-z0-9-]*$/),
+        action: z.string().regex(/^[a-z][a-z0-9-]*$/),
+        params: z.unknown(),
+      }),
+      async (ctx, p) => {
+        const grant = this.agentGrants.get(p.runId);
+        if (!grant || grant.moduleId !== ctx.id || grant.expires < Date.now())
+          throw permissionError('agents.act outside a running action');
+        if (++grant.calls > 20)
+          throw new RpcError('Too many agent actions in one run (max 20).', 'ERR_LIMIT');
+        if (!ctx.permissions.actions) throw permissionError('actions');
+        if (!(ctx.permissions.agentCollectors ?? []).includes(p.collector))
+          throw permissionError(`collector "${p.collector}" is not in permissions.agentCollectors`);
+        if (JSON.stringify(p.params ?? null).length > 16 * 1024)
+          throw new RpcError('Parameters are too large.', 'ERR_INVALID');
+        const access = agentAccess();
+        const agent = (await access.list()).find((a) => a.id === p.agentId && !a.revokedAt);
+        if (!agent) throw new RpcError(`There's no agent ${p.agentId}.`, 'ERR_NOT_FOUND');
+        if (!agent.online) throw new RpcError(`${agent.name} is offline.`, 'ERR_UNAVAILABLE');
+        if (!agent.allowActions)
+          throw new RpcError(
+            `${agent.name} doesn't allow actions (it was installed without --allow-actions).`,
+            'ERR_PERMISSION',
+          );
+        const col = agent.collectors.find((c) => c.name === p.collector);
+        if (!col?.actions?.includes(p.action))
+          throw new RpcError(
+            `${agent.name} has no ${p.collector} action "${p.action}" (agent too old?).`,
+            'ERR_UNAVAILABLE',
+          );
+        this.deps.log.info(
+          { module: ctx.id, agent: agent.id, collector: p.collector, action: p.action },
+          'module action on an agent',
+        );
+        const r = await access.act(agent.id, p.collector, p.action, p.params ?? null);
+        if (!r.ok) throw new RpcError(r.error ?? 'The agent refused.', 'ERR_AGENT');
+        return (r.data ?? null) as Json;
+      },
+    );
     this.host.register(
       'devices.list',
       z.object({

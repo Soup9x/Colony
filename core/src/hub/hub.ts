@@ -157,6 +157,10 @@ export class Hub {
       autoUpdate: async () => (await deps.settings.get()).agentAutoUpdate,
       log,
     });
+    this.modules.agentAccess = {
+      list: () => this.agents.list(),
+      act: (id, collector, action, params) => this.agents.act(id, collector, action, params),
+    };
     this.updates = new UpdateService({
       db,
       settings: deps.settings,

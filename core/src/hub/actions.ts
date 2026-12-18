@@ -159,6 +159,8 @@ export class ActionService {
     let status: 'ok' | 'error';
     let message: string | null;
     let data: Json | null = null;
+    // While this run lasts, the module may act on agents (ctx.agents.act); never after.
+    const grant = this.modules.grantAgentActions(action.moduleId, ACTION_LIMITS.timeoutMs);
     try {
       const worker = this.modules.supervisor.worker(action.moduleId);
       if (!worker) throw new Error(`${action.moduleName} stopped.`);
@@ -172,6 +174,7 @@ export class ActionService {
             type: actor.type === 'apikey' ? 'apiKey' : actor.type,
             ...(actor.id ? { id: actor.id } : {}),
           },
+          runId: grant.runId,
         },
         ACTION_LIMITS.timeoutMs,
       );
@@ -182,6 +185,8 @@ export class ActionService {
     } catch (err) {
       status = 'error';
       message = err instanceof Error ? err.message : String(err);
+    } finally {
+      grant.revoke();
     }
     await this.db
       .update(actionsLog)

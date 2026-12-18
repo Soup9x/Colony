@@ -143,6 +143,26 @@ export class ContributionService {
     }
   }
 
+  /** Data for a module page (manifest pages[].data), from its module's provider. */
+  async pageData(
+    key: string,
+    viewer: { role: 'admin' | 'viewer'; actor?: { type: 'user'; id: string } },
+  ): Promise<unknown> {
+    const p = this.pages().find((x) => x.key === key);
+    if (!p || (p.admin && viewer.role !== 'admin'))
+      throw new ContributionError('not_found', `There's no page "${key}".`);
+    if (!p.data) return null;
+    try {
+      return await this.worker(p.moduleId).call(
+        'page',
+        { provider: p.data.provider, ...(viewer.actor ? { actor: viewer.actor } : {}) },
+        CONTRIBUTION_LIMITS.widgetTimeoutMs,
+      );
+    } catch (err) {
+      throw new ContributionError('failed', (err as Error).message);
+    }
+  }
+
   integrationTypes(): IntegrationType[] {
     return this.enabled().flatMap((m) =>
       (m.manifest.integrationTypes ?? []).map((t) => ({

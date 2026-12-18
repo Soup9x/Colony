@@ -125,6 +125,19 @@ export const hubRoutes: FastifyPluginAsyncZod<AppDeps> = async (app, { hub }) =>
   app.get('/pages', { config: { access: 'user' } }, async (req) => ({
     items: hub.contributions.pages().filter((p) => !p.admin || req.auth!.user.role === 'admin'),
   }));
+  // A page's data (manifest pages[].data), as the signed-in user; refreshed by the page.
+  app.get(
+    '/pages/:key/data',
+    { config: { access: 'user' }, schema: { params: Key } },
+    async (req) => ({
+      data: await hub.contributions
+        .pageData(req.params.key, {
+          role: req.auth!.user.role === 'admin' ? 'admin' : 'viewer',
+          actor: user(req),
+        })
+        .catch(mapError),
+    }),
+  );
   app.get('/integration-types', { config: { access: 'user' } }, async () => ({
     items: hub.contributions.integrationTypes(),
   }));
