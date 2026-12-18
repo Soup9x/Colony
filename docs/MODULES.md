@@ -190,7 +190,7 @@ back automatically: the old version, its settings and its data come back.
 | `sdk.devices`            | `list({tag?, typeId?})`, `get(id)`                                                         |
 | `sdk.checks`             | `http(key, {url, intervalSec?})`, `get(key)`, `list()`, `remove(key)`: core-run up/down    |
 | `sdk.jobs`               | `enqueue(type, data)` for durable work; handlers in `jobs:` get `progress`                 |
-| `sdk.notify`             | `notify({title, body, severity, dedupKey})`                                                |
+| `sdk.notify`             | `notify({title, body, severity, subject?, dedupKey?})`: sent to the admin's channels       |
 | `sdk.services`           | `call('other-service@1', method, args)`                                                    |
 | `sdk.agents`             | `list()`: agents with `online`, `allowActions`, `deviceId` and the collectors you may read |
 | `sdk.format`             | dates, times, relative time, bytes, temperatures in the user's settings                    |
