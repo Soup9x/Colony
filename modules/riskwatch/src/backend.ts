@@ -35,6 +35,8 @@ import {
 interface Known {
   url: string;
   secret: string;
+  /** Address for links, when it differs from `url`. */
+  links?: string;
   /** Last time this key was refused admin routes (skip them for an hour). */
   notAdminAt?: number;
 }
@@ -62,8 +64,16 @@ export async function remember(sdk: Sdk, server: Server) {
   const secret = await secretName(server.url);
   if ((await sdk.secrets.get(secret)) !== server.apiKey)
     await sdk.secrets.set(secret, server.apiKey);
-  if (list.some((k) => k.url === server.url)) return;
-  list.push({ url: server.url, secret });
+  const links = server.links !== server.url ? server.links : undefined;
+  const have = list.find((k) => k.url === server.url);
+  if (have) {
+    if (have.links === links) return;
+    if (links) have.links = links;
+    else delete have.links;
+    await saveKnown(sdk, list);
+    return;
+  }
+  list.push({ url: server.url, secret, ...(links ? { links } : {}) });
   // Oldest first out, with its key.
   for (const old of list.splice(0, Math.max(0, list.length - MAX_SERVERS))) {
     await sdk.secrets.delete(old.secret);
@@ -90,7 +100,7 @@ async function servers(sdk: Sdk): Promise<(Server & { known: Known })[]> {
   const out: (Server & { known: Known })[] = [];
   for (const k of await knownList(sdk)) {
     const apiKey = await sdk.secrets.get(k.secret);
-    if (apiKey) out.push({ url: k.url, apiKey, known: k });
+    if (apiKey) out.push({ url: k.url, apiKey, links: k.links ?? k.url, known: k });
   }
   return out;
 }
@@ -157,7 +167,7 @@ async function serverData(sdk: Sdk, server: Server): Promise<ServerData> {
     if (!isForbidden(e)) throw e;
     return {
       server: hostOf(server.url),
-      url: server.url,
+      url: server.links,
       admin: false,
       version: info.version,
       viewers: 0,

@@ -230,6 +230,23 @@ describe('riskwatch games widget', () => {
     expect(new URL(ev.url).searchParams.get('watch')).toBe('true');
   });
 
+  it('links to the address for links while calling the API at the server address', async () => {
+    const calls: FakeHttpRequest[] = [];
+    const c = core({ calls });
+    await c.start();
+    const bound = integration();
+    bound.config = { url: URL_, linkUrl: 'https://tv.example.com/' };
+    const d = (await c.widget('games', {}, bound)) as unknown as GamesData;
+    expect(d.live[0]).toMatchObject({
+      watchUrl: 'https://tv.example.com/watch/9001',
+      detailsUrl: 'https://tv.example.com/?event=1',
+    });
+    expect(calls.every((r) => r.url.startsWith(`${URL_}/api/v1/`))).toBe(true);
+    // Search links, built in the background, use it too.
+    await c.runSchedules('search-cache');
+    expect((await c.search('lakers'))[0]?.href).toBe('https://tv.example.com/watch/9001');
+  });
+
   it('hides scores for spoiler-free users and honours the options', async () => {
     const calls: FakeHttpRequest[] = [];
     const c = core({ spoilerFree: true, calls });
