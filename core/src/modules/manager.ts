@@ -792,8 +792,8 @@ export class ModuleManager {
   // ---- requirements ----------------------------------------------------------------------
 
   /**
-   * Soft requirements: consumed services nobody provides yet, and agent collectors (agents
-   * arrive in Phase 5). The module installs and runs; affected features report degraded.
+   * Soft requirements: consumed services nobody provides yet, and agent collectors (which
+   * only exist on agents). The module installs and runs; affected features report degraded.
    */
   warnings(m: Manifest): string[] {
     const out: string[] = [];
@@ -802,7 +802,9 @@ export class ModuleManager {
         out.push(`Uses the "${ref}" service, which no installed module provides yet.`);
     }
     for (const [c, range] of Object.entries(m.requires?.collectors ?? {})) {
-      out.push(`Needs the "${c}" collector (${range}) on an agent; agents aren't connected yet.`);
+      out.push(
+        `Needs the "${c}" collector (${range}) on an agent; it has data once an agent with it connects.`,
+      );
     }
     return out;
   }

@@ -27,6 +27,9 @@ import { iconApiRoutes, iconFileRoutes } from './routes/icons.js';
 import { integrationRoutes } from './routes/integrations.js';
 import { userRoutes } from './routes/users.js';
 import { liveRoutes } from './routes/live.js';
+import { agentApiRoutes, agentEndpointRoutes } from './routes/agents.js';
+import { AGENT_MAX_MESSAGE } from '../agents/service.js';
+import type { AgentCert } from '../agents/cert.js';
 import { moduleAssetRoutes } from './routes/moduleAssets.js';
 import { moduleRoutes } from './routes/modules.js';
 import { settingsRoutes } from './routes/settings.js';
@@ -61,6 +64,8 @@ export type AppDeps = {
   settings: SettingsStore;
   limiters: Limiters;
   hub: Hub;
+  /** Colony's self-signed certificate for agents (null when TLS isn't served). */
+  agentCert?: AgentCert | null;
 };
 
 /**
@@ -155,7 +160,11 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
   });
 
   await app.register(fastifyWebsocket, {
-    options: { maxPayload: LIVE_LIMITS.maxMessageBytes, perMessageDeflate: false },
+    // Agents send up to 1 MiB (container lists); the live hub enforces its own smaller limit.
+    options: {
+      maxPayload: Math.max(AGENT_MAX_MESSAGE, LIVE_LIMITS.maxMessageBytes),
+      perMessageDeflate: false,
+    },
   });
   // Every route and who may call it, for tests that check the whole API (e.g. that a viewer
   // can't change anything).
@@ -188,6 +197,8 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
   await app.register(iconApiRoutes, { ...deps, prefix: '/api/v1' });
   await app.register(iconFileRoutes, deps);
   await app.register(moduleAssetRoutes, deps);
+  await app.register(agentApiRoutes, { ...deps, prefix: '/api/v1' });
+  await app.register(agentEndpointRoutes, deps);
   await serveWeb(app, deps.config.webDir);
   return app;
 }

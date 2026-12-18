@@ -31,6 +31,13 @@ export const CORE_EVENT_TYPES: Record<string, string> = {
   'integration.deleted': 'An integration was removed.',
   'appearance.updated': 'Themes, the global appearance or global custom CSS changed.',
   'check.updated': 'An HTTP check a module asked for went up or down.',
+  'agent.enrolled': 'A new agent enrolled.',
+  'agent.connected': 'An agent connected.',
+  'agent.disconnected': 'An agent went offline.',
+  'agent.updated': 'An agent reported new details (heartbeat, update progress, rename).',
+  'agent.revoked': "An agent's credential was revoked.",
+  'agent.deleted': 'An agent was removed.',
+  'agent.sample': 'A collector on an agent sent a reading (payload: agentId, collector, data).',
 };
 
 export class EventError extends Error {}

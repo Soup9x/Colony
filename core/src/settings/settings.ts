@@ -42,6 +42,11 @@ export const SecuritySettings = z.object({
   require2fa: z.boolean(),
 });
 
+export const AgentSettings = z.object({
+  /** Offer newer bundled agent builds to agents as they connect. */
+  agentAutoUpdate: z.boolean(),
+});
+
 /** Internal flags set by the first-run wizard. */
 export const WizardSettings = z.object({
   wizardComplete: z.boolean(),
@@ -53,6 +58,7 @@ export const WizardSettings = z.object({
 export const AllSettings = z.object({
   ...GeneralSettings.shape,
   ...SecuritySettings.shape,
+  ...AgentSettings.shape,
   ...WizardSettings.shape,
 });
 export type AllSettings = z.infer<typeof AllSettings>;
@@ -71,6 +77,7 @@ export const DEFAULT_SETTINGS: AllSettings = {
     { key: 'yt', name: 'YouTube', url: 'https://www.youtube.com/results?search_query=%s' },
   ],
   require2fa: false,
+  agentAutoUpdate: true,
   wizardComplete: false,
   starterBoard: null,
   bundledInstalled: [],

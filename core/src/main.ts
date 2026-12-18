@@ -10,6 +10,8 @@ import { SettingsStore } from './settings/settings.js';
 import { box, ensureSetupCode } from './setup/setupCode.js';
 import { buildApp, type AppState } from './server/app.js';
 import { CORE_VERSION } from './version.js';
+import { loadOrCreateCert } from './agents/cert.js';
+import { createSniffingServer } from './agents/sniff.js';
 
 /**
  * Startup order (ARCHITECTURE §4.3): config → master key → wait for DB → backup + migrate
@@ -23,6 +25,15 @@ async function main() {
   const masterKey = await resolveMasterKey(config.masterKeyEnv, config.dataDir);
   const secretBox = new SecretBox(masterKey.key);
   const settings = new SettingsStore(db);
+  // Colony's own certificate for agents (and HTTPS on the same port). Without it Colony
+  // still serves plain HTTP; agents then need a reverse proxy with a real certificate.
+  const agentCert = await loadOrCreateCert(config.dataDir).catch((err: unknown) => {
+    console.error(
+      'could not create the agent certificate:',
+      err instanceof Error ? err.message : err,
+    );
+    return null;
+  });
   type HubLog = ConstructorParameters<typeof Hub>[0]['log'];
   const hubLog: { current: HubLog | null } = { current: null };
   const hub = new Hub({
@@ -47,6 +58,7 @@ async function main() {
     settings,
     limiters: createLimiters(),
     hub,
+    agentCert,
   });
   const log = app.log;
   hubLog.current = log.child({ component: 'hub' });
@@ -56,7 +68,22 @@ async function main() {
     log.warn('generated a new secrets master key in the data volume; download the recovery kit');
   }
 
-  await app.listen({ port: config.listenPort, host: config.listenHost });
+  // One port for everything (ARCHITECTURE §8.1): a TLS ClientHello goes to the TLS server
+  // with Colony's certificate, anything else is plain HTTP; both reach the same app.
+  await app.ready();
+  const front = createSniffingServer({
+    http: app.server,
+    tls: agentCert,
+    onTlsError: (err) => log.debug({ err: err.message }, 'TLS handshake failed'),
+  });
+  await new Promise<void>((resolve, reject) => {
+    front.once('error', reject);
+    front.listen(config.listenPort, config.listenHost, () => resolve());
+  });
+  log.info(
+    { port: config.listenPort, host: config.listenHost, agentTls: Boolean(agentCert) },
+    'listening (HTTP, and TLS for agents on the same port)',
+  );
 
   await waitForDb(config.databaseUrl, {
     onRetry: (err, n) => log.warn({ attempt: n, err: err.message }, 'waiting for database'),
@@ -106,7 +133,10 @@ async function main() {
   const shutdown = async (signal: string) => {
     log.info({ signal }, 'shutting down');
     state.ready = false;
-    await app.close();
+    hub.agents.stop();
+    front.close();
+    app.server.closeAllConnections();
+    await app.close().catch(() => {});
     await devWatcher?.stop();
     await hub.stop().catch((err: unknown) => log.error({ err }, 'hub shutdown failed'));
     await pool.end();

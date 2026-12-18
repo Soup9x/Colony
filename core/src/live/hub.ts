@@ -442,6 +442,16 @@ export class LiveHub {
       for (const c of this.clients) c.send(msg);
     }
 
+    // Agent list and device pages refresh (samples are too chatty and carry no UI change).
+    if (e.type.startsWith('agent.') && e.type !== 'agent.sample' && e.source === 'core') {
+      const msg: LivePayload = {
+        topic: 'agents',
+        status: 'ok',
+        data: { id: String(payload.id ?? ''), event: e.type },
+      };
+      for (const c of this.clients) if (!c.canSee) c.send(msg);
+    }
+
     if (e.type.startsWith('module.') && e.source === 'core') {
       const id = String(payload.id ?? '');
       const msg: LivePayload = { topic: 'modules', status: 'ok', data: { id, event: e.type } };
