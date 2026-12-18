@@ -83,10 +83,9 @@ test('a container is found with Ctrl+K, and the device page lists its host', asy
   await page.getByRole('combobox').fill('colony-e2e-web');
   await expect(page.getByRole('option', { name: /colony-e2e-web.*e2e-dock-a/ })).toBeVisible();
 
-  await page
-    .getByRole('navigation', { name: 'Main' })
-    .getByRole('link', { name: 'Devices' })
-    .click();
+  await page.keyboard.press('Escape');
+
+  await page.goto('/devices');
   await page.locator('tr[data-device="e2e-dock-a"]').getByRole('link').first().click();
   await expect(page.getByRole('heading', { name: 'e2e-dock-a', level: 1 })).toBeVisible();
   await expect(page.locator('colony-docker-device')).toContainText('colony-e2e-web');
