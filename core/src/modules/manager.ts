@@ -259,6 +259,13 @@ export class ModuleManager {
     };
   }
 
+  /** An enabled module's frontend.js, if `version` is the installed one. */
+  async frontendScript(id: string, version: string): Promise<Buffer | null> {
+    const row = this.rows.get(id);
+    if (!row || row.version !== version || row.state !== 'enabled') return null;
+    return this.deps.store.readFile(id, version, 'frontend.js').catch(() => null);
+  }
+
   get(id: string): ModuleRow | undefined {
     return this.rows.get(id);
   }

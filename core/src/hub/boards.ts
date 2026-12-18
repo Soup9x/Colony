@@ -245,6 +245,15 @@ export class BoardService {
       .then((r) => r[0]);
   }
 
+  /** One item, or undefined. */
+  async item(boardId: number, itemId: string): Promise<ItemRow | undefined> {
+    const [row] = await this.db
+      .select()
+      .from(boardItems)
+      .where(and(eq(boardItems.boardId, boardId), eq(boardItems.id, itemId)));
+    return row;
+  }
+
   /** The whole board: metadata, items and each item's effective layout per breakpoint. */
   async get(idOrSlug: number | string): Promise<BoardDoc | undefined> {
     const b = await this.row(idOrSlug);

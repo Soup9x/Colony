@@ -168,7 +168,9 @@ describe.runIf(TEST_DB_URL)('actions, widgets and search API (integration)', () 
       {
         key: 'greeter.clock',
         element: 'colony-greeter-clock',
-        script: '/modules/greeter/1.0.0/frontend.js',
+        script: expect.stringMatching(
+          /^\/modules\/greeter\/1\.0\.0\/frontend\.js\?h=[0-9a-f]{12}$/,
+        ),
       },
     ]);
     const r = await admin.post('/api/v1/widgets/greeter.clock/data', {

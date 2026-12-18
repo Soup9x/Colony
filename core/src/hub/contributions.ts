@@ -61,8 +61,10 @@ export class ContributionService {
     return this.modules.list().filter((m) => m.state === 'enabled');
   }
 
+  /** Versioned and content-hashed, so the browser can cache it for good (dev rebuilds too). */
   private script(id: string, version: string) {
-    return `/modules/${id}/${version}/frontend.js`;
+    const h = this.modules.get(id)?.sha256.slice(0, 12) ?? '';
+    return `/modules/${id}/${version}/frontend.js${h ? `?h=${h}` : ''}`;
   }
 
   widgets(): WidgetType[] {

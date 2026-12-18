@@ -1,3 +1,4 @@
+import type { Json } from '@colony/sdk';
 import { join } from 'node:path';
 import type pg from 'pg';
 import { purgeExpiredSessions } from '../auth/sessions.js';
@@ -12,6 +13,7 @@ import { Scheduler } from '../scheduler/scheduler.js';
 import type { SecretBox } from '../secrets/secretBox.js';
 import type { SettingsStore } from '../settings/settings.js';
 import { CORE_VERSION } from '../version.js';
+import { LiveHub } from '../live/hub.js';
 import { BoardService } from './boards.js';
 import { ActionService } from './actions.js';
 import { ContributionService } from './contributions.js';
@@ -38,6 +40,7 @@ export class Hub {
   readonly jobs: JobService;
   readonly devices: DeviceService;
   readonly boards: BoardService;
+  readonly live: LiveHub;
   readonly metrics: MetricsService;
   readonly notify: NotifyService;
   readonly actions: ActionService;
@@ -103,6 +106,31 @@ export class Hub {
     this.actions = new ActionService(db, this.modules, this.devices, this.bus);
     this.contributions = new ContributionService(this.modules);
     this.boards = new BoardService(db, this.bus, () => this.contributions.widgets());
+    this.live = new LiveHub({
+      bus: this.bus,
+      log,
+      resolveWidget: async (boardId, itemId) => {
+        const item = await this.boards.item(boardId, itemId);
+        if (!item) return { ok: false, error: 'not_found' };
+        if (item.kind !== 'widget' || !item.widget) return { ok: false, error: 'not_a_widget' };
+        const type = this.contributions.widgets().find((w) => w.key === item.widget);
+        if (!type) return { ok: false, error: 'module_unavailable' };
+        return {
+          ok: true,
+          key: type.key,
+          moduleId: type.moduleId,
+          options: withDefaults(
+            type.optionsSchema as { properties?: Record<string, unknown> } | undefined,
+            item.options as Record<string, unknown>,
+          ),
+          hasData: Boolean(type.data),
+          ...(type.data?.intervalSec ? { intervalSec: type.data.intervalSec } : {}),
+          ...(type.data?.staleAfterSec ? { staleAfterSec: type.data.staleAfterSec } : {}),
+        };
+      },
+      widgetData: (key, options, widgetId) =>
+        this.contributions.widgetData(key, options as Record<string, Json>, { widgetId }),
+    });
   }
 
   async start(): Promise<void> {
@@ -139,8 +167,22 @@ export class Hub {
   async stop(): Promise<void> {
     if (!this.started) return;
     this.started = false;
+    this.live.stop();
     this.scheduler.cancelAll('core');
     await this.modules.shutdown();
     await this.jobs.stop();
   }
+}
+
+/** Top-level `default`s of an options schema under the stored options. */
+function withDefaults(
+  schema: { properties?: Record<string, unknown> } | undefined,
+  options: Record<string, unknown>,
+): Record<string, unknown> {
+  const out: Record<string, unknown> = {};
+  for (const [k, p] of Object.entries(schema?.properties ?? {})) {
+    const d = (p as { default?: unknown } | null)?.default;
+    if (d !== undefined) out[k] = d;
+  }
+  return { ...out, ...options };
 }

@@ -19,7 +19,11 @@ import { authRoutes } from './routes/auth.js';
 import { boardRoutes } from './routes/boards.js';
 import { deviceRoutes } from './routes/devices.js';
 import { healthRoutes } from './routes/health.js';
+import fastifyWebsocket from '@fastify/websocket';
+import { LIVE_LIMITS } from '../live/hub.js';
 import { hubRoutes } from './routes/hub.js';
+import { liveRoutes } from './routes/live.js';
+import { moduleAssetRoutes } from './routes/moduleAssets.js';
 import { moduleRoutes } from './routes/modules.js';
 import { settingsRoutes } from './routes/settings.js';
 import { setupRoutes } from './routes/setup.js';
@@ -63,6 +67,29 @@ class QuietLogController extends LogController {
   }
 }
 
+/**
+ * The page's Content-Security-Policy. Module frontend code runs in the page (ARCHITECTURE
+ * §6.9), so scripts only come from our own origin: no inline scripts, no eval, and data only
+ * goes back to us (connect-src 'self' covers the same-origin WebSocket). Styles may be inline
+ * because custom elements render <style> in their shadow roots. Images may come from anywhere
+ * (app icons, LAN service favicons).
+ */
+export const CSP = [
+  "default-src 'self'",
+  "script-src 'self'",
+  "style-src 'self' 'unsafe-inline'",
+  "img-src 'self' data: blob: http: https:",
+  "font-src 'self' data:",
+  "connect-src 'self'",
+  "worker-src 'self'",
+  "manifest-src 'self'",
+  "frame-src 'self'",
+  "object-src 'none'",
+  "base-uri 'self'",
+  "form-action 'self'",
+  "frame-ancestors 'self'",
+].join('; ');
+
 export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
   const app = Fastify({
     logger: {
@@ -76,6 +103,12 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
 
   app.addHook('onSend', async (_req, reply) => {
     reply.header('x-colony-version', CORE_VERSION);
+    const type = reply.getHeader('content-type');
+    if (typeof type === 'string' && type.startsWith('text/html')) {
+      reply.header('content-security-policy', CSP);
+      reply.header('x-content-type-options', 'nosniff');
+      reply.header('referrer-policy', 'same-origin');
+    }
   });
 
   app.setValidatorCompiler(validatorCompiler);
@@ -103,6 +136,9 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
     });
   });
 
+  await app.register(fastifyWebsocket, {
+    options: { maxPayload: LIVE_LIMITS.maxMessageBytes, perMessageDeflate: false },
+  });
   await app.register(authPlugin, deps);
   await app.register(healthRoutes, deps);
   await app.register(authRoutes, { ...deps, prefix: '/api/v1/auth' });
@@ -113,6 +149,8 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
   await app.register(boardRoutes, { ...deps, prefix: '/api/v1' });
   await app.register(hubRoutes, { ...deps, prefix: '/api/v1' });
   await app.register(moduleRoutes, { ...deps, prefix: '/api/v1' });
+  await app.register(liveRoutes, { ...deps, prefix: '/api/v1' });
+  await app.register(moduleAssetRoutes, deps);
   await serveWeb(app, deps.config.webDir);
   return app;
 }

@@ -99,8 +99,10 @@ const plugin: FastifyPluginAsync<AppDeps> = async (app, deps) => {
       req.routeOptions.config?.access ?? (req.url.startsWith('/api/') ? 'user' : 'public');
     const mutating = !SAFE_METHODS.has(req.method);
 
-    // CSRF layer 1: state-changing requests must come from our own origin.
-    if (mutating && !sameOrigin(req)) {
+    // CSRF layer 1: state-changing requests must come from our own origin. So must WebSocket
+    // upgrades: browsers send cookies on cross-site sockets and there's no CSRF header.
+    const upgrade = req.headers.upgrade?.toLowerCase() === 'websocket';
+    if ((mutating || upgrade) && !sameOrigin(req)) {
       throw new HttpError(403, 'bad_origin', 'Cross-site request blocked.');
     }
     if (access === 'public') return;
