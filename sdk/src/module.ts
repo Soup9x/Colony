@@ -1,3 +1,4 @@
+import type { FormatPrefs } from './format.ts';
 /**
  * The module contract, colonyApi 1. A module's backend.js default-exports defineModule({...}).
  * Everything here is stable within colonyApi 1: we only add, never change or remove.
@@ -44,6 +45,8 @@ export interface ScheduleHandle {
 
 /** Formatting that follows the user's settings (time zone, 12/24h, units). */
 export interface Format {
+  /** The settings behind it (time zone, 12/24h, units), for widgets that format themselves. */
+  readonly prefs?: FormatPrefs;
   dateTime(t: Date | number | string): string;
   date(t: Date | number | string): string;
   time(t: Date | number | string): string;

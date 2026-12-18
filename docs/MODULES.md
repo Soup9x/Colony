@@ -245,6 +245,10 @@ navigate }`). Render into shadow DOM, use the design-system elements (`<colony-s
 `var(--colony-space-3)`, …) so your widget follows every theme. Put text in with
 `textContent`, never `innerHTML`.
 
+`context.format` formats in the user's settings; `context.format.prefs` has those settings
+(`timezone`, `timeFormat`, `temperatureUnit`, …) for widgets that format themselves (clocks
+in other zones, compact temperatures).
+
 For viewers and on public kiosk boards the context has `readOnly: true` and no `runAction`:
 hide buttons that run actions then (the core refuses them anyway).
 

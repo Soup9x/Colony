@@ -307,7 +307,12 @@ function SchemaField({
         ) : null}
       </div>
     );
-  } else if (type === 'string' && (schema.maxLength ?? 0) > 200) {
+  } else if (
+    type === 'string' &&
+    (schema.maxLength ?? 0) > 200 &&
+    schema.format !== 'uri' &&
+    schema.format !== 'email'
+  ) {
     control = (
       <textarea
         {...common}
