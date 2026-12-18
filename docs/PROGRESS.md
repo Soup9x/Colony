@@ -7,9 +7,39 @@ A new session should read `docs/SPEC.md` (source of truth), this file, `docs/PLA
 
 **Phases 1–5** are done and merged (Phase 5: PR #6), and so are the agent install fixes
 (PR #8), the dashboard fixes (PR #10), signed agent updates (PR #11) and the Riskwatch module
-(PR #9). Next: Phase 6, the GUI updater. **Maintainer to do:** run
+(PR #9). Next: Phase 6, the GUI updater (update checks are done ahead of it, below). **Maintainer to do:** run
 `deploy/agent-signing-key.sh` (see "Signed agent updates" below); until then agents refuse
 every self-update and the release workflow stops at the signing check.
+
+### Update checks from the GUI (branch `gui-update-check`)
+
+- **Build info**: `install.sh --build` passes the clone's commit, branch, commit date, build
+  time, GitHub repo (owner/name only, never the remote URL), "uncommitted changes" and the
+  clone/install folders as build args; the image keeps them as `COLONY_BUILD_*` (last layer,
+  so the cache survives) and OCI labels. The release workflow sets the same. Shown at
+  `/api/v1/version` (signed-in users, no folders), in the footer (short SHA → GitHub) and
+  Admin → About (admins also see the folders).
+- **Checks** (`core/src/updates/`): clone builds compare their commit with their branch via
+  GitHub's compare API ("N commits behind", commits, merged PRs read from merge/squash commit
+  messages, so the token needs only **Contents: read**); release installs compare with the
+  latest GitHub Release. A 15-minute tick checks when the last attempt is older than
+  `updateCheckHours` (default 6, 0 = off); "Check now"; results cached in `core.settings`
+  (`_updateCheck`, never exposed by the settings API) and dropped after an upgrade; every check
+  is in the activity log (`update.check`). A failed check keeps the last good answer.
+- **Failures are explained**: private repo without a token, token rejected, token without
+  access, commit or branch not on GitHub, no releases, rate limit (with the time it lifts),
+  offline. The 404s GitHub gives for all of these are told apart with one extra request.
+- **Token**: Admin → Updates, sealed in `core.secrets` (`core:updates/githubToken`), never
+  returned; `COLONY_GITHUB_TOKEN` is the fallback.
+- **UI**: "Update available" badge in the top bar (admins), Admin → Updates (status, running
+  vs latest, what's new, last checked, backup + upgrade commands with the real folders and
+  copy buttons, interval and token), Admin → About.
+- Not built: one-click updating. The sidecar design, including clone builds (`git merge
+--ff-only` + the same image build, previous image kept for rollback), is in PLAN.md Phase 6,
+  which now comes before the Docker module (Phase 7) and Hardening (Phase 8).
+- Tests: core unit (`updates/updates.test.ts`), integration against a stand-in GitHub
+  (`routes/updates.test.ts`), web (`UpdatesPage.test.tsx`), e2e (`updates.spec.ts`), and
+  `deploy/test-install.sh` checks the image carries the clone's commit and folders.
 
 ### Riskwatch module (PR #9)
 

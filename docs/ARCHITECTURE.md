@@ -191,7 +191,7 @@ tags jsonb)`. Continuous aggregates `samples_5m` and `samples_1h` (avg/min/max/l
   complete").
 - **2FA:** TOTP enrollment under Settings → Security, with 10 one-time backup codes. The admin
   setting `require2fa` forces enrollment at the next sign-in. Passkeys are a stretch goal for
-  Phase 7.
+  Phase 8.
 - `colony reset-admin`: sets a random temporary password (printed once), clears the admin's
   2FA, revokes all their sessions, and forces a password change at next sign-in. Logged.
 - Roles: one `admin` and read-only `viewer`s, managed in Admin → Users (`/api/v1/users`). A
@@ -339,7 +339,7 @@ name, config, secrets}`; `secrets` is filled only when the widget's module defin
   (404), `integration_invalid` (400), `integration_unavailable` (409, module not enabled).
   Create, update, delete and test are audited; `integration.created|updated|deleted` events.
 
-### 5.11 Notifications, alerts, backups (Phase 7, designed now)
+### 5.11 Notifications, alerts, backups (Phase 8; the backup engine in Phase 6)
 
 - Hub: channels (Discord webhook, SMTP email). `sdk.notify({ title, body, severity,
 subject })` goes into one queue with dedup key, cooldown and maintenance-window checks.
@@ -364,6 +364,31 @@ firing → resolved`, with recovery notices, and parent/child suppression (skip 
 - Core metrics (queue depth, WS clients, module restarts, DB size, event rate) are written to
   the `metrics` schema under device `core`, so they're charted like everything else.
 - Self-heartbeat: an optional outbound URL, pinged every N seconds while the core is healthy.
+
+### 5.13 Build info and update checks (`core/src/updates/`)
+
+- The image carries what it was built from as `COLONY_BUILD_*` env (commit, branch, commit
+  date, build time, `owner/name` repo, dirty flag; for clone builds also the clone and install
+  folders), set as build args by `install.sh --build` and the release workflow, in the last
+  layer so the build cache survives. `config.build` parses and validates them; anything
+  malformed is dropped. `installType` is `local` (`COLONY_LOCAL_BUILD=1`), `release` (a semver
+  version) or `dev`.
+- `GET /api/v1/version` (signed in, no folders). `UpdateService` (admin API under
+  `/api/v1/updates`): clone builds compare their commit with their branch
+  (`GET /repos/{repo}/compare/{sha}...{branch}`), releases with `releases/latest`. PR numbers
+  come from merge/squash commit titles, so a fine-grained token with **Contents: read** is
+  enough. GitHub's 404s are told apart (private repo, token without access, unknown commit,
+  unknown branch) with one extra request; rate limits carry their reset time.
+- Scheduling: a 15-minute scheduler tick checks once the last attempt is older than
+  `updateCheckHours` (setting, default 6, 0 = off) and any rate-limit reset has passed; first
+  check a minute after start. Single-flight. The state (`attemptAt`, `error`, last good
+  `result`) is cached in `core.settings` under `_updateCheck`, keyed to `version@sha` so an
+  upgrade drops it. Every check → activity `update.check`.
+- Token: `core.secrets` owner `core:updates`, name `githubToken` (sealed; AAD
+  `core:updates:githubToken`), else `COLONY_GITHUB_TOKEN`. Never returned.
+- One-click updating (the `colony-updater` sidecar) is designed in PLAN.md Phase 6: the
+  core never gets the Docker socket, and the sidecar only runs a fixed upgrade-and-rollback
+  procedure towards a target the check found.
 
 ## 6. Module system
 

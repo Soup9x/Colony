@@ -79,26 +79,67 @@ in Phase 5 and can be skipped.
   Wizard agent step live. `docs/AGENT.md`, `docs/REVERSE_PROXY.md`.
 - 5.5 Self-update with a compatibility range and rollback.
 
-## Phase 6: Docker module (`phase-6-docker`)
+## Phase 6: GUI updates (`phase-6-updates`)
 
-- 6.1 Agent `docker` collector (Engine API over the socket) + start/stop/restart (only with
+Decided 2026-12-18: before the Docker module, pulling the backup/restore engine forward from
+7.4. The maintainer's request (kept here because it never made it into SPEC.md): a
+**`colony-updater` sidecar**, pinned versions, update checks, and a backup before every
+upgrade with **automatic rollback** if the new version doesn't come up. Testing against a
+local registry and a fake release feed. Builds from a clone first only _show_ how to update.
+
+- 6.0 **Update checks (done ahead, PR "check for updates from the GUI").** Build info in the
+  image (`COLONY_BUILD_*`), `/api/v1/version`, Admin → About, the footer; `UpdateService`
+  compares a clone build's commit with its branch (GitHub compare API) or a release's version
+  with the latest GitHub Release, every 6 h and on demand, cached in `core.settings`
+  (`_updateCheck`), logged as `update.check`; GitHub token in `core.secrets`
+  (`core:updates`). Admin → Updates shows what's new and the exact command.
+- 6.1 Pinned versions: `.env` pins `COLONY_VERSION` to an exact release (not the major), so
+  an upgrade is a deliberate change of one value, and a rollback is setting it back.
+- 6.2 Backup engine (from 7.4): a full `pg_dump` + the data volume's state, with a manifest,
+  that a restore can use; the pre-upgrade backup uses it.
+- 6.3 **The sidecar.** `colony-updater` is a second, small container in the Compose file, the
+  only one with the Docker socket. Colony itself never gets the socket. It runs **one fixed
+  procedure, never arbitrary commands**, and only on a request from the core that is
+  authenticated with a secret shared through `.env`. The request names a target the core's
+  update check found: `{kind: 'release', version}` or `{kind: 'commit', sha}` (the
+  `CheckResult` of 6.0 already carries both).
+  - Release installs: verify the target is the release the check saw; back up (6.2); set
+    `COLONY_VERSION`, `docker compose pull`, `up -d`; wait for `/readyz` and the new version
+    in `/api/v1/version`; on failure or timeout, restore `COLONY_VERSION`, restore the backup
+    if migrations ran, and `up -d` again. Report each step to the core (job progress).
+  - **Clone builds**: the sidecar also needs the clone, bind-mounted read-write at the path
+    `install.sh` recorded (`COLONY_BUILD_SOURCE_DIR`). The procedure is exactly what the
+    upgrade command does today: `git fetch`, then `git merge --ff-only <sha>` (refusing if
+    the clone has local changes or the target isn't a fast-forward of what's checked out),
+    then the same `docker build` as `install.sh --build`, with the same build args, tagged
+    with the target commit as well as `:local` so the previous image stays available for the
+    rollback, then `up -d` and the same health check and rollback. The image tag of the
+    previous build is the rollback target, so no rebuild is needed to go back.
+  - The sidecar has no inbound port on the host; it listens only on the Compose network.
+- 6.4 UI: "Update now" on Admin → Updates (confirmation, progress, the result), release notes
+  shown after an upgrade; e2e against a local registry and a fake release feed.
+- 6.5 Docs: INSTALL.md (the sidecar, how to opt out), ARCHITECTURE.md.
+
+## Phase 7: Docker module (`phase-7-docker`)
+
+- 7.1 Agent `docker` collector (Engine API over the socket) + start/stop/restart (only with
   `--allow-actions`).
-- 6.2 Docker module: containers across hosts grouped by host, state/image/uptime/CPU/mem, actions
+- 7.2 Docker module: containers across hosts grouped by host, state/image/uptime/CPU/mem, actions
   with confirmation, running/stopped stat widget, per-host card widget, full page, search
   provider, `container.*` events.
 - Done when containers from two agent hosts are visible and actionable.
 
-## Phase 7: Hardening (`phase-7-hardening`)
+## Phase 8: Hardening (`phase-8-hardening`)
 
-- 7.1 Notification hub (Discord webhook, SMTP), maintenance windows, dedup/cooldown.
-- 7.2 Alert rules engine (metric + event rules, scopes, recovery notices, parent/child
+- 8.1 Notification hub (Discord webhook, SMTP), maintenance windows, dedup/cooldown.
+- 8.2 Alert rules engine (metric + event rules, scopes, recovery notices, parent/child
   suppression) + UI.
-- 7.3 Self-heartbeat URL, core metrics, admin observability page.
-- 7.4 Scheduled backups + retention + one-click restore + backup status.
-- 7.5 API keys (scoped), OpenAPI published, incoming webhooks, deprecation policy doc.
-- 7.6 YAML export/import (minus secrets).
-- 7.7 Passkeys (stretch), release notes after upgrade polish.
-- 7.8 Test hardening (module loader, auth), README with screenshots, v1 acceptance checklist run.
+- 8.3 Self-heartbeat URL, core metrics, admin observability page.
+- 8.4 Scheduled backups + retention + one-click restore + backup status (on the 6.2 engine).
+- 8.5 API keys (scoped), OpenAPI published, incoming webhooks, deprecation policy doc.
+- 8.6 YAML export/import (minus secrets).
+- 8.7 Passkeys (stretch), release notes after upgrade polish.
+- 8.8 Test hardening (module loader, auth), README with screenshots, v1 acceptance checklist run.
 
 ---
 
