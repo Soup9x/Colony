@@ -15,8 +15,8 @@ or use Docker.
 
 Without questions: `... | bash -s -- --dir /opt/colony --port 9000 --yes`
 
-**While the repo is private:** clone it and run `./deploy/install.sh --build` (builds the image
-locally), or run `docker login ghcr.io` with a GitHub token that can read packages and then use
+**While the repo is private:** clone it and run `./deploy/install.sh --build` (builds the
+Colony image, and the Docker agent's image `ghcr.io/soup9x/colony-agent:local`, locally), or run `docker login ghcr.io` with a GitHub token that can read packages and then use
 the installer as normal.
 
 ## Manual (Docker Compose)

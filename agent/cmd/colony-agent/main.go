@@ -1,7 +1,8 @@
 // Command colony-agent is the Colony host agent. It connects outbound to Colony over a
 // WebSocket, reports what its compiled-in collectors see, and never runs arbitrary commands.
 //
-//	colony-agent install --server https://host:8080 --token <one-time> [--fingerprint <sha256>] [--allow-actions]
+//	colony-agent install --server https://host:8080 --token <one-time> [--fingerprint <sha256>] [--allow-actions] [--no-self-update]
+//	colony-agent settings [--self-update on|off] [--actions on|off]
 //	colony-agent uninstall [--purge]
 //	colony-agent run                  # foreground, or under the service manager
 //	colony-agent enroll ...           # save credentials only
@@ -17,6 +18,7 @@ import (
 	"log/slog"
 	"os"
 	"path/filepath"
+	"strings"
 	"time"
 
 	"github.com/kardianos/service"
@@ -24,6 +26,7 @@ import (
 	"github.com/soup9x/colony/agent/internal/agent"
 	"github.com/soup9x/colony/agent/internal/collectors"
 	"github.com/soup9x/colony/agent/internal/config"
+	"github.com/soup9x/colony/agent/internal/dc"
 	"github.com/soup9x/colony/agent/internal/update"
 )
 
@@ -42,13 +45,16 @@ const (
 const usage = `colony-agent %s — reports this host to Colony.
 
 Usage:
-  colony-agent install --server URL --token TOKEN [--fingerprint SHA256] [--allow-actions]
+  colony-agent install --server URL --token TOKEN [--fingerprint SHA256] [--allow-actions] [--no-self-update]
       Enroll with Colony, install the agent as a system service and start it.
+  colony-agent settings [--self-update on|off] [--actions on|off]
+      Show or change what Colony may do on this host (only here, never from Colony).
+      On a domain controller both are off unless set with this command.
   colony-agent uninstall [--purge]
       Stop and remove the service. --purge also deletes the saved credentials.
   colony-agent run [--config PATH]
       Run in the foreground (the service runs this).
-  colony-agent enroll --server URL --token TOKEN [--fingerprint SHA256] [--allow-actions]
+  colony-agent enroll --server URL --token TOKEN [--fingerprint SHA256] [--allow-actions] [--no-self-update]
       Enroll and save the credentials without installing a service.
   colony-agent status
   colony-agent version
@@ -75,6 +81,8 @@ func main() {
 		err = cmdEnroll(os.Args[2:])
 	case "status":
 		err = cmdStatus(os.Args[2:])
+	case "settings":
+		err = cmdSettings(os.Args[2:])
 	case "help", "--help", "-h":
 		fmt.Printf(usage, version)
 	default:
@@ -90,7 +98,7 @@ func main() {
 
 type enrollFlags struct {
 	server, token, fingerprint, configPath string
-	allowActions                           bool
+	allowActions, noSelfUpdate             bool
 }
 
 func parseEnroll(name string, args []string) (*enrollFlags, error) {
@@ -100,6 +108,7 @@ func parseEnroll(name string, args []string) (*enrollFlags, error) {
 	fs.StringVar(&f.token, "token", "", "one-time enrollment token from Colony")
 	fs.StringVar(&f.fingerprint, "fingerprint", "", "SHA-256 of Colony's certificate (self-signed installs)")
 	fs.BoolVar(&f.allowActions, "allow-actions", false, "let Colony run actions (like restarting a container) after you confirm them")
+	fs.BoolVar(&f.noSelfUpdate, "no-self-update", false, "never let Colony update this agent; update it by running a new install command")
 	fs.StringVar(&f.configPath, "config", config.DefaultPath(), "config file")
 	if err := fs.Parse(args); err != nil {
 		return nil, err
@@ -116,6 +125,10 @@ func enroll(f *enrollFlags) error {
 	cfg, err := agent.Enroll(ctx, f.server, f.fingerprint, f.token, version, f.allowActions, inContainer())
 	if err != nil {
 		return err
+	}
+	if f.noSelfUpdate {
+		off := false
+		cfg.SelfUpdate = &off
 	}
 	if err := cfg.Save(f.configPath); err != nil {
 		return fmt.Errorf("couldn't save %s: %w", f.configPath, err)
@@ -139,7 +152,14 @@ func cmdInstall(args []string) error {
 	}
 	if f.token != "" {
 		if err := enroll(f); err != nil {
-			return err
+			// Rerunning the same command after a failed install: the first run already used
+			// the code and saved a credential for this Colony. Keep that one.
+			prev, lerr := config.Load(f.configPath)
+			srv, serr := config.NormalizeServer(f.server)
+			if !errors.Is(err, agent.ErrTokenRejected) || lerr != nil || serr != nil || prev.Server != srv {
+				return err
+			}
+			fmt.Printf("This code was already used; keeping the saved enrollment as agent %s.\n", prev.AgentID)
 		}
 	} else if _, err := config.Load(f.configPath); err != nil {
 		return err
@@ -162,6 +182,10 @@ func cmdInstall(args []string) error {
 		return fmt.Errorf("installed, but couldn't start the service: %w", err)
 	}
 	fmt.Println("The Colony agent is installed and running. It should appear in Colony within a few seconds.")
+	if isDC, why := dc.Detect(); isDC {
+		fmt.Printf("This host is a domain controller (%s): self-update and actions are off.\n"+
+			"To turn them on anyway, run on this host: colony-agent settings --self-update on --actions on\n", why)
+	}
 	return nil
 }
 
@@ -201,7 +225,7 @@ func cmdStatus(args []string) error {
 		fmt.Println("server:", cfg.Server)
 		fmt.Println("agent id:", cfg.AgentID)
 		fmt.Println("pinned certificate:", cfg.Fingerprint != "")
-		fmt.Println("actions allowed:", cfg.AllowActions)
+		printSettings(cfg)
 	}
 	s, err := newService(*cfgPath, nil)
 	if err != nil {
@@ -276,20 +300,36 @@ func cmdRun(args []string) error {
 	}
 
 	update.SetVersion(version)
+	isDC, why := dc.Detect()
+	selfUpdate, actions := cfg.Effective(isDC)
+	cfg.AllowActions = actions // in memory only: the file keeps what was chosen
 	var updater agent.Updater
+	updatesOff := ""
 	platform := "docker"
 	if !container {
 		platform = service.Platform()
-		updater = update.New(log)
+		switch {
+		case selfUpdate:
+			updater = update.New(log)
+		case isDC && !cfg.SetOnHost:
+			updatesOff = "self-update is off on this domain controller (colony-agent settings --self-update on, on the host, turns it on)"
+		default:
+			updatesOff = "self-update is turned off on this host (colony-agent settings)"
+		}
+	}
+	if isDC {
+		log.Info("domain controller detected", "how", why, "selfUpdate", selfUpdate, "actions", actions)
 	}
 	runner := &agent.Runner{
-		Config:     cfg,
-		Version:    version,
-		Platform:   platform,
-		Container:  container,
-		Collectors: []collectors.Collector{&collectors.Heartbeat{AgentVersion: version, Started: time.Now(), Container: container}},
-		Updater:    updater,
-		Log:        log,
+		Config:           cfg,
+		Version:          version,
+		Platform:         platform,
+		Container:        container,
+		Collectors:       []collectors.Collector{&collectors.Heartbeat{AgentVersion: version, Started: time.Now(), Container: container}},
+		Updater:          updater,
+		UpdatesOff:       updatesOff,
+		DomainController: isDC,
+		Log:              log,
 		// Exit non-zero so the service manager starts the new binary.
 		Restart:     func() { log.Info("restarting into the new version"); os.Exit(3) },
 		OnConnected: func() { update.Confirm(log) },
@@ -315,14 +355,11 @@ func newService(cfgPath string, p service.Interface) (service.Service, error) {
 		return nil, err
 	}
 	return service.New(p, &service.Config{
-		Name:        "colony-agent",
-		DisplayName: "Colony Agent",
-		Description: "Reports this host to Colony (outbound connection only).",
-		Arguments:   []string{"run", "--config", abs},
-		Dependencies: []string{
-			"Wants=network-online.target",
-			"After=network-online.target",
-		},
+		Name:         "colony-agent",
+		DisplayName:  "Colony Agent",
+		Description:  "Reports this host to Colony (outbound connection only).",
+		Arguments:    []string{"run", "--config", abs},
+		Dependencies: serviceDependencies(service.Platform()),
 		Option: service.KeyValue{
 			"Restart":                "always",
 			"SystemdScript":          systemdUnit,
@@ -331,6 +368,22 @@ func newService(cfgPath string, p service.Interface) (service.Service, error) {
 			"OnFailureResetPeriod":   60,
 		},
 	})
+}
+
+// serviceDependencies returns the start-order dependencies in each service manager's own
+// syntax. kardianos/service passes them through verbatim: systemd lines on Windows become
+// service dependencies that don't exist ("The dependency service does not exist"), and on
+// OpenRC they'd end up in depend(). Windows needs none (the agent retries until the network
+// is up); FreeBSD's rc.d template orders by its own REQUIRE line.
+func serviceDependencies(platform string) []string {
+	switch platform {
+	case "linux-systemd":
+		return []string{"Wants=network-online.target", "After=network-online.target"}
+	case "linux-openrc":
+		return []string{"need net"}
+	default:
+		return nil
+	}
 }
 
 // systemdUnit is kardianos' default unit with a short restart delay (the default waits two
@@ -379,4 +432,88 @@ func newLogger(cfgPath string) (*slog.Logger, func()) {
 		}
 	}
 	return slog.New(slog.NewTextHandler(w, &slog.HandlerOptions{Level: slog.LevelInfo})), closeFn
+}
+
+func onOff(b bool) string {
+	if b {
+		return "on"
+	}
+	return "off"
+}
+
+func printSettings(cfg *config.Config) {
+	isDC, why := dc.Detect()
+	selfUpdate, actions := cfg.Effective(isDC)
+	if isDC {
+		fmt.Printf("domain controller: yes (%s)\n", why)
+	}
+	fmt.Println("self-update:", onOff(selfUpdate))
+	fmt.Println("actions:", onOff(actions))
+	if isDC && !cfg.SetOnHost {
+		fmt.Println("(off because this is a domain controller; colony-agent settings changes that)")
+	}
+}
+
+// cmdSettings shows or changes this host's settings. They live only in the agent's config
+// file on the host: Colony can see them but never change them.
+func cmdSettings(args []string) error {
+	fs := flag.NewFlagSet("settings", flag.ContinueOnError)
+	cfgPath := fs.String("config", config.DefaultPath(), "config file")
+	selfUpdate := fs.String("self-update", "", "on or off: let Colony update this agent (signed releases only)")
+	actions := fs.String("actions", "", "on or off: let Colony run actions here after you confirm them")
+	if err := fs.Parse(args); err != nil {
+		return err
+	}
+	cfg, err := config.Load(*cfgPath)
+	if err != nil {
+		return err
+	}
+	if *selfUpdate == "" && *actions == "" {
+		printSettings(cfg)
+		return nil
+	}
+	parse := func(name, v string) (*bool, error) {
+		switch strings.ToLower(v) {
+		case "":
+			return nil, nil
+		case "on", "true", "yes":
+			b := true
+			return &b, nil
+		case "off", "false", "no":
+			b := false
+			return &b, nil
+		}
+		return nil, fmt.Errorf("--%s takes on or off, not %q", name, v)
+	}
+	su, err := parse("self-update", *selfUpdate)
+	if err != nil {
+		return err
+	}
+	ac, err := parse("actions", *actions)
+	if err != nil {
+		return err
+	}
+	// The values in force now become explicit, so they hold on a domain controller too.
+	curSU, curAC := cfg.Effective(func() bool { d, _ := dc.Detect(); return d }())
+	if su == nil {
+		su = &curSU
+	}
+	if ac == nil {
+		ac = &curAC
+	}
+	cfg.SelfUpdate, cfg.AllowActions, cfg.SetOnHost = su, *ac, true
+	if err := cfg.Save(*cfgPath); err != nil {
+		return fmt.Errorf("couldn't save %s: %w", *cfgPath, err)
+	}
+	printSettings(cfg)
+	// Restart the service so the change applies (and Colony sees it) now.
+	if s, err := newService(*cfgPath, nil); err == nil {
+		if st, err := s.Status(); err == nil && st == service.StatusRunning {
+			if err := s.Restart(); err != nil {
+				return fmt.Errorf("saved, but couldn't restart the service (restart it to apply): %w", err)
+			}
+			fmt.Println("The agent service was restarted to apply this.")
+		}
+	}
+	return nil
 }

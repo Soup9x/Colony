@@ -169,8 +169,14 @@
 .item-body {
   flex: 1;
   min-height: 0;
-  padding: 0 var(--colony-space-3) var(--colony-space-3);
+  /* The scrollbar must not reach the card's rounded corners, which clip it: end the
+     scroll area that far above and inside the corner; the content keeps its padding. */
+  --corner: calc(var(--colony-radius-lg) * 0.6);
+  margin: 0 calc(var(--corner) / 3) var(--corner) 0;
+  padding: 0 calc(var(--colony-space-3) - var(--corner) / 3)
+    max(0px, calc(var(--colony-space-3) - var(--corner))) var(--colony-space-3);
   overflow: auto;
+  scrollbar-width: thin;
   font-size: var(--colony-text-sm);
 }
 .item-body p {
@@ -576,4 +582,59 @@
 .one-time-password code {
   font-size: var(--colony-text-lg);
   letter-spacing: 0.05em;
+}
+
+/* A tablet or phone layout edited in a wider window: shown at its own width. */
+.board-grid-frame {
+  margin-inline: auto;
+}
+.board-layout-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--colony-space-2);
+}
+.board-layout-bar .segmented {
+  display: inline-flex;
+  border: 1px solid var(--colony-color-border);
+  border-radius: var(--colony-radius-sm);
+  overflow: hidden;
+}
+.board-layout-bar .segmented button {
+  font: inherit;
+  font-size: var(--colony-text-sm);
+  color: var(--colony-color-text-muted);
+  background: transparent;
+  border: 0;
+  padding: var(--colony-space-1) var(--colony-space-3);
+  cursor: pointer;
+}
+.board-layout-bar .segmented button + button {
+  border-left: 1px solid var(--colony-color-border);
+}
+.board-layout-bar .segmented button[aria-pressed='true'] {
+  background: var(--colony-color-accent);
+  color: var(--colony-color-accent-contrast);
+}
+.board-layout-bar .segmented button:focus-visible {
+  outline: 2px solid var(--colony-color-focus);
+  outline-offset: -2px;
+}
+.revision-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  max-height: 60vh;
+  overflow: auto;
+}
+.revision-list li {
+  display: flex;
+  align-items: center;
+  gap: var(--colony-space-3);
+  padding: var(--colony-space-2) 0;
+  border-bottom: 1px solid var(--colony-color-border);
+}
+.revision-list li > span {
+  flex: 1;
+  min-width: 0;
 }

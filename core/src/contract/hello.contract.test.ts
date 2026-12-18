@@ -217,6 +217,16 @@ describe.runIf(TEST_DB_URL)('contract: hello reference module (colonyApi 1)', ()
     ).toBe(404);
   });
 
+  it('answers settings lookups (x-colony-lookup)', async () => {
+    const r = await admin.get('/api/v1/lookups/hello.greeted?q=ad');
+    expect(r.status).toBe(200);
+    expect(r.body.items).toEqual(
+      expect.arrayContaining([expect.objectContaining({ label: 'Ada', value: { name: 'Ada' } })]),
+    );
+    expect((await admin.get('/api/v1/lookups/hello.greeted?q=a')).body.items).toEqual([]);
+    expect((await admin.get('/api/v1/lookups/hello.nope?q=ada')).status).toBe(404);
+  });
+
   it('contributes search results', async () => {
     const r = await admin.get('/api/v1/search?q=ad');
     expect(r.body.items).toEqual(

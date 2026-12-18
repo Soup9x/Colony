@@ -1,5 +1,6 @@
-// Package update replaces the agent binary with a build offered by Colony: download from
-// Colony itself, verify the SHA-256, swap the file (rename-in-place also works on Windows),
+// Package update replaces the agent binary with a build offered by Colony: check that it is
+// newer and signed by a release key (signature.go), download it from Colony itself, verify
+// the SHA-256 and the signature, swap the file (rename-in-place also works on Windows),
 // then exit so the service manager starts the new binary. A marker file next to the binary
 // records the pending update. If the new build doesn't reconnect to Colony within the grace
 // period, or keeps crashing on start, the old binary is put back.
@@ -17,6 +18,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"sync"
 	"time"
@@ -31,6 +33,9 @@ const (
 	maxStarts = 3
 	maxSize   = 100 << 20
 )
+
+// The platform signatures are checked for (tests replace them).
+var goos, goarch = runtime.GOOS, runtime.GOARCH
 
 // Updater swaps the running executable.
 type Updater struct {
@@ -71,6 +76,14 @@ func (u *Updater) Apply(ctx context.Context, client *http.Client, server string,
 	if len(want) != 64 {
 		return errors.New("the update offer has no valid SHA-256")
 	}
+	// Refuse before downloading anything: not newer (a downgrade), unsigned, or this build
+	// can't verify signatures at all.
+	if cur := currentVersion(); !newer(offer.Version, cur) {
+		return rejected("the offered build %s isn't newer than this agent (%s)", offer.Version, cur)
+	}
+	if err := checkSignable(trusted, offer); err != nil {
+		return err
+	}
 	exe, err := executable(u.exe)
 	if err != nil {
 		return err
@@ -102,8 +115,12 @@ func (u *Updater) Apply(ctx context.Context, client *http.Client, server string,
 		err = errors.New("the download is too large")
 	}
 	if err == nil {
-		if got := hex.EncodeToString(h.Sum(nil)); got != want {
+		got := hex.EncodeToString(h.Sum(nil))
+		if got != want {
 			err = fmt.Errorf("checksum mismatch (got %s, expected %s)", got, want)
+		} else {
+			// The signature covers what was actually downloaded.
+			err = verifyWith(trusted, offer.Version, goos, goarch, got, offer.Signature)
 		}
 	}
 	if err != nil {

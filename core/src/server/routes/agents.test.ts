@@ -1,6 +1,10 @@
+import { mkdtemp, rm, writeFile } from 'node:fs/promises';
 import type { AddressInfo } from 'node:net';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { createTestApp, TestClient } from '../../test/app.js';
+import { agentImage } from './agents.js';
 import { TEST_DB_URL } from '../../test/db.js';
 
 type Msg = Record<string, unknown>;
@@ -62,6 +66,16 @@ const until = async <T>(fn: () => Promise<T>, ok: (v: T) => boolean) => {
   throw new Error('condition not reached');
 };
 
+describe('agentImage', () => {
+  it('pins releases to their version and everything else to :local', () => {
+    expect(agentImage(false, '1.2.3')).toBe('ghcr.io/soup9x/colony-agent:1.2.3');
+    expect(agentImage(false, '1.3.0-rc.1')).toBe('ghcr.io/soup9x/colony-agent:1.3.0-rc.1');
+    expect(agentImage(true, '1.2.3')).toBe('ghcr.io/soup9x/colony-agent:local');
+    expect(agentImage(false, '0.0.0-dev')).toBe('ghcr.io/soup9x/colony-agent:local');
+    expect(agentImage(false, null)).toBe('ghcr.io/soup9x/colony-agent:local');
+  });
+});
+
 describe.runIf(TEST_DB_URL)('agent gateway (integration)', () => {
   let t: Awaited<ReturnType<typeof createTestApp>>;
   let admin: TestClient;
@@ -84,6 +98,17 @@ describe.runIf(TEST_DB_URL)('agent gateway (integration)', () => {
 
   let agentId = '';
   let credential = '';
+
+  it('describes the connection: pinned Docker image, collectors modules need', async () => {
+    const r = await admin.get('/api/v1/agents/connection');
+    expect(r.status).toBe(200);
+    // A test core isn't a release: the image is the locally built one, never `latest`.
+    expect(r.body).toMatchObject({
+      dockerImage: 'ghcr.io/soup9x/colony-agent:local',
+      localBuild: false,
+      collectors: [],
+    });
+  });
 
   it('enrolls with a one-time token and creates the device', async () => {
     const tok = await admin.post('/api/v1/agents/tokens', {});
@@ -200,5 +225,131 @@ describe.runIf(TEST_DB_URL)('agent gateway (integration)', () => {
         ['GET', 'HEAD'].includes(r.method) && !r.url.endsWith('/connection') ? 'user' : 'admin',
       );
     }
+  });
+});
+
+describe.runIf(TEST_DB_URL)('agent self-updates (integration)', () => {
+  let t: Awaited<ReturnType<typeof createTestApp>>;
+  let admin: TestClient;
+  let base: string;
+  let dir: string;
+  // A stand-in signature: Colony only passes it on; the agent verifies it.
+  const signature = `${'A'.repeat(86)}==`;
+
+  beforeAll(async () => {
+    dir = await mkdtemp(join(tmpdir(), 'colony-agents-'));
+    const file = (os: string, arch: string, signed: boolean) => ({
+      os,
+      arch,
+      file: `colony-agent-${os}-${arch}`,
+      sha256: 'a'.repeat(64),
+      size: 1,
+      ...(signed ? { signature } : {}),
+    });
+    await writeFile(
+      join(dir, 'builds.json'),
+      JSON.stringify({
+        version: '2.0.0',
+        files: [file('linux', 'amd64', true), file('freebsd', 'amd64', false)],
+      }),
+    );
+    t = await createTestApp({ COLONY_AGENT_DIR: dir });
+    await t.startHub();
+    admin = new TestClient(t.app);
+    await admin.post('/api/v1/setup/verify-code', { code: t.setupCode });
+    await admin.post('/api/v1/setup/admin', {
+      code: t.setupCode,
+      username: 'admin',
+      password: 'correct horse battery staple 9',
+    });
+    await t.app.listen({ port: 0, host: '127.0.0.1' });
+    base = `http://127.0.0.1:${(t.app.server.address() as AddressInfo).port}`;
+  });
+  afterAll(async () => {
+    await t?.close();
+    await rm(dir, { recursive: true, force: true });
+  });
+
+  /** Enrolls and connects an agent saying `extra` in its hello; returns it after its config. */
+  async function agentWith(hostname: string, extra: Msg) {
+    const tok = await admin.post('/api/v1/agents/tokens', {});
+    const res = await t.app.inject({
+      method: 'POST',
+      url: '/agent/enroll',
+      payload: { token: tok.body.token, hostname, os: 'linux', arch: 'amd64', version: '1.0.0' },
+    });
+    const { agentId, credential } = res.json<{ agentId: string; credential: string }>();
+    const c = await connect(base, `${agentId}.${credential}`);
+    c.send({ ...hello, hostname, ...extra });
+    expect(await c.next()).toMatchObject({ type: 'config' });
+    return { id: agentId, c };
+  }
+
+  it('offers a signed build, with its signature, and records a rejection', async () => {
+    const a = await agentWith('signed-1', { selfUpdate: true });
+    expect(await a.c.next()).toEqual({
+      type: 'update.offer',
+      version: '2.0.0',
+      url: '/agent/download/linux/amd64',
+      sha256: 'a'.repeat(64),
+      signature,
+    });
+    const view = await admin.get(`/api/v1/agents/${a.id}`);
+    expect(view.body).toMatchObject({
+      selfUpdate: true,
+      domainController: false,
+      updateAvailable: '2.0.0',
+      updateBlocked: null,
+    });
+
+    a.c.send({
+      type: 'update.status',
+      state: 'rejected',
+      version: '2.0.0',
+      error: 'the update signature does not match',
+    });
+    await until(
+      () => admin.get(`/api/v1/agents/${a.id}`),
+      (r) => r.body.update?.state === 'rejected',
+    );
+    const log = await admin.get('/api/v1/activity?action=agent.update.rejected');
+    expect(log.body.items[0]).toMatchObject({
+      subject: `agent:${a.id}`,
+      result: 'error',
+      details: { version: '2.0.0', error: 'the update signature does not match' },
+    });
+    a.c.close();
+  });
+
+  it("never offers an update to a host that turned self-update off (a domain controller's default)", async () => {
+    const a = await agentWith('dc-1', { selfUpdate: false, domainController: true });
+    const view = await admin.get(`/api/v1/agents/${a.id}`);
+    expect(view.body).toMatchObject({
+      selfUpdate: false,
+      domainController: true,
+      updateAvailable: null,
+      updateBlocked: 'self_update_off',
+    });
+    const r = await admin.post(`/api/v1/agents/${a.id}/update`, {});
+    expect(r.status).toBe(409);
+    expect(r.body.message).toBe('Self-update is turned off on this host.');
+    a.c.close();
+  });
+
+  it('does not offer unsigned builds', async () => {
+    const a = await agentWith('bsd-1', { os: 'freebsd' });
+    const view = await until(
+      () => admin.get(`/api/v1/agents/${a.id}`),
+      (r) => r.body.os === 'freebsd',
+    );
+    // Agents from before signed updates send no selfUpdate: it counts as on.
+    expect(view.body).toMatchObject({
+      selfUpdate: true,
+      updateAvailable: null,
+      updateBlocked: 'unsigned',
+    });
+    const r = await admin.post(`/api/v1/agents/${a.id}/update`, {});
+    expect(r.body.message).toMatch(/aren't signed/);
+    a.c.close();
   });
 });

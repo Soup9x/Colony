@@ -23,6 +23,7 @@ import (
 	"github.com/soup9x/colony/agent/internal/config"
 	"github.com/soup9x/colony/agent/internal/protocol"
 	"github.com/soup9x/colony/agent/internal/transport"
+	"github.com/soup9x/colony/agent/internal/update"
 )
 
 // Updater installs an offered build. Nil means this agent can't update itself (Docker).
@@ -40,7 +41,12 @@ type Runner struct {
 	Container  bool
 	Collectors []collectors.Collector
 	Updater    Updater
-	Log        *slog.Logger
+	// UpdatesOff says why self-update is turned off on this host (empty: on, though Docker
+	// agents still have no Updater).
+	UpdatesOff string
+	// DomainController: the host is a domain controller (reported to Colony).
+	DomainController bool
+	Log              *slog.Logger
 	// Restart is called after a successful update so the process can exit and be restarted.
 	Restart func()
 	// OnConnected runs after each successful hello (used to confirm a fresh update).
@@ -149,17 +155,19 @@ func (r *Runner) hello() protocol.Hello {
 		infos = append(infos, info)
 	}
 	return protocol.Hello{
-		Type:         "hello",
-		Protocol:     protocol.Version,
-		Version:      r.Version,
-		OS:           runtime.GOOS,
-		Arch:         runtime.GOARCH,
-		Hostname:     collectors.Hostname(),
-		Platform:     r.Platform,
-		Container:    r.Container,
-		AllowActions: r.Config.AllowActions,
-		CanUpdate:    r.Updater != nil,
-		Collectors:   infos,
+		Type:             "hello",
+		Protocol:         protocol.Version,
+		Version:          r.Version,
+		OS:               runtime.GOOS,
+		Arch:             runtime.GOARCH,
+		Hostname:         collectors.Hostname(),
+		Platform:         r.Platform,
+		Container:        r.Container,
+		AllowActions:     r.Config.AllowActions,
+		CanUpdate:        r.Updater != nil,
+		SelfUpdate:       r.UpdatesOff == "",
+		DomainController: r.DomainController,
+		Collectors:       infos,
 	}
 }
 
@@ -338,6 +346,10 @@ func (s *session) update(ctx context.Context, offer protocol.UpdateOffer) {
 	if s.r.Updater == nil {
 		status.State = "skipped"
 		status.Error = "this agent can't update itself (Docker: pull the new image)"
+		if s.r.UpdatesOff != "" {
+			status.Error = s.r.UpdatesOff
+		}
+		s.r.Log.Warn("update offer ignored", "version", offer.Version, "reason", status.Error)
 		_ = s.send(ctx, status)
 		return
 	}
@@ -356,8 +368,14 @@ func (s *session) update(ctx context.Context, offer protocol.UpdateOffer) {
 	uctx, cancel := context.WithTimeout(ctx, 10*time.Minute)
 	defer cancel()
 	if err := s.r.Updater.Apply(uctx, s.client, s.r.Config.Server, offer); err != nil {
-		s.r.Log.Error("update failed", "err", err)
 		status.State, status.Error = "failed", err.Error()
+		if errors.Is(err, update.ErrRejected) {
+			// Unsigned, wrongly signed or not newer: kept on this host's log and Colony's.
+			s.r.Log.Error("update rejected", "version", offer.Version, "url", offer.URL, "sha256", offer.SHA256, "reason", err)
+			status.State = "rejected"
+		} else {
+			s.r.Log.Error("update failed", "err", err)
+		}
 		_ = s.send(ctx, status)
 		return
 	}

@@ -6,10 +6,12 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 	"time"
 
@@ -18,6 +20,8 @@ import (
 
 	"github.com/soup9x/colony/agent/internal/collectors"
 	"github.com/soup9x/colony/agent/internal/config"
+	"github.com/soup9x/colony/agent/internal/protocol"
+	"github.com/soup9x/colony/agent/internal/update"
 )
 
 func pin(srv *httptest.Server) string {
@@ -140,5 +144,85 @@ func TestSessionWrongPin(t *testing.T) {
 	}
 	if err := r.session(context.Background()); err == nil {
 		t.Fatal("connected despite a wrong certificate pin")
+	}
+}
+
+// A used or expired code is told apart from other refusals, so `install` can keep a saved
+// enrollment when the same command is run again after a failed install.
+func TestEnrollUsedToken(t *testing.T) {
+	srv := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.WriteHeader(http.StatusUnauthorized)
+		_, _ = w.Write([]byte(`{"error":"agent_invalid_token","message":"That enrollment code is invalid, used or expired."}`))
+	}))
+	defer srv.Close()
+	sum := sha256.Sum256(srv.Certificate().Raw)
+	_, err := Enroll(context.Background(), srv.URL, hex.EncodeToString(sum[:]), "cet_x", "1.0.0", false, false)
+	if !errors.Is(err, ErrTokenRejected) {
+		t.Fatalf("got %v, want ErrTokenRejected", err)
+	}
+}
+
+type rejectingUpdater struct{}
+
+func (rejectingUpdater) Apply(context.Context, *http.Client, string, protocol.UpdateOffer) error {
+	return fmt.Errorf("%w: the offered build 9.9.9 isn't signed", update.ErrRejected)
+}
+
+// updateStatus runs a session against a fake Colony that offers an update and returns the
+// hello and the update.status the agent answers with.
+func updateStatus(t *testing.T, r *Runner) (hello, status map[string]any) {
+	t.Helper()
+	done := make(chan [2]map[string]any, 1)
+	srv := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
+		c, err := websocket.Accept(w, req, nil)
+		if err != nil {
+			return
+		}
+		defer c.CloseNow()
+		ctx := req.Context()
+		var h, st map[string]any
+		_ = wsjson.Read(ctx, c, &h)
+		_ = wsjson.Write(ctx, c, map[string]any{"type": "config", "agentId": "ag_1", "compatible": true, "collectors": map[string]any{}})
+		_ = wsjson.Write(ctx, c, map[string]any{"type": "update.offer", "version": "9.9.9", "url": "/agent/download/linux/amd64", "sha256": strings.Repeat("a", 64)})
+		for st["type"] != "update.status" || st["state"] == "downloading" {
+			st = nil
+			if err := wsjson.Read(ctx, c, &st); err != nil {
+				break
+			}
+		}
+		done <- [2]map[string]any{h, st}
+	}))
+	defer srv.Close()
+	r.Config = &config.Config{Server: srv.URL, Fingerprint: pin(srv), AgentID: "ag_1", Credential: "cred"}
+	r.Version, r.Platform, r.Log = "1.0.0", "test", quiet()
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	go func() { _ = r.session(ctx) }()
+	select {
+	case g := <-done:
+		return g[0], g[1]
+	case <-ctx.Done():
+		t.Fatal("timed out")
+	}
+	return nil, nil
+}
+
+func TestUpdateRejectedIsReported(t *testing.T) {
+	hello, st := updateStatus(t, &Runner{Updater: rejectingUpdater{}})
+	if hello["canUpdate"] != true || hello["selfUpdate"] != true {
+		t.Errorf("hello = %v", hello)
+	}
+	if st["state"] != "rejected" || !strings.Contains(fmt.Sprint(st["error"]), "isn't signed") {
+		t.Fatalf("status = %v", st)
+	}
+}
+
+func TestSelfUpdateOffOnHost(t *testing.T) {
+	hello, st := updateStatus(t, &Runner{UpdatesOff: "self-update is off on this domain controller", DomainController: true})
+	if hello["canUpdate"] != false || hello["selfUpdate"] != false || hello["domainController"] != true {
+		t.Errorf("hello = %v", hello)
+	}
+	if st["state"] != "skipped" || st["error"] != "self-update is off on this domain controller" {
+		t.Fatalf("status = %v", st)
 	}
 }

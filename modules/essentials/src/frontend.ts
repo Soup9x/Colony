@@ -387,18 +387,35 @@ const favicon = (url: string) => {
   }
 };
 
+/** No favicon: the name's first letter or digit, else a generic link icon. */
+export function fallbackIcon(name: string): HTMLElement {
+  const span = el('span', 'fallback');
+  span.setAttribute('aria-hidden', 'true');
+  const first = /[\p{L}\p{N}]/u.exec(name)?.[0];
+  if (first) span.textContent = first;
+  else {
+    const icon = document.createElement('colony-icon');
+    icon.setAttribute('name', 'link');
+    icon.setAttribute('size', '12');
+    span.append(icon);
+  }
+  return span;
+}
+
 class Bookmarks extends Widget {
   protected css = `
     ul { list-style: none; margin: 0; padding: var(--colony-space-1) var(--colony-space-2) var(--colony-space-2); }
     li a { display: flex; align-items: center; gap: var(--colony-space-2); padding: var(--colony-space-1) var(--colony-space-2);
       border-radius: var(--colony-radius-sm); text-decoration: none; min-width: 0; }
     li a:hover { background: var(--colony-color-surface-raised, var(--colony-color-hover)); color: var(--colony-color-accent); }
-    img, .dot { width: 16px; height: 16px; flex: none; border-radius: 3px; object-fit: contain; }
-    .dot { background: var(--colony-color-border); }
+    img, .fallback { width: 16px; height: 16px; flex: none; border-radius: 3px; object-fit: contain; }
+    .fallback { display: inline-grid; place-items: center; font-size: 10px; font-weight: var(--colony-weight-medium);
+      line-height: 1; background: var(--colony-color-accent); color: var(--colony-color-accent-contrast);
+      text-transform: uppercase; }
     .name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
     ul.grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(72px, 1fr)); gap: var(--colony-space-1); }
     .grid a { flex-direction: column; text-align: center; padding: var(--colony-space-2) var(--colony-space-1); font-size: var(--colony-text-xs); }
-    .grid img, .grid .dot { width: 28px; height: 28px; }
+    .grid img, .grid .fallback { width: 28px; height: 28px; font-size: var(--colony-text-sm); border-radius: var(--colony-radius-sm); }
     .grid .name { max-width: 100%; }
   `;
   protected view() {
@@ -419,9 +436,14 @@ class Bookmarks extends Widget {
         img.alt = '';
         img.loading = 'lazy';
         img.referrerPolicy = 'no-referrer';
-        img.addEventListener('error', () => img.replaceWith(el('span', 'dot')));
+        img.addEventListener('error', () => img.replaceWith(fallbackIcon(l.name)));
+        // Some sites answer /favicon.ico with a blank 1×1 image: that's no icon either.
+        img.addEventListener('load', () => {
+          if (img.naturalWidth <= 1 || img.naturalHeight <= 1)
+            img.replaceWith(fallbackIcon(l.name));
+        });
         a.append(img);
-      } else a.append(el('span', 'dot'));
+      } else a.append(fallbackIcon(l.name));
       a.append(el('span', 'name', l.name));
       const li = el('li');
       li.append(a);

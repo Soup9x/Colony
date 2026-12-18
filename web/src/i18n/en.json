@@ -220,7 +220,6 @@
     "redo": "Redo",
     "undoHint": "Undo (Ctrl+Z)",
     "redoHint": "Redo (Ctrl+Shift+Z)",
-    "resetLayouts": "Reset tablet and phone layouts",
     "settings": "Board settings",
     "settingsTitle": "{{name}} settings",
     "name": "Name",
@@ -230,7 +229,7 @@
     "delete": "Delete board",
     "deleteConfirm": "Delete {{name}} and everything on it? Its history goes too.",
     "create": "Create",
-    "editHint": "Drag the handle to move, the corner to resize. Changes save automatically; layouts you change on a tablet or phone are kept separately.",
+    "editHint": "Drag the handle to move, the corner to resize. Changes save automatically, to the layout chosen above only.",
     "conflict": "This board was changed somewhere else, so your latest changes weren't saved.",
     "reload": "Load the latest version",
     "copyTitle": "Copy to another board",
@@ -358,6 +357,32 @@
       "copy": "Copy link",
       "copied": "Copied",
       "open": "Open kiosk"
+    },
+    "layout": {
+      "editing": "Editing the layout for",
+      "lg": "Desktop",
+      "md": "Tablet",
+      "sm": "Phone",
+      "lgHint": "Boards 1200 px wide and up.",
+      "mdHint": "Boards 768–1199 px wide.",
+      "smHint": "Boards narrower than 768 px.",
+      "own": "Saved separately from the desktop layout.",
+      "generated": "Made from the desktop layout until you change it here.",
+      "otherWindow": "This window would show the {{layout}} layout.",
+      "copyToDesktop": "Use this layout for desktop",
+      "reset": "Go back to the generated layout"
+    },
+    "history": {
+      "open": "History",
+      "title": "Board history",
+      "intro": "Every saved change is kept. Restoring makes an earlier version current again, as a new version, so it can be undone the same way.",
+      "revision": "Version {{n}}",
+      "current": "current",
+      "items_one": "{{count}} item",
+      "items_other": "{{count}} items",
+      "layouts": "layouts: {{layouts}}",
+      "restore": "Restore",
+      "confirm": "Restore version {{n}}"
     }
   },
   "schemaForm": {
@@ -373,7 +398,11 @@
     "max": "At most {{max}}.",
     "minLength": "At least {{n}} characters.",
     "maxLength": "At most {{n}} characters.",
-    "pattern": "Doesn't match the expected format."
+    "pattern": "Doesn't match the expected format.",
+    "lookupPlaceholder": "Type to search",
+    "lookupSearching": "Searching…",
+    "lookupNone": "Nothing found.",
+    "lookupResults": "Results"
   },
   "admin": {
     "title": "Admin",
@@ -735,7 +764,7 @@
     },
     "command": "Install command",
     "tokenExpires": "The one-time code in this command works once, for 15 minutes.",
-    "pinnedHint": "The command trusts exactly this Colony's certificate, so it works on plain HTTP without setting up HTTPS.",
+    "pinnedHint": "Every command includes the fingerprint of Colony's own certificate, so it works over plain HTTP on the LAN without setting up HTTPS, and through a reverse proxy with a real certificate.",
     "waiting": "Waiting for the agent to connect…",
     "connected": "{{name}} is connected.",
     "openDevice": "Open its device page",
@@ -748,6 +777,27 @@
       "windows-service": "Windows service",
       "linux-rcs": "rc.d service",
       "linux-procd": "procd service"
+    },
+    "dockerSocket": "The command gives the agent the host's Docker socket because a module you installed (such as Docker) shows this host's containers. The agent uses it only to list containers and, if you allowed actions, to start, stop or restart them after you confirm. Anything with the socket can control Docker on this host, so only run this agent image from Colony.",
+    "localImage": "This Colony was built from a clone (install.sh --build), so {{image}} exists only on the machine where that ran. On other hosts, build it first from a clone of the repository: docker build -f agent/Dockerfile -t {{image}} .",
+    "address": "Address agents connect to",
+    "addressLan": "LAN address: {{url}}",
+    "addressPage": "This page's address: {{url}}",
+    "addressOther": "Another address…",
+    "addressHint": "The host you install on must reach this address. Agents use TLS on Colony's port and trust Colony's own certificate by its fingerprint, which every command includes.",
+    "addressOk": "Reachable from the Colony server.",
+    "addressProblem": "Hosts probably can’t reach it either. Pick another address, or fix DNS first.",
+    "selfUpdate": "Let this agent update itself",
+    "selfUpdateHint": "When this Colony has a newer, signed agent build. Off: update it by running a new install command. Change it later on the host with \"colony-agent settings\".",
+    "selfUpdateFact": "Self-update",
+    "selfUpdateOn": "On (signed builds only)",
+    "selfUpdateOff": "Off (set on the host)",
+    "selfUpdateDocker": "Follows its Docker image",
+    "role": "Role",
+    "domainController": "Domain controller (self-update and actions are off unless set on the host)",
+    "updateBlocked": {
+      "self_update_off": "Self-update is off on this host",
+      "unsigned": "This Colony's agent builds aren't signed"
     }
   },
   "devices": {

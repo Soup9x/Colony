@@ -13,7 +13,14 @@ COPY agent/go.mod agent/go.sum agent/
 RUN cd agent && go mod download
 COPY agent agent
 COPY deploy/build-agents.sh deploy/
-RUN sh deploy/build-agents.sh /out/agent "$COLONY_VERSION"
+# Release builds pass the signing key as a BuildKit secret (never stored in a layer) and
+# COLONY_REQUIRE_SIGNED=1; local builds are unsigned, so their agents don't self-update.
+ARG COLONY_REQUIRE_SIGNED=0
+RUN --mount=type=secret,id=agent_signing_key \
+    if [ -s /run/secrets/agent_signing_key ]; then \
+      export COLONY_AGENT_SIGNING_KEY_FILE=/run/secrets/agent_signing_key; \
+    fi; \
+    COLONY_REQUIRE_SIGNED="$COLONY_REQUIRE_SIGNED" sh deploy/build-agents.sh /out/agent "$COLONY_VERSION"
 
 # ---- build: install deps, compile TypeScript, build the web UI --------------------------
 FROM ${NODE_IMAGE} AS build
@@ -56,8 +63,12 @@ WORKDIR /app
 COPY --from=build --chown=node:node /out /app
 COPY --from=agents /out/agent /app/agent
 COPY --chmod=755 deploy/colony-cli.sh /usr/local/bin/colony
+# 1 when built by `install.sh --build`: the UI then points Docker agents at the image that
+# script builds next to it (ghcr.io/soup9x/colony-agent:local) instead of a release tag.
+ARG COLONY_LOCAL_BUILD=0
 ENV NODE_ENV=production \
     COLONY_BUILD_VERSION=${COLONY_VERSION} \
+    COLONY_LOCAL_BUILD=${COLONY_LOCAL_BUILD} \
     COLONY_DATA_DIR=/data \
     COLONY_WEB_DIR=/app/web \
     COLONY_REGISTRY_DIR=/app/registry \

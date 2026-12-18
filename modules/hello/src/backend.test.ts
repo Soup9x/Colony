@@ -119,6 +119,9 @@ describe('hello', () => {
         params: { name: 'Ada' },
       }),
     ]);
+    expect(await core.lookup('greeted', 'ad')).toEqual([
+      { label: 'Ada', detail: 'Greeted once', value: { name: 'Ada' } },
+    ]);
     expect(await core.action('inspect', 'device:7')).toMatchObject({
       ok: true,
       message: 'Lamp (hello.gadget) at 10.0.0.7.',

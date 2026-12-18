@@ -5,8 +5,38 @@ A new session should read `docs/SPEC.md` (source of truth), this file, `docs/PLA
 
 ## Current state — 2026-12-18
 
-**Phases 1–4** are done and merged (Phase 4: PR #5). **Phase 5** (Agent + gateway) is done on
-`phase-5-agent` and **waiting for review** (not pushed yet).
+**Phases 1–5** are done and merged (Phase 5: PR #6). Open: agent install fixes (PR #8), the
+dashboard fixes below (`fix-dashboard-layout`), then signed agent updates and the updater
+phase.
+
+### Dashboard fixes (branch `fix-dashboard-layout`, Phase 3 code)
+
+- **Layout "breaks on resize"**: resizing never saved anything (the revision history showed
+  only explicit edits). The board was arranged while it was narrower than 1200 px (a window
+  under ~1230 px, or zoomed in), so every edit went to the tablet layout (`md`) and the desktop
+  layout (`lg`) stayed the generated one-column stack; widening the window showed it. Fixes in
+  `web/src/app/board/BoardGrid.tsx`, `editor.ts`, `pages/BoardPage.tsx`:
+  - the board measures its width before the first render and switches layout both ways,
+    debounced (150 ms); viewing and resizing never write;
+  - editing locks onto one breakpoint, named in a bar (Desktop / Tablet / Phone, with the
+    widths) that also lets the admin pick another one; the grid is shown at that width;
+  - a breakpoint without its own layout is generated from desktop on the fly and is not
+    saved until it's edited; "Use this layout for desktop" copies a tablet/phone arrangement
+    (scaled, no overlaps), and "Go back to the generated layout" drops one;
+  - **History** (toolbar): the board's saved revisions, with a two-step restore.
+  - e2e `board-layout.spec.ts`: wide → phone → wide → reload keeps the layout and saves no
+    revision; the editing lock; restoring a revision.
+- **Weather lost the minus sign**: Chrome's `<input type=number>` silently drops text it can't
+  read (a typographic minus, "86.25° W") and the form saved the rest. Number fields are now
+  text inputs parsed by `components/numberInput.ts` (Unicode minus, decimal comma, `°` and
+  N/S/E/W for `format: colony-latitude|colony-longitude`); unreadable text is an error.
+- **Place search**: new SDK contribution `lookups` + schema hint `x-colony-lookup`
+  (`GET /api/v1/lookups/<module>.<name>`); essentials 1.1.0 searches Open-Meteo geocoding by
+  city or ZIP and saves the place name with its coordinates. Hello 1.4.0 has the reference
+  lookup. SDK change is additive (contract report regenerated).
+- Calendar (any scrolling widget): the scroll area stops short of the card's rounded corner,
+  so the scrollbar isn't clipped. Bookmarks without a favicon (or with a blank 1×1 one) show
+  their first letter.
 
 ### Done (Phase 3)
 
@@ -110,6 +140,57 @@ CI runs them.
 
 **Acceptance test** (`./e2e/first-run.sh`): fresh install with `--build` → wizard in a browser
 → dashboard, then 2FA on, sign out, sign in with TOTP. 39 s locally (limit 300 s).
+
+### Signed agent updates (branch `agent-update-signing`, on top of `fix-agent-install`)
+
+- The agent installs a self-update only with a valid Ed25519 release signature (version,
+  platform, sha256) from a public key compiled into it (`agent/internal/update/keys/`).
+  Unsigned, mismatched or not-newer updates are refused, reported as `rejected`, logged by the
+  agent and recorded by Colony (`agent.update.rejected`). Colony offers signed builds only.
+- The private key never reaches Colony: CI signs `builds.json` (`agent/cmd/colony-sign`, via
+  `deploy/build-agents.sh` and a BuildKit secret); the release workflow fails without the
+  `COLONY_AGENT_SIGNING_KEY` secret. **To do (maintainer):** run
+  `deploy/agent-signing-key.sh` once, commit the public key, store the secret. Until then no
+  build can self-update (by design), and releases fail at the signing check.
+- Per-host settings `colony-agent settings --self-update on|off --actions on|off`; install
+  dialog checkbox "Let this agent update itself" (`--no-self-update`, `-NoSelfUpdate`).
+  Domain controllers (Windows LanmanNt, Samba AD DC; `COLONY_AGENT_DOMAIN_CONTROLLER=1`
+  forces it) default both to off unless set on the host. Colony shows both settings, the
+  role, and why an update isn't offered; migration 0016 adds `self_update`,
+  `domain_controller`.
+- Decision: the signature is checked over the sha256 the agent computes itself, so the
+  offer's checksum is never trusted on its own; agents from before this change keep working
+  (no `selfUpdate` in hello counts as on) but still can't verify signatures.
+
+### Fixes after Phase 5 (branch `fix-agent-install`)
+
+Found by installing agents by hand:
+
+- The Docker agent image didn't exist: `install.sh --build` now builds
+  `ghcr.io/soup9x/colony-agent:local` and marks the core as a local build; the UI suggests
+  `:local` there, else the release's own version. Never `latest`.
+- The Docker command lacked the Docker socket: added when an enabled module needs the
+  `docker` collector, with an explanation in the dialog.
+- Commands used the page's address even when hosts can't reach it: the dialog offers the
+  page's address, the LAN address (`COLONY_LAN_URL`, written by the installer) or a typed one,
+  and warns when the server can't resolve or reach it.
+- Commands lacked the fingerprint for HTTPS addresses, so enrollment over the LAN failed with
+  "unknown authority": every command carries it now. The agent and scripts accept Colony's
+  certificate by fingerprint or a CA-verified one (reverse proxy); nothing skips
+  verification. `install.sh` downloads with curl only (pinned or CA-verified); wget/fetch
+  paths without verification are gone. `install.ps1` no longer accepts any certificate.
+- `install.ps1` failed on reruns under Windows PowerShell 5.1 (`uninstall` stderr became a
+  terminating error): it checks `Get-Service` first, handles a service without its exe,
+  retries replacing a just-stopped exe, and confirms the service stays Running.
+  `colony-agent install` keeps a saved enrollment when the same (used) code is run again.
+- The Windows service got systemd dependencies ("The dependency service does not exist"):
+  dependencies are now per service manager (systemd, OpenRC; none on Windows and FreeBSD).
+- `http://host` on port 80 produced `https://host` (port 443) as the agent server.
+- Tests: Windows PowerShell 5.1 CI job (`e2e/windows`: clean install, rerun after two kinds
+  of failed install, reinstall, wrong fingerprint) against a stand-in Colony built from the
+  real cert/sniffing/install-script/command code; enrollment over TLS on a plain-HTTP port
+  with and without the pin (`core/src/agents/plainhttp.test.ts`); pin-or-CA in Go; every
+  generated command for four kinds of address.
 
 ### Done (Phase 5, awaiting review)
 
@@ -252,10 +333,10 @@ weather, search, bookmarks, notes, iframe, RSS, calendar, images, and a Homarr i
 - The note-saving action shows up in the command palette's action search (described as "Used
   by the Notes widget"). Harmless; a "hidden from search" flag could come later.
 
-- **The agent Docker image isn't public while the repo is private** (GHCR inherits it). The
-  generated Docker command points at `ghcr.io/soup9x/colony-agent:<version>`; until then build
-  it from a clone (`docker build -f agent/Dockerfile -t ghcr.io/soup9x/colony-agent:latest .`).
-  `docs/AGENT.md` says so.
+- **The agent Docker image isn't public while the repo is private** (GHCR inherits it). A
+  release's UI suggests `ghcr.io/soup9x/colony-agent:<version>`; an `install.sh --build` Colony
+  suggests `:local`, which `--build` builds on that machine (other hosts: build it from a
+  clone, as the UI and `docs/AGENT.md` explain). Tags are always pinned, never `latest`.
 - The agent service runs as root (as the Docker collector needs the socket, which is
   root-equivalent anyway). The pinned Windows one-liner needs .NET Framework 4.8 (current
   Windows has it).

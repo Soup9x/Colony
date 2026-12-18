@@ -21,6 +21,98 @@ export const useAgentConnection = () =>
     queryFn: () => get<AgentConnection>('/agents/connection'),
   });
 
+interface AddressCheck {
+  url: string;
+  resolves: boolean;
+  responds: boolean;
+  problem: string | null;
+}
+
+/** Candidate addresses for install commands: this page's, the LAN one, or typed in. */
+function useAddressChoices(lanUrl: string | null | undefined) {
+  const page = window.location.origin;
+  return [
+    { id: 'lan', url: lanUrl && lanUrl !== page ? lanUrl : null },
+    { id: 'page', url: page },
+  ].filter((c): c is { id: 'lan' | 'page'; url: string } => Boolean(c.url));
+}
+
+/**
+ * Which address agents use. Hosts must reach it, which a public name that only resolves for
+ * this browser (or not yet at all) doesn't guarantee, so the server checks it and says so.
+ */
+function AddressPicker({
+  value,
+  onChange,
+  lanUrl,
+}: {
+  value: string;
+  onChange: (url: string) => void;
+  lanUrl: string | null | undefined;
+}) {
+  const { t } = useTranslation();
+  const choices = useAddressChoices(lanUrl);
+  const known = choices.some((c) => c.url === value);
+  const [other, setOther] = useState(!known);
+  const [typed, setTyped] = useState(known ? '' : value);
+  const check = useQuery({
+    queryKey: ['agents', 'check-address', value],
+    queryFn: () => post<AddressCheck>('/agents/check-address', { url: value }),
+    enabled: Boolean(value),
+    staleTime: 30_000,
+    retry: false,
+  });
+  return (
+    <div className="colony-field">
+      <label htmlFor="agent-address">{t('agents.address')}</label>
+      <select
+        id="agent-address"
+        className="colony-select"
+        value={other ? 'other' : value}
+        onChange={(e) => {
+          if (e.target.value === 'other') {
+            setOther(true);
+            if (typed) onChange(typed);
+          } else {
+            setOther(false);
+            onChange(e.target.value);
+          }
+        }}
+      >
+        {choices.map((c) => (
+          <option key={c.id} value={c.url}>
+            {t(c.id === 'lan' ? 'agents.addressLan' : 'agents.addressPage', { url: c.url })}
+          </option>
+        ))}
+        <option value="other">{t('agents.addressOther')}</option>
+      </select>
+      {other ? (
+        <input
+          className="colony-input"
+          aria-label={t('agents.addressOther')}
+          placeholder="http://192.168.1.10:8080"
+          value={typed}
+          onChange={(e) => setTyped(e.target.value)}
+          onBlur={() => typed && onChange(typed.trim())}
+        />
+      ) : null}
+      <small className="colony-muted">{t('agents.addressHint')}</small>
+      {check.data && !check.data.responds ? (
+        <div className="callout warn" role="alert">
+          <colony-icon name="alert" size={18}></colony-icon>
+          <p>
+            {check.data.problem} {t('agents.addressProblem')}
+          </p>
+        </div>
+      ) : check.data?.responds ? (
+        <small className="colony-muted">
+          <colony-icon name="check" size={12}></colony-icon> {t('agents.addressOk')}
+        </small>
+      ) : null}
+    </div>
+  );
+}
+
 /** Online / offline / revoked, as a status dot with a label. */
 export function AgentState({ agent }: { agent: Agent }) {
   const { t } = useTranslation();
@@ -141,6 +233,11 @@ export function AgentsPage() {
                   </td>
                   <td className="end">
                     <div className="colony-row row-end">
+                      {a.updateBlocked && a.online ? (
+                        <span className="colony-muted">
+                          {t(`agents.updateBlocked.${a.updateBlocked}`)}
+                        </span>
+                      ) : null}
                       {a.updateAvailable && a.online ? (
                         <colony-button
                           size="sm"
@@ -327,7 +424,12 @@ export function AgentInstaller({
   const agents = useAgents();
   const [platform, setPlatform] = useState<Platform>('linux');
   const [allowActions, setAllowActions] = useState(false);
+  const [selfUpdate, setSelfUpdate] = useState(true);
   const [linkTo, setLinkTo] = useState<number | ''>(deviceId ?? '');
+  // Default: the LAN address when the installer recorded one (hosts on the LAN can reach it
+  // even when a public name doesn't resolve yet), else this page's address.
+  const [address, setAddress] = useState<string | null>(null);
+  const chosen = address ?? conn.data?.lanUrl ?? window.location.origin;
   const token = useMutation({
     mutationFn: () =>
       post<{ token: string; expiresAt: string }>('/agents/tokens', {
@@ -359,7 +461,7 @@ export function AgentInstaller({
 
   const cmds =
     conn.data && token.data
-      ? agentCommands(window.location.origin, conn.data, token.data.token, allowActions)
+      ? agentCommands(chosen, conn.data, token.data.token, allowActions, selfUpdate)
       : null;
   const free = (devices.data?.items ?? []).filter((d) => !d.agentId || d.id === deviceId);
 
@@ -375,6 +477,9 @@ export function AgentInstaller({
       {!token.data ? (
         <>
           <p className="colony-muted">{t('agents.addIntro')}</p>
+          {conn.data ? (
+            <AddressPicker value={chosen} onChange={setAddress} lanUrl={conn.data.lanUrl} />
+          ) : null}
           <label className="check">
             <input
               type="checkbox"
@@ -384,6 +489,17 @@ export function AgentInstaller({
             <span>
               {t('agents.allowActions')}
               <small className="colony-muted"> {t('agents.allowActionsHint')}</small>
+            </span>
+          </label>
+          <label className="check">
+            <input
+              type="checkbox"
+              checked={selfUpdate}
+              onChange={(e) => setSelfUpdate(e.target.checked)}
+            />
+            <span>
+              {t('agents.selfUpdate')}
+              <small className="colony-muted"> {t('agents.selfUpdateHint')}</small>
             </span>
           </label>
           {deviceId === undefined ? (
@@ -430,7 +546,20 @@ export function AgentInstaller({
               </button>
             ))}
           </div>
+          <AddressPicker value={chosen} onChange={setAddress} lanUrl={conn.data?.lanUrl} />
           <p className="colony-muted">{t(`agents.howTo.${platform}`)}</p>
+          {platform === 'docker' && cmds.dockerSocket ? (
+            <div className="callout warn">
+              <colony-icon name="alert" size={18}></colony-icon>
+              <p>{t('agents.dockerSocket')}</p>
+            </div>
+          ) : null}
+          {platform === 'docker' && conn.data?.localBuild ? (
+            <div className="callout">
+              <colony-icon name="info" size={18}></colony-icon>
+              <p>{t('agents.localImage', { image: conn.data.dockerImage })}</p>
+            </div>
+          ) : null}
           <pre className="command-block" aria-label={t('agents.command')}>
             <code>{cmds[platform]}</code>
           </pre>

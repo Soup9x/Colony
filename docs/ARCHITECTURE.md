@@ -518,7 +518,10 @@ The settings UI is auto-generated from JSON Schema. We support a documented **su
 `string` (formats `uri`, `email`, `password`/`secret`, `color`, `icon`, `textarea`,
 `markdown`), `number`/`integer` (min/max/step), `boolean`, `enum` (with `enumNames`),
 `array` of primitives or objects, nested `object`, `default`, `description`, plus `x-colony-`
-hints (`x-colony-device`, `x-colony-integration`, `x-colony-timezone`). _Implemented so far
+hints (`x-colony-device`, `x-colony-integration`, `x-colony-timezone`, and
+`x-colony-lookup` + `x-colony-lookup-fills`: a search box answered by the module's
+`lookups.<name>` over IPC, `GET /api/v1/lookups/<module>.<name>?q=`, admins only, results
+sanitized to ≤ 20 flat objects). _Implemented so far
 (Phase 2): strings (enum → select, long → textarea), numbers, booleans, string and enum
 arrays, nested objects, and a JSON editor for anything else; the formats and `x-colony-`
 hints come with the screens that need them._
@@ -701,14 +704,20 @@ Light`; admins save named themes. Stored in `core.settings` (`appearance`: mode
   server (`core/src/agents/sniff.ts`). So the browser uses `http://host:8080` and agents use
   `wss://host:8080/agent/connect`, with one port to publish, check and document. Behind a
   reverse proxy, agents use `wss://colony.example.com/agent/connect` and normal CA
-  verification (the UI generates that command when Colony is opened over HTTPS).
+  verification (the command still carries Colony's fingerprint; the agent accepts the pin or a
+  CA-verified certificate).
 - `/agent/*` routes use access level `agent`: no session, and no same-origin/CSRF check
   (agents send no `Origin` or cookies). Enrollment and connect have their own rate limits.
-- The enrollment command embeds the server URL, a one-time token and (for self-signed) the
-  certificate's SHA-256 fingerprint. The agent pins it: it skips CA verification and requires
-  an exact fingerprint match. The install one-liners pin too: curl with `--pinnedpubkey`
-  (SPKI hash), PowerShell with a certificate-hash validation callback. The script then
-  downloads the binary and checks it against the SHA-256 written into the script.
+- The enrollment command embeds the server URL (an address the admin picks: this page's, the
+  LAN address the installer recorded as `COLONY_LAN_URL`, or typed; the server checks DNS and
+  `/readyz` for it), a one-time token and, always, the certificate's SHA-256 fingerprint. The
+  agent accepts the certificate if it is exactly the pinned one, or if its chain verifies
+  against the system CAs for the dialed name (a reverse proxy). No option skips verification.
+  The install one-liners do the same: curl with `--pinnedpubkey` (SPKI hash) on Colony's
+  port, PowerShell with a callback accepting Windows' verification or the fingerprint. The
+  scripts download the binary under the same rule and check its SHA-256 from the script.
+- Service dependencies are per service manager (systemd: `network-online.target`; OpenRC:
+  `need net`; Windows and FreeBSD rc.d: none).
 - Enrollment: the one-time token (15 min TTL) is exchanged for a long-lived agent credential
   (random 256-bit, stored hashed, revocable in the UI). The agent saves it in its config file
   (`0600`) and connects with `Authorization: Bearer <agentId>.<secret>`. Revoking closes the
@@ -743,12 +752,18 @@ goreleaser builds `linux/amd64`, `linux/arm64`, `windows/amd64`, `freebsd/amd64`
 install one-liners and self-update download them **from Colony itself**
 (`/agent/download/<os>/<arch>`). That works on air-gapped LANs and while the repo is private.
 Install scripts are served at `/agent/install.sh` and `/agent/install.ps1`. Self-update:
-`update.offer` → download → verify sha256 → swap the binary (rename-in-place on Windows) →
+`update.offer` → check the version is newer and the offer is signed → download → verify
+sha256 → verify the release signature (Ed25519 over `colony-agent update v1`, version,
+`<os>/<arch>`, sha256; public keys compiled into the agent, private key only in the release
+workflow; refusals are reported as `rejected` and logged) → swap the binary (rename-in-place on Windows) →
 restart through the service manager (exit code 3; systemd `RestartSec=5`, Windows recovery
 actions) → report the new version. A marker file next to the binary makes the next start roll
 back if Colony doesn't confirm within 2 minutes or the new binary crashes 3 times. The core
 offers updates automatically (setting `agentAutoUpdate`, default on) or on the admin's button,
-never to the Docker agent, and doesn't re-offer a failed version for an hour.
+never to the Docker agent, never unsigned builds, never to a host whose self-update setting
+is off, and doesn't re-offer a failed version for an hour. Self-update and actions are host
+settings (`colony-agent settings`); a domain controller (Windows `ProductType` LanmanNt,
+Samba `server role` = active directory domain controller) defaults both to off.
 The Docker agent (`agent/Dockerfile`, `ghcr.io/<owner>/colony-agent`) enrolls from
 environment variables and keeps its credential in a volume.
 

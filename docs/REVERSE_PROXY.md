@@ -102,8 +102,10 @@ connect to Colony's LAN address directly (below).
 
 ## Agents
 
-Agents connect to Colony over TLS in one of two ways. Colony picks one when it generates the
-install command, based on the address you opened Colony with:
+Agents connect to Colony over TLS in one of two ways, depending on the address you pick in
+the install dialog (**Address agents connect to**). Every command carries the fingerprint of
+Colony's own certificate, and the agent accepts either that certificate or one the host
+trusts for the server's name:
 
 - **You opened Colony over plain HTTP** (`http://colony.lan:8080`): the agent connects with TLS
   to that same host and port. Colony answers TLS there itself with its own self-signed
@@ -112,14 +114,16 @@ install command, based on the address you opened Colony with:
 - **You opened Colony over HTTPS through the proxy** (`https://colony.example.lan`): the agent
   connects to the proxy and checks its certificate the normal way (it must be valid, e.g. from
   Let's Encrypt or a CA the host trusts). The proxy forwards `/agent/` to Colony like any other
-  path, including the WebSocket upgrade on `/agent/connect`. No pin is used.
+  path, including the WebSocket upgrade on `/agent/connect`. The fingerprint doesn't match
+  the proxy's certificate; the normal check passes instead.
 
 Pick whichever address the host you're installing on can reach. You can mix them: generate the
 command for LAN hosts from the LAN address and for remote hosts from the public one.
 
-Don't point a pinned agent at the proxy: the proxy shows its own certificate, which doesn't
-match the pin, and the agent refuses it (this is the point of the pin). Reinstall with a
-command generated from the proxy's HTTPS address instead.
+A proxy with a self-signed or otherwise untrusted certificate is refused: it is neither
+Colony's certificate nor trusted by the host. Use the LAN address for such hosts. The dialog
+checks the address you pick and warns when it doesn't resolve or respond from the Colony
+server.
 
 Agents keep one WebSocket open and send a ping every 30 seconds, so idle timeouts of a minute
 or more are fine.

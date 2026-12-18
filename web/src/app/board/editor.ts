@@ -3,6 +3,7 @@
  * command is unit-tested. Positions follow @colony/sdk/board, the same rules the core uses.
  */
 import {
+  boardColumns,
   effectiveLayouts,
   MAX_SECTION_DEPTH,
   nextPosition,
@@ -52,8 +53,10 @@ export type Command =
         Pick<BoardItem, 'title' | 'collapsed' | 'appearance' | 'options' | 'integrationId'>
       >;
     }
-  /** Go back to generated tablet and phone layouts. */
-  | { type: 'resetLayouts' }
+  /** Go back to generated tablet and phone layouts (or just one of them). */
+  | { type: 'resetLayouts'; bp?: 'md' | 'sm' }
+  /** Make one breakpoint's layout the other's, scaled to its columns. */
+  | { type: 'copyLayout'; from: Breakpoint; to: Breakpoint }
   | { type: 'undo' }
   | { type: 'redo' }
   /** Replace everything (load from the server); clears history. */
@@ -137,6 +140,66 @@ function setPositions(items: BoardItem[], bp: Breakpoint, positions: GridPos[]):
   });
 }
 
+/**
+ * Copy the layout as shown at `from` to `to`, scaled to `to`'s columns, container by
+ * container (a section's inner grid scales with the section). Rounding can make items overlap:
+ * those move down until they fit.
+ */
+function copyLayout(doc: EditorDoc, columns: number, from: Breakpoint, to: Breakpoint): EditorDoc {
+  const eff = effectiveLayouts(doc.items, { columns, customLayouts: doc.customLayouts });
+  const cols = boardColumns(columns);
+  const next = new Map<string, Pos>();
+  const place = (parent: string | null, fromWidth: number, toWidth: number) => {
+    const children = doc.items
+      .filter((it) => it.parentId === parent)
+      .sort((a, b) => {
+        const pa = eff.get(a.id)![from];
+        const pb = eff.get(b.id)![from];
+        return pa.y - pb.y || pa.x - pb.x;
+      });
+    const r = toWidth / Math.max(1, fromWidth);
+    const placed: Pos[] = [];
+    for (const it of children) {
+      const p = eff.get(it.id)![from];
+      // Equal widths stay equal. On a collision (rounding), move right next to the item in the
+      // way, narrowing a little if needed; only when there's no room, move down.
+      const want = Math.min(toWidth, Math.max(1, Math.round(p.w * r)));
+      const least = Math.min(want, Math.max(1, Math.floor(p.w * r)));
+      const startX = Math.min(toWidth - want, Math.round(p.x * r));
+      const pos = { x: startX, y: p.y, w: want, h: p.h };
+      for (
+        let hit = placed.find((q) => overlaps(q, pos));
+        hit;
+        hit = placed.find((q) => overlaps(q, pos))
+      ) {
+        const right = hit.x + hit.w;
+        if (right + least <= toWidth) {
+          pos.x = right;
+          pos.w = Math.min(want, toWidth - right);
+        } else {
+          pos.y++;
+          pos.x = startX;
+          pos.w = want;
+        }
+      }
+      placed.push(pos);
+      next.set(it.id, pos);
+      if (it.kind === 'section') place(it.id, p.w, pos.w);
+    }
+  };
+  place(null, cols[from], cols[to]);
+  return {
+    customLayouts:
+      to === 'lg' || doc.customLayouts.includes(to)
+        ? doc.customLayouts
+        : [...doc.customLayouts, to],
+    items: doc.items.map((it) => ({ ...it, layout: { ...it.layout, [to]: next.get(it.id)! } })),
+  };
+}
+
+const overlaps = (a: Pos, b: Pos) =>
+  a.x < b.x + b.w && b.x < a.x + a.w && a.y < b.y + b.h && b.y < a.y + a.h;
+
 function apply(s: EditorState, cmd: Command): EditorDoc | null {
   const { doc, columns } = s;
   const items = doc.items;
@@ -200,12 +263,20 @@ function apply(s: EditorState, cmd: Command): EditorDoc | null {
         ...doc,
         items: items.map((it) => (it.id === cmd.id ? { ...it, ...cmd.patch } : it)),
       };
-    case 'resetLayouts':
-      if (!doc.customLayouts.length) return null;
+    case 'resetLayouts': {
+      const drop = cmd.bp ? [cmd.bp] : (['md', 'sm'] as const);
+      if (!drop.some((bp) => doc.customLayouts.includes(bp))) return null;
       return {
-        customLayouts: [],
-        items: items.map((it) => ({ ...it, layout: { lg: it.layout.lg } })),
+        customLayouts: doc.customLayouts.filter((bp) => !drop.includes(bp)),
+        items: items.map((it) => {
+          const layout = { ...it.layout };
+          for (const bp of drop) delete layout[bp];
+          return { ...it, layout };
+        }),
       };
+    }
+    case 'copyLayout':
+      return cmd.from === cmd.to ? null : copyLayout(doc, columns, cmd.from, cmd.to);
     default:
       return null;
   }

@@ -672,6 +672,10 @@ export class BoardService {
         actorId: boardRevisions.actorId,
         createdAt: boardRevisions.createdAt,
         itemCount: sql<number>`jsonb_array_length(${boardRevisions.snapshot}->'items')`,
+        /** Which tablet/phone layouts the version had of its own (desktop always). */
+        customLayouts: sql<
+          ('md' | 'sm')[]
+        >`coalesce(${boardRevisions.snapshot}->'options'->'customLayouts', '[]'::jsonb)`,
       })
       .from(boardRevisions)
       .where(eq(boardRevisions.boardId, id))
