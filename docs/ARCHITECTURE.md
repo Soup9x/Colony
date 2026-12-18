@@ -632,10 +632,19 @@ Light`; admins save named themes. Stored in `core.settings` (`appearance`: mode
   10 MB, sniffed by content (never by the client's type; no SVG), stored as
   `<data>/uploads/<sha256>.<ext>` and served from `/uploads/…` with `nosniff`, a sandbox CSP
   and immutable caching.
-- **Icons**: the `dashboard-icons` metadata index, fetched once and cached in
-  `/data/icons/index.json`. Icons are fetched on demand from jsDelivr and cached in
-  `/data/icons`, so boards keep working offline. Plus uploads and icon-by-URL. Other open sets
-  (Simple Icons, Lucide) go through the same index interface.
+- **Icons** (`core/src/icons`): three open sets, each with an index on a jsDelivr-compatible
+  CDN (`COLONY_ICON_CDN`, default `https://cdn.jsdelivr.net`, for mirrors): Dashboard Icons
+  (`di`, `tree.json`; SVG preferred over WebP and PNG), selfh.st icons (`sh`, `index.json`)
+  and Simple Icons (`si`, CC0, recolored with their brand color since they're black). An
+  index is fetched on first search, kept at `<data>/icons/<set>/index.json` and refreshed in
+  the background after 7 days (the cached one keeps serving if that fails). Icons are fetched
+  on first use and kept at `<data>/icons/<set>/files/`, so search and boards work offline
+  after that. Only files named in the index are fetched (no open proxy). Served from
+  `/icons/<set>/<file>` publicly (kiosks), immutable, `nosniff`, sandbox CSP (SVG is
+  third-party). An icon reference is `<set>:<file>` (`di:plex.svg`), an upload
+  (`/uploads/<sha256>.<ext>`) or an http(s) URL; boards and items accept only those.
+  The picker searches all sets (60 best matches: exact, prefix, then substring) and also
+  uploads or takes a URL.
 - **Search (Ctrl/Cmd+K)**: queries core providers (boards, apps, devices, actions) and module
   `search` handlers in parallel, each with a 300 ms budget. Supports `!bang` web shortcuts
   (configurable list) and quick actions, which go through the action service with

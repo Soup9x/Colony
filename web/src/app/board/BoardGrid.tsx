@@ -10,6 +10,8 @@ import { boardColumns, BREAKPOINT_WIDTHS, type Breakpoint, type Pos } from '@col
 import type { BoardItem, WidgetType } from '../api.js';
 import { canMove, effective, type Command, type EditorState, type GridPos } from './editor.js';
 import { contrastOn, DEFAULT_GAP, useThemeTokens } from '../theme.js';
+import { ICON_SIZES } from '../icons/icons.js';
+import { IconImg } from '../icons/IconPicker.js';
 import { WidgetHost } from './WidgetHost.js';
 
 export const ROW_HEIGHT = 80;
@@ -245,6 +247,12 @@ function WidgetCard({
     >
       <header className="item-head">
         <ItemTools ctx={ctx} item={item} container={container} />
+        {item.appearance.icon ? (
+          <IconImg
+            icon={item.appearance.icon}
+            size={ICON_SIZES[item.appearance.iconSize ?? 'md']}
+          />
+        ) : null}
         {item.appearance.showTitle !== false ? <h3 className="item-title">{title}</h3> : null}
       </header>
       <div className="item-body">

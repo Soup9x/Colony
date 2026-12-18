@@ -20,6 +20,7 @@ import { holdReload } from '../board/modules.js';
 import { useLive } from '../live.js';
 import { setBoardLayer } from '../theme.js';
 import { BoardAppearance } from '../board/BoardAppearance.js';
+import { IconField, IconImg } from '../icons/IconPicker.js';
 import { BoardBackground } from '../board/BoardBackground.js';
 import { newId } from '../board/editor.js';
 import { useBoardEditor, type SaveStatus } from '../board/useBoardEditor.js';
@@ -145,6 +146,7 @@ function BoardView({ board, queryKey }: { board: BoardDoc; queryKey: unknown[] }
               className={`board-tab${b.id === board.id ? ' is-active' : ''}`}
               aria-current={b.id === board.id ? 'page' : undefined}
             >
+              <IconImg icon={b.icon} size={16} />
               {b.name}
             </Link>
           ))}
@@ -464,6 +466,11 @@ function BoardSettingsDialog({
               value={name}
               maxLength={60}
               onChange={(e) => setName(e.target.value)}
+            />
+            <IconField
+              label={t('board.icon')}
+              value={board.icon}
+              onChange={(icon) => save.mutate({ icon })}
             />
             <div className="colony-row">
               <colony-button type="submit" size="sm" loading={save.isPending || undefined}>

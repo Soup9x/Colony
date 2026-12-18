@@ -10,6 +10,7 @@ import {
 } from '../api.js';
 import { Field, SelectField } from '../components/Field.js';
 import { ColorField } from '../components/ThemeFields.js';
+import { IconField } from '../icons/IconPicker.js';
 import {
   SchemaForm,
   validateForm,
@@ -253,6 +254,22 @@ export function ItemSettingsDialog({
               />
               <span>{t('board.itemSettings.border')}</span>
             </label>
+            <div className="field-pair">
+              <IconField
+                label={t('board.itemSettings.icon')}
+                value={appearance.icon}
+                onChange={(icon) => set({ icon })}
+              />
+              <SelectField
+                label={t('board.itemSettings.iconSize')}
+                value={appearance.iconSize ?? 'md'}
+                onChange={(v) => set({ iconSize: v as ItemAppearance['iconSize'] })}
+                options={(['sm', 'md', 'lg'] as const).map((k) => ({
+                  value: k,
+                  label: t(`board.itemSettings.iconSizes.${k}`),
+                }))}
+              />
+            </div>
             <div className="field-pair">
               <ColorField
                 label={t('board.itemSettings.accent')}

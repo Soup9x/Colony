@@ -57,7 +57,8 @@
     "theme_invalid": "Some theme values aren't valid.",
     "theme_in_use": "{{message}}",
     "theme_built_in": "Built-in themes can't be changed. Duplicate one instead.",
-    "upload_invalid": "Upload a PNG, JPEG, WebP or GIF image."
+    "upload_invalid": "Upload a PNG, JPEG, WebP or GIF image.",
+    "icons_offline": "The icon library can't be reached, and it isn't cached yet. Check the internet connection, or upload the icon."
   },
   "nav": {
     "main": "Main",
@@ -271,6 +272,13 @@
         "pill": "Pill",
         "dot": "Dot",
         "none": "Hidden"
+      },
+      "icon": "Icon",
+      "iconSize": "Icon size",
+      "iconSizes": {
+        "sm": "Small",
+        "md": "Medium",
+        "lg": "Large"
       }
     },
     "tabs": {
@@ -310,7 +318,8 @@
       "blur": "Blur",
       "dim": "Dim",
       "needImage": "Upload an image or enter its URL."
-    }
+    },
+    "icon": "Icon"
   },
   "schemaForm": {
     "none": "—",
@@ -541,5 +550,27 @@
     "editTitle": "Edit {{name}}",
     "name": "Name",
     "previewHint": "The whole app previews this theme until you save or cancel."
+  },
+  "icons": {
+    "title": "Choose an icon",
+    "tabs": {
+      "library": "Library",
+      "upload": "Upload",
+      "url": "URL"
+    },
+    "search": "Search icons",
+    "searchPlaceholder": "Search by name, e.g. plex",
+    "sets": "Icon sets",
+    "allSets": "All",
+    "use": "Use {{name}} ({{set}})",
+    "noMatch": "No icons match.",
+    "hint": "Type a service's name. Icons are cached, so they keep working offline.",
+    "uploadHint": "PNG, JPEG, WebP or GIF, up to 10 MB.",
+    "uploadButton": "Upload image",
+    "url": "Image URL",
+    "useUrl": "Use this image",
+    "choose": "Choose icon",
+    "change": "Change",
+    "remove": "Remove"
   }
 }
