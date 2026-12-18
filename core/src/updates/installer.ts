@@ -1,0 +1,419 @@
+import { eq } from 'drizzle-orm';
+import { randomBytes } from 'node:crypto';
+import { recordActivity } from '../activity/activity.js';
+import { createBackup } from '../backup/backups.js';
+import type { Db } from '../db/client.js';
+import { settings as settingsTable } from '../db/schema/index.js';
+import type { BuildInfo } from './buildInfo.js';
+import type { Release } from './github.js';
+import type { UpdateService } from './service.js';
+
+/**
+ * "Update now" (docs/PLAN.md Phase 6). The core backs up, then hands the upgrade to the
+ * colony-updater sidecar, which replaces this container. The core never touches Docker.
+ *
+ * Because the core is replaced half-way, the job is kept in core.settings (`_updateJob`) and
+ * picked up by the next start (`resume`), whichever version that is: the new one when the
+ * update worked, or the previous one after a rollback, which restored the backup taken here.
+ * That backup holds the job as it was while backing up, so `resume` matches the updater's
+ * job by versions and time, not by the updater's job id.
+ */
+
+const JOB_KEY = '_updateJob';
+const LAST_KEY = '_lastUpdate';
+/** How long to wait for the updater to report the end of a job after a start. */
+const RESUME_LIMIT_MS = 30 * 60_000;
+
+/** The updater's job, as GET /v1/status returns it (updater/src/updater.ts). */
+export interface UpdaterJob {
+  id: string;
+  from: string;
+  target: string;
+  backup: string;
+  state: 'pulling' | 'switching' | 'starting' | 'rolling-back' | 'done' | 'rolled-back' | 'failed';
+  error: string | null;
+  logs: string | null;
+  steps: { at: string; state: string; message: string }[];
+  startedAt: string;
+  finishedAt: string | null;
+}
+const FINAL = ['done', 'rolled-back', 'failed'];
+
+export interface InstallJob {
+  id: string;
+  from: string;
+  target: string;
+  state: 'backing-up' | 'installing';
+  startedAt: string;
+  actorId: string | null;
+  backup: string | null;
+  release: Release | null;
+  /** The updater's progress while this core is still up to ask. */
+  steps: UpdaterJob['steps'];
+}
+
+export interface LastUpdate {
+  id: string;
+  from: string;
+  target: string;
+  result: 'updated' | 'rolled-back' | 'failed';
+  error: string | null;
+  logs: string | null;
+  backup: string | null;
+  release: Release | null;
+  steps: UpdaterJob['steps'];
+  startedAt: string;
+  finishedAt: string;
+  /** Dismissed in Admin → Updates. */
+  seen: boolean;
+}
+
+export type UnavailableReason =
+  'not_release' | 'not_configured' | 'unreachable' | 'no_update' | 'busy';
+
+export interface InstallView {
+  /** Whether "Update now" can run now, and if not, why. */
+  available: boolean;
+  reason: UnavailableReason | null;
+  /** Error text from the updater when it's unreachable. */
+  detail: string | null;
+  updaterVersion: string | null;
+  job: InstallJob | null;
+  last: LastUpdate | null;
+}
+
+export class InstallError extends Error {
+  constructor(
+    readonly code: string,
+    readonly status: number,
+    message: string,
+  ) {
+    super(message);
+  }
+}
+
+type Fetch = typeof fetch;
+
+export class UpdateInstaller {
+  #status: {
+    at: number;
+    value: { version: string; busy: boolean; job: UpdaterJob | null } | Error;
+  } | null = null;
+  #follow: Promise<void> | null = null;
+  #stopped = false;
+
+  constructor(
+    private readonly d: {
+      db: Db;
+      build: BuildInfo;
+      databaseUrl: string;
+      dataDir: string;
+      updates: UpdateService;
+      /** COLONY_UPDATER_URL / COLONY_UPDATER_TOKEN; no token = no updater. */
+      updaterUrl: string;
+      updaterToken: string | undefined;
+      log: { info: (o: object, m: string) => void; warn: (o: object, m: string) => void };
+      fetch?: Fetch;
+      now?: () => number;
+      sleep?: (ms: number) => Promise<void>;
+      pollMs?: number;
+    },
+  ) {}
+
+  private now() {
+    return this.d.now?.() ?? Date.now();
+  }
+  private sleep(ms: number) {
+    return this.d.sleep?.(ms) ?? new Promise<void>((r) => setTimeout(r, ms).unref());
+  }
+
+  stop() {
+    this.#stopped = true;
+  }
+
+  // ---- the updater's API ------------------------------------------------------------------
+
+  private async call<T>(method: 'GET' | 'POST', path: string, body?: unknown): Promise<T> {
+    const f = this.d.fetch ?? fetch;
+    const res = await f(`${this.d.updaterUrl}${path}`, {
+      method,
+      headers: {
+        authorization: `Bearer ${this.d.updaterToken}`,
+        ...(body ? { 'content-type': 'application/json' } : {}),
+      },
+      ...(body ? { body: JSON.stringify(body) } : {}),
+      signal: AbortSignal.timeout(5000),
+    });
+    const json = (await res.json().catch(() => ({}))) as T & { error?: string; message?: string };
+    if (!res.ok) {
+      throw new InstallError(
+        json.error === 'unauthorized' ? 'updater_token' : (json.error ?? 'updater_error'),
+        res.status === 401 ? 502 : 409,
+        json.message ?? `The updater answered ${res.status}.`,
+      );
+    }
+    return json;
+  }
+
+  /** The updater's status, cached for a few seconds (Admin → Updates polls during a job). */
+  private async updaterStatus(maxAgeMs = 3000) {
+    if (!this.d.updaterToken) return null;
+    if (this.#status && this.now() - this.#status.at < maxAgeMs) return this.#status.value;
+    let value: { version: string; busy: boolean; job: UpdaterJob | null } | Error;
+    try {
+      value = await this.call('GET', '/v1/status');
+    } catch (err) {
+      value = err instanceof Error ? err : new Error(String(err));
+    }
+    this.#status = { at: this.now(), value };
+    return value;
+  }
+
+  // ---- records ------------------------------------------------------------------------------
+
+  private async read<T>(key: string): Promise<T | null> {
+    const [row] = await this.d.db
+      .select({ value: settingsTable.value })
+      .from(settingsTable)
+      .where(eq(settingsTable.key, key));
+    return (row?.value ?? null) as T | null;
+  }
+  private async write(key: string, value: unknown) {
+    if (value === null) {
+      await this.d.db.delete(settingsTable).where(eq(settingsTable.key, key));
+      return;
+    }
+    await this.d.db
+      .insert(settingsTable)
+      .values({ key, value })
+      .onConflictDoUpdate({ target: settingsTable.key, set: { value, updatedAt: new Date() } });
+  }
+
+  // ---- view ---------------------------------------------------------------------------------
+
+  async view(): Promise<InstallView> {
+    const [job, last, state] = await Promise.all([
+      this.read<InstallJob>(JOB_KEY),
+      this.read<LastUpdate>(LAST_KEY),
+      this.d.updates.state(),
+    ]);
+    const status = await this.updaterStatus();
+    let reason: UnavailableReason | null = null;
+    let detail: string | null = null;
+    if (this.d.build.installType !== 'release') reason = 'not_release';
+    else if (!this.d.updaterToken) reason = 'not_configured';
+    else if (status instanceof Error) {
+      reason = 'unreachable';
+      detail = status.message.slice(0, 300);
+    } else if (job || status?.busy) reason = 'busy';
+    else if (!(state.result?.kind === 'release' && state.result.updateAvailable))
+      reason = 'no_update';
+    return {
+      available: reason === null,
+      reason,
+      detail,
+      updaterVersion: status && !(status instanceof Error) ? status.version : null,
+      job,
+      last,
+    };
+  }
+
+  async dismissLast(): Promise<void> {
+    const last = await this.read<LastUpdate>(LAST_KEY);
+    if (last) await this.write(LAST_KEY, { ...last, seen: true });
+  }
+
+  // ---- install ------------------------------------------------------------------------------
+
+  /**
+   * Starts the update to `target`, which must be the newer release the last check found.
+   * Returns once the job is recorded; the backup and the hand-over run in the background.
+   */
+  async install(target: string, actorId: string): Promise<InstallJob> {
+    const view = await this.view();
+    if (!view.available) {
+      throw new InstallError(
+        view.reason ?? 'unavailable',
+        409,
+        view.detail ?? `Can't update: ${view.reason}.`,
+      );
+    }
+    const state = await this.d.updates.state();
+    if (state.result?.latestVersion !== target) {
+      throw new InstallError(
+        'stale_target',
+        409,
+        `${target} isn't the version the last check found (${state.result?.latestVersion ?? 'none'}). Check again.`,
+      );
+    }
+    const job: InstallJob = {
+      id: randomBytes(6).toString('hex'),
+      from: this.d.build.version,
+      target,
+      state: 'backing-up',
+      startedAt: new Date(this.now()).toISOString(),
+      actorId,
+      backup: null,
+      release: state.result.release ?? null,
+      steps: [],
+    };
+    await this.write(JOB_KEY, job);
+    this.#follow = this.run(job).catch((err: unknown) =>
+      this.d.log.warn({ err }, 'update failed before the hand-over'),
+    );
+    return job;
+  }
+
+  private async run(job: InstallJob): Promise<void> {
+    try {
+      const backup = await createBackup({
+        databaseUrl: this.d.databaseUrl,
+        dataDir: this.d.dataDir,
+        kind: 'pre-update',
+        label: `${job.from} → ${job.target}`,
+        coreVersion: this.d.build.version,
+      });
+      job.backup = backup.id;
+      await recordActivity(this.d.db, {
+        actorType: 'system',
+        action: 'backup.create',
+        subject: backup.id,
+        result: 'ok',
+        details: { kind: 'pre-update', label: backup.label },
+      });
+      job.state = 'installing';
+      await this.write(JOB_KEY, job);
+      const r = await this.call<{ job: UpdaterJob }>('POST', '/v1/update', {
+        target: job.target,
+        from: job.from,
+        backup: backup.id,
+      });
+      this.d.log.info(
+        { target: job.target, backup: backup.id, updaterJob: r.job.id },
+        'update handed to the updater',
+      );
+    } catch (err) {
+      const message = err instanceof Error ? err.message : String(err);
+      await this.finish(job, {
+        result: 'failed',
+        error: job.backup
+          ? `The updater didn't take the update: ${message}`
+          : `The backup before the update failed, so nothing was changed: ${message}`,
+        logs: null,
+        steps: [],
+      });
+      return;
+    }
+    // Follow the updater until this container is replaced (or the job ends without that).
+    await this.follow(job);
+  }
+
+  /** On start: finish the job the previous container (or this version's predecessor) left. */
+  async resume(): Promise<void> {
+    const job = await this.read<InstallJob>(JOB_KEY);
+    if (!job) return;
+    this.#follow = this.follow(job);
+    await this.#follow;
+  }
+
+  /** Waits for the follow-up started by `install` or `resume` (tests). */
+  idle(): Promise<void> {
+    return this.#follow ?? Promise.resolve();
+  }
+
+  private async follow(job: InstallJob): Promise<void> {
+    const deadline = this.now() + RESUME_LIMIT_MS;
+    const pollMs = this.d.pollMs ?? 3000;
+    while (!this.#stopped) {
+      const status = await this.updaterStatus(0);
+      const uj = status && !(status instanceof Error) ? status.job : null;
+      const ours =
+        uj &&
+        uj.target === job.target &&
+        uj.from === job.from &&
+        Date.parse(uj.startedAt) >= Date.parse(job.startedAt) - 60_000;
+      if (ours) {
+        if (FINAL.includes(uj.state)) {
+          await this.finish(job, {
+            result:
+              uj.state === 'done'
+                ? 'updated'
+                : uj.state === 'rolled-back'
+                  ? 'rolled-back'
+                  : 'failed',
+            error: uj.error,
+            logs: uj.logs,
+            steps: uj.steps,
+            backup: uj.backup,
+          });
+          return;
+        }
+        if (job.steps.length !== uj.steps.length) {
+          job.steps = uj.steps;
+          job.state = 'installing';
+          await this.write(JOB_KEY, job);
+        }
+      } else if (job.state === 'backing-up' && !(status instanceof Error) && !status?.busy) {
+        // Left while backing up (the core stopped): the updater never got it.
+        await this.finish(job, {
+          result: 'failed',
+          error: 'Colony stopped while backing up before the update; nothing was changed.',
+          logs: null,
+          steps: [],
+        });
+        return;
+      }
+      if (this.now() > deadline) {
+        await this.finish(job, {
+          result: 'failed',
+          error:
+            "Lost track of the update: the updater didn't report how it ended. Check Admin → About for the version that runs.",
+          logs: null,
+          steps: job.steps,
+        });
+        return;
+      }
+      await this.sleep(pollMs);
+    }
+  }
+
+  private async finish(
+    job: InstallJob,
+    end: Pick<LastUpdate, 'result' | 'error' | 'logs' | 'steps'> & { backup?: string | null },
+  ) {
+    const last: LastUpdate = {
+      id: job.id,
+      from: job.from,
+      target: job.target,
+      result: end.result,
+      error: end.error,
+      logs: end.logs,
+      backup: end.backup ?? job.backup,
+      release: job.release,
+      steps: end.steps,
+      startedAt: job.startedAt,
+      finishedAt: new Date(this.now()).toISOString(),
+      seen: false,
+    };
+    await this.write(LAST_KEY, last);
+    await this.write(JOB_KEY, null);
+    this.#status = null;
+    await recordActivity(this.d.db, {
+      actorType: job.actorId ? 'user' : 'system',
+      actorId: job.actorId,
+      action: 'update.install',
+      subject: `colony@${job.target}`,
+      result: end.result === 'updated' ? 'ok' : 'error',
+      details: {
+        from: job.from,
+        target: job.target,
+        result: end.result,
+        backup: last.backup,
+        ...(end.error ? { error: end.error.slice(0, 500) } : {}),
+      },
+    });
+    this.d.log.info({ from: job.from, target: job.target, result: end.result }, 'update finished');
+    // The version changed (or didn't): ask GitHub again rather than wait for the schedule.
+    if (end.result !== 'failed' || job.backup) void this.d.updates.check('start').catch(() => {});
+  }
+}

@@ -2,6 +2,7 @@ import type { FastifyPluginAsyncZod } from '@fastify/type-provider-zod';
 import { z } from 'zod';
 import { recordActivity } from '../../activity/activity.js';
 import { commitUrl } from '../../updates/buildInfo.js';
+import { InstallError } from '../../updates/installer.js';
 import { UpdateSettings } from '../../settings/settings.js';
 import type { AppDeps } from '../app.js';
 
@@ -12,6 +13,8 @@ import type { AppDeps } from '../app.js';
  */
 export const updateRoutes: FastifyPluginAsyncZod<AppDeps> = async (app, { hub, db, settings }) => {
   const updates = hub.updates;
+  const installer = hub.installer;
+  const view = async () => ({ ...(await updates.view()), install: await installer.view() });
 
   app.get('/version', { config: { access: 'user' } }, async () => {
     const b = updates.build;
@@ -29,11 +32,36 @@ export const updateRoutes: FastifyPluginAsyncZod<AppDeps> = async (app, { hub, d
     };
   });
 
-  app.get('/updates', { config: { access: 'admin' } }, () => updates.view());
+  app.get('/updates', { config: { access: 'admin' } }, () => view());
 
   app.post('/updates/check', { config: { access: 'admin' } }, async (req) => {
     await updates.check('manual', req.auth!.user.id);
-    return updates.view();
+    return view();
+  });
+
+  // "Update now": back up, then hand over to the updater (docs/INSTALL.md).
+  app.post(
+    '/updates/install',
+    {
+      config: { access: 'admin' },
+      schema: {
+        body: z.object({ version: z.string().regex(/^[0-9]+\.[0-9]+\.[0-9]+$/) }).strict(),
+      },
+    },
+    async (req, reply) => {
+      try {
+        await installer.install(req.body.version, req.auth!.user.id);
+      } catch (err) {
+        if (!(err instanceof InstallError)) throw err;
+        return reply.code(err.status).send({ error: err.code, message: err.message });
+      }
+      return reply.code(202).send(await view());
+    },
+  );
+
+  app.post('/updates/last/dismiss', { config: { access: 'admin' } }, async () => {
+    await installer.dismissLast();
+    return view();
   });
 
   app.put(
@@ -54,13 +82,13 @@ export const updateRoutes: FastifyPluginAsyncZod<AppDeps> = async (app, { hub, d
     },
     async (req) => {
       await updates.setToken(req.body.token, req.auth!.user.id);
-      return updates.view();
+      return view();
     },
   );
 
   app.delete('/updates/token', { config: { access: 'admin' } }, async (req) => {
     await updates.clearToken(req.auth!.user.id);
-    return updates.view();
+    return view();
   });
 
   app.patch(
@@ -79,7 +107,7 @@ export const updateRoutes: FastifyPluginAsyncZod<AppDeps> = async (app, { hub, d
           ip: req.ip,
         });
       }
-      return updates.view();
+      return view();
     },
   );
 };

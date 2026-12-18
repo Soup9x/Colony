@@ -71,9 +71,18 @@ export function shellQuote(s: string): string {
 }
 
 /** The command that upgrades this install, as the admin runs it on the host. */
-export function upgradeCommand(b: BuildInfo): string {
+export function upgradeCommand(b: BuildInfo, latestVersion?: string | null): string {
   if (b.installType === 'release') {
-    return `cd ${shellQuote(b.installDir ?? '/opt/colony')} && docker compose pull && docker compose up -d`;
+    // .env pins the exact version (install.sh): an upgrade changes that one line first.
+    const v =
+      latestVersion && /^[0-9]+\.[0-9]+\.[0-9]+$/.test(latestVersion)
+        ? latestVersion
+        : '<new version>';
+    return (
+      `cd ${shellQuote(b.installDir ?? '/opt/colony')} && ` +
+      `sed -i 's/^COLONY_VERSION=.*/COLONY_VERSION=${v}/' .env && ` +
+      `docker compose pull && docker compose up -d`
+    );
   }
   const src = b.sourceDir ? shellQuote(b.sourceDir) : '<your clone>';
   const dir = b.installDir ? shellQuote(b.installDir) : '<install folder>';

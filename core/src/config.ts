@@ -41,6 +41,12 @@ const EnvSchema = z.object({
   COLONY_GITHUB_TOKEN: z.string().optional(),
   /** GitHub's API, for update checks. Changed only by tests (a stand-in GitHub). */
   COLONY_GITHUB_API_URL: z.url({ protocol: /^https?$/ }).default('https://api.github.com'),
+  /**
+   * The colony-updater sidecar ("Update now"). Its token comes from .env (install.sh); without
+   * one, Colony shows how to upgrade by hand instead.
+   */
+  COLONY_UPDATER_TOKEN: z.string().min(32).max(200).optional(),
+  COLONY_UPDATER_URL: z.url({ protocol: /^https?$/ }).default('http://updater:8090'),
   /** Where icon sets are downloaded from (a jsDelivr-compatible mirror). Cached under data. */
   COLONY_ICON_CDN: z.string().url().default('https://cdn.jsdelivr.net'),
   /** Folder with bundled agent binaries and builds.json (in the image: /app/agent). */
@@ -72,6 +78,8 @@ export type Config = {
   registryUrl: string | undefined;
   githubToken: string | undefined;
   githubApiUrl: string;
+  updaterUrl: string;
+  updaterToken: string | undefined;
   /** What this image was built from (deploy/Dockerfile COLONY_BUILD_*). */
   build: BuildInfo;
   moduleMemoryMb: number;
@@ -112,6 +120,8 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
     registryUrl: e.COLONY_REGISTRY_URL,
     githubToken: e.COLONY_GITHUB_TOKEN,
     githubApiUrl: e.COLONY_GITHUB_API_URL.replace(/\/+$/, ''),
+    updaterUrl: e.COLONY_UPDATER_URL.replace(/\/+$/, ''),
+    updaterToken: e.COLONY_UPDATER_TOKEN,
     build: readBuildInfo(env, env.COLONY_BUILD_VERSION || CORE_VERSION),
     moduleMemoryMb: e.COLONY_MODULE_MEMORY_MB,
     iconCdn: e.COLONY_ICON_CDN,
