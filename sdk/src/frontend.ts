@@ -1,0 +1,70 @@
+import type { Format, Json } from './module.ts';
+
+/**
+ * What the shell gives a module's custom elements (types only: `frontend.js` runs in the
+ * browser and imports nothing from the SDK at runtime).
+ */
+
+export interface ActionRunResult {
+  status: string;
+  message: string | null;
+  data?: unknown;
+}
+
+/** Every element's `context`. */
+export interface ElementContext {
+  format: Format;
+  t(key: string, vars?: Record<string, unknown>): string;
+  navigate(to: string): void;
+  /** Viewers and kiosk boards: no `runAction`; hide buttons that would change things. */
+  readOnly?: boolean;
+  /** Run an action (asks for confirmation when the action needs it). Absent when read-only. */
+  runAction?(
+    key: string,
+    target: string | null,
+    params?: Record<string, unknown>,
+  ): Promise<ActionRunResult>;
+}
+
+/** A widget element's `context`. */
+export interface WidgetElementContext extends ElementContext {
+  widgetId: string;
+  boardId: number;
+}
+
+/** An item a page adds to a board through `context.boards.addItems`. */
+export interface NewBoardItem {
+  /** A name for this item within the request, so later items can say `parent: ref`. */
+  ref?: string;
+  /** `ref` of a section added in the same request, or an existing section's id. */
+  parent?: string;
+  kind: 'widget' | 'section';
+  /** `<module>.<widget>` */
+  widget?: string;
+  title?: string | null;
+  options?: Record<string, Json>;
+  /** Size in grid cells; clamped to the container. */
+  w: number;
+  h: number;
+}
+
+export interface BoardSummaryInfo {
+  id: number;
+  slug: string;
+  name: string;
+  isDefault: boolean;
+}
+
+/** A page element's `context` (manifest.pages; `/m/<module>/<page>`). */
+export interface PageElementContext extends ElementContext {
+  /** Admins only: boards, in the admin's own session. */
+  boards?: {
+    list(): Promise<BoardSummaryInfo[]>;
+    widgetTypes(): Promise<{ key: string; moduleId: string; name: string; sizes: string[] }[]>;
+    /** Append items below what's on the board (by id or slug). */
+    addItems(
+      board: number | string,
+      items: NewBoardItem[],
+    ): Promise<{ boardId: number; slug: string; added: number }>;
+  };
+}

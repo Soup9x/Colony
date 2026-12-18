@@ -31,24 +31,28 @@ export async function apiOf(page: Page) {
 }
 
 /**
- * Install the hello module packed from source (e2e/first-run.sh packs it) unless it's
- * already there, and wait until it runs. Specs run in name order; any of them may be first.
+ * Install a module packed from source (`modules/<id>/<id>-<version>.zip`; e2e/first-run.sh
+ * packs them) unless it's already there, approve its permissions, and wait until it runs.
+ * Specs run in name order; any of them may be first.
  */
-export async function ensureHello(page: Page) {
+export async function ensureModule(page: Page, id: string) {
   const { expect } = await import('@playwright/test');
   const { readFileSync } = await import('node:fs');
-  const dir = new URL('../../modules/hello/', import.meta.url);
+  const dir = new URL(`../../modules/${id}/`, import.meta.url);
   const { version } = JSON.parse(readFileSync(new URL('manifest.json', dir), 'utf8')) as {
     version: string;
   };
   const api = await apiOf(page);
-  const have = await page.request.get('/api/v1/modules/hello');
+  const have = await page.request.get(`/api/v1/modules/${id}`);
   if (!have.ok()) {
-    const zip = readFileSync(new URL(`hello-${version}.zip`, dir));
+    const zip = readFileSync(new URL(`${id}-${version}.zip`, dir));
     const m = await api('POST', '/modules/upload?approve=1', zip, 'application/zip');
-    if (m.state !== 'enabled') await api('POST', '/modules/hello/enable', {});
+    if (m.state !== 'enabled') await api('POST', `/modules/${id}/enable`, {});
   }
   await expect
-    .poll(async () => ((await api('GET', '/modules/hello')).run as { state: string }).state)
+    .poll(async () => ((await api('GET', `/modules/${id}`)).run as { state: string }).state)
     .toBe('running');
 }
+
+/** The hello reference module (see ensureModule). */
+export const ensureHello = (page: Page) => ensureModule(page, 'hello');

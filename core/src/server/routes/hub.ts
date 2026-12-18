@@ -82,8 +82,9 @@ export const hubRoutes: FastifyPluginAsyncZod<AppDeps> = async (app, { hub }) =>
   app.get('/widgets', { config: { access: 'user' } }, async () => ({
     items: hub.contributions.widgets(),
   }));
-  app.get('/pages', { config: { access: 'user' } }, async () => ({
-    items: hub.contributions.pages(),
+  // Pages marked `admin` (tools such as bulk import) aren't listed for viewers.
+  app.get('/pages', { config: { access: 'user' } }, async (req) => ({
+    items: hub.contributions.pages().filter((p) => !p.admin || req.auth!.user.role === 'admin'),
   }));
   app.get('/integration-types', { config: { access: 'user' } }, async () => ({
     items: hub.contributions.integrationTypes(),

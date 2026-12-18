@@ -11,6 +11,7 @@ import { ModulesPage } from './pages/admin/ModulesPage.js';
 import { UsersPage } from './pages/admin/UsersPage.js';
 import { BoardPage } from './pages/BoardPage.js';
 import { KioskPage } from './pages/KioskPage.js';
+import { ModuleRoutePage } from './pages/ModuleRoutePage.js';
 import { LoginPage } from './pages/LoginPage.js';
 import { PasswordPage } from './pages/PasswordPage.js';
 import { GeneralSettings } from './pages/settings/GeneralSettings.js';
@@ -47,6 +48,7 @@ export const router = createBrowserRouter([
         children: [
           { index: true, Component: BoardPage },
           { path: '/b/:slug', Component: BoardPage },
+          { path: '/m/:moduleId/:pageId', Component: ModuleRoutePage },
           {
             path: '/admin',
             Component: AdminLayout,

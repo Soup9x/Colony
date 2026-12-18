@@ -66,6 +66,7 @@ export function createFormat(prefs: FormatPrefs, now: () => number = Date.now): 
     new Intl.NumberFormat(locale, opts).format(n);
 
   return {
+    prefs: { ...prefs },
     date,
     time,
     dateTime: (t) => `${date(t)} ${time(t)}`,

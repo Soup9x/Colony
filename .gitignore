@@ -13,3 +13,4 @@ test-results/
 *.zip
 !e2e/**/*.zip
 e2e/.auth/
+/dist-modules/

@@ -20,6 +20,7 @@ import { ContributionService } from './contributions.js';
 import { IconService } from '../icons/icons.js';
 import { AppearanceService } from './appearance.js';
 import { IntegrationService } from './integrations.js';
+import { CheckService } from './checks.js';
 import { DeviceService } from './devices.js';
 import { EventBus } from './events.js';
 import { MetricsService } from './metrics.js';
@@ -45,6 +46,7 @@ export class Hub {
   readonly boards: BoardService;
   readonly live: LiveHub;
   readonly metrics: MetricsService;
+  readonly checks: CheckService;
   readonly notify: NotifyService;
   readonly actions: ActionService;
   readonly contributions: ContributionService;
@@ -80,6 +82,7 @@ export class Hub {
     this.jobs = new JobService(config.databaseUrl, db, this.bus, log);
     this.devices = new DeviceService(db, this.bus, manifests);
     this.metrics = new MetricsService(db, (ids) => this.devices.existing(ids));
+    this.checks = new CheckService(db, this.bus);
     this.notify = new NotifyService(db);
     this.store = new PackageStore(config.dataDir);
     this.registry = new RegistryService({
@@ -106,6 +109,7 @@ export class Hub {
       jobs: this.jobs,
       devices: this.devices,
       metrics: this.metrics,
+      checks: this.checks,
       notify: this.notify,
       log,
     });
@@ -128,6 +132,7 @@ export class Hub {
       () => this.contributions.widgets(),
       (id) => this.appearance.themeExists(id),
     );
+    this.modules.widgetHosts = (id) => this.boards.widgetHostsFor(id);
     this.live = new LiveHub({
       bus: this.bus,
       log,
@@ -164,11 +169,53 @@ export class Hub {
     });
   }
 
+  /**
+   * Official modules shipped in the image (Apps, Essentials) are installed and enabled once,
+   * with their permissions approved: they come with Colony itself. Each is installed only
+   * the first time it's seen, so one an admin uninstalls stays uninstalled.
+   */
+  async installBundled(): Promise<void> {
+    const { log, settings } = this.deps;
+    const wanted = await this.registry.autoInstall().catch((err: unknown) => {
+      log.warn({ err }, 'bundled registry unreadable; skipping bundled modules');
+      return [];
+    });
+    if (!wanted.length) return;
+    const done = new Set((await settings.get()).bundledInstalled);
+    let changed = false;
+    for (const { id, version } of wanted) {
+      if (done.has(id)) continue;
+      if (!this.modules.get(id)) {
+        try {
+          const pkg = await this.registry.fetchPackage(id, version);
+          await this.modules.install(pkg, {
+            source: 'registry',
+            approve: true,
+            actor: { actorType: 'system', actorId: null },
+          });
+          log.info({ module: id, version }, 'installed bundled module');
+        } catch (err) {
+          log.warn(
+            { err, module: id },
+            'installing a bundled module failed; will retry next start',
+          );
+          continue;
+        }
+      }
+      done.add(id);
+      changed = true;
+    }
+    if (changed) await settings.update({ bundledInstalled: [...done] });
+  }
+
   async start(): Promise<void> {
     const { db, log } = this.deps;
     await this.jobs.start();
     await this.integrations.init();
+    await this.boards.refreshWidgetHosts();
     await this.modules.init();
+    await this.installBundled();
+    this.checks.start();
     const housekeeping = (name: string, fn: () => Promise<unknown>) => () =>
       fn().catch((err: unknown) => log.warn({ err, task: name }, 'housekeeping failed'));
     this.scheduler.every(
@@ -205,6 +252,7 @@ export class Hub {
     if (!this.started) return;
     this.started = false;
     this.live.stop();
+    this.checks.stop();
     this.scheduler.cancelAll('core');
     await this.modules.shutdown();
     await this.jobs.stop();

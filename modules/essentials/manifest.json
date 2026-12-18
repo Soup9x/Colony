@@ -1,0 +1,480 @@
+{
+  "id": "essentials",
+  "name": "Essentials",
+  "version": "1.0.0",
+  "description": "Everyday widgets: clock, weather, search, bookmarks, notes, iframe, RSS, calendar, image and spacer.",
+  "author": "Colony",
+  "license": "MIT",
+  "colonyApi": 1,
+  "permissions": {
+    "network": ["api.open-meteo.com", "geocoding-api.open-meteo.com", "widgets"],
+    "actions": true
+  },
+  "resources": {
+    "memoryMb": 96
+  },
+  "widgets": [
+    {
+      "id": "clock",
+      "name": "Clock",
+      "description": "The time, here or in other time zones.",
+      "element": "colony-essentials-clock",
+      "sizes": ["2x1", "2x2", "3x1", "4x1", "4x2"],
+      "appearance": {
+        "showTitle": false
+      },
+      "optionsSchema": {
+        "type": "object",
+        "properties": {
+          "zones": {
+            "type": "string",
+            "title": "Time zones",
+            "description": "Comma-separated, e.g. Europe/Oslo, America/New_York. Empty: your own.",
+            "maxLength": 200
+          },
+          "labels": {
+            "type": "string",
+            "title": "Labels",
+            "description": "Comma-separated names for those zones (optional).",
+            "maxLength": 200
+          },
+          "timeFormat": {
+            "title": "Time format",
+            "default": "global",
+            "oneOf": [
+              {
+                "const": "global",
+                "title": "As in my settings"
+              },
+              {
+                "const": "12h",
+                "title": "12-hour"
+              },
+              {
+                "const": "24h",
+                "title": "24-hour"
+              }
+            ]
+          },
+          "seconds": {
+            "type": "boolean",
+            "title": "Show seconds",
+            "default": false
+          },
+          "date": {
+            "type": "boolean",
+            "title": "Show the date",
+            "default": true
+          }
+        }
+      }
+    },
+    {
+      "id": "weather",
+      "name": "Weather",
+      "description": "Current weather and forecast (Open-Meteo, no key needed).",
+      "element": "colony-essentials-weather",
+      "sizes": ["2x2", "2x1", "3x2", "4x2", "4x3"],
+      "data": {
+        "provider": "weather",
+        "intervalSec": 900,
+        "staleAfterSec": 3600
+      },
+      "optionsSchema": {
+        "type": "object",
+        "properties": {
+          "place": {
+            "type": "string",
+            "title": "Place",
+            "description": "A city, optionally with its country: \"Bergen, Norway\".",
+            "maxLength": 100
+          },
+          "latitude": {
+            "type": "number",
+            "title": "Latitude",
+            "description": "Instead of a place.",
+            "minimum": -90,
+            "maximum": 90
+          },
+          "longitude": {
+            "type": "number",
+            "title": "Longitude",
+            "minimum": -180,
+            "maximum": 180
+          },
+          "unit": {
+            "title": "Temperature",
+            "default": "global",
+            "oneOf": [
+              {
+                "const": "global",
+                "title": "As in my settings"
+              },
+              {
+                "const": "C",
+                "title": "Celsius"
+              },
+              {
+                "const": "F",
+                "title": "Fahrenheit"
+              }
+            ]
+          },
+          "days": {
+            "type": "integer",
+            "title": "Forecast days",
+            "minimum": 0,
+            "maximum": 7,
+            "default": 5
+          }
+        }
+      }
+    },
+    {
+      "id": "search",
+      "name": "Search bar",
+      "description": "Search the web from your dashboard.",
+      "element": "colony-essentials-search",
+      "sizes": ["4x1", "3x1", "6x1", "8x1"],
+      "appearance": {
+        "showTitle": false
+      },
+      "optionsSchema": {
+        "type": "object",
+        "properties": {
+          "engine": {
+            "title": "Search engine",
+            "default": "duckduckgo",
+            "oneOf": [
+              {
+                "const": "duckduckgo",
+                "title": "DuckDuckGo"
+              },
+              {
+                "const": "google",
+                "title": "Google"
+              },
+              {
+                "const": "bing",
+                "title": "Bing"
+              },
+              {
+                "const": "startpage",
+                "title": "Startpage"
+              },
+              {
+                "const": "kagi",
+                "title": "Kagi"
+              },
+              {
+                "const": "custom",
+                "title": "Another (address below)"
+              }
+            ]
+          },
+          "custom": {
+            "type": "string",
+            "title": "Search address",
+            "description": "For \"Another\": the address with {q} where the search goes, e.g. https://search.lan/?q={q}",
+            "maxLength": 200,
+            "pattern": "^https?://.*\\{q\\}"
+          },
+          "newTab": {
+            "type": "boolean",
+            "title": "Open results in a new tab",
+            "default": false
+          }
+        }
+      }
+    },
+    {
+      "id": "bookmarks",
+      "name": "Bookmarks",
+      "description": "A list of links.",
+      "element": "colony-essentials-bookmarks",
+      "sizes": ["2x2", "2x3", "3x2", "4x2", "4x4", "2x4"],
+      "optionsSchema": {
+        "type": "object",
+        "properties": {
+          "links": {
+            "type": "string",
+            "title": "Links",
+            "description": "One per line: Name | address | icon (icon optional).",
+            "maxLength": 10000
+          },
+          "layout": {
+            "title": "Layout",
+            "default": "list",
+            "oneOf": [
+              {
+                "const": "list",
+                "title": "List"
+              },
+              {
+                "const": "grid",
+                "title": "Grid of icons"
+              }
+            ]
+          },
+          "newTab": {
+            "type": "boolean",
+            "title": "Open in a new tab",
+            "default": true
+          }
+        }
+      }
+    },
+    {
+      "id": "notes",
+      "name": "Notes",
+      "description": "Markdown notes you can edit on the board.",
+      "element": "colony-essentials-notes",
+      "sizes": ["3x3", "2x2", "4x2", "4x4", "6x4"],
+      "data": {
+        "provider": "note",
+        "intervalSec": 60
+      },
+      "optionsSchema": {
+        "type": "object",
+        "properties": {
+          "text": {
+            "type": "string",
+            "title": "Starting text",
+            "description": "Shown until the note is edited on the board.",
+            "maxLength": 20000
+          }
+        }
+      }
+    },
+    {
+      "id": "iframe",
+      "name": "Web page",
+      "description": "Another page inside a widget (if that site allows it).",
+      "element": "colony-essentials-iframe",
+      "sizes": ["4x3", "3x3", "6x4", "12x6"],
+      "optionsSchema": {
+        "type": "object",
+        "required": ["url"],
+        "properties": {
+          "url": {
+            "type": "string",
+            "format": "uri",
+            "title": "Address",
+            "maxLength": 2000,
+            "pattern": "^https?://"
+          },
+          "scripts": {
+            "type": "boolean",
+            "title": "Allow the page's scripts",
+            "default": true
+          },
+          "refreshMin": {
+            "type": "integer",
+            "title": "Reload every (minutes)",
+            "description": "0: never.",
+            "minimum": 0,
+            "maximum": 1440,
+            "default": 0
+          }
+        }
+      }
+    },
+    {
+      "id": "rss",
+      "name": "RSS feed",
+      "description": "Headlines from an RSS or Atom feed.",
+      "element": "colony-essentials-rss",
+      "sizes": ["3x4", "3x3", "4x4", "4x6", "6x4"],
+      "data": {
+        "provider": "rss",
+        "intervalSec": 900,
+        "staleAfterSec": 7200
+      },
+      "optionsSchema": {
+        "type": "object",
+        "required": ["url"],
+        "properties": {
+          "url": {
+            "type": "string",
+            "format": "uri",
+            "title": "Feed address",
+            "maxLength": 2000,
+            "pattern": "^https?://"
+          },
+          "max": {
+            "type": "integer",
+            "title": "Headlines",
+            "minimum": 1,
+            "maximum": 50,
+            "default": 10
+          },
+          "summary": {
+            "type": "boolean",
+            "title": "Show summaries",
+            "default": false
+          }
+        }
+      }
+    },
+    {
+      "id": "calendar",
+      "name": "Calendar",
+      "description": "Upcoming events from an iCal (.ics) address.",
+      "element": "colony-essentials-calendar",
+      "sizes": ["3x4", "3x3", "4x4", "4x6", "2x4"],
+      "data": {
+        "provider": "calendar",
+        "intervalSec": 900,
+        "staleAfterSec": 7200
+      },
+      "optionsSchema": {
+        "type": "object",
+        "required": ["url"],
+        "properties": {
+          "url": {
+            "type": "string",
+            "format": "uri",
+            "title": "Calendar address",
+            "description": "The iCal / .ics link (Google: \"Secret address in iCal format\"). Use https:// for webcal:// links.",
+            "maxLength": 2000,
+            "pattern": "^https?://"
+          },
+          "days": {
+            "type": "integer",
+            "title": "Days ahead",
+            "minimum": 1,
+            "maximum": 90,
+            "default": 14
+          },
+          "max": {
+            "type": "integer",
+            "title": "Most events shown",
+            "minimum": 1,
+            "maximum": 200,
+            "default": 50
+          }
+        }
+      }
+    },
+    {
+      "id": "image",
+      "name": "Image",
+      "description": "A picture, a camera snapshot or a chart image.",
+      "element": "colony-essentials-image",
+      "sizes": ["3x3", "2x2", "4x3", "6x4"],
+      "appearance": {
+        "showTitle": false
+      },
+      "optionsSchema": {
+        "type": "object",
+        "required": ["src"],
+        "properties": {
+          "src": {
+            "type": "string",
+            "format": "colony-icon",
+            "title": "Image",
+            "description": "Upload one, or use an http(s) address."
+          },
+          "fit": {
+            "title": "Fit",
+            "default": "cover",
+            "oneOf": [
+              {
+                "const": "cover",
+                "title": "Fill (crop)"
+              },
+              {
+                "const": "contain",
+                "title": "Whole image"
+              }
+            ]
+          },
+          "refreshSec": {
+            "type": "integer",
+            "title": "Reload every (seconds)",
+            "description": "For snapshots; 0: never.",
+            "minimum": 0,
+            "maximum": 86400,
+            "default": 0
+          },
+          "link": {
+            "type": "string",
+            "format": "uri",
+            "title": "Opens when clicked (optional)",
+            "maxLength": 2000,
+            "pattern": "^https?://"
+          },
+          "alt": {
+            "type": "string",
+            "title": "Description (for screen readers)",
+            "maxLength": 200
+          }
+        }
+      }
+    },
+    {
+      "id": "spacer",
+      "name": "Spacer",
+      "description": "Empty space, a line or a label between widgets.",
+      "element": "colony-essentials-spacer",
+      "sizes": ["12x1", "4x1", "1x1"],
+      "appearance": {
+        "showTitle": false,
+        "card": "transparent",
+        "border": false
+      },
+      "optionsSchema": {
+        "type": "object",
+        "properties": {
+          "style": {
+            "title": "Style",
+            "default": "line",
+            "oneOf": [
+              {
+                "const": "blank",
+                "title": "Empty"
+              },
+              {
+                "const": "line",
+                "title": "A line"
+              },
+              {
+                "const": "label",
+                "title": "A label"
+              }
+            ]
+          },
+          "label": {
+            "type": "string",
+            "title": "Label",
+            "maxLength": 100
+          }
+        }
+      }
+    }
+  ],
+  "actions": [
+    {
+      "id": "save-note",
+      "name": "Save a note",
+      "description": "Used by the Notes widget when you edit a note on the board.",
+      "target": "none",
+      "paramsSchema": {
+        "type": "object",
+        "required": ["widgetId", "text"],
+        "additionalProperties": false,
+        "properties": {
+          "widgetId": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 100
+          },
+          "text": {
+            "type": "string",
+            "maxLength": 20000
+          }
+        }
+      }
+    }
+  ]
+}

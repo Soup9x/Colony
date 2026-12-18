@@ -425,7 +425,12 @@ hello-1.2.0.zip
   on (minisign or cosign, decided before the repo goes public).
 - Official modules ship inside the image as zips **and** in `registry.json`. On first boot
   the core installs them **through the same loader** (checksum-verified against the bundled
-  registry). This works offline and while the repo is private.
+  registry). This works offline and while the repo is private. The image build packs them
+  (`deploy/bundle-modules.mjs`, so the hashes always match the zips) and marks Apps and
+  Essentials `autoInstall`. Each is installed (permissions approved, enabled) only the first
+  time it appears (`settings.bundledInstalled`), so one an admin uninstalls stays gone; newer
+  bundled versions show up as upgrades in Admin → Modules. The wizard's "sample layout"
+  fills an empty Home board with Essentials and Apps widgets (`core/src/hub/starter.ts`).
 - Registry: `registry.json` has `{ schemaVersion, modules: [{ id, name, description, icon,
 repo, latest, colonyApi: "^1", versions: [{ version, url, sha256, colonyApi }] }] }`.
   v1 reads the bundled copy plus an optional remote URL (the GitHub raw URL once public).
@@ -460,6 +465,14 @@ All outbound HTTP goes through `sdk.http.fetch()`, which the core runs after che
 `network` allowlist and a per-module token-bucket rate limit, with timeout and response-size
 caps. Verified in Phase 2: the IPC channel works under `--permission` without
 `--allow-child-process`.
+
+**HTTP checks** (`sdk.checks`, permission `checks`, Phase 4) are the other way a module learns
+about a URL: the core requests it on an interval (30 s to 1 h; up to 500 per module) and
+stores state, HTTP status, time to headers and TCP connect time in `core.checks`. Up is any
+answer below 500; TLS isn't verified (self-signed homelab apps; nothing is read). The module
+gets only those results, never the response, so the permission can't be used to read from
+hosts outside its `network` list. A state change publishes `check.updated`, which refreshes
+the module's widgets; checks not asked about for a day are dropped.
 
 The permission model doesn't cover everything, so before importing any module code the worker
 runtime also **locks down `process`**: `kill`, `_kill`, `_debugProcess`, `dlopen`, the

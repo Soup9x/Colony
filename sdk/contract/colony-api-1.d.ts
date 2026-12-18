@@ -6,6 +6,7 @@ export declare const SDK_API_VERSION = 1;
 export * from './manifest.ts';
 export * from './module.ts';
 export * from './format.ts';
+export type * from './frontend.ts';
 export { hostAllowed, integrationHosts } from './network.ts';
 
 // ==== manifest.ts ====
@@ -21,6 +22,8 @@ export interface ManifestPermissions {
     actions?: boolean;
     devices?: 'read' | 'write';
     agentCollectors?: string[];
+    /** `sdk.checks`: the core checks URLs for you (up/down, timings; never the response). */
+    checks?: boolean;
 }
 export interface ManifestWidget {
     id: string;
@@ -35,6 +38,12 @@ export interface ManifestWidget {
         intervalSec?: number;
         staleAfterSec?: number;
     };
+    /** How a new item looks until the admin changes it (e.g. app tiles have no title bar). */
+    appearance?: {
+        showTitle?: boolean;
+        card?: 'solid' | 'transparent';
+        border?: boolean;
+    };
 }
 export interface ManifestPage {
     id: string;
@@ -42,6 +51,8 @@ export interface ManifestPage {
     element: string;
     nav?: boolean;
     icon?: string;
+    /** Only admins see it (tools such as bulk import). */
+    admin?: boolean;
 }
 export interface ManifestAction {
     id: string;
@@ -109,6 +120,7 @@ export declare const OPTIONAL_PACKAGE_FILES: string[];
 export declare const PACKAGE_DIRS: string[];
 
 // ==== module.ts ====
+import type { FormatPrefs } from './format.ts';
 /**
  * The module contract, colonyApi 1. A module's backend.js default-exports defineModule({...}).
  * Everything here is stable within colonyApi 1: we only add, never change or remove.
@@ -150,6 +162,8 @@ export interface ScheduleHandle {
 }
 /** Formatting that follows the user's settings (time zone, 12/24h, units). */
 export interface Format {
+    /** The settings behind it (time zone, 12/24h, units), for widgets that format themselves. */
+    readonly prefs?: FormatPrefs;
     dateTime(t: Date | number | string): string;
     date(t: Date | number | string): string;
     time(t: Date | number | string): string;
@@ -203,6 +217,21 @@ export interface Notification {
     dedupKey?: string;
 }
 /** What a module's backend can do. Each call is checked against the manifest's permissions. */
+/** The latest result of an HTTP check (`sdk.checks`). */
+export interface CheckResult {
+    key: string;
+    url: string;
+    intervalSec: number;
+    /** `unknown` until the first check has run. */
+    state: 'up' | 'down' | 'unknown';
+    httpStatus: number | null;
+    /** Time to the response headers. */
+    responseMs: number | null;
+    /** TCP connect time to the host and port ("ping"). */
+    connectMs: number | null;
+    reason: string | null;
+    checkedAt: string | null;
+}
 export interface Sdk {
     readonly module: {
         id: string;
@@ -288,6 +317,20 @@ export interface Sdk {
         }): Promise<string>;
     };
     notify(n: Notification): Promise<void>;
+    /**
+     * HTTP checks the core runs (permission `checks`): up for any answer below 500, timings
+     * included. Call `http` again with the same key to keep using a check; checks not asked
+     * about for a day are dropped.
+     */
+    checks: {
+        http(key: string, check: {
+            url: string;
+            intervalSec?: number;
+        }): Promise<CheckResult>;
+        get(key: string): Promise<CheckResult | undefined>;
+        list(): Promise<CheckResult[]>;
+        remove(key: string): Promise<void>;
+    };
     /** Call a service another module provides ("host-metrics@^1"). */
     services: {
         call<T = Json>(ref: string, method: string, args?: Json): Promise<T>;
@@ -319,6 +362,11 @@ export interface WidgetIntegration {
     config: Record<string, Json>;
     /** Secret settings; only for integrations of this module's own types (else empty). */
     secrets: Record<string, string>;
+    /** Its health, from the core's connection checks. */
+    status?: {
+        state: 'up' | 'degraded' | 'down' | 'unknown';
+        reason: string | null;
+    };
 }
 export interface WidgetContext extends HandlerContext {
     widgetId: string;
@@ -420,7 +468,7 @@ export declare function hostAllowed(url: URL, allow: string[]): boolean;
  */
 import { type FormatPrefs } from './format.ts';
 import type { Manifest } from './manifest.ts';
-import type { ColonyEvent, Device, HttpRequest, HttpResponse, Json, MetricSample, ModuleDefinition, Notification, Sdk, Status, WidgetIntegration } from './module.ts';
+import type { ColonyEvent, Device, HttpRequest, HttpResponse, Json, CheckResult, MetricSample, ModuleDefinition, Notification, Sdk, Status, WidgetIntegration } from './module.ts';
 export interface FakeHttpRequest extends HttpRequest {
     url: string;
 }
@@ -448,6 +496,13 @@ export interface FakeCoreOptions {
     now?: () => number;
     /** Hosts `"integration"` in permissions.network allows (the module's integrations). */
     integrationHosts?: string[];
+    /**
+     * Hosts `"widgets"` in permissions.network allows, besides those of the options passed to
+     * `widget()` (as in Colony: URLs in this module's widget options on boards).
+     */
+    widgetHosts?: string[];
+    /** Results for sdk.checks by URL. Default: up, HTTP 200, 12 ms, ping 1 ms. */
+    checks?: (url: string) => Partial<Omit<CheckResult, 'key' | 'url' | 'intervalSec'>>;
 }
 export interface FakeSchedule {
     id: string;
@@ -510,6 +565,7 @@ export declare function createFakeCore(def: ModuleDefinition, opts?: FakeCoreOpt
         id: string;
     }[];
     httpCalls: FakeHttpRequest[];
+    checks: Map<string, CheckResult>;
     schedules: Map<string, FakeSchedule>;
     sdk: Sdk;
 };
@@ -814,6 +870,10 @@ export declare class RpcPeer {
       "items": {
         "additionalProperties": false,
         "properties": {
+          "admin": {
+            "description": "Only admins see this page (tools such as bulk import).",
+            "type": "boolean"
+          },
           "element": {
             "$ref": "#/$defs/element"
           },
@@ -855,6 +915,10 @@ export declare class RpcPeer {
           "type": "array",
           "uniqueItems": true
         },
+        "checks": {
+          "description": "sdk.checks: the core requests URLs on an interval and reports up/down, HTTP status and timings (never the response).",
+          "type": "boolean"
+        },
         "devices": {
           "enum": [
             "read",
@@ -862,9 +926,9 @@ export declare class RpcPeer {
           ]
         },
         "network": {
-          "description": "Hosts the backend may call through sdk.http.fetch. Exact hostnames, *.wildcards, optional :port, or \"integration\" for the hosts of bound integrations.",
+          "description": "Hosts the backend may call through sdk.http.fetch. Exact hostnames, *.wildcards, optional :port, \"integration\" for the hosts of bound integrations, or \"widgets\" for the hosts of URLs in this module's widget options on boards.",
           "items": {
-            "pattern": "^(integration|(\\*\\.)?[a-z0-9]([a-z0-9-]*[a-z0-9])?(\\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)*(:[0-9]{1,5})?)$",
+            "pattern": "^(integration|widgets|(\\*\\.)?[a-z0-9]([a-z0-9-]*[a-z0-9])?(\\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)*(:[0-9]{1,5})?)$",
             "type": "string"
           },
           "maxItems": 50,
@@ -930,6 +994,25 @@ export declare class RpcPeer {
       "items": {
         "additionalProperties": false,
         "properties": {
+          "appearance": {
+            "additionalProperties": false,
+            "description": "How the widget's items look until an admin changes them.",
+            "properties": {
+              "border": {
+                "type": "boolean"
+              },
+              "card": {
+                "enum": [
+                  "solid",
+                  "transparent"
+                ]
+              },
+              "showTitle": {
+                "type": "boolean"
+              }
+            },
+            "type": "object"
+          },
           "data": {
             "additionalProperties": false,
             "properties": {
@@ -962,9 +1045,12 @@ export declare class RpcPeer {
             "$ref": "#/$defs/localId"
           },
           "integrationTypes": {
+            "description": "Integration types the widget can bind: this module's type ids, \"<module>.<type>\" for another module's, or \"*\" for any (the widget then gets no secrets of other modules' types).",
             "items": {
+              "pattern": "^(\\*|[a-z][a-z0-9-]*(\\.[a-z][a-z0-9-]*)?)$",
               "type": "string"
             },
+            "maxItems": 50,
             "type": "array"
           },
           "name": {

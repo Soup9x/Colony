@@ -10,6 +10,7 @@ import { ContributionService } from '../hub/contributions.js';
 import { DeviceService } from '../hub/devices.js';
 import { EventBus } from '../hub/events.js';
 import { MetricsService } from '../hub/metrics.js';
+import { CheckService } from '../hub/checks.js';
 import { NotifyService } from '../hub/notify.js';
 import { JobService } from '../hub/jobs.js';
 import { StatusService } from '../hub/status.js';
@@ -66,6 +67,7 @@ export async function createModuleHarness(opts: Partial<Pick<SdkHostDeps, 'resol
     backend: string,
     permissions: ManifestPermissions = {},
     integrationHosts: string[] = [],
+    widgetHosts: string[] = [],
   ) {
     const dir = join(root, 'modules', id, '1.0.0');
     await mkdir(dir, { recursive: true });
@@ -76,6 +78,7 @@ export async function createModuleHarness(opts: Partial<Pick<SdkHostDeps, 'resol
       manifest: testManifest({ id, permissions }),
       permissions,
       integrationHosts,
+      widgetHosts,
     });
     await supervisor.start({
       moduleId: id,
@@ -132,6 +135,7 @@ export async function createManagerHarness(over: Partial<ModuleManagerDeps> = {}
   );
   const metrics = new MetricsService(db, (ids) => devices.existing(ids));
   const notify = new NotifyService(db);
+  const checks = new CheckService(db, bus);
   const manager = new ModuleManager({
     db,
     pool,
@@ -150,6 +154,7 @@ export async function createManagerHarness(over: Partial<ModuleManagerDeps> = {}
     jobs,
     devices,
     metrics,
+    checks,
     notify,
     policy: { backoffBaseMs: 20, backoffMaxMs: 100, maxCrashes: 3 },
     log: { info() {}, warn() {}, error() {} },
@@ -166,6 +171,7 @@ export async function createManagerHarness(over: Partial<ModuleManagerDeps> = {}
     jobs,
     devices,
     metrics,
+    checks,
     notify,
     actions,
     contributions,

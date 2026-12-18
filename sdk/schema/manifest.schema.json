@@ -6,7 +6,9 @@
   "additionalProperties": false,
   "required": ["id", "name", "version", "description", "colonyApi"],
   "properties": {
-    "$schema": { "type": "string" },
+    "$schema": {
+      "type": "string"
+    },
     "id": {
       "description": "Lowercase kebab-case, 2-32 chars. Also names the DB schema (mod_<id>) and element prefix (colony-<id>-).",
       "type": "string",
@@ -14,35 +16,72 @@
       "minLength": 2,
       "maxLength": 32
     },
-    "name": { "type": "string", "minLength": 1, "maxLength": 60 },
-    "version": { "$ref": "#/$defs/semver" },
-    "description": { "type": "string", "maxLength": 300 },
-    "icon": { "type": "string", "pattern": "^[a-zA-Z0-9_./-]+\\.svg$" },
-    "author": { "type": "string", "maxLength": 100 },
-    "repo": { "type": "string", "format": "uri", "pattern": "^https://" },
-    "license": { "type": "string", "maxLength": 40 },
-    "colonyApi": { "const": 1 },
+    "name": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 60
+    },
+    "version": {
+      "$ref": "#/$defs/semver"
+    },
+    "description": {
+      "type": "string",
+      "maxLength": 300
+    },
+    "icon": {
+      "type": "string",
+      "pattern": "^[a-zA-Z0-9_./-]+\\.svg$"
+    },
+    "author": {
+      "type": "string",
+      "maxLength": 100
+    },
+    "repo": {
+      "type": "string",
+      "format": "uri",
+      "pattern": "^https://"
+    },
+    "license": {
+      "type": "string",
+      "maxLength": 40
+    },
+    "colonyApi": {
+      "const": 1
+    },
     "permissions": {
       "type": "object",
       "additionalProperties": false,
       "properties": {
         "network": {
-          "description": "Hosts the backend may call through sdk.http.fetch. Exact hostnames, *.wildcards, optional :port, or \"integration\" for the hosts of bound integrations.",
+          "description": "Hosts the backend may call through sdk.http.fetch. Exact hostnames, *.wildcards, optional :port, \"integration\" for the hosts of bound integrations, or \"widgets\" for the hosts of URLs in this module's widget options on boards.",
           "type": "array",
           "uniqueItems": true,
           "maxItems": 50,
           "items": {
             "type": "string",
-            "pattern": "^(integration|(\\*\\.)?[a-z0-9]([a-z0-9-]*[a-z0-9])?(\\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)*(:[0-9]{1,5})?)$"
+            "pattern": "^(integration|widgets|(\\*\\.)?[a-z0-9]([a-z0-9-]*[a-z0-9])?(\\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)*(:[0-9]{1,5})?)$"
           }
         },
-        "secrets": { "type": "boolean" },
-        "actions": { "type": "boolean" },
-        "devices": { "enum": ["read", "write"] },
+        "secrets": {
+          "type": "boolean"
+        },
+        "actions": {
+          "type": "boolean"
+        },
+        "devices": {
+          "enum": ["read", "write"]
+        },
         "agentCollectors": {
           "type": "array",
           "uniqueItems": true,
-          "items": { "type": "string", "pattern": "^[a-z][a-z0-9-]*$" }
+          "items": {
+            "type": "string",
+            "pattern": "^[a-z][a-z0-9-]*$"
+          }
+        },
+        "checks": {
+          "description": "sdk.checks: the core requests URLs on an interval and reports up/down, HTTP status and timings (never the response).",
+          "type": "boolean"
         }
       }
     },
@@ -50,21 +89,46 @@
       "type": "object",
       "additionalProperties": false,
       "properties": {
-        "core": { "type": "string", "minLength": 1 },
-        "modules": { "$ref": "#/$defs/rangeMap" },
-        "collectors": { "$ref": "#/$defs/rangeMap" }
+        "core": {
+          "type": "string",
+          "minLength": 1
+        },
+        "modules": {
+          "$ref": "#/$defs/rangeMap"
+        },
+        "collectors": {
+          "$ref": "#/$defs/rangeMap"
+        }
       }
     },
-    "provides": { "type": "array", "uniqueItems": true, "items": { "$ref": "#/$defs/serviceRef" } },
-    "consumes": { "type": "array", "uniqueItems": true, "items": { "$ref": "#/$defs/serviceRef" } },
+    "provides": {
+      "type": "array",
+      "uniqueItems": true,
+      "items": {
+        "$ref": "#/$defs/serviceRef"
+      }
+    },
+    "consumes": {
+      "type": "array",
+      "uniqueItems": true,
+      "items": {
+        "$ref": "#/$defs/serviceRef"
+      }
+    },
     "resources": {
       "type": "object",
       "additionalProperties": false,
       "properties": {
-        "memoryMb": { "type": "integer", "minimum": 32, "maximum": 1024 }
+        "memoryMb": {
+          "type": "integer",
+          "minimum": 32,
+          "maximum": 1024
+        }
       }
     },
-    "settingsSchema": { "$ref": "#/$defs/objectSchema" },
+    "settingsSchema": {
+      "$ref": "#/$defs/objectSchema"
+    },
     "widgets": {
       "type": "array",
       "items": {
@@ -72,26 +136,75 @@
         "additionalProperties": false,
         "required": ["id", "name", "element", "sizes"],
         "properties": {
-          "id": { "$ref": "#/$defs/localId" },
-          "name": { "type": "string", "minLength": 1, "maxLength": 60 },
-          "description": { "type": "string", "maxLength": 300 },
-          "element": { "$ref": "#/$defs/element" },
+          "id": {
+            "$ref": "#/$defs/localId"
+          },
+          "name": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 60
+          },
+          "description": {
+            "type": "string",
+            "maxLength": 300
+          },
+          "element": {
+            "$ref": "#/$defs/element"
+          },
           "sizes": {
             "type": "array",
             "minItems": 1,
             "uniqueItems": true,
-            "items": { "type": "string", "pattern": "^([1-9]|1[0-2])x([1-9]|1[0-2])$" }
+            "items": {
+              "type": "string",
+              "pattern": "^([1-9]|1[0-2])x([1-9]|1[0-2])$"
+            }
           },
-          "optionsSchema": { "$ref": "#/$defs/objectSchema" },
-          "integrationTypes": { "type": "array", "items": { "type": "string" } },
+          "optionsSchema": {
+            "$ref": "#/$defs/objectSchema"
+          },
+          "integrationTypes": {
+            "description": "Integration types the widget can bind: this module's type ids, \"<module>.<type>\" for another module's, or \"*\" for any (the widget then gets no secrets of other modules' types).",
+            "type": "array",
+            "items": {
+              "type": "string",
+              "pattern": "^(\\*|[a-z][a-z0-9-]*(\\.[a-z][a-z0-9-]*)?)$"
+            },
+            "maxItems": 50
+          },
           "data": {
             "type": "object",
             "additionalProperties": false,
             "required": ["provider"],
             "properties": {
-              "provider": { "$ref": "#/$defs/localId" },
-              "intervalSec": { "type": "integer", "minimum": 1, "maximum": 86400 },
-              "staleAfterSec": { "type": "integer", "minimum": 1 }
+              "provider": {
+                "$ref": "#/$defs/localId"
+              },
+              "intervalSec": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 86400
+              },
+              "staleAfterSec": {
+                "type": "integer",
+                "minimum": 1
+              }
+            }
+          },
+          "appearance": {
+            "description": "How the widget's items look until an admin changes them.",
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "showTitle": {
+                "type": "boolean"
+              },
+              "card": {
+                "enum": ["solid", "transparent"]
+              },
+              "border": {
+                "type": "boolean"
+              }
             }
           }
         }
@@ -104,11 +217,27 @@
         "additionalProperties": false,
         "required": ["id", "title", "element"],
         "properties": {
-          "id": { "$ref": "#/$defs/localId" },
-          "title": { "type": "string", "minLength": 1, "maxLength": 60 },
-          "element": { "$ref": "#/$defs/element" },
-          "nav": { "type": "boolean" },
-          "icon": { "type": "string" }
+          "id": {
+            "$ref": "#/$defs/localId"
+          },
+          "title": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 60
+          },
+          "element": {
+            "$ref": "#/$defs/element"
+          },
+          "nav": {
+            "type": "boolean"
+          },
+          "icon": {
+            "type": "string"
+          },
+          "admin": {
+            "description": "Only admins see this page (tools such as bulk import).",
+            "type": "boolean"
+          }
         }
       }
     },
@@ -119,10 +248,20 @@
         "additionalProperties": false,
         "required": ["id", "name", "configSchema"],
         "properties": {
-          "id": { "$ref": "#/$defs/localId" },
-          "name": { "type": "string", "minLength": 1, "maxLength": 60 },
-          "icon": { "type": "string" },
-          "configSchema": { "$ref": "#/$defs/objectSchema" }
+          "id": {
+            "$ref": "#/$defs/localId"
+          },
+          "name": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 60
+          },
+          "icon": {
+            "type": "string"
+          },
+          "configSchema": {
+            "$ref": "#/$defs/objectSchema"
+          }
         }
       }
     },
@@ -133,10 +272,20 @@
         "additionalProperties": false,
         "required": ["id", "name"],
         "properties": {
-          "id": { "$ref": "#/$defs/localId" },
-          "name": { "type": "string", "minLength": 1, "maxLength": 60 },
-          "icon": { "type": "string" },
-          "fieldsSchema": { "$ref": "#/$defs/objectSchema" }
+          "id": {
+            "$ref": "#/$defs/localId"
+          },
+          "name": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 60
+          },
+          "icon": {
+            "type": "string"
+          },
+          "fieldsSchema": {
+            "$ref": "#/$defs/objectSchema"
+          }
         }
       }
     },
@@ -148,9 +297,16 @@
         "additionalProperties": false,
         "required": ["type"],
         "properties": {
-          "type": { "type": "string", "pattern": "^[a-z][a-z0-9-]*\\.[a-z][a-zA-Z0-9]*$" },
-          "description": { "type": "string" },
-          "schema": { "type": "object" }
+          "type": {
+            "type": "string",
+            "pattern": "^[a-z][a-z0-9-]*\\.[a-z][a-zA-Z0-9]*$"
+          },
+          "description": {
+            "type": "string"
+          },
+          "schema": {
+            "type": "object"
+          }
         }
       }
     },
@@ -161,13 +317,29 @@
         "additionalProperties": false,
         "required": ["id", "name", "target"],
         "properties": {
-          "id": { "$ref": "#/$defs/localId" },
-          "name": { "type": "string", "minLength": 1, "maxLength": 60 },
-          "description": { "type": "string" },
-          "icon": { "type": "string" },
-          "target": { "enum": ["none", "device", "container", "integration"] },
-          "confirm": { "type": "boolean" },
-          "paramsSchema": { "$ref": "#/$defs/objectSchema" }
+          "id": {
+            "$ref": "#/$defs/localId"
+          },
+          "name": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 60
+          },
+          "description": {
+            "type": "string"
+          },
+          "icon": {
+            "type": "string"
+          },
+          "target": {
+            "enum": ["none", "device", "container", "integration"]
+          },
+          "confirm": {
+            "type": "boolean"
+          },
+          "paramsSchema": {
+            "$ref": "#/$defs/objectSchema"
+          }
         }
       }
     },
@@ -179,10 +351,22 @@
         "additionalProperties": false,
         "required": ["id", "name"],
         "properties": {
-          "id": { "$ref": "#/$defs/localId" },
-          "name": { "type": "string" },
-          "timeoutSec": { "type": "integer", "minimum": 1, "maximum": 86400 },
-          "retries": { "type": "integer", "minimum": 0, "maximum": 10 }
+          "id": {
+            "$ref": "#/$defs/localId"
+          },
+          "name": {
+            "type": "string"
+          },
+          "timeoutSec": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 86400
+          },
+          "retries": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 10
+          }
         }
       }
     },
@@ -196,21 +380,36 @@
       "type": "string",
       "pattern": "^(0|[1-9]\\d*)\\.(0|[1-9]\\d*)\\.(0|[1-9]\\d*)(-[0-9A-Za-z.-]+)?(\\+[0-9A-Za-z.-]+)?$"
     },
-    "localId": { "type": "string", "pattern": "^[a-z][a-zA-Z0-9-]{0,39}$" },
+    "localId": {
+      "type": "string",
+      "pattern": "^[a-z][a-zA-Z0-9-]{0,39}$"
+    },
     "element": {
       "description": "Custom element name; must start with colony-<module id>-.",
       "type": "string",
       "pattern": "^colony-[a-z0-9-]+-[a-z0-9-]+$"
     },
-    "serviceRef": { "type": "string", "pattern": "^[a-z][a-z0-9-]*@[1-9][0-9]*$" },
+    "serviceRef": {
+      "type": "string",
+      "pattern": "^[a-z][a-z0-9-]*@[1-9][0-9]*$"
+    },
     "rangeMap": {
       "type": "object",
-      "propertyNames": { "pattern": "^[a-z][a-z0-9-]*$" },
-      "additionalProperties": { "type": "string", "minLength": 1 }
+      "propertyNames": {
+        "pattern": "^[a-z][a-z0-9-]*$"
+      },
+      "additionalProperties": {
+        "type": "string",
+        "minLength": 1
+      }
     },
     "objectSchema": {
       "type": "object",
-      "properties": { "type": { "const": "object" } },
+      "properties": {
+        "type": {
+          "const": "object"
+        }
+      },
       "required": ["type"]
     }
   }

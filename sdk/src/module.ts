@@ -1,3 +1,4 @@
+import type { FormatPrefs } from './format.ts';
 /**
  * The module contract, colonyApi 1. A module's backend.js default-exports defineModule({...}).
  * Everything here is stable within colonyApi 1: we only add, never change or remove.
@@ -44,6 +45,8 @@ export interface ScheduleHandle {
 
 /** Formatting that follows the user's settings (time zone, 12/24h, units). */
 export interface Format {
+  /** The settings behind it (time zone, 12/24h, units), for widgets that format themselves. */
+  readonly prefs?: FormatPrefs;
   dateTime(t: Date | number | string): string;
   date(t: Date | number | string): string;
   time(t: Date | number | string): string;
@@ -102,6 +105,22 @@ export interface Notification {
 }
 
 /** What a module's backend can do. Each call is checked against the manifest's permissions. */
+/** The latest result of an HTTP check (`sdk.checks`). */
+export interface CheckResult {
+  key: string;
+  url: string;
+  intervalSec: number;
+  /** `unknown` until the first check has run. */
+  state: 'up' | 'down' | 'unknown';
+  httpStatus: number | null;
+  /** Time to the response headers. */
+  responseMs: number | null;
+  /** TCP connect time to the host and port ("ping"). */
+  connectMs: number | null;
+  reason: string | null;
+  checkedAt: string | null;
+}
+
 export interface Sdk {
   readonly module: { id: string; version: string };
   readonly mock: boolean;
@@ -159,6 +178,17 @@ export interface Sdk {
     enqueue(type: string, data?: Json, opts?: { delaySec?: number }): Promise<string>;
   };
   notify(n: Notification): Promise<void>;
+  /**
+   * HTTP checks the core runs (permission `checks`): up for any answer below 500, timings
+   * included. Call `http` again with the same key to keep using a check; checks not asked
+   * about for a day are dropped.
+   */
+  checks: {
+    http(key: string, check: { url: string; intervalSec?: number }): Promise<CheckResult>;
+    get(key: string): Promise<CheckResult | undefined>;
+    list(): Promise<CheckResult[]>;
+    remove(key: string): Promise<void>;
+  };
   /** Call a service another module provides ("host-metrics@^1"). */
   services: { call<T = Json>(ref: string, method: string, args?: Json): Promise<T> };
 }
@@ -188,6 +218,8 @@ export interface WidgetIntegration {
   config: Record<string, Json>;
   /** Secret settings; only for integrations of this module's own types (else empty). */
   secrets: Record<string, string>;
+  /** Its health, from the core's connection checks. */
+  status?: { state: 'up' | 'degraded' | 'down' | 'unknown'; reason: string | null };
 }
 
 export interface WidgetContext extends HandlerContext {

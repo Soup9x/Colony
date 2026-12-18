@@ -30,6 +30,7 @@ export const CORE_EVENT_TYPES: Record<string, string> = {
   'integration.updated': 'An integration was changed.',
   'integration.deleted': 'An integration was removed.',
   'appearance.updated': 'Themes, the global appearance or global custom CSS changed.',
+  'check.updated': 'An HTTP check a module asked for went up or down.',
 };
 
 export class EventError extends Error {}

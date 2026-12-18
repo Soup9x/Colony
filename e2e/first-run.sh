@@ -26,9 +26,9 @@ trap cleanup EXIT
 grep -qx colony <<<"$(docker ps -a --format '{{.Names}}')" &&
   { echo "A container named 'colony' already exists; stop it before running this test." >&2; exit 1; }
 
-# Test fixture, not part of the timed path: the hello module, packed from source.
-echo "==> Packing the hello module for the widget test"
-"$ROOT/dev" sh -c 'pnpm --filter @colony/sdk build >/dev/null && cd modules/hello && pnpm run pack >/dev/null'
+# Test fixtures, not part of the timed path: modules packed from source.
+echo "==> Packing the official modules for the module tests"
+"$ROOT/dev" sh -c 'pnpm --filter @colony/sdk build >/dev/null && for m in hello apps essentials; do (cd modules/$m && pnpm run pack >/dev/null) || exit 1; done'
 
 start=$(date +%s)
 echo "==> Installing Colony (fresh, port $PORT)"

@@ -155,6 +155,17 @@
   text-overflow: ellipsis;
   white-space: nowrap;
 }
+/* Nothing in the header (no title, no icon): it floats, so edit tools still show. */
+.board-item.no-head .item-head {
+  position: absolute;
+  inset: 0 0 auto 0;
+  z-index: 1;
+  min-height: 0;
+  pointer-events: none;
+}
+.board-item.no-head .item-head > * {
+  pointer-events: auto;
+}
 .item-body {
   flex: 1;
   min-height: 0;

@@ -47,7 +47,11 @@ describe.runIf(TEST_DB_URL)('boards API (integration)', () => {
             sizes: ['2x1'],
             optionsSchema: {
               type: 'object',
-              properties: { tz: { type: 'string', maxLength: 40 }, seconds: { type: 'boolean' } },
+              properties: {
+                tz: { type: 'string', maxLength: 40 },
+                seconds: { type: 'boolean' },
+                feed: { type: 'string', maxLength: 200 },
+              },
               additionalProperties: false,
             },
           },
@@ -113,6 +117,28 @@ describe.runIf(TEST_DB_URL)('boards API (integration)', () => {
       home.revision + 1,
     ]);
     expect(revs.body.items[0]).toMatchObject({ itemCount: 3, summary: 'Edited' });
+  });
+
+  it('lets a module reach the URLs in its widget options ("widgets" network permission)', async () => {
+    const board = (await admin.req('POST', '/api/v1/boards', { name: 'Feeds', slug: 'feeds' }))
+      .body;
+    const hosts = () => t.deps.hub.boards.widgetHostsFor('clocky');
+    const save = async (items: unknown[]) => {
+      const cur = (await admin.get(`/api/v1/boards/${board.id}`)).body;
+      const r = await admin.req('PUT', `/api/v1/boards/${board.id}/content`, {
+        revision: cur.revision,
+        items,
+      });
+      expect(r.status).toBe(200);
+    };
+    await save([widget('f1', 0, 0, 4, 2, { options: { feed: 'https://news.example.com/rss' } })]);
+    expect(hosts()).toContain('news.example.com:443');
+    await save([]);
+    expect(hosts()).not.toContain('news.example.com:443');
+    await save([widget('f1', 0, 0, 4, 2, { options: { feed: 'http://cal.lan:5232/x.ics' } })]);
+    expect(hosts()).toContain('cal.lan:5232');
+    await admin.req('DELETE', `/api/v1/boards/${board.id}`, {});
+    expect(hosts()).not.toContain('cal.lan:5232');
   });
 
   it('rejects invalid content with every problem listed', async () => {

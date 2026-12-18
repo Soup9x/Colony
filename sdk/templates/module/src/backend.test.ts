@@ -1,7 +1,11 @@
+import type { Manifest } from '@colony/sdk';
 import { createFakeCore } from '@colony/sdk/testing';
 import { describe, expect, it } from 'vitest';
-import manifest from '../manifest.json' with { type: 'json' };
+import manifestJson from '../manifest.json' with { type: 'json' };
 import mod from './backend.ts';
+
+// JSON imports widen literals (colonyApi: number); the manifest is checked when packed.
+const manifest = manifestJson as Manifest;
 
 describe('{{id}}', () => {
   it('reports up and serves the greeting', async () => {

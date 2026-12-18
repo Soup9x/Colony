@@ -1,13 +1,17 @@
+import { useQuery } from '@tanstack/react-query';
 import { useId } from 'react';
 import { useTranslation } from 'react-i18next';
 import type { TFunction } from 'i18next';
-import type { JsonSchema } from '../api.js';
+import { get, type JsonSchema } from '../api.js';
+import { IconField } from '../icons/IconPicker.js';
 
 /**
  * Renders a settings form from a module's JSON Schema (object at the top). Supports strings
- * (enum → select, password/writeOnly → password, long → textarea), numbers, booleans, string
- * arrays, enum arrays and nested objects. Anything else gets a JSON editor. The server
- * validates again with the full schema; this catches the common mistakes early.
+ * (enum or `oneOf` of `const`+`title` → select, password/writeOnly → password, long →
+ * textarea, `format: "colony-icon"` → the icon picker), integers (`format: "colony-device"`
+ * → a device from the inventory), numbers, booleans, string arrays, enum arrays and nested
+ * objects. Anything else gets a JSON editor. The server validates again with the full
+ * schema; this catches the common mistakes early.
  */
 
 type Value = Record<string, unknown>;
@@ -22,6 +26,46 @@ type Props = {
   secretSet?: Record<string, boolean>;
   disabled?: boolean;
 };
+
+/** `oneOf` of `{const, title}` as labelled choices; plain `enum` stays as it is. */
+function choicesOf(s: JsonSchema): { value: unknown; label: string }[] | null {
+  if (!s.oneOf?.length || !s.oneOf.every((o) => 'const' in o)) return null;
+  return s.oneOf.map((o) => ({ value: o.const, label: o.title ?? String(o.const) }));
+}
+
+/** A device from the inventory, for `format: "colony-device"`. */
+function DeviceSelect({
+  common,
+  required,
+  value,
+  onChange,
+}: {
+  common: Record<string, unknown>;
+  required: boolean;
+  value: number | undefined;
+  onChange: (v: unknown) => void;
+}) {
+  const { t } = useTranslation();
+  const devices = useQuery({
+    queryKey: ['devices'],
+    queryFn: () => get<{ items: { id: number; name: string }[] }>('/devices'),
+  });
+  return (
+    <select
+      {...common}
+      className="colony-select"
+      value={value === undefined ? '' : String(value)}
+      onChange={(e) => onChange(e.target.value === '' ? undefined : Number(e.target.value))}
+    >
+      {!required || value === undefined ? <option value="">{t('schemaForm.none')}</option> : null}
+      {(devices.data?.items ?? []).map((d) => (
+        <option key={d.id} value={d.id}>
+          {d.name}
+        </option>
+      ))}
+    </select>
+  );
+}
 
 const typeOf = (s: JsonSchema): string | undefined =>
   Array.isArray(s.type) ? s.type.find((x) => x !== 'null') : s.type;
@@ -171,8 +215,51 @@ function SchemaField({
     );
   }
 
+  if (type === 'string' && schema.format === 'colony-icon') {
+    return (
+      <div className="colony-field">
+        <IconField
+          label={label}
+          value={typeof value === 'string' ? value : null}
+          onChange={(icon) => onChange(icon ?? undefined)}
+        />
+        {note}
+      </div>
+    );
+  }
+
+  const choices = choicesOf(schema);
   let control;
-  if (schema.enum && type !== 'array') {
+  if (type === 'integer' && schema.format === 'colony-device') {
+    control = (
+      <DeviceSelect
+        common={common}
+        required={required}
+        value={typeof value === 'number' ? value : undefined}
+        onChange={onChange}
+      />
+    );
+  } else if (choices && type !== 'array') {
+    const options = choices;
+    control = (
+      <select
+        {...common}
+        className="colony-select"
+        value={value === undefined ? '' : String(value)}
+        onChange={(e) => {
+          const hit = options.find((o) => String(o.value) === e.target.value);
+          onChange(e.target.value === '' ? undefined : hit?.value);
+        }}
+      >
+        {!required || value === undefined ? <option value="">{t('schemaForm.none')}</option> : null}
+        {options.map((o) => (
+          <option key={String(o.value)} value={String(o.value)}>
+            {o.label}
+          </option>
+        ))}
+      </select>
+    );
+  } else if (schema.enum && type !== 'array') {
     const options = schema.enum;
     control = (
       <select
@@ -220,7 +307,12 @@ function SchemaField({
         ) : null}
       </div>
     );
-  } else if (type === 'string' && (schema.maxLength ?? 0) > 200) {
+  } else if (
+    type === 'string' &&
+    (schema.maxLength ?? 0) > 200 &&
+    schema.format !== 'uri' &&
+    schema.format !== 'email'
+  ) {
     control = (
       <textarea
         {...common}

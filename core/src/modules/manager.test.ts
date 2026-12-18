@@ -381,6 +381,36 @@ describe.runIf(TEST_DB_URL)('module lifecycle (integration)', () => {
     expect(await call(id, 'sql', { sql: 'SELECT * FROM t' })).toEqual([]);
   });
 
+  it('runs HTTP checks only for modules with the checks permission', async () => {
+    const without = `nocheck-${uid}`;
+    const withPerm = `check-${uid}`;
+    await h.manager.install(pkg(without, '1.0.0'), {
+      source: 'upload',
+      approve: false,
+      actor: SYS,
+    });
+    expect(
+      await call(without, 'call', { fn: 'checks.http', args: ['a', { url: 'http://a.lan/' }] }),
+    ).toMatchObject({ error: 'ERR_PERMISSION' });
+    await h.manager.install(
+      pkg(withPerm, '1.0.0', { manifest: { permissions: { checks: true } } }),
+      {
+        source: 'upload',
+        approve: true,
+        actor: SYS,
+      },
+    );
+    expect(
+      await call(withPerm, 'call', { fn: 'checks.http', args: ['a', { url: 'http://a.lan/' }] }),
+    ).toMatchObject({ ok: { key: 'a', url: 'http://a.lan/', intervalSec: 60 } });
+    expect(await call(withPerm, 'call', { fn: 'checks.list', args: [] })).toMatchObject({
+      ok: [{ key: 'a' }],
+    });
+    // Gone with the module.
+    await h.manager.uninstall(withPerm, { exportData: false, actor: SYS });
+    expect(await h.checks.list(withPerm)).toEqual([]);
+  });
+
   it('routes service calls from consumers to providers', async () => {
     const provider = `metrics-${uid}`;
     const consumer = `charts-${uid}`;

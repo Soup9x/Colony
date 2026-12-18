@@ -5,9 +5,8 @@ A new session should read `docs/SPEC.md` (source of truth), this file, `docs/PLA
 
 ## Current state — 2026-12-18
 
-**Phases 1–3** are done. Phase 3 (dashboard engine, branch `phase-3-dashboard`) merges to
-`main` once CI is green (merge pre-approved); **Phase 4** (Apps + Essentials) starts after on
-`phase-4-apps-essentials`.
+**Phases 1–3** are done and merged (Phase 3: PR #4). **Phase 4** (Apps + Essentials) is done
+on `phase-4-apps-essentials` and **waiting for review** (merge not pre-approved).
 
 ### Done (Phase 3)
 
@@ -112,9 +111,46 @@ CI runs them.
 **Acceptance test** (`./e2e/first-run.sh`): fresh install with `--build` → wizard in a browser
 → dashboard, then 2FA on, sign out, sign in with TOTP. 39 s locally (limit 300 s).
 
-### In progress
+### Done (Phase 4, awaiting review)
 
-- Phase 4: Apps module, Essentials module, both bundled on first boot.
+Done when: "a realistic Homarr board can be rebuilt": tiles with status, sections, clock,
+weather, search, bookmarks, notes, iframe, RSS, calendar, images, and a Homarr importer.
+
+- Core HTTP checks (`sdk.checks`, permission `checks`): the core probes URLs on a schedule
+  (TCP connect time + a headers-only GET; up below HTTP 500) and pushes state changes.
+- Module pages in the web at `/m/<module>/<page>` (nav entries, `admin: true` pages hidden
+  from viewers), with `context.boards` for admins (list, widget types, add items, placed by
+  `web/src/app/board/placement.ts`). SDK frontend context types.
+- `"*"` integration binding (any integration) and integration health in `ctx.integration`.
+- Options forms: `oneOf` choices, `colony-icon` and `colony-device` formats. Widget
+  `appearance` defaults in the manifest; items with no title and no icon have no header bar.
+- CSP `frame-src` allows http(s), for app tiles that open in a frame and the iframe widget.
+- **Apps 1.0.0** (`modules/apps`): tiles (icon, open in new tab / this tab / a frame, status
+  dot, connect time, device and integration links), "Add apps" page with bulk add and Homarr
+  classic-config import (categories → sections, apps, and Essentials-covered widgets; the
+  rest is listed as skipped). e2e `apps.spec.ts`.
+
+- `"widgets"` network permission: a module may reach the http(s) addresses in its widgets'
+  options on boards (admins typed them), and nothing else. For feeds and calendars.
+- `Format.prefs` (the user's time zone, 12/24h, units) for widgets that format themselves.
+- **Essentials 1.0.0** (`modules/essentials`): clock (zones, 12/24h, seconds), weather
+  (Open-Meteo, geocoded place cached 30 days), search bar (engines or `{q}` template),
+  bookmarks (list/grid), notes (safe DOM-built Markdown, edited in place via the
+  `essentials.save-note` action, stored in kv), web page (sandboxed iframe, reload interval),
+  RSS/Atom and iCal (own small parsers: recurrences, EXDATE, moved occurrences, TZID),
+  image (upload or URL, reload for snapshots), spacer. e2e `essentials.spec.ts` covers the
+  browser-side widgets and notes; weather/RSS/calendar are unit-tested (they need internet).
+
+- **Bundled modules (4.3)**: the image build packs Apps and Essentials into the bundled
+  registry; the core installs and enables each once on first boot. The wizard's sample
+  layout is real (clock, search, weather for the time zone's city, a Colony tile, a welcome
+  note). The release workflow attaches the official module zips + `SHA256SUMS` to the draft
+  release.
+- Checks at the end of Phase 4: lint/typecheck clean; tests core 218, web 33, sdk 20, hello
+  11, apps 8, essentials 9; e2e 39/39 against a throwaway instance with the bundled registry;
+  a local image build contains both zips with matching hashes.
+
+Next: Phase 5 (agent), after review.
 
 ### Decisions (and why)
 
@@ -157,8 +193,24 @@ CI runs them.
 | 2026-12-18 | `integrations.<type>.test(config, secrets, ctx)` gets the handler context                          | Without `sdk.http` a connection test couldn't reach anything. Additive, so still colonyApi 1.         |
 | 2026-12-18 | esbuild is an optional peer of the SDK                                                             | Only the CLI needs it; keeps 11 MB out of the image.                                                  |
 | 2026-12-18 | Bundling official modules + auto-install on first boot left for Phase 4.3                          | That's where PLAN.md puts it, with the first official modules (Apps, Essentials).                     |
+| 2026-12-18 | App "ping" = TCP connect time from a core-run HTTP check                                           | ICMP needs privileges a container shouldn't have; connect time is what users mean by "ping".          |
+| 2026-12-18 | `"widgets"` network permission instead of "any host" for feeds/calendars                           | The module reaches only what admins typed into its widgets; no open SSRF.                             |
+| 2026-12-18 | Homarr import reads the classic (0.x) board JSON, in the browser                                   | The common export; 1.x keeps boards in its database. Unknown widgets are listed, not guessed.         |
+| 2026-12-18 | Own small RSS/Atom and iCal parsers in Essentials                                                  | Module bundles stay small and dependency-free; recurrences cover what calendars export.               |
+| 2026-12-18 | Notes edited in place save through an admin action into the module's kv                            | Modules can't write boards; the action is logged and admin-only like every write.                     |
+| 2026-12-18 | Bundled modules auto-install once (recorded in settings), with permissions approved                | They ship with Colony; an admin who removes one isn't overruled on the next restart.                  |
 
 ### Known issues / risks
+
+- **Core HTTP checks can reach loopback and LAN addresses** (by design: app tiles check
+  internal services, the starter tile checks Colony itself). A module with `checks` learns
+  only up/down, status code and timings, never content. Revisit if third-party modules
+  arrive (e.g. flag loopback on the approval screen as `network` does).
+- Weather, RSS and calendar aren't in e2e (they need the internet); their parsing and
+  providers are unit-tested, and the Phase 4 screenshots used mock mode plus one live weather
+  call.
+- The note-saving action shows up in the command palette's action search (described as "Used
+  by the Notes widget"). Harmless; a "hidden from search" flag could come later.
 
 - **Module database roles are per Postgres server, not per database.** Two Colony databases
   on one server (e.g. a throwaway e2e instance next to the DB tests on `colony-dev-db`) share

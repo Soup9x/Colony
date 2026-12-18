@@ -17,6 +17,7 @@ import type { DeviceRow, DeviceService } from '../hub/devices.js';
 import type { EventBus } from '../hub/events.js';
 import type { JobService } from '../hub/jobs.js';
 import { MetricError, type MetricsService } from '../hub/metrics.js';
+import { CheckError, type CheckService } from '../hub/checks.js';
 import type { NotifyService } from '../hub/notify.js';
 import { SUBJECT, type StatusService } from '../hub/status.js';
 import { ModuleDb } from './moduleDb.js';
@@ -77,6 +78,7 @@ export interface ModuleManagerDeps {
   jobs: JobService;
   devices: DeviceService;
   metrics: MetricsService;
+  checks: CheckService;
   notify: NotifyService;
   policy?: Partial<CrashPolicy>;
   resolver?: SdkHostDeps['resolver'];
@@ -169,6 +171,7 @@ export class ModuleManager {
   private readonly secretSet = new Map<string, Set<string>>();
   /** Hosts of the module's integrations (set by the hub; `"integration"` in permissions.network). */
   integrationHosts: (moduleId: string) => string[] = () => [];
+  widgetHosts: (moduleId: string) => string[] = () => [];
 
   constructor(private readonly deps: ModuleManagerDeps) {
     this.moduleDb = new ModuleDb(deps.databaseUrl, deps.db, deps.pool, deps.secretBox);
@@ -199,6 +202,7 @@ export class ModuleManager {
     this.registerServices();
     this.registerHub();
     this.registerData();
+    this.registerChecks();
     this.host.register(
       'notify',
       z.object({
@@ -258,6 +262,7 @@ export class ModuleManager {
       manifest: row.manifest,
       permissions: row.approvedPermissions ?? {},
       integrationHosts: this.integrationHosts(id),
+      widgetHosts: this.widgetHosts(id),
     };
   }
 
@@ -705,6 +710,53 @@ export class ModuleManager {
           } as never);
         }),
     );
+  }
+
+  /** sdk.checks: HTTP checks the core runs (permission `checks`); results only. */
+  private registerChecks() {
+    const need = (ctx: ModuleContext) => {
+      if (!ctx.permissions.checks) throw permissionError('checks');
+    };
+    const key = z.string().min(1).max(100);
+    const wrap = async <T>(fn: () => Promise<T>) => {
+      try {
+        return await fn();
+      } catch (err) {
+        if (err instanceof CheckError)
+          throw new RpcError(err.message, err.code === 'limit' ? 'ERR_LIMIT' : 'ERR_INVALID');
+        throw err;
+      }
+    };
+    this.host.register(
+      'checks.http',
+      z.object({
+        key,
+        url: z.string().max(2000),
+        intervalSec: z.number().int().optional(),
+      }),
+      (ctx, p) => {
+        need(ctx);
+        return wrap(() =>
+          this.deps.checks.ensure(ctx.id, p.key, {
+            url: p.url,
+            ...(p.intervalSec ? { intervalSec: p.intervalSec } : {}),
+          }),
+        );
+      },
+    );
+    this.host.register('checks.get', z.object({ key }), async (ctx, p) => {
+      need(ctx);
+      return this.deps.checks.get(ctx.id, p.key);
+    });
+    this.host.register('checks.list', z.object({}).nullish(), async (ctx) => {
+      need(ctx);
+      return this.deps.checks.list(ctx.id);
+    });
+    this.host.register('checks.remove', z.object({ key }), async (ctx, p) => {
+      need(ctx);
+      await this.deps.checks.remove(ctx.id, p.key);
+      return null;
+    });
   }
 
   /** (Re)declare a module's job queues; jobs run in its worker. */
@@ -1308,6 +1360,7 @@ export class ModuleManager {
     await this.deps.status.clear({ subject: `module:${id}` });
     await this.deps.status.clear({ source: `module:${id}` });
     await this.moduleDb.drop(id);
+    await this.deps.checks.removeAll(id);
     await this.deps.db.delete(moduleKv).where(eq(moduleKv.moduleId, id));
     await this.deps.db.delete(secrets).where(eq(secrets.owner, `module:${id}`));
     await this.deps.db.delete(moduleLogs).where(eq(moduleLogs.moduleId, id));

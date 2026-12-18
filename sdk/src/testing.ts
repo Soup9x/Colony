@@ -18,6 +18,7 @@ import type {
   HttpRequest,
   HttpResponse,
   Json,
+  CheckResult,
   MetricQuery,
   MetricSample,
   ModuleDefinition,
@@ -57,6 +58,13 @@ export interface FakeCoreOptions {
   now?: () => number;
   /** Hosts `"integration"` in permissions.network allows (the module's integrations). */
   integrationHosts?: string[];
+  /**
+   * Hosts `"widgets"` in permissions.network allows, besides those of the options passed to
+   * `widget()` (as in Colony: URLs in this module's widget options on boards).
+   */
+  widgetHosts?: string[];
+  /** Results for sdk.checks by URL. Default: up, HTTP 200, 12 ms, ping 1 ms. */
+  checks?: (url: string) => Partial<Omit<CheckResult, 'key' | 'url' | 'intervalSec'>>;
 }
 
 export interface FakeSchedule {
@@ -83,6 +91,7 @@ export function createFakeCore(def: ModuleDefinition, opts: FakeCoreOptions = {}
 
   /** Hosts of settings under test right now (integrationTest). */
   const testingHosts: string[] = [];
+  const optionHosts: string[] = [...(opts.widgetHosts ?? [])];
   const state = {
     kv: new Map<string, { value: Json; expires: number | null }>(),
     secrets: new Map<string, string>(),
@@ -93,6 +102,7 @@ export function createFakeCore(def: ModuleDefinition, opts: FakeCoreOptions = {}
     notifications: [] as Notification[],
     jobs: [] as { type: string; data: Json; delaySec?: number; id: string }[],
     httpCalls: [] as FakeHttpRequest[],
+    checks: new Map<string, CheckResult>(),
     schedules: new Map<string, FakeSchedule>(),
   };
 
@@ -159,7 +169,11 @@ export function createFakeCore(def: ModuleDefinition, opts: FakeCoreOptions = {}
     http: {
       async fetch(url, req) {
         const allow = (perms.network ?? []).flatMap((h) =>
-          h === 'integration' ? [...(opts.integrationHosts ?? []), ...testingHosts] : [h],
+          h === 'integration'
+            ? [...(opts.integrationHosts ?? []), ...testingHosts]
+            : h === 'widgets'
+              ? optionHosts
+              : [h],
         );
         const u = new URL(url);
         if (!/^https?:$/.test(u.protocol)) throw invalid('Only http and https URLs are allowed.');
@@ -266,6 +280,39 @@ export function createFakeCore(def: ModuleDefinition, opts: FakeCoreOptions = {}
           .map((m) => ({ time: m.time, value: m.value }));
       },
     },
+    checks: {
+      async http(key, check) {
+        if (!perms.checks) throw denied('checks');
+        if (!/^https?:\/\//i.test(check.url)) throw invalid('Only http(s) URLs can be checked.');
+        const r: CheckResult = {
+          key,
+          url: check.url,
+          intervalSec: Math.min(3600, Math.max(30, check.intervalSec ?? 60)),
+          state: 'up',
+          httpStatus: 200,
+          responseMs: 12,
+          connectMs: 1,
+          reason: null,
+          checkedAt: new Date(now()).toISOString(),
+          ...opts.checks?.(check.url),
+        };
+        state.checks.set(key, r);
+        return structuredClone(r);
+      },
+      async get(key) {
+        if (!perms.checks) throw denied('checks');
+        const r = state.checks.get(key);
+        return r ? structuredClone(r) : undefined;
+      },
+      async list() {
+        if (!perms.checks) throw denied('checks');
+        return [...state.checks.values()].map((r) => structuredClone(r));
+      },
+      async remove(key) {
+        if (!perms.checks) throw denied('checks');
+        state.checks.delete(key);
+      },
+    },
     jobs: {
       async enqueue(type, data, o) {
         if (!(manifest.jobs ?? []).some((j) => j.id === type))
@@ -324,6 +371,7 @@ export function createFakeCore(def: ModuleDefinition, opts: FakeCoreOptions = {}
     upgrade: (from: string, to: string) => def.onUpgrade?.(sdk, { from, to }),
     /** Run a data provider; pass `integration` to test a bound widget. */
     widget(provider: string, options: Record<string, Json> = {}, integration?: WidgetIntegration) {
+      optionHosts.push(...integrationHosts(options));
       const mockFn = sdk.mock ? def.mock?.widgets?.[provider] : undefined;
       if (mockFn) return Promise.resolve(mockFn(options));
       const fn = need(def.widgets?.[provider], `widget data provider "${provider}"`);
