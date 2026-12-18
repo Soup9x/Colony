@@ -135,12 +135,14 @@ export class StatusService {
       changed_at: Date;
       checked_at: Date;
     }>(sql`
-      WITH RECURSIVE tree AS (
-        SELECT * FROM core.status_current WHERE subject = ${subject}
+      WITH RECURSIVE tree(subject) AS (
+        -- Start from the name, not its rows: a device often has no reports of its own,
+        -- only children (its agent, its VMs) that name it as their parent.
+        SELECT ${subject}::text
         UNION
-        SELECT s.* FROM core.status_current s JOIN tree t ON s.parent = t.subject
+        SELECT s.subject FROM core.status_current s JOIN tree t ON s.parent = t.subject
       )
-      SELECT * FROM tree LIMIT 5000`);
+      SELECT s.* FROM core.status_current s JOIN tree t ON s.subject = t.subject LIMIT 5000`);
     const reports: StatusReport[] = rows.rows.map((r) => ({
       subject: r.subject,
       source: r.source,
