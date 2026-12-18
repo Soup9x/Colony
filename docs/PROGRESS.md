@@ -129,8 +129,18 @@ Done so far:
   classic-config import (categories → sections, apps, and Essentials-covered widgets; the
   rest is listed as skipped). e2e `apps.spec.ts`.
 
-Next: 4.2 Essentials (clock, weather, search, bookmarks, notes, iframe, RSS, calendar, image,
-spacer), 4.3 bundled modules on first boot + starter board + release assets.
+- `"widgets"` network permission: a module may reach the http(s) addresses in its widgets'
+  options on boards (admins typed them), and nothing else. For feeds and calendars.
+- `Format.prefs` (the user's time zone, 12/24h, units) for widgets that format themselves.
+- **Essentials 1.0.0** (`modules/essentials`): clock (zones, 12/24h, seconds), weather
+  (Open-Meteo, geocoded place cached 30 days), search bar (engines or `{q}` template),
+  bookmarks (list/grid), notes (safe DOM-built Markdown, edited in place via the
+  `essentials.save-note` action, stored in kv), web page (sandboxed iframe, reload interval),
+  RSS/Atom and iCal (own small parsers: recurrences, EXDATE, moved occurrences, TZID),
+  image (upload or URL, reload for snapshots), spacer. e2e `essentials.spec.ts` covers the
+  browser-side widgets and notes; weather/RSS/calendar are unit-tested (they need internet).
+
+Next: 4.3 bundled modules on first boot + starter board + release assets.
 
 ### Decisions (and why)
 
