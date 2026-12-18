@@ -1,8 +1,7 @@
 # Writing a Colony module
 
-> **Draft (Phase 2).** Everything here works today, except that widgets and pages don't
-> appear on a board until Phase 3. Until then you see a module through Admin → Modules (status,
-> settings, logs), its actions and search results, and the API.
+> Everything here works today. `modules/hello` uses every feature; `modules/apps` is a
+> small real module (widget, admin page, checks, Homarr import).
 
 A module adds things to Colony: widgets, pages, actions, search results, integration types,
 device types, metrics and events. It is a small package (a zip) that Colony installs at
@@ -210,7 +209,9 @@ params?, target? }`. Choosing a result with `actionId` runs that action with `pa
   5-minute health check. Declare types in `manifest.integrationTypes` with a `configSchema`;
   fields with `format: password` (or `writeOnly`) arrive in `secrets`, never in `config`.
   A widget that lists `integrationTypes` can be bound to one in its settings; its data
-  provider then gets `ctx.integration` (`{ id, type, name, config, secrets }`). See
+  provider then gets `ctx.integration` (`{ id, type, name, config, secrets, status }`,
+  where `status` is its last health check). `"*"` in a widget's `integrationTypes` accepts
+  any integration (Apps tiles use it to show a linked service's health). See
   `modules/hello` (the `endpoint` type and the Greeting widget).
 - **services**: `services: { 'nas-stats': { query(args, ctx) {...} } }` for `provides`.
   Modules never import each other.
@@ -221,6 +222,15 @@ Declare what you publish in `manifest.events` (type `noun.pastTense`, with an op
 Schema for the payload). You can subscribe to anything: core events (`device.created`,
 `status.changed`, `module.enabled`, …) or other modules'. A module never receives the events
 it published itself.
+
+### Widget options and appearance
+
+`optionsSchema` is JSON Schema; the board editor renders it as a form. Besides the usual
+types it understands `oneOf: [{ const, title }, …]` (a labelled choice), `format:
+"colony-icon"` on a string (the icon picker: library, upload or URL) and `format:
+"colony-device"` on an integer (a device picker). A widget's `appearance` (`showTitle`,
+`card`, `border`) sets how new items look until the admin changes them; with `showTitle:
+false` and no icon the item has no header bar at all.
 
 ## The frontend
 
@@ -235,6 +245,14 @@ navigate }`). Render into shadow DOM, use the design-system elements (`<colony-s
 
 For viewers and on public kiosk boards the context has `readOnly: true` and no `runAction`:
 hide buttons that run actions then (the core refuses them anyway).
+
+**Pages** (`manifest.pages`) are served at `/m/<module>/<page>`; `nav: true` adds them to the
+top bar, `admin: true` hides them from viewers. A page element gets `context` only (no data
+provider): the same `format`, `t`, `navigate` and `readOnly`, and for admins `runAction` and
+`boards`: `list()`, `widgetTypes()` and `addItems(board, items)`, which appends widgets and
+sections below what's on a board (in the admin's own session, through the normal board API;
+module backends still can't touch boards). The SDK exports the types
+(`PageElementContext`, `WidgetElementContext`, `NewBoardItem`) for `import type`.
 
 ## Testing
 

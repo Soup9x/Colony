@@ -5,9 +5,8 @@ A new session should read `docs/SPEC.md` (source of truth), this file, `docs/PLA
 
 ## Current state — 2026-12-18
 
-**Phases 1–3** are done. Phase 3 (dashboard engine, branch `phase-3-dashboard`) merges to
-`main` once CI is green (merge pre-approved); **Phase 4** (Apps + Essentials) starts after on
-`phase-4-apps-essentials`.
+**Phases 1–3** are done and merged (Phase 3: PR #4). **Phase 4** (Apps + Essentials) is in
+progress on `phase-4-apps-essentials`; it stops for review when done (not pre-approved).
 
 ### Done (Phase 3)
 
@@ -112,9 +111,26 @@ CI runs them.
 **Acceptance test** (`./e2e/first-run.sh`): fresh install with `--build` → wizard in a browser
 → dashboard, then 2FA on, sign out, sign in with TOTP. 39 s locally (limit 300 s).
 
-### In progress
+### In progress (Phase 4)
 
-- Phase 4: Apps module, Essentials module, both bundled on first boot.
+Done so far:
+
+- Core HTTP checks (`sdk.checks`, permission `checks`): the core probes URLs on a schedule
+  (TCP connect time + a headers-only GET; up below HTTP 500) and pushes state changes.
+- Module pages in the web at `/m/<module>/<page>` (nav entries, `admin: true` pages hidden
+  from viewers), with `context.boards` for admins (list, widget types, add items, placed by
+  `web/src/app/board/placement.ts`). SDK frontend context types.
+- `"*"` integration binding (any integration) and integration health in `ctx.integration`.
+- Options forms: `oneOf` choices, `colony-icon` and `colony-device` formats. Widget
+  `appearance` defaults in the manifest; items with no title and no icon have no header bar.
+- CSP `frame-src` allows http(s), for app tiles that open in a frame and the iframe widget.
+- **Apps 1.0.0** (`modules/apps`): tiles (icon, open in new tab / this tab / a frame, status
+  dot, connect time, device and integration links), "Add apps" page with bulk add and Homarr
+  classic-config import (categories → sections, apps, and Essentials-covered widgets; the
+  rest is listed as skipped). e2e `apps.spec.ts`.
+
+Next: 4.2 Essentials (clock, weather, search, bookmarks, notes, iframe, RSS, calendar, image,
+spacer), 4.3 bundled modules on first boot + starter board + release assets.
 
 ### Decisions (and why)
 
