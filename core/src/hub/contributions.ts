@@ -52,6 +52,8 @@ export class ContributionError extends Error {
 export const CONTRIBUTION_LIMITS = {
   widgetTimeoutMs: 15_000,
   searchTimeoutMs: 2_000,
+  /** Search waits this long for module providers; slower ones are left out (as you type). */
+  searchBudgetMs: 750,
   searchResultsPerModule: 20,
 };
 
@@ -144,11 +146,16 @@ export class ContributionService {
     const results = await Promise.all(
       providers.map(async (m) => {
         try {
-          const r = await this.worker(m.id).call(
-            'search',
-            { query: q, ...(actor ? { actor } : {}) },
-            CONTRIBUTION_LIMITS.searchTimeoutMs,
-          );
+          const r = await Promise.race([
+            this.worker(m.id).call(
+              'search',
+              { query: q, ...(actor ? { actor } : {}) },
+              CONTRIBUTION_LIMITS.searchTimeoutMs,
+            ),
+            new Promise<null>((resolve) =>
+              setTimeout(() => resolve(null), CONTRIBUTION_LIMITS.searchBudgetMs).unref(),
+            ),
+          ]);
           if (!Array.isArray(r)) return [];
           return r
             .filter(
@@ -166,6 +173,16 @@ export class ContributionService {
                 : {}),
               ...(typeof x.actionId === 'string'
                 ? { actionId: x.actionId.includes('.') ? x.actionId : `${m.id}.${x.actionId}` }
+                : {}),
+              ...(typeof x.actionId === 'string' &&
+              x.params &&
+              typeof x.params === 'object' &&
+              !Array.isArray(x.params) &&
+              JSON.stringify(x.params).length <= 4096
+                ? { params: x.params }
+                : {}),
+              ...(typeof x.actionId === 'string' && typeof x.target === 'string'
+                ? { target: x.target.slice(0, 220) }
                 : {}),
               moduleId: m.id,
             }));

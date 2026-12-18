@@ -204,7 +204,19 @@ describe.runIf(TEST_DB_URL)('actions, widgets and search API (integration)', () 
     expect(evil.href).toBeUndefined();
     expect((await admin.get('/api/v1/search?q=hello')).body.items).toEqual(
       expect.arrayContaining([
-        expect.objectContaining({ kind: 'action', actionId: 'greeter.greet' }),
+        // With what the palette needs to ask for params and confirmation.
+        expect.objectContaining({
+          kind: 'action',
+          actionId: 'greeter.greet',
+          confirm: false,
+          paramsSchema: expect.objectContaining({ required: ['name'] }),
+        }),
+      ]),
+    );
+    // Boards are found by everyone; the default board links to /.
+    expect((await admin.get('/api/v1/search?q=home')).body.items).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ kind: 'board', title: 'Home', href: '/' }),
       ]),
     );
   });

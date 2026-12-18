@@ -208,7 +208,12 @@ export interface SearchResult {
   subtitle?: string;
   icon?: string;
   href?: string;
+  /** Run this action when chosen (`<id>` of this module, or `<module>.<id>`). */
   actionId?: string;
+  /** Parameters for `actionId` (validated against its paramsSchema when run). */
+  params?: Record<string, Json>;
+  /** Target for `actionId` (`device:<id>`, `container:…`). */
+  target?: string;
 }
 
 export interface JobContext extends HandlerContext {

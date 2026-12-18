@@ -166,11 +166,13 @@ export default defineModule({
       'SELECT DISTINCT name FROM greetings WHERE name ILIKE $1 ORDER BY name LIMIT 5',
       [`%${query.replace(/[%_\\]/g, '\\$&')}%`],
     );
+    // Choosing a result greets that name again: the action and its params come with it.
     return rows.map((r) => ({
-      title: `Greeted ${r.name}`,
+      title: `Greet ${r.name} again`,
       subtitle: 'Hello',
       icon: 'hand',
       actionId: 'greet',
+      params: { name: r.name },
     }));
   },
 

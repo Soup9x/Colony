@@ -2,6 +2,19 @@ import { z } from 'zod';
 import type { Db } from '../db/client.js';
 import { settings } from '../db/schema/index.js';
 
+/** A search shortcut: `!<key> words` opens `url` with `%s` replaced by the words. */
+export const Bang = z
+  .object({
+    key: z.string().regex(/^[a-z0-9]{1,10}$/, 'Use 1–10 lowercase letters or digits.'),
+    name: z.string().trim().min(1).max(40),
+    url: z
+      .string()
+      .max(500)
+      .regex(/^https?:\/\/\S+$/i, 'Use an http(s) URL.')
+      .refine((u) => u.includes('%s'), 'Put %s where the search words go.'),
+  })
+  .strict();
+
 /**
  * Global settings (SPEC: Shared standards → Global settings). Every key has a default, so
  * reading never fails; only changed keys are stored. SDK formatting helpers read these.
@@ -14,6 +27,14 @@ export const GeneralSettings = z.object({
   temperatureUnit: z.enum(['C', 'F']),
   /** iec = KiB/MiB (1024), si = kB/MB (1000). */
   dataUnit: z.enum(['iec', 'si']),
+  /** Ctrl/Cmd+K `!bang` shortcuts. */
+  bangs: z
+    .array(Bang)
+    .max(50)
+    .refine(
+      (l) => new Set(l.map((b) => b.key)).size === l.length,
+      'Each shortcut needs its own key.',
+    ),
 });
 
 export const SecuritySettings = z.object({
@@ -40,6 +61,13 @@ export const DEFAULT_SETTINGS: AllSettings = {
   dateFormat: 'YYYY-MM-DD',
   temperatureUnit: 'C',
   dataUnit: 'iec',
+  bangs: [
+    { key: 'g', name: 'Google', url: 'https://www.google.com/search?q=%s' },
+    { key: 'ddg', name: 'DuckDuckGo', url: 'https://duckduckgo.com/?q=%s' },
+    { key: 'w', name: 'Wikipedia', url: 'https://en.wikipedia.org/w/index.php?search=%s' },
+    { key: 'gh', name: 'GitHub', url: 'https://github.com/search?q=%s' },
+    { key: 'yt', name: 'YouTube', url: 'https://www.youtube.com/results?search_query=%s' },
+  ],
   require2fa: false,
   wizardComplete: false,
   starterBoard: null,

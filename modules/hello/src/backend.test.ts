@@ -103,7 +103,11 @@ describe('hello', () => {
     await core.start();
     await core.action('greet', null, { name: 'Ada' });
     expect(await core.search('ad')).toEqual([
-      expect.objectContaining({ title: 'Greeted Ada', actionId: 'greet' }),
+      expect.objectContaining({
+        title: 'Greet Ada again',
+        actionId: 'greet',
+        params: { name: 'Ada' },
+      }),
     ]);
     expect(await core.action('inspect', 'device:7')).toMatchObject({
       ok: true,

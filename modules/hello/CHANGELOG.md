@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.2.0
+
+- Search results greet the name again when chosen (`params` on search results).
+
 ## 1.1.0
 
 - Integrations: the Greeting widget can be bound to a Hello endpoint and shows its name;
