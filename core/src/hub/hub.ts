@@ -25,6 +25,8 @@ import { DeviceService } from './devices.js';
 import { EventBus } from './events.js';
 import { MetricsService } from './metrics.js';
 import { NotifyService } from './notify.js';
+import { AlertService } from './alerts.js';
+import { SubjectGraph } from './subjects.js';
 import { JobService } from './jobs.js';
 import { StatusService } from './status.js';
 import { AgentService } from '../agents/service.js';
@@ -52,6 +54,7 @@ export class Hub {
   readonly metrics: MetricsService;
   readonly checks: CheckService;
   readonly notify: NotifyService;
+  readonly alerts: AlertService;
   readonly actions: ActionService;
   readonly contributions: ContributionService;
   readonly integrations: IntegrationService;
@@ -93,7 +96,17 @@ export class Hub {
     this.devices = new DeviceService(db, this.bus, manifests);
     this.metrics = new MetricsService(db, (ids) => this.devices.existing(ids));
     this.checks = new CheckService(db, this.bus);
-    this.notify = new NotifyService(db);
+    this.notify = new NotifyService(db, {
+      secretBox: deps.secretBox,
+      log,
+      // Agents and their containers belong to the agent's device.
+      subjects: new SubjectGraph(db, async (subject) => {
+        const m = /^(?:agent:([^/]+)|container:([^/]+)\/.+)$/.exec(subject);
+        const id = m?.[1] ?? m?.[2];
+        return id ? ((await this.agents.get(id).catch(() => null))?.deviceId ?? null) : null;
+      }),
+    });
+    this.alerts = new AlertService(db, this.bus, this.status, this.notify, Date.now, log);
     this.store = new PackageStore(config.dataDir);
     this.registry = new RegistryService({
       bundledDir: config.registryDir ?? null,
@@ -275,6 +288,7 @@ export class Hub {
     await this.modules.init();
     await this.installBundled();
     this.checks.start();
+    await this.alerts.start();
     const housekeeping = (name: string, fn: () => Promise<unknown>) => () =>
       fn().catch((err: unknown) => log.warn({ err, task: name }, 'housekeeping failed'));
     this.scheduler.every(
@@ -284,6 +298,11 @@ export class Hub {
         owner: 'core',
         name: 'purge-sessions',
       },
+    );
+    this.scheduler.every(
+      '30s',
+      housekeeping('alerts', () => this.alerts.evaluate()),
+      { owner: 'core', name: 'alert-rules' },
     );
     this.scheduler.every(
       '5m',
@@ -306,6 +325,7 @@ export class Hub {
       housekeeping('jobs', async () => {
         await this.jobs.prune();
         await this.actions.prune();
+        await this.notify.prune();
         await db
           .delete(moduleLogs)
           .where(lt(moduleLogs.time, new Date(Date.now() - 7 * 86_400_000)));
@@ -326,6 +346,8 @@ export class Hub {
     this.live.stop();
     this.agents.stop();
     this.checks.stop();
+    this.alerts.stop();
+    this.notify.stop();
     this.scheduler.cancelAll('core');
     await this.modules.shutdown();
     await this.jobs.stop();

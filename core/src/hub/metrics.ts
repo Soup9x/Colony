@@ -175,6 +175,14 @@ export class MetricsService {
     );
   }
 
+  /** Metric keys written in the last day (for alert rule forms). */
+  async recentKeys(): Promise<string[]> {
+    const r = await this.db.execute<{ key: string }>(sql`
+      SELECT DISTINCT key FROM metrics.samples WHERE time > now() - INTERVAL '1 day'
+      ORDER BY key LIMIT 500`);
+    return r.rows.map((x) => x.key);
+  }
+
   /** Drop a removed device's samples (raw and aggregates follow on refresh). */
   async deleteDevice(deviceId: number): Promise<void> {
     await this.db.execute(sql`DELETE FROM metrics.samples WHERE device_id = ${deviceId}`);
