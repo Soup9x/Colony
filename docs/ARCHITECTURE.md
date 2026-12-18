@@ -613,12 +613,14 @@ and as `degraded` status at runtime.
 export default defineModule({
   async onEnable(sdk) { ... },
   widgets:  { counter: async (opts, ctx) => ({ value: 42 }) },   // data providers
-  actions:  { restart: async (target, params, ctx) => ({ ok: true }) },
+  pages:    { all: async (ctx) => ({ hosts: [] }) },               // page data (pages[].data)
+  actions:  { restart: async (target, params, ctx) => ({ ok: true }) }, // ctx.agents.act inside
   search:   async (query, ctx) => [{ title, subtitle, icon, href | actionId (+ params, target) }],
   integrations: { myType: { test: async (cfg, secrets, ctx) => Status } },
 });
 // sdk.*: log, settings, kv, db, secrets, http, devices, metrics, events, schedule,
-//        jobs, status, notify, actions, services, agents (collector data + actions), format, mock
+//        jobs, status, notify, actions, services, agents (list; readings are agent.sample
+//        events; actions through ctx.agents.act in action handlers, §8.3), format, mock
 ```
 
 `sdk.format` is the single place for time zone, 12/24h, units and dates, driven by the global
@@ -641,7 +643,9 @@ without live services.
   `options` (stored options with schema defaults), `size` (`"WxH"` at the current
   breakpoint), `context` (`{ format, t, runAction, navigate, widgetId, boardId }`).
   `runAction(key, target, params)` asks for confirmation when the action needs it and throws
-  `Error(message)` on failure. The shell draws loading, error, stale and unavailable states
+  `Error(message)` on failure. Page elements get `data` from their page provider
+  (`GET /api/v1/pages/<key>/data`, every `intervalSec`) and `context.refresh()`. The shell
+  draws loading, error, stale and unavailable states
   around the element, so a module only renders data. Elements render inside
   shadow DOM. CSS custom properties (tokens) inherit through shadow roots, so modules
   re-theme automatically.
@@ -809,6 +813,22 @@ topic. Messages are capped at 1 MiB.
   `--allow-actions` (a checkbox in the UI's install-command generator). Even then, an action
   only reaches the agent after the core checks the module's `actions` permission and the user
   confirms in the UI.
+- **How a module reaches an agent**: readings go out on the bus as `agent.sample`; the module
+  manager delivers them only to modules whose approved `permissions.agentCollectors` has that
+  collector (checked at delivery, so a revoked permission stops them at once).
+  `sdk.agents.list()` needs that permission too. For actions, `ActionService.run` gives the
+  module a one-time grant (`runId`) for the duration of a run the user confirmed;
+  `ctx.agents.act` sends it with the request, and the core refuses a call without a live
+  grant, without `actions` or the collector in `agentCollectors`, to an offline agent, to
+  one that doesn't allow actions, or for an action the agent didn't announce in its
+  `hello`. At most 20 agent calls per run. The confirmation names the target in words
+  (`web on nas`).
+- `docker` (collector v1): `GET /containers/json?all=1`, then per running container
+  `/containers/<id>/json` (start time, health, restarts) and
+  `/containers/<id>/stats?stream=false&one-shot=true` (memory as `docker stats` shows it;
+  CPU from the difference to the previous reading), 8 at a time, up to 500 containers per
+  reading. Actions: `POST /containers/<ref>/{start,stop,restart}` (`t=10`) with a strictly
+  checked id or name.
 
 ### 8.4 Packaging
 

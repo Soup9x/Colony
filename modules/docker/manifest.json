@@ -79,6 +79,7 @@
       "title": "Containers",
       "element": "colony-docker-device",
       "icon": "box",
+      "agentOnly": true,
       "provider": "device"
     }
   ],

@@ -7,12 +7,50 @@ A new session should read `docs/SPEC.md` (source of truth), this file, `docs/PLA
 
 **Phases 1–5** are done and merged (Phase 5: PR #6), and so are the agent install fixes
 (PR #8), the dashboard fixes (PR #10), signed agent updates (PR #11) and the Riskwatch module
-(PR #9), and update checks (PR #13). **Phase 6 (GUI updates) is in review** on
-`phase-6-updates`; next: Phase 7, the Docker module. **Maintainer to do:** run
+(PR #9), update checks (PR #13) and Phase 6, GUI updates (PR #14). **Phase 7 (Docker module)
+is in review** on `phase-7-docker`; next: Phase 8, hardening. **Maintainer to do:** run
 `deploy/agent-signing-key.sh` (see "Signed agent updates" below); until then agents refuse
 every self-update and the release workflow stops at the signing check.
 
-### Phase 6: GUI updates (branch `phase-6-updates`)
+### Phase 7: Docker module (branch `phase-7-docker`)
+
+- **Agent `docker` collector** (`agent/internal/collectors/docker.go`, no Docker SDK: plain
+  `net/http` over the Unix socket): containers, health, start time, restarts, ports, Compose
+  labels, CPU (from the previous reading) and memory (without page cache) every 15 s, up to 500. A host without Docker reports `available: false` with the reason. Actions
+  `start`/`stop`/`restart` (strict id/name check, `t=10`), refused unless `--allow-actions`.
+  Not compiled in on Windows. Tested against a fake Engine API on a socket.
+- **Core/SDK** (all additions to `colonyApi: 1`, contract report updated):
+  - `agent.sample` events reach a module only for collectors in its approved
+    `agentCollectors` (checked at delivery); the fake core does the same.
+  - `sdk.agents.list()`; `ctx.agents.act()` in action handlers, allowed only while a run the
+    user confirmed is going (a per-run grant from `ActionService`), with the permission,
+    online, allow-actions and announced-action checks; max 20 calls per run.
+  - Page data providers (`pages[].data`, `pages:` in the definition, `GET /pages/:key/data`,
+    `data` + `context.refresh()` on the element).
+  - Confirmations name the target in words ("web on nas", a device's name).
+- **Docker module** (`modules/docker`, bundled as optional, like Riskwatch): Containers page
+  (totals, filter, show stopped, per-host tables with Start/Stop/Restart for admins on hosts
+  that allow actions), widgets "Containers running" (2x1/2x2, one or all hosts) and "Docker
+  host", a device section (agent devices only, view-only), search, host lookup,
+  `container.created|started|stopped|restarted|removed` (subject `container:<agent>/<name>`).
+  Latest reading per host kept in kv (saved on change or every 5 min); actions update the
+  row at once.
+- **Tests**: Go collector tests; core integration test with a real module worker (sample
+  filter, agent list, every act refusal, grant expiry, page data); module tests with the
+  fake core (two hosts, events, actions, refusals, restart persistence); e2e
+  (`e2e/docker-hosts.sh` + `docker.spec.ts`) with two real agents on the CI runner's Docker.
+  Checked locally with two real agents against fake Engine APIs on a throwaway (port 18191):
+  page, confirmations, actions, board widgets, device section, search.
+- Decisions: the module isn't installed by default: installing it is what makes agents
+  report containers and the Docker agent's command mount the socket, so the admin approves
+  that. Module frontends still use English strings (modules have no i18n yet, as before).
+  The e2e Docker test needs a Docker host with nothing else on it (CI), since agents list
+  every container there.
+- Known limits: no Windows Docker; no logs/exec (by design); container metrics aren't stored
+  as history yet; device sections get no `runAction` (the shell doesn't pass it), so the
+  device page's Containers section is view-only.
+
+### Phase 6: GUI updates (PR #14)
 
 - **Backups** (`core/src/backup/`): `/data/backups/<id>/` = `db.dump` + `data.tar.gz`
   (modules, uploads, certs, setup code; never the master key) + a manifest with checksums,

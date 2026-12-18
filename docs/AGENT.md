@@ -19,8 +19,16 @@ collectors they need, and Colony turns those on.
   them on or off and set their interval.
 - **Revocable.** Each agent has its own credential. Revoking it in the UI cuts it off at once.
 
-Collectors in v1: `heartbeat` (always on: online, OS, agent version, uptime). The `docker`
-collector arrives with the Docker module (Phase 6).
+Collectors in v1:
+
+- `heartbeat` (always on): online, OS, agent version, uptime.
+- `docker` (on while the Docker module is installed; Linux, FreeBSD and the Docker agent, not
+  Windows): every 15 seconds, the containers with their state, health, image, start time,
+  restart count, published ports, Compose project and service, CPU and memory, from the
+  Docker Engine API on `/var/run/docker.sock` (or `$DOCKER_HOST` when it's `unix://`). On a
+  host without Docker it reports "not available" instead of failing. Its actions are
+  `start`, `stop` (10 seconds before Docker kills) and `restart` of one container by id or
+  name, and nothing else: no exec, logs, create, remove or pulls.
 
 ## Install
 
@@ -249,4 +257,8 @@ new one.
   `agent/cmd/colony-sign` (signs `builds.json` in `deploy/build-agents.sh` when
   `COLONY_AGENT_SIGNING_KEY_FILE` is set).
 - A module asks for a collector with `requires.collectors` (e.g. `{"docker": ">=1"}`) and
-  receives samples through the core.
+  receives samples through the core (`agent.sample` events, only for collectors in its
+  `permissions.agentCollectors`). Its action handlers reach agents with `ctx.agents.act`,
+  which the core allows only while an action the user confirmed is running.
+- Docker collector: `agent/internal/collectors/docker.go` (plain `net/http` over the Unix
+  socket; tests run a fake Engine API on a socket).
