@@ -15,6 +15,7 @@ import {
 import type { AppDeps } from '../app.js';
 import { HttpError, tooManyAttempts } from '../errors.js';
 import { publicUser } from './auth.js';
+import { starterItems } from '../../hub/starter.js';
 
 export const USERNAME = z
   .string()
@@ -141,7 +142,33 @@ export const setupRoutes: FastifyPluginAsyncZod<AppDeps> = async (app, deps) => 
       schema: { body: z.object({ starterBoard: z.enum(['empty', 'sample']) }) },
     },
     async (req) => {
-      await deps.settings.update({ wizardComplete: true, starterBoard: req.body.starterBoard });
+      const settings = await deps.settings.update({
+        wizardComplete: true,
+        starterBoard: req.body.starterBoard,
+      });
+      if (req.body.starterBoard === 'sample') {
+        // Fill the default board, but only if nothing is on it yet.
+        const boards = deps.hub.boards;
+        const home = (await boards.list()).find((b) => b.isDefault);
+        const doc = home && (await boards.get(home.id));
+        if (doc && doc.items.length === 0) {
+          const items = starterItems({
+            timezone: settings.timezone,
+            origin: `${req.protocol}://${req.host}`,
+            port: deps.config.listenPort,
+            widgets: new Set(deps.hub.contributions.widgets().map((w) => w.key)),
+          });
+          if (items.length) {
+            await boards
+              .saveContent(
+                doc.id,
+                { revision: doc.revision, items, summary: 'Starter board' },
+                { actorType: 'user', actorId: req.auth!.user.id },
+              )
+              .catch((err: unknown) => req.log.warn({ err }, 'starter board not saved'));
+          }
+        }
+      }
       await recordActivity(db, {
         actorType: 'user',
         actorId: req.auth!.user.id,

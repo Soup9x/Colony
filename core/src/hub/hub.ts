@@ -169,12 +169,52 @@ export class Hub {
     });
   }
 
+  /**
+   * Official modules shipped in the image (Apps, Essentials) are installed and enabled once,
+   * with their permissions approved: they come with Colony itself. Each is installed only
+   * the first time it's seen, so one an admin uninstalls stays uninstalled.
+   */
+  async installBundled(): Promise<void> {
+    const { log, settings } = this.deps;
+    const wanted = await this.registry.autoInstall().catch((err: unknown) => {
+      log.warn({ err }, 'bundled registry unreadable; skipping bundled modules');
+      return [];
+    });
+    if (!wanted.length) return;
+    const done = new Set((await settings.get()).bundledInstalled);
+    let changed = false;
+    for (const { id, version } of wanted) {
+      if (done.has(id)) continue;
+      if (!this.modules.get(id)) {
+        try {
+          const pkg = await this.registry.fetchPackage(id, version);
+          await this.modules.install(pkg, {
+            source: 'registry',
+            approve: true,
+            actor: { actorType: 'system', actorId: null },
+          });
+          log.info({ module: id, version }, 'installed bundled module');
+        } catch (err) {
+          log.warn(
+            { err, module: id },
+            'installing a bundled module failed; will retry next start',
+          );
+          continue;
+        }
+      }
+      done.add(id);
+      changed = true;
+    }
+    if (changed) await settings.update({ bundledInstalled: [...done] });
+  }
+
   async start(): Promise<void> {
     const { db, log } = this.deps;
     await this.jobs.start();
     await this.integrations.init();
     await this.boards.refreshWidgetHosts();
     await this.modules.init();
+    await this.installBundled();
     this.checks.start();
     const housekeeping = (name: string, fn: () => Promise<unknown>) => () =>
       fn().catch((err: unknown) => log.warn({ err, task: name }, 'housekeeping failed'));

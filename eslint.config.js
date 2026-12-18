@@ -20,6 +20,11 @@ export default tseslint.config(
     languageOptions: { globals: { process: 'readonly' } },
   },
   {
+    // Build scripts run by Node.
+    files: ['deploy/*.mjs'],
+    languageOptions: { globals: { process: 'readonly', console: 'readonly' } },
+  },
+  {
     // Service worker: plain JS with worker globals.
     files: ['web/public/sw.js'],
     languageOptions: {

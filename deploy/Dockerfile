@@ -13,14 +13,22 @@ COPY package.json pnpm-lock.yaml pnpm-workspace.yaml ./
 COPY core/package.json core/
 COPY sdk/package.json sdk/
 COPY web/package.json web/
-RUN pnpm install --frozen-lockfile --filter @colony/core... --filter @colony/web...
+COPY modules/apps/package.json modules/apps/
+COPY modules/essentials/package.json modules/essentials/
+RUN pnpm install --frozen-lockfile --filter @colony/core... --filter @colony/web... \
+      --filter colony-module-apps... --filter colony-module-essentials...
 COPY tsconfig.base.json ./
 COPY sdk sdk
 COPY core core
 COPY web web
 COPY registry registry
-# "@colony/core..." builds core's workspace dependencies (the SDK) first.
+COPY modules/apps modules/apps
+COPY modules/essentials modules/essentials
+COPY deploy/bundle-modules.mjs deploy/
+# "@colony/core..." builds core's workspace dependencies (the SDK) first. The official
+# modules are packed into the bundled registry and installed on first boot.
 RUN pnpm --filter "@colony/core..." build \
+ && node deploy/bundle-modules.mjs registry \
  && pnpm --filter @colony/web build \
  && pnpm --filter @colony/core deploy --prod --legacy /out \
  && cp -r web/dist /out/web \

@@ -7,3 +7,5 @@
 deploy/.env
 e2e/test-results
 e2e/playwright-report
+modules/*/*.zip
+modules/*/*.zip.sha256

@@ -46,6 +46,8 @@ export const SecuritySettings = z.object({
 export const WizardSettings = z.object({
   wizardComplete: z.boolean(),
   starterBoard: z.enum(['empty', 'sample']).nullable(),
+  /** Bundled modules already installed once on boot: never installed again (an admin may remove them). */
+  bundledInstalled: z.array(z.string().max(64)).max(100),
 });
 
 export const AllSettings = z.object({
@@ -71,6 +73,7 @@ export const DEFAULT_SETTINGS: AllSettings = {
   require2fa: false,
   wizardComplete: false,
   starterBoard: null,
+  bundledInstalled: [],
 };
 
 export function isTimeZone(tz: string): boolean {

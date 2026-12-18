@@ -425,7 +425,12 @@ hello-1.2.0.zip
   on (minisign or cosign, decided before the repo goes public).
 - Official modules ship inside the image as zips **and** in `registry.json`. On first boot
   the core installs them **through the same loader** (checksum-verified against the bundled
-  registry). This works offline and while the repo is private.
+  registry). This works offline and while the repo is private. The image build packs them
+  (`deploy/bundle-modules.mjs`, so the hashes always match the zips) and marks Apps and
+  Essentials `autoInstall`. Each is installed (permissions approved, enabled) only the first
+  time it appears (`settings.bundledInstalled`), so one an admin uninstalls stays gone; newer
+  bundled versions show up as upgrades in Admin → Modules. The wizard's "sample layout"
+  fills an empty Home board with Essentials and Apps widgets (`core/src/hub/starter.ts`).
 - Registry: `registry.json` has `{ schemaVersion, modules: [{ id, name, description, icon,
 repo, latest, colonyApi: "^1", versions: [{ version, url, sha256, colonyApi }] }] }`.
   v1 reads the bundled copy plus an optional remote URL (the GitHub raw URL once public).

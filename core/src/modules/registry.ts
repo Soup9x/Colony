@@ -26,6 +26,8 @@ const moduleEntry = z.object({
   icon: z.string().optional(),
   repo: z.string().optional(),
   official: z.boolean().default(false),
+  /** Bundled official modules only: installed and enabled on first boot. */
+  autoInstall: z.boolean().default(false),
   latest: z.string(),
   versions: z.array(versionEntry).min(1),
 });
@@ -196,6 +198,14 @@ export class RegistryService {
       }
     }
     return [...out.values()].sort((a, b) => a.name.localeCompare(b.name));
+  }
+
+  /** Bundled official modules marked autoInstall, at their latest bundled version. */
+  async autoInstall(): Promise<{ id: string; version: string }[]> {
+    const bundled = await this.loadBundled();
+    return (bundled?.modules ?? [])
+      .filter((m) => m.official && m.autoInstall)
+      .map((m) => ({ id: m.id, version: m.latest }));
   }
 
   async find(

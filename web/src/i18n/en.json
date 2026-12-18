@@ -114,7 +114,7 @@
       "title": "Pick a starter board",
       "intro": "You can rearrange everything later.",
       "sample": "Sample layout",
-      "sampleHint": "A clock, weather, search and a few example tiles to start from.",
+      "sampleHint": "A clock, search, weather for your time zone's city, an app tile and a getting-started note.",
       "empty": "Empty board",
       "emptyHint": "Start from a blank board and add things yourself."
     },
@@ -202,7 +202,7 @@
     "edit": "Edit",
     "doneEditing": "Done",
     "emptyTitle": "This board is empty",
-    "emptyIntro": "Apps and widgets come from modules. The first ones (Apps and Essentials) arrive in an upcoming update.",
+    "emptyIntro": "Choose Edit to add widgets, or use Add apps in the top bar to put your services here.",
     "emptyEditing": "Edit mode is on. Use Add to place a section or a widget, then drag it into place.",
     "boards": "Boards",
     "newBoard": "New board",

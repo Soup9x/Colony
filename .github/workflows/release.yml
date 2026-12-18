@@ -73,13 +73,24 @@ jobs:
 
   modules:
     name: Module packages
+    # After the agent job: goreleaser creates the draft release these are attached to.
+    needs: agent
     runs-on: ubuntu-24.04
     timeout-minutes: 20
+    permissions:
+      contents: write
     steps:
       - uses: actions/checkout@v7
-      # Stub until Phase 2 adds `colony module pack`; then this builds and signs each
-      # official module's zip and updates registry/registry.json.
-      - run: |
-          shopt -s nullglob
-          mods=(modules/*/manifest.json)
-          echo "Official modules to package: ${#mods[@]} (packaging arrives in Phase 2)"
+      - name: Install dependencies
+        run: ./dev pnpm install --frozen-lockfile
+      - name: Pack the official modules
+        run: |
+          ./dev sh -c 'pnpm --filter @colony/sdk build >/dev/null &&
+            node deploy/bundle-modules.mjs dist-modules apps essentials hello'
+          (cd dist-modules/packages && sha256sum *.zip > SHA256SUMS)
+      - name: Attach to the release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          gh release upload "$GITHUB_REF_NAME" dist-modules/packages/*.zip \
+            dist-modules/packages/SHA256SUMS --clobber
