@@ -174,6 +174,12 @@ function makeSdk(i: WorkerInit): Sdk {
       enqueue: (type, data, opts) =>
         call('jobs.enqueue', { type, data: data ?? null, delaySec: opts?.delaySec }),
     },
+    checks: {
+      http: (key, check) => call('checks.http', { key, ...check }),
+      get: async (key) => (await call('checks.get', { key })) ?? undefined,
+      list: () => call('checks.list', {}),
+      remove: async (key) => void (await call('checks.remove', { key })),
+    },
     notify: async (n) => void (await call('notify', n)),
     services: {
       call: (ref, method, args) =>

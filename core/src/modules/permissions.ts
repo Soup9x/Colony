@@ -37,6 +37,11 @@ export function describePermissions(p: ManifestPermissions | undefined): Permiss
   if (p?.secrets) out.push({ key: 'secrets', label: 'Store passwords and API keys (encrypted)' });
   if (p?.actions)
     out.push({ key: 'actions', label: 'Offer actions you can run (with confirmation)' });
+  if (p?.checks)
+    out.push({
+      key: 'checks',
+      label: 'Have Colony check whether web addresses are up, and how fast they answer',
+    });
   if (p?.devices === 'read') out.push({ key: 'devices:read', label: 'Read your device inventory' });
   if (p?.devices === 'write') {
     out.push({

@@ -21,6 +21,8 @@ export interface ManifestPermissions {
     actions?: boolean;
     devices?: 'read' | 'write';
     agentCollectors?: string[];
+    /** `sdk.checks`: the core checks URLs for you (up/down, timings; never the response). */
+    checks?: boolean;
 }
 export interface ManifestWidget {
     id: string;
@@ -203,6 +205,21 @@ export interface Notification {
     dedupKey?: string;
 }
 /** What a module's backend can do. Each call is checked against the manifest's permissions. */
+/** The latest result of an HTTP check (`sdk.checks`). */
+export interface CheckResult {
+    key: string;
+    url: string;
+    intervalSec: number;
+    /** `unknown` until the first check has run. */
+    state: 'up' | 'down' | 'unknown';
+    httpStatus: number | null;
+    /** Time to the response headers. */
+    responseMs: number | null;
+    /** TCP connect time to the host and port ("ping"). */
+    connectMs: number | null;
+    reason: string | null;
+    checkedAt: string | null;
+}
 export interface Sdk {
     readonly module: {
         id: string;
@@ -288,6 +305,20 @@ export interface Sdk {
         }): Promise<string>;
     };
     notify(n: Notification): Promise<void>;
+    /**
+     * HTTP checks the core runs (permission `checks`): up for any answer below 500, timings
+     * included. Call `http` again with the same key to keep using a check; checks not asked
+     * about for a day are dropped.
+     */
+    checks: {
+        http(key: string, check: {
+            url: string;
+            intervalSec?: number;
+        }): Promise<CheckResult>;
+        get(key: string): Promise<CheckResult | undefined>;
+        list(): Promise<CheckResult[]>;
+        remove(key: string): Promise<void>;
+    };
     /** Call a service another module provides ("host-metrics@^1"). */
     services: {
         call<T = Json>(ref: string, method: string, args?: Json): Promise<T>;
@@ -420,7 +451,7 @@ export declare function hostAllowed(url: URL, allow: string[]): boolean;
  */
 import { type FormatPrefs } from './format.ts';
 import type { Manifest } from './manifest.ts';
-import type { ColonyEvent, Device, HttpRequest, HttpResponse, Json, MetricSample, ModuleDefinition, Notification, Sdk, Status, WidgetIntegration } from './module.ts';
+import type { ColonyEvent, Device, HttpRequest, HttpResponse, Json, CheckResult, MetricSample, ModuleDefinition, Notification, Sdk, Status, WidgetIntegration } from './module.ts';
 export interface FakeHttpRequest extends HttpRequest {
     url: string;
 }
@@ -448,6 +479,8 @@ export interface FakeCoreOptions {
     now?: () => number;
     /** Hosts `"integration"` in permissions.network allows (the module's integrations). */
     integrationHosts?: string[];
+    /** Results for sdk.checks by URL. Default: up, HTTP 200, 12 ms, ping 1 ms. */
+    checks?: (url: string) => Partial<Omit<CheckResult, 'key' | 'url' | 'intervalSec'>>;
 }
 export interface FakeSchedule {
     id: string;
@@ -510,6 +543,7 @@ export declare function createFakeCore(def: ModuleDefinition, opts?: FakeCoreOpt
         id: string;
     }[];
     httpCalls: FakeHttpRequest[];
+    checks: Map<string, CheckResult>;
     schedules: Map<string, FakeSchedule>;
     sdk: Sdk;
 };
@@ -854,6 +888,10 @@ export declare class RpcPeer {
           },
           "type": "array",
           "uniqueItems": true
+        },
+        "checks": {
+          "description": "sdk.checks: the core requests URLs on an interval and reports up/down, HTTP status and timings (never the response).",
+          "type": "boolean"
         },
         "devices": {
           "enum": [

@@ -18,6 +18,7 @@ import type {
   HttpRequest,
   HttpResponse,
   Json,
+  CheckResult,
   MetricQuery,
   MetricSample,
   ModuleDefinition,
@@ -57,6 +58,8 @@ export interface FakeCoreOptions {
   now?: () => number;
   /** Hosts `"integration"` in permissions.network allows (the module's integrations). */
   integrationHosts?: string[];
+  /** Results for sdk.checks by URL. Default: up, HTTP 200, 12 ms, ping 1 ms. */
+  checks?: (url: string) => Partial<Omit<CheckResult, 'key' | 'url' | 'intervalSec'>>;
 }
 
 export interface FakeSchedule {
@@ -93,6 +96,7 @@ export function createFakeCore(def: ModuleDefinition, opts: FakeCoreOptions = {}
     notifications: [] as Notification[],
     jobs: [] as { type: string; data: Json; delaySec?: number; id: string }[],
     httpCalls: [] as FakeHttpRequest[],
+    checks: new Map<string, CheckResult>(),
     schedules: new Map<string, FakeSchedule>(),
   };
 
@@ -264,6 +268,39 @@ export function createFakeCore(def: ModuleDefinition, opts: FakeCoreOptions = {}
             return t >= from && t < to;
           })
           .map((m) => ({ time: m.time, value: m.value }));
+      },
+    },
+    checks: {
+      async http(key, check) {
+        if (!perms.checks) throw denied('checks');
+        if (!/^https?:\/\//i.test(check.url)) throw invalid('Only http(s) URLs can be checked.');
+        const r: CheckResult = {
+          key,
+          url: check.url,
+          intervalSec: Math.min(3600, Math.max(30, check.intervalSec ?? 60)),
+          state: 'up',
+          httpStatus: 200,
+          responseMs: 12,
+          connectMs: 1,
+          reason: null,
+          checkedAt: new Date(now()).toISOString(),
+          ...opts.checks?.(check.url),
+        };
+        state.checks.set(key, r);
+        return structuredClone(r);
+      },
+      async get(key) {
+        if (!perms.checks) throw denied('checks');
+        const r = state.checks.get(key);
+        return r ? structuredClone(r) : undefined;
+      },
+      async list() {
+        if (!perms.checks) throw denied('checks');
+        return [...state.checks.values()].map((r) => structuredClone(r));
+      },
+      async remove(key) {
+        if (!perms.checks) throw denied('checks');
+        state.checks.delete(key);
       },
     },
     jobs: {

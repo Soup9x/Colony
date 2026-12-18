@@ -20,6 +20,7 @@ import { ContributionService } from './contributions.js';
 import { IconService } from '../icons/icons.js';
 import { AppearanceService } from './appearance.js';
 import { IntegrationService } from './integrations.js';
+import { CheckService } from './checks.js';
 import { DeviceService } from './devices.js';
 import { EventBus } from './events.js';
 import { MetricsService } from './metrics.js';
@@ -45,6 +46,7 @@ export class Hub {
   readonly boards: BoardService;
   readonly live: LiveHub;
   readonly metrics: MetricsService;
+  readonly checks: CheckService;
   readonly notify: NotifyService;
   readonly actions: ActionService;
   readonly contributions: ContributionService;
@@ -80,6 +82,7 @@ export class Hub {
     this.jobs = new JobService(config.databaseUrl, db, this.bus, log);
     this.devices = new DeviceService(db, this.bus, manifests);
     this.metrics = new MetricsService(db, (ids) => this.devices.existing(ids));
+    this.checks = new CheckService(db, this.bus);
     this.notify = new NotifyService(db);
     this.store = new PackageStore(config.dataDir);
     this.registry = new RegistryService({
@@ -106,6 +109,7 @@ export class Hub {
       jobs: this.jobs,
       devices: this.devices,
       metrics: this.metrics,
+      checks: this.checks,
       notify: this.notify,
       log,
     });
@@ -169,6 +173,7 @@ export class Hub {
     await this.jobs.start();
     await this.integrations.init();
     await this.modules.init();
+    this.checks.start();
     const housekeeping = (name: string, fn: () => Promise<unknown>) => () =>
       fn().catch((err: unknown) => log.warn({ err, task: name }, 'housekeeping failed'));
     this.scheduler.every(
@@ -205,6 +210,7 @@ export class Hub {
     if (!this.started) return;
     this.started = false;
     this.live.stop();
+    this.checks.stop();
     this.scheduler.cancelAll('core');
     await this.modules.shutdown();
     await this.jobs.stop();

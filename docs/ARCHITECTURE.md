@@ -461,6 +461,14 @@ All outbound HTTP goes through `sdk.http.fetch()`, which the core runs after che
 caps. Verified in Phase 2: the IPC channel works under `--permission` without
 `--allow-child-process`.
 
+**HTTP checks** (`sdk.checks`, permission `checks`, Phase 4) are the other way a module learns
+about a URL: the core requests it on an interval (30 s to 1 h; up to 500 per module) and
+stores state, HTTP status, time to headers and TCP connect time in `core.checks`. Up is any
+answer below 500; TLS isn't verified (self-signed homelab apps; nothing is read). The module
+gets only those results, never the response, so the permission can't be used to read from
+hosts outside its `network` list. A state change publishes `check.updated`, which refreshes
+the module's widgets; checks not asked about for a day are dropped.
+
 The permission model doesn't cover everything, so before importing any module code the worker
 runtime also **locks down `process`**: `kill`, `_kill`, `_debugProcess`, `dlopen`, the
 `set*id`/`setgroups` family, `send` and `disconnect` are replaced with functions that throw

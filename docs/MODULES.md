@@ -79,6 +79,7 @@ accepted. Packages are at most 20 MB.
     "secrets": true, // sdk.secrets
     "actions": true, // offer actions
     "devices": "read", // sdk.devices
+    "checks": true, // sdk.checks: the core checks URLs (results only)
   },
   "requires": { "core": ">=1.0.0", "modules": { "docker": "^1" } },
   "provides": ["nas-stats@1"], // services other modules can call
@@ -175,6 +176,7 @@ back automatically: the old version, its settings and its data come back.
 | `sdk.events`             | `publish(type, payload)` for declared types; `subscribe('device.*', fn)`                   |
 | `sdk.metrics`            | `write([{key, value, deviceId?, tags?}])`, `query({key, from, ...})`                       |
 | `sdk.devices`            | `list({tag?, typeId?})`, `get(id)`                                                         |
+| `sdk.checks`             | `http(key, {url, intervalSec?})`, `get(key)`, `list()`, `remove(key)`: core-run up/down    |
 | `sdk.jobs`               | `enqueue(type, data)` for durable work; handlers in `jobs:` get `progress`                 |
 | `sdk.notify`             | `notify({title, body, severity, dedupKey})`                                                |
 | `sdk.services`           | `call('other-service@1', method, args)`                                                    |

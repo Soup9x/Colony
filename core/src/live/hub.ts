@@ -409,7 +409,9 @@ export class LiveHub {
     // A module did something: its widgets may show something new.
     let moduleId: string | null = null;
     if (e.source.startsWith('module:')) moduleId = e.source.slice('module:'.length);
-    else if (e.type === 'action.ran' && typeof payload.action === 'string') {
+    else if (e.type === 'check.updated' && typeof payload.module === 'string') {
+      moduleId = payload.module;
+    } else if (e.type === 'action.ran' && typeof payload.action === 'string') {
       moduleId = payload.action.split('.')[0] ?? null;
     }
     if (moduleId) {

@@ -9,6 +9,8 @@ export interface ManifestPermissions {
   actions?: boolean;
   devices?: 'read' | 'write';
   agentCollectors?: string[];
+  /** `sdk.checks`: the core checks URLs for you (up/down, timings; never the response). */
+  checks?: boolean;
 }
 
 export interface ManifestWidget {

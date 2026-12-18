@@ -102,6 +102,22 @@ export interface Notification {
 }
 
 /** What a module's backend can do. Each call is checked against the manifest's permissions. */
+/** The latest result of an HTTP check (`sdk.checks`). */
+export interface CheckResult {
+  key: string;
+  url: string;
+  intervalSec: number;
+  /** `unknown` until the first check has run. */
+  state: 'up' | 'down' | 'unknown';
+  httpStatus: number | null;
+  /** Time to the response headers. */
+  responseMs: number | null;
+  /** TCP connect time to the host and port ("ping"). */
+  connectMs: number | null;
+  reason: string | null;
+  checkedAt: string | null;
+}
+
 export interface Sdk {
   readonly module: { id: string; version: string };
   readonly mock: boolean;
@@ -159,6 +175,17 @@ export interface Sdk {
     enqueue(type: string, data?: Json, opts?: { delaySec?: number }): Promise<string>;
   };
   notify(n: Notification): Promise<void>;
+  /**
+   * HTTP checks the core runs (permission `checks`): up for any answer below 500, timings
+   * included. Call `http` again with the same key to keep using a check; checks not asked
+   * about for a day are dropped.
+   */
+  checks: {
+    http(key: string, check: { url: string; intervalSec?: number }): Promise<CheckResult>;
+    get(key: string): Promise<CheckResult | undefined>;
+    list(): Promise<CheckResult[]>;
+    remove(key: string): Promise<void>;
+  };
   /** Call a service another module provides ("host-metrics@^1"). */
   services: { call<T = Json>(ref: string, method: string, args?: Json): Promise<T> };
 }
