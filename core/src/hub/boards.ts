@@ -19,6 +19,7 @@ import { recordActivity, type ActivityEntry } from '../activity/activity.js';
 import type { Db } from '../db/client.js';
 import { boardItems, boardRevisions, boards, integrations } from '../db/schema/index.js';
 import type { WidgetType } from './contributions.js';
+import { ICON_REF } from '../icons/icons.js';
 import { Background, BoardTheme } from './appearance.js';
 import type { EventBus } from './events.js';
 
@@ -53,10 +54,16 @@ const PosSchema = z.object({
   h: z.number().int().min(1).max(MAX_ITEM_HEIGHT),
 });
 
+/** `di:plex.svg`, an upload or an http(s) URL (see icons/icons.ts). */
+const IconRef = z
+  .string()
+  .max(500)
+  .regex(ICON_REF, 'Pick an icon from the library, upload one or use an http(s) URL.');
+
 export const Appearance = z
   .object({
     showTitle: z.boolean(),
-    icon: z.string().max(500).nullable(),
+    icon: IconRef.nullable(),
     iconSize: z.enum(['sm', 'md', 'lg']),
     card: z.enum(['solid', 'transparent']),
     border: z.boolean(),
@@ -108,7 +115,7 @@ export const BoardOptions = z
     /** Browser tab title. Default: the board name. */
     title: z.string().trim().max(100).nullable(),
     /** Icon reference (Phase 3.6) or URL. */
-    favicon: z.string().max(500).nullable(),
+    favicon: IconRef.nullable(),
     columns: z.number().int().min(MIN_COLUMNS).max(MAX_COLUMNS),
     header: z.boolean(),
     clock: z.boolean(),
@@ -127,14 +134,14 @@ const Slug = z
 export const BoardCreate = z.object({
   name: z.string().trim().min(1).max(60),
   slug: Slug.optional(),
-  icon: z.string().max(500).nullish(),
+  icon: IconRef.nullish(),
 });
 
 export const BoardPatch = z
   .object({
     name: z.string().trim().min(1).max(60),
     slug: Slug,
-    icon: z.string().max(500).nullable(),
+    icon: IconRef.nullable(),
     isDefault: z.literal(true),
     public: z.boolean(),
     options: BoardOptions,

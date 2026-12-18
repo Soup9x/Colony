@@ -17,6 +17,7 @@ import { LiveHub } from '../live/hub.js';
 import { BoardService } from './boards.js';
 import { ActionService } from './actions.js';
 import { ContributionService } from './contributions.js';
+import { IconService } from '../icons/icons.js';
 import { AppearanceService } from './appearance.js';
 import { IntegrationService } from './integrations.js';
 import { DeviceService } from './devices.js';
@@ -49,6 +50,7 @@ export class Hub {
   readonly contributions: ContributionService;
   readonly integrations: IntegrationService;
   readonly appearance: AppearanceService;
+  readonly icons: IconService;
   readonly scheduler: Scheduler;
   readonly registry: RegistryService;
   readonly store: PackageStore;
@@ -119,6 +121,7 @@ export class Hub {
     );
     this.modules.integrationHosts = (id) => this.integrations.hostsFor(id);
     this.appearance = new AppearanceService(db, this.bus);
+    this.icons = new IconService({ dataDir: config.dataDir, cdn: config.iconCdn, log });
     this.boards = new BoardService(
       db,
       this.bus,

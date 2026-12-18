@@ -38,6 +38,8 @@ const EnvSchema = z.object({
   /** Optional token for GitHub-hosted registries/packages (private repos, rate limits). */
   COLONY_GITHUB_TOKEN: z.string().optional(),
   /** Default memory cap per module worker (MB); a manifest may ask for up to 1024. */
+  /** Where icon sets are downloaded from (a jsDelivr-compatible mirror). Cached under data. */
+  COLONY_ICON_CDN: z.string().url().default('https://cdn.jsdelivr.net'),
   COLONY_MODULE_MEMORY_MB: z.coerce.number().int().min(32).max(1024).default(128),
   /** 1 = module widgets use their mock fixtures (module development). */
   COLONY_MODULE_MOCK: bool.default(false),
@@ -62,6 +64,7 @@ export type Config = {
   registryUrl: string | undefined;
   githubToken: string | undefined;
   moduleMemoryMb: number;
+  iconCdn: string;
   moduleMock: boolean;
   moduleDevDir: string | undefined;
 };
@@ -93,6 +96,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
     registryUrl: e.COLONY_REGISTRY_URL,
     githubToken: e.COLONY_GITHUB_TOKEN,
     moduleMemoryMb: e.COLONY_MODULE_MEMORY_MB,
+    iconCdn: e.COLONY_ICON_CDN,
     moduleMock: e.COLONY_MODULE_MOCK,
     moduleDevDir: e.COLONY_MODULE_DEV_DIR,
   };
