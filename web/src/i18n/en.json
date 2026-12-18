@@ -77,7 +77,8 @@
     "config_invalid": "This file can't be imported: {{message}}",
     "api_key_scope": "This API key lacks the scope for that.",
     "api_key_not_allowed": "API keys can't be used for that.",
-    "invalid_api_key": "This API key is unknown, revoked or expired."
+    "invalid_api_key": "This API key is unknown, revoked or expired.",
+    "passkey_unavailable": "{{message}}"
   },
   "nav": {
     "main": "Main",
@@ -155,7 +156,8 @@
     "codeIntro": "Enter the 6-digit code from your authenticator app.",
     "code": "Code",
     "codeHint": "Lost your phone? Enter one of your backup codes instead.",
-    "verify": "Verify"
+    "verify": "Verify",
+    "usePasskey": "Use a passkey instead"
   },
   "password": {
     "current": "Current password",
@@ -208,12 +210,21 @@
     "confirmEnable": "Turn on",
     "backupIntro": "Save these backup codes. Each one works once if you lose your phone.",
     "backupFileTitle": "Colony 2FA backup codes",
-    "disableConfirm": "Enter your password to turn off two-factor authentication.",
+    "disableConfirm": "Enter your password to turn off two-factor authentication. Your passkeys are removed too.",
     "regenConfirm": "Enter your password. Your old backup codes stop working.",
     "passwordTitle": "Password",
     "adminTitle": "For everyone",
     "require2fa": "Require two-factor authentication for all accounts",
-    "require2faHint": "Users without 2FA must set it up the next time they use Colony."
+    "require2faHint": "Users without 2FA must set it up the next time they use Colony.",
+    "passkeysTitle": "Passkeys",
+    "passkeysIntro": "Confirm sign-ins with your device (fingerprint, face, PIN or security key) instead of typing a code. Your authenticator app and backup codes keep working too.",
+    "passkeyName": "Name",
+    "passkeyDefault": "My device",
+    "passkeyAdd": "Add a passkey",
+    "passkeyAdded": "added {{when}}",
+    "passkeyUsed": "last used {{when}}",
+    "passkeyRemove": "Remove {{name}}",
+    "passkeysUnavailable": "Your browser offers passkeys only when Colony is opened over HTTPS with a host name (for example through a reverse proxy), not by IP address or plain HTTP."
   },
   "board": {
     "defaultName": "Home",

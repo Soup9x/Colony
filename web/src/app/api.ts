@@ -91,6 +91,8 @@ export type PublicUser = {
   role: 'admin' | 'viewer';
   twoFactorEnabled: boolean;
   mustChangePassword: boolean;
+  /** How many passkeys the user has (only in /auth/me). */
+  passkeys?: number;
 };
 export type Me = { user: PublicUser; state: SessionState; csrfToken: string };
 export type SetupStatus = { setupComplete: boolean; wizardComplete: boolean };

@@ -744,3 +744,19 @@
 .update-badge-alert {
   background: var(--colony-color-down);
 }
+
+/* Settings → Security: the user's passkeys. */
+.passkey-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: var(--colony-space-2);
+}
+.passkey-list > li > span {
+  flex: 1;
+  min-width: 0;
+}
+.passkey-add {
+  align-items: flex-end;
+}
