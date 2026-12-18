@@ -207,6 +207,14 @@ params?, target? }`. Choosing a result with `actionId` runs that action with `pa
   (checked against its `paramsSchema`) and `target`. All modules share a 750 ms budget per
   query, so answer from your own tables, not remote calls.
   Results get 2 seconds; `href` must be a relative path or http(s) URL.
+- **lookups**: `{ <name>: (query, ctx) → [{ label, detail?, value }] }`, a search box for a
+  string field of a widget's `optionsSchema` (`"x-colony-lookup": "<name>"`). The admin types
+  at least 2 characters; picking a result merges its `value` (a flat object of strings,
+  numbers, booleans) into the options. List the other fields a result fills in
+  `"x-colony-lookup-fills"`: typing in the box clears them, so a name never keeps the
+  coordinates of the place it replaced. Up to 20 results, 10 seconds; remote calls are fine
+  (through `sdk.http`, allowlisted as usual). Example: the weather widget's place search
+  (`modules/essentials`, Open-Meteo geocoding); the simplest one is Hello's `greeted`.
 - **jobs**: durable, retried work. Declare in `manifest.jobs`, handle in `jobs:`.
 - **integrations**: `test(config, secrets, ctx)` → status, for "Test connection" and the
   5-minute health check. Declare types in `manifest.integrationTypes` with a `configSchema`;
@@ -230,8 +238,11 @@ it published itself.
 
 `optionsSchema` is JSON Schema; the board editor renders it as a form. Besides the usual
 types it understands `oneOf: [{ const, title }, …]` (a labelled choice), `format:
-"colony-icon"` on a string (the icon picker: library, upload or URL) and `format:
-"colony-device"` on an integer (a device picker). A widget's `appearance` (`showTitle`,
+"colony-icon"` on a string (the icon picker: library, upload or URL), `format:
+"colony-device"` on an integer (a device picker), `format: "colony-latitude"` /
+`"colony-longitude"` on a number (also reads `43.23° N`, `86.25 W` and a typographic minus)
+and `x-colony-lookup` on a string (a search box, see **lookups** above). Number fields keep
+what was typed: text that isn't a number is reported, not silently dropped. A widget's `appearance` (`showTitle`,
 `card`, `border`) sets how new items look until the admin changes them; with `showTitle:
 false` and no icon the item has no header bar at all.
 
