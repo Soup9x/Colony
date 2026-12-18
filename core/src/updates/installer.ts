@@ -208,14 +208,56 @@ export class UpdateInstaller {
     } else if (job || status?.busy) reason = 'busy';
     else if (!(state.result?.kind === 'release' && state.result.updateAvailable))
       reason = 'no_update';
+    // An upgrade from outside (compose) has no notes of its own: the release check has them.
+    const known = state.result?.kind === 'release' ? state.result : null;
+    const withNotes =
+      last && !last.release && last.result === 'updated' && known?.latestVersion === last.target
+        ? { ...last, release: known.release ?? null }
+        : last;
     return {
       available: reason === null,
       reason,
       detail,
       updaterVersion: status && !(status instanceof Error) ? status.version : null,
       job,
-      last,
+      last: withNotes,
     };
+  }
+
+  /**
+   * Colony started on a newer version than last time. When that wasn't "Update now" (which
+   * records its own result), e.g. `docker compose pull && up -d`, record it the same way so
+   * admins see what changed: the top bar and Admin → Updates show it until dismissed.
+   */
+  async noteUpgrade(from: string): Promise<void> {
+    const to = this.d.build.version;
+    const [job, last] = await Promise.all([
+      this.read<InstallJob>(JOB_KEY),
+      this.read<LastUpdate>(LAST_KEY),
+    ]);
+    if (job || last?.target === to) return; // "Update now" did it and reports it itself
+    const at = new Date(this.now()).toISOString();
+    await this.write(LAST_KEY, {
+      id: `start-${to}`,
+      from,
+      target: to,
+      result: 'updated',
+      error: null,
+      logs: null,
+      backup: null,
+      release: null, // filled in from the next update check (see view())
+      steps: [],
+      startedAt: at,
+      finishedAt: at,
+      seen: false,
+    } satisfies LastUpdate);
+    await recordActivity(this.d.db, {
+      actorType: 'system',
+      action: 'update.detected',
+      subject: `colony@${to}`,
+      result: 'ok',
+      details: { from, target: to },
+    });
   }
 
   async dismissLast(): Promise<void> {
