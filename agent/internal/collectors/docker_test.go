@@ -1,0 +1,217 @@
+package collectors
+
+import (
+	"context"
+	"encoding/json"
+	"net"
+	"net/http"
+	"os"
+	"path/filepath"
+	"strings"
+	"sync"
+	"testing"
+)
+
+// fakeEngine serves a few Engine API routes on a Unix socket.
+type fakeEngine struct {
+	mu      sync.Mutex
+	cpu     uint64
+	system  uint64
+	running map[string]bool
+	posts   []string
+}
+
+func (f *fakeEngine) handler() http.Handler {
+	mux := http.NewServeMux()
+	mux.HandleFunc("GET /version", func(w http.ResponseWriter, _ *http.Request) {
+		_, _ = w.Write([]byte(`{"Version":"29.1.0","ApiVersion":"1.52","Os":"linux","Arch":"amd64"}`))
+	})
+	mux.HandleFunc("GET /containers/json", func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Query().Get("all") != "1" {
+			http.Error(w, "want all", 400)
+			return
+		}
+		f.mu.Lock()
+		defer f.mu.Unlock()
+		state := func(id string) (string, string) {
+			if f.running[id] {
+				return "running", "Up 2 hours (healthy)"
+			}
+			return "exited", "Exited (0) 3 days ago"
+		}
+		ws, wst := state("aaaaaaaaaaaaaaaa")
+		ds, dst := state("bbbbbbbbbbbbbbbb")
+		_ = json.NewEncoder(w).Encode([]map[string]any{
+			{"Id": "aaaaaaaaaaaaaaaa", "Names": []string{"/web"}, "Image": "nginx:1.27", "State": ws, "Status": wst, "Created": 1700000000,
+				"Ports":  []map[string]any{{"IP": "0.0.0.0", "PrivatePort": 80, "PublicPort": 8080, "Type": "tcp"}, {"IP": "::", "PrivatePort": 80, "PublicPort": 8080, "Type": "tcp"}},
+				"Labels": map[string]string{"com.docker.compose.project": "site", "com.docker.compose.service": "web"}},
+			{"Id": "bbbbbbbbbbbbbbbb", "Names": []string{"/db"}, "Image": "postgres:18", "State": ds, "Status": dst, "Created": 1700000001},
+		})
+	})
+	mux.HandleFunc("GET /containers/{id}/json", func(w http.ResponseWriter, r *http.Request) {
+		id := r.PathValue("id")
+		f.mu.Lock()
+		defer f.mu.Unlock()
+		full := map[string]string{"web": "aaaaaaaaaaaaaaaa", "db": "bbbbbbbbbbbbbbbb", "aaaaaaaaaaaaaaaa": "aaaaaaaaaaaaaaaa", "bbbbbbbbbbbbbbbb": "bbbbbbbbbbbbbbbb"}[id]
+		if full == "" {
+			w.WriteHeader(404)
+			_, _ = w.Write([]byte(`{"message":"No such container: ` + id + `"}`))
+			return
+		}
+		st := "exited"
+		if f.running[full] {
+			st = "running"
+		}
+		_ = json.NewEncoder(w).Encode(map[string]any{"Id": full, "RestartCount": 2,
+			"State": map[string]any{"Status": st, "StartedAt": "2026-12-18T10:00:00.123456789Z", "Health": map[string]any{"Status": "healthy"}}})
+	})
+	mux.HandleFunc("GET /containers/{id}/stats", func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Query().Get("one-shot") != "true" || r.URL.Query().Get("stream") != "false" {
+			http.Error(w, "want one-shot", 400)
+			return
+		}
+		f.mu.Lock()
+		f.cpu += 50
+		f.system += 1000
+		cpu, sys := f.cpu, f.system
+		f.mu.Unlock()
+		_ = json.NewEncoder(w).Encode(map[string]any{
+			"cpu_stats":    map[string]any{"cpu_usage": map[string]any{"total_usage": cpu}, "system_cpu_usage": sys, "online_cpus": 4},
+			"memory_stats": map[string]any{"usage": 300 << 20, "limit": 1 << 30, "stats": map[string]any{"inactive_file": 100 << 20}},
+		})
+	})
+	mux.HandleFunc("POST /containers/{id}/{action}", func(w http.ResponseWriter, r *http.Request) {
+		id, action := r.PathValue("id"), r.PathValue("action")
+		f.mu.Lock()
+		defer f.mu.Unlock()
+		f.posts = append(f.posts, action+" "+id+" "+r.URL.RawQuery)
+		full := map[string]string{"web": "aaaaaaaaaaaaaaaa", "db": "bbbbbbbbbbbbbbbb"}[id]
+		if full == "" {
+			w.WriteHeader(404)
+			_, _ = w.Write([]byte(`{"message":"No such container: ` + id + `"}`))
+			return
+		}
+		f.running[full] = action != "stop"
+		w.WriteHeader(204)
+	})
+	return mux
+}
+
+func startEngine(t *testing.T) (*fakeEngine, string) {
+	t.Helper()
+	// Unix socket paths are short; t.TempDir() can be too long on some systems.
+	dir, err := os.MkdirTemp("", "dk")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = os.RemoveAll(dir) })
+	sock := filepath.Join(dir, "d.sock")
+	ln, err := net.Listen("unix", sock)
+	if err != nil {
+		t.Fatal(err)
+	}
+	f := &fakeEngine{running: map[string]bool{"aaaaaaaaaaaaaaaa": true}}
+	srv := &http.Server{Handler: f.handler()}
+	go func() { _ = srv.Serve(ln) }()
+	t.Cleanup(func() { _ = srv.Close() })
+	return f, sock
+}
+
+func TestDockerCollect(t *testing.T) {
+	_, sock := startEngine(t)
+	d := &Docker{Socket: sock}
+	ctx := context.Background()
+
+	first, err := d.Collect(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	data := first.(DockerData)
+	if !data.Available || data.Engine == nil || data.Engine.Version != "29.1.0" {
+		t.Fatalf("engine: %+v", data)
+	}
+	if len(data.Containers) != 2 || data.Containers[0].Name != "db" || data.Containers[1].Name != "web" {
+		t.Fatalf("containers (sorted by name): %+v", data.Containers)
+	}
+	web, db := data.Containers[1], data.Containers[0]
+	if web.ID != "aaaaaaaaaaaa" || web.State != "running" || web.Health != "healthy" || web.RestartCount != 2 ||
+		web.StartedAt != "2026-12-18T10:00:00Z" || web.Project != "site" || web.Service != "web" {
+		t.Fatalf("web: %+v", web)
+	}
+	if len(web.Ports) != 1 || web.Ports[0].Public != 8080 {
+		t.Fatalf("ports (IPv4 and IPv6 listed once): %+v", web.Ports)
+	}
+	if web.MemBytes == nil || *web.MemBytes != 200<<20 || *web.MemLimit != 1<<30 {
+		t.Fatalf("memory without inactive page cache: %v", web.MemBytes)
+	}
+	if web.CPUPercent != nil {
+		t.Fatalf("no CPU on the first reading, got %v", *web.CPUPercent)
+	}
+	if db.State != "exited" || db.StartedAt != "" || db.MemBytes != nil || db.Health != "" {
+		t.Fatalf("stopped container gets no details: %+v", db)
+	}
+
+	second, _ := d.Collect(ctx)
+	web = second.(DockerData).Containers[1]
+	// 50 of 1000 system ticks on 4 CPUs = 20% of one CPU.
+	if web.CPUPercent == nil || *web.CPUPercent != 20 {
+		t.Fatalf("cpu: %v", web.CPUPercent)
+	}
+}
+
+func TestDockerUnavailable(t *testing.T) {
+	d := &Docker{Socket: filepath.Join(t.TempDir(), "missing.sock")}
+	got, err := d.Collect(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	data := got.(DockerData)
+	if data.Available || !strings.Contains(data.Reason, "isn't installed") || data.Containers == nil {
+		t.Fatalf("%+v", data)
+	}
+	b, _ := json.Marshal(data)
+	if !strings.Contains(string(b), `"containers":[]`) {
+		t.Fatalf("containers is an empty list, not null: %s", b)
+	}
+}
+
+func TestDockerActions(t *testing.T) {
+	f, sock := startEngine(t)
+	d := &Docker{Socket: sock}
+	ctx := context.Background()
+
+	res, err := d.Act(ctx, "stop", json.RawMessage(`{"id":"web"}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if r := res.(DockerActionResult); r.ID != "aaaaaaaaaaaa" || r.State != "exited" {
+		t.Fatalf("%+v", r)
+	}
+	if _, err := d.Act(ctx, "start", json.RawMessage(`{"id":"web"}`)); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := d.Act(ctx, "restart", json.RawMessage(`{"id":"db"}`)); err != nil {
+		t.Fatal(err)
+	}
+	want := []string{"stop web t=10", "start web ", "restart db t=10"}
+	if strings.Join(f.posts, "|") != strings.Join(want, "|") {
+		t.Fatalf("posts: %q", f.posts)
+	}
+
+	if _, err := d.Act(ctx, "stop", json.RawMessage(`{"id":"nope"}`)); err == nil || !strings.Contains(err.Error(), `no container "nope"`) {
+		t.Fatalf("missing container: %v", err)
+	}
+	for _, bad := range []string{`{"id":"../../images/x"}`, `{"id":""}`, `{"id":"a b"}`, `{}`, `nope`, `{"id":"/web"}`} {
+		if _, err := d.Act(ctx, "stop", json.RawMessage(bad)); err == nil {
+			t.Fatalf("accepted %s", bad)
+		}
+	}
+	for _, other := range []string{"exec", "remove", "kill", "create"} {
+		if _, err := d.Act(ctx, other, json.RawMessage(`{"id":"web"}`)); err == nil {
+			t.Fatalf("accepted action %s", other)
+		}
+	}
+	if len(f.posts) != 4 { // the three above and "nope"
+		t.Fatalf("nothing else reached Docker: %q", f.posts)
+	}
+}
