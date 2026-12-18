@@ -56,6 +56,7 @@ pass "--build also builds the agent image, and the core knows it's a local build
 grep -qE '^COLONY_MASTER_KEY=.{40,}' "$DIR/.env" || fail "master key not generated"
 grep -qE '^COLONY_DB_PASSWORD=[0-9a-f]{48}$' "$DIR/.env" || fail "db password not generated"
 pass ".env is 600 with generated secrets"
+grep -qE "^COLONY_LAN_URL=http://[^ ]+:$P1$" "$DIR/.env" || fail "LAN URL for agent commands not recorded"
 
 grep -q ready <<<"$(curl -fsS "http://127.0.0.1:$P1/readyz")" || fail "readyz not ready on $P1"
 pass "Colony answers /readyz on $P1"
@@ -75,6 +76,7 @@ pass "busy port is refused with a clear message"
 # 5. Change the port on the existing install.
 out="$("$ROOT/deploy/install.sh" --yes --dir "$DIR" --port "$P2" 2>&1)" || { echo "$out"; fail "port change failed"; }
 grep -q "^COLONY_PORT=$P2$" "$DIR/.env" || fail ".env port not updated"
+grep -qE "^COLONY_LAN_URL=http://[^ ]+:$P2$" "$DIR/.env" || fail ".env LAN URL didn't follow the port"
 grep -q ready <<<"$(curl -fsS "http://127.0.0.1:$P2/readyz")" || fail "readyz not ready on $P2"
 pass "port change via --port works ($P1 -> $P2)"
 

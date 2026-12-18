@@ -48,6 +48,7 @@ services:
       COLONY_REGISTRY_URL: ${COLONY_REGISTRY_URL:-}
       COLONY_GITHUB_TOKEN: ${COLONY_GITHUB_TOKEN:-}
       COLONY_ICON_CDN: ${COLONY_ICON_CDN:-}
+      COLONY_LAN_URL: ${COLONY_LAN_URL:-}
     volumes:
       - colony-data:/data
     healthcheck:

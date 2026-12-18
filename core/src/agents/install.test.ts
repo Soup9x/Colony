@@ -24,20 +24,44 @@ const builds: AgentBuilds = {
   ],
 };
 
+const pin = { spkiPin: 'ZEl7bl6qADVHfrksfFATBwXac7n00z0GGnzqbyunrLI=' };
+
 describe('install scripts', () => {
   it('embed the version and every checksum, and parse as sh', () => {
-    const sh = installSh(builds);
+    const sh = installSh(builds, pin);
     expect(sh).toContain("VERSION='1.2.3'");
     expect(sh).toContain(`linux amd64 ${'a'.repeat(64)}`);
     expect(() => execFileSync('sh', ['-n'], { input: sh })).not.toThrow();
   });
 
   it('refuse to run without bundled builds', () => {
-    expect(installSh(null)).toContain("VERSION=''");
+    expect(installSh(null, null)).toContain("VERSION=''");
     expect(installPs1(null)).toContain("$sha256 = ''");
   });
 
   it('give PowerShell the Windows checksum', () => {
     expect(installPs1(builds)).toContain(`$sha256 = '${'b'.repeat(64)}'`);
+  });
+
+  it('never turn certificate verification off', () => {
+    const sh = installSh(builds, pin);
+    // The binary comes from Colony's own key (pinned) or a CA-verified proxy, and curl only.
+    expect(sh).toContain(`SPKI_PIN='${pin.spkiPin}'`);
+    expect(sh).toContain('curl -fsSLk --pinnedpubkey "sha256//$SPKI_PIN"');
+    expect(sh).not.toMatch(/--no-check-certificate|--no-verify-peer|wget|fetch -q/);
+    const ps = installPs1(builds);
+    expect(ps).not.toContain('{ $true }');
+    expect(ps).toContain('($errors -eq [Net.Security.SslPolicyErrors]::None) -or');
+    expect(ps).toContain('-eq $pin');
+  });
+
+  it('let PowerShell 5.1 rerun after a failed install and confirm the service runs', () => {
+    const ps = installPs1(builds);
+    // `uninstall` only when the service exists (stderr from a native command is fatal there).
+    expect(ps).toMatch(/if \(Get-Service -Name colony-agent -ErrorAction SilentlyContinue\) \{/);
+    expect(ps).not.toContain('& $exe uninstall 2>$null');
+    expect(ps).toContain('WaitForStatus([ServiceProcess.ServiceControllerStatus]::Running');
+    // A real backslash in the path (a template literal would eat a single one).
+    expect(ps).toContain("'Colony Agent\\agent.log'");
   });
 });
