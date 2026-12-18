@@ -1,5 +1,6 @@
 import { Navigate, Outlet, useLocation } from 'react-router';
 import { useMe, useSetupStatus } from './auth.js';
+import { AppearanceBridge } from './components/AppearanceBridge.js';
 import { FullPageMessage } from './components/FullPageMessage.js';
 
 /**
@@ -12,6 +13,15 @@ import { FullPageMessage } from './components/FullPageMessage.js';
  *   admin, wizard pending → /setup (resumes at the recovery kit)
  */
 export function Gate() {
+  return (
+    <>
+      <AppearanceBridge />
+      <Route />
+    </>
+  );
+}
+
+function Route() {
   const setup = useSetupStatus();
   const me = useMe();
   const { pathname } = useLocation();

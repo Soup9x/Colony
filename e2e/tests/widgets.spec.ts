@@ -1,6 +1,5 @@
-import { readFileSync } from 'node:fs';
 import { expect, test, type Page } from '@playwright/test';
-import { buttonOf } from './helpers.js';
+import { buttonOf, ensureHello } from './helpers.js';
 
 /**
  * Phase 3.3 done-when: the Hello widget on a board updates live, with no polling.
@@ -15,13 +14,6 @@ import { buttonOf } from './helpers.js';
  */
 test.describe.configure({ mode: 'serial' });
 
-const HELLO_DIR = new URL('../../modules/hello/', import.meta.url);
-const version = (
-  JSON.parse(readFileSync(new URL('manifest.json', HELLO_DIR), 'utf8')) as {
-    version: string;
-  }
-).version;
-const ZIP = new URL(`hello-${version}.zip`, HELLO_DIR);
 const SELF_URL = process.env.COLONY_E2E_SELF_URL || 'http://localhost:8080/readyz';
 
 let page: Page;
@@ -54,12 +46,7 @@ test.beforeAll(async ({ browser }) => {
 });
 
 test('the hello module installs from its package', async () => {
-  const zip = readFileSync(ZIP);
-  const m = await api('POST', '/modules/upload?approve=1', zip, 'application/zip');
-  if (m.state !== 'enabled') await api('POST', '/modules/hello/enable', {});
-  await expect
-    .poll(async () => ((await api('GET', '/modules/hello')).run as { state: string }).state)
-    .toBe('running');
+  await ensureHello(page);
 });
 
 test('the picker adds the Greeting widget and its options form sets the name', async () => {

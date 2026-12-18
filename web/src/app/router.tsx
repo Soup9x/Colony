@@ -2,6 +2,7 @@ import { createBrowserRouter, Navigate } from 'react-router';
 import { Gate } from './Gate.js';
 import { Shell } from './Shell.js';
 import { ActivityPage } from './pages/admin/ActivityPage.js';
+import { AppearancePage } from './pages/admin/AppearancePage.js';
 import { IntegrationsPage } from './pages/admin/IntegrationsPage.js';
 import { AdminLayout } from './pages/admin/AdminLayout.js';
 import { JobsPage } from './pages/admin/JobsPage.js';
@@ -51,6 +52,7 @@ export const router = createBrowserRouter([
               { path: 'modules/:id', Component: ModulePage },
               { path: 'jobs', Component: JobsPage },
               { path: 'integrations', Component: IntegrationsPage },
+              { path: 'appearance', Component: AppearancePage },
               { path: 'activity', Component: ActivityPage },
             ],
           },

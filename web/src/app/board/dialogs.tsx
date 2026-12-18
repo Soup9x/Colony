@@ -9,6 +9,7 @@ import {
   type WidgetType,
 } from '../api.js';
 import { Field, SelectField } from '../components/Field.js';
+import { ColorField } from '../components/ThemeFields.js';
 import {
   SchemaForm,
   validateForm,
@@ -196,6 +197,9 @@ export function ItemSettingsDialog({
         onSubmit={(e) => {
           e.preventDefault();
           const errs = schema ? validateForm(t, schema, options) : {};
+          if (appearance.accent && !/^#(?:[0-9a-f]{3}|[0-9a-f]{6})$/i.test(appearance.accent)) {
+            errs['/accent'] = t('theme.badColorAny');
+          }
           setErrors(errs);
           if (Object.keys(errs).length) return;
           onSave({
@@ -249,6 +253,24 @@ export function ItemSettingsDialog({
               />
               <span>{t('board.itemSettings.border')}</span>
             </label>
+            <div className="field-pair">
+              <ColorField
+                label={t('board.itemSettings.accent')}
+                value={appearance.accent}
+                placeholder={t('board.itemSettings.themeAccent')}
+                onChange={(v) => set({ accent: v })}
+              />
+              <SelectField
+                label={t('board.itemSettings.badge')}
+                value={appearance.badge ?? 'pill'}
+                onChange={(v) => set({ badge: v as ItemAppearance['badge'] })}
+                options={(['pill', 'dot', 'none'] as const).map((b) => ({
+                  value: b,
+                  label: t(`board.itemSettings.badges.${b}`),
+                }))}
+              />
+            </div>
+            {errors['/accent'] ? <p className="colony-error">{errors['/accent']}</p> : null}
           </>
         )}
         {accepts.length ? (

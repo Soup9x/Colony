@@ -1,4 +1,5 @@
 import type { Breakpoint, Pos } from '@colony/sdk/board';
+import type { Background, BoardTheme } from './theme.js';
 
 /**
  * Thin fetch wrapper for /api/v1. Sends the session cookie, the CSRF token on writes,
@@ -243,8 +244,8 @@ export interface BoardOptions {
 
 export interface BoardDoc extends BoardSummary {
   options: BoardOptions;
-  theme: Record<string, unknown> | null;
-  background: Record<string, unknown> | null;
+  theme: BoardTheme | null;
+  background: Background | null;
   customCss: string;
   columns: Record<Breakpoint, number>;
   items: (BoardItem & { effective: Record<Breakpoint, Pos> })[];

@@ -17,7 +17,10 @@ export function LiveBridge() {
 
   useEffect(() => {
     live.onSignedOut = () => void qc.invalidateQueries({ queryKey: ['me'] });
-    return live.on('modules', (m) => {
+    const offAppearance = live.on('appearance', () => {
+      void qc.invalidateQueries({ queryKey: ['appearance'] });
+    });
+    const offModules = live.on('modules', (m) => {
       const id = (m.data as { id?: string } | undefined)?.id ?? '';
       void qc.invalidateQueries({ queryKey: ['widget-types'] });
       void qc.invalidateQueries({ queryKey: ['modules'] });
@@ -27,6 +30,10 @@ export function LiveBridge() {
       if (reloadHeld()) setOutdated(id);
       else window.location.reload();
     });
+    return () => {
+      offAppearance();
+      offModules();
+    };
   }, [qc]);
 
   return (

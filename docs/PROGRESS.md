@@ -15,9 +15,12 @@ engine) is in progress on branch `phase-3-dashboard`; its log lands here when it
   hub (no polling), 3.4 integrations (sealed write-only secrets, test connection on saved and
   draft settings, 5-minute health checks, `"integration"` network hosts, widget binding with
   `ctx.integration`; Admin → Integrations; hello 1.1.0 binds its Greeting widget to a Hello
-  endpoint). Each step has unit/API tests and Playwright coverage (21 e2e tests pass).
-- Next: 3.5 theme editor (and the cramped edit toolbar on narrow widgets), 3.6 icon picker,
-  3.7 global search, 3.8 viewers / kiosk / board options.
+  endpoint), 3.5 themes (named themes with a live-preview editor, dark/light/auto, board
+  overrides and backgrounds with image upload, item accent and badge style, global and board
+  custom CSS, applied live to open pages; narrow items keep their edit tools). Each step has
+  unit/API tests and Playwright coverage (25 e2e tests pass).
+- Next: 3.6 icon picker, 3.7 global search, 3.8 viewers / kiosk / board options. Then
+  Phase 3 merges (pre-approved) and Phase 4 starts.
 - Decisions: secrets of an integration reach a widget's provider only when the widget's module
   defines the type; restored revisions and copies drop bindings to deleted integrations
   (saved as unbound) instead of failing.

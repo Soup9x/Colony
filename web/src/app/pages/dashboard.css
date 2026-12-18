@@ -119,18 +119,21 @@
   display: flex;
 }
 .board-item {
-  --colony-item-accent: var(--colony-color-accent);
+  container: item / inline-size;
+  position: relative;
   flex: 1;
   min-width: 0;
   display: flex;
   flex-direction: column;
   border: 1px solid var(--colony-color-border);
   border-radius: var(--colony-radius-lg);
-  background: var(--colony-color-surface);
+  background: var(--colony-card-bg);
+  box-shadow: var(--colony-shadow);
   overflow: hidden;
 }
 .board-item.card-transparent {
   background: transparent;
+  box-shadow: none;
 }
 .board-item.no-border {
   border-color: transparent;
@@ -216,7 +219,7 @@
 
 /* Sections */
 .board-section {
-  background: color-mix(in srgb, var(--colony-color-surface) 60%, transparent);
+  background: color-mix(in srgb, var(--colony-card-bg) 60%, transparent);
 }
 .section-head {
   border-bottom: 1px solid var(--colony-color-border);
@@ -447,4 +450,57 @@
   border-radius: var(--colony-radius-lg);
   background: var(--colony-color-surface-raised);
   font-size: var(--colony-text-sm);
+}
+
+/* Narrow items in edit mode: the title gives way to the tools, and on the narrowest the
+   tools float over the body and wrap, so every button stays reachable. */
+@container item (max-width: 240px) {
+  .is-editing .item-head .item-title {
+    display: none;
+  }
+  .is-editing .item-head {
+    justify-content: space-between;
+  }
+}
+@container item (max-width: 170px) {
+  .is-editing .item-tools {
+    position: absolute;
+    top: var(--colony-space-1);
+    right: var(--colony-space-1);
+    z-index: 2;
+    flex-wrap: wrap;
+    justify-content: flex-end;
+    max-width: calc(100% - 36px);
+    padding: 2px;
+    border-radius: var(--colony-radius-sm);
+    background: var(--colony-color-surface-raised);
+    box-shadow: var(--colony-shadow);
+  }
+}
+
+/* Status badge style per item (appearance.badge). */
+.board-item[data-badge='dot'] .widget-badge {
+  padding: 3px;
+  font-size: 0;
+}
+.board-item[data-badge='none'] .widget-badge {
+  display: none;
+}
+
+/* Board background (board settings → Background): fixed behind everything. */
+.colony-board-bg {
+  position: fixed;
+  inset: 0;
+  z-index: -1;
+  overflow: hidden;
+  pointer-events: none;
+}
+.colony-board-bg-image {
+  position: absolute;
+  inset: 0;
+}
+.colony-board-bg-dim {
+  position: absolute;
+  inset: 0;
+  background: #000;
 }

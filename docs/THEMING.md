@@ -8,8 +8,46 @@ Source: `web/src/design-system/tokens.css`. The live showcase is at `/design`.
 
 ## Themes
 
-`<html data-theme="dark">` (default) or `"light"`. The toggle in the top bar remembers the
-choice per browser.
+A theme is a small set of values; Colony turns them into the tokens below.
+
+| Value         | Token(s)                                                                       | Range                                                                                                   |
+| ------------- | ------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------- |
+| `base`        | `data-theme` on `<html>`: every token's dark or light default                  | `dark`, `light`                                                                                         |
+| `accent`      | `color-accent`, `color-accent-contrast` (black or white, whichever reads best) | hex                                                                                                     |
+| `background`  | `color-bg`                                                                     | hex                                                                                                     |
+| `card`        | `color-surface` (+ `color-surface-raised`, `color-border` mixed from it)       | hex                                                                                                     |
+| `cardOpacity` | `card-opacity` (`card-bg` uses it, so backgrounds show through cards)          | 0.2–1                                                                                                   |
+| `radius`      | `radius` (`radius-sm`, `radius-lg` follow)                                     | 0–24 px                                                                                                 |
+| `density`     | `density` (scales `space-1` … `space-7`)                                       | 0.75–1.25                                                                                               |
+| `gap`         | `board-gap`; also the grid's spacing between items                             | 0–32 px                                                                                                 |
+| `font`        | `font-sans`                                                                    | `system`, `humanist`, `geometric`, `rounded`, `serif`, `mono` (local fonts only, nothing is downloaded) |
+
+Unset values keep the base's tokens. **Colony Dark** (default) and **Colony Light** are built
+in; admins save their own in **Admin → Appearance** (up to 50), where the theme being edited
+previews across the whole app until it's saved or cancelled.
+
+### What applies, in order
+
+1. **Global theme**: Admin → Appearance picks a theme for dark mode and one for light mode,
+   and the default mode (dark, light, or follow the device). Each browser can still flip
+   dark/light with the top-bar button (remembered per browser).
+2. **Board override** (board settings → Appearance): another theme for this board (it then
+   ignores the mode, e.g. for a wall display), and/or individual values on top.
+3. **Item accent** (item settings): sets `--colony-color-accent` on that item, so the widget
+   inside follows it.
+4. **Custom CSS**: global (Admin → Appearance), then the board's own. Both load after
+   Colony's styles, so they win at equal specificity.
+
+Changes reach every open page at once over the live connection; nothing needs a reload.
+Module widgets re-theme with the shell because tokens inherit into their shadow DOM.
+
+### Backgrounds
+
+Per board: none, a color, a gradient (two colors and an angle), or an image (uploaded, or an
+http(s) URL) with fit (cover, contain, tile, center) and blur. Any kind can be dimmed.
+Uploads are PNG, JPEG, WebP or GIF up to 10 MB, checked by content, stored under
+`<data>/uploads` by SHA-256 and served from `/uploads/<hash>.<ext>`. Lower the theme's
+card opacity to let a background show through cards.
 
 ## Tokens
 
@@ -27,9 +65,31 @@ Prefix every token with `--colony-`, e.g. `--colony-color-accent`.
 
 ## Stable class names
 
-Custom CSS can target these (more arrive with boards and widgets in Phase 3):
+Custom CSS can rely on these; they won't be renamed within v1.
 
-- `.colony-board`: the dashboard; `.colony-board-title`: its heading
-- `.colony-board.is-editing`: while edit mode is on
+| Class                           | What                                                           |
+| ------------------------------- | -------------------------------------------------------------- |
+| `.colony-topbar`                | The top bar                                                    |
+| `.colony-board`                 | A board page (`data-board="<slug>"` names it)                  |
+| `.colony-board.is-editing`      | …while edit mode is on                                         |
+| `.colony-board-title`           | The board's heading                                            |
+| `.colony-board-grid`            | The grid (`data-breakpoint` is `lg`, `md` or `sm`)             |
+| `.colony-board-bg`              | The background layer (`.colony-board-bg-image`, `-dim` inside) |
+| `.colony-item`                  | Any item; `.colony-item--widget` for widgets                   |
+| `.colony-section`               | A section; `.is-collapsed` when collapsed                      |
+| `.board-cell[data-item="<id>"]` | An item's cell (ids are stable; see the board's API response)  |
 
-Per-board and per-item custom CSS, accent colors and backgrounds arrive in Phase 3.
+Inside a widget, a module's own element is `colony-<moduleId>-<name>` (e.g.
+`colony-hello-greeting`); style it through tokens, since its internals are its shadow DOM.
+
+Example: a quieter board for a wall display.
+
+```css
+.colony-board[data-board='wall'] .colony-item {
+  border: 0;
+  box-shadow: none;
+}
+.colony-board[data-board='wall'] .colony-board-title {
+  display: none;
+}
+```

@@ -9,10 +9,10 @@ import GridLayout, {
 import { boardColumns, BREAKPOINT_WIDTHS, type Breakpoint, type Pos } from '@colony/sdk/board';
 import type { BoardItem, WidgetType } from '../api.js';
 import { canMove, effective, type Command, type EditorState, type GridPos } from './editor.js';
+import { contrastOn, DEFAULT_GAP, useThemeTokens } from '../theme.js';
 import { WidgetHost } from './WidgetHost.js';
 
 export const ROW_HEIGHT = 80;
-export const MARGIN = 12;
 
 export const breakpointFor = (width: number): Breakpoint =>
   width >= BREAKPOINT_WIDTHS.lg ? 'lg' : width >= BREAKPOINT_WIDTHS.md ? 'md' : 'sm';
@@ -24,6 +24,8 @@ interface Ctx {
   editing: boolean;
   bp: Breakpoint;
   eff: Map<string, Record<Breakpoint, Pos>>;
+  /** Space between items, from the theme. */
+  gap: number;
   widgets: Map<string, WidgetType>;
   isCollapsed: (it: BoardItem) => boolean;
   toggleCollapsed: (it: BoardItem) => void;
@@ -36,13 +38,14 @@ const handleClass = (container: string | null) => `drag-${gridId(container)}`;
 
 /** The whole board: the top-level grid and, inside sections, their own grids. */
 export function BoardGrid(
-  props: Omit<Ctx, 'bp' | 'eff'> & { onBreakpoint?: (bp: Breakpoint) => void },
+  props: Omit<Ctx, 'bp' | 'eff' | 'gap'> & { onBreakpoint?: (bp: Breakpoint) => void },
 ) {
   const { width, containerRef, mounted } = useContainerWidth();
   const bp = breakpointFor(width);
   const eff = useMemo(() => effective(props.state), [props.state]);
   const cols = boardColumns(props.state.columns);
-  const ctx: Ctx = { ...props, bp, eff };
+  const gap = useThemeTokens().gap ?? DEFAULT_GAP;
+  const ctx: Ctx = { ...props, bp, eff, gap };
 
   const onTransfer = (ev: GridTransferEvent) => {
     const to = ev.toGridId === 'root' ? null : ev.toGridId;
@@ -119,7 +122,7 @@ function Container({
       gridConfig={{
         cols,
         rowHeight: ROW_HEIGHT,
-        margin: [MARGIN, MARGIN],
+        margin: [ctx.gap, ctx.gap],
         containerPadding: [0, 0],
       }}
       dragConfig={{
@@ -224,12 +227,18 @@ function WidgetCard({
   const type = item.widget ? ctx.widgets.get(item.widget) : undefined;
   const title = item.title || type?.name || item.widget || '';
   const card = item.appearance.card ?? 'solid';
+  const accent = item.appearance.accent;
   return (
     <article
       className={`board-item colony-item colony-item--widget card-${card}${item.appearance.border === false ? ' no-border' : ''}`}
+      data-badge={item.appearance.badge ?? 'pill'}
+      // An item accent re-themes the widget inside too (tokens inherit into shadow DOM).
       style={
-        item.appearance.accent
-          ? { ['--colony-item-accent' as string]: item.appearance.accent }
+        accent
+          ? {
+              ['--colony-color-accent' as string]: accent,
+              ['--colony-color-accent-contrast' as string]: contrastOn(accent),
+            }
           : undefined
       }
       aria-label={title}

@@ -18,6 +18,9 @@ import { BoardGrid } from '../board/BoardGrid.js';
 import { ItemSettingsDialog, WidgetPicker } from '../board/dialogs.js';
 import { holdReload } from '../board/modules.js';
 import { useLive } from '../live.js';
+import { setBoardLayer } from '../theme.js';
+import { BoardAppearance } from '../board/BoardAppearance.js';
+import { BoardBackground } from '../board/BoardBackground.js';
 import { newId } from '../board/editor.js';
 import { useBoardEditor, type SaveStatus } from '../board/useBoardEditor.js';
 import { ErrorNote } from '../components/ErrorNote.js';
@@ -99,6 +102,12 @@ function BoardView({ board, queryKey }: { board: BoardDoc; queryKey: unknown[] }
     document.title = `${board.options.title || board.name} · Colony`;
   }, [board.name, board.options.title]);
 
+  // The board's theme override and custom CSS apply while it's shown.
+  useEffect(() => {
+    setBoardLayer({ theme: board.theme, customCss: board.customCss });
+  }, [board.theme, board.customCss]);
+  useEffect(() => () => setBoardLayer(null), []);
+
   // Undo/redo from the keyboard while editing (not while typing in a field).
   useEffect(() => {
     if (!editing) return;
@@ -126,6 +135,7 @@ function BoardView({ board, queryKey }: { board: BoardDoc; queryKey: unknown[] }
 
   return (
     <main className={`board colony-board ${editing ? 'is-editing' : ''}`} data-board={board.slug}>
+      <BoardBackground background={board.background} />
       {list.length > 1 || (isAdmin && editing) ? (
         <nav className="board-tabs" aria-label={t('board.boards')}>
           {list.map((b) => (
@@ -385,6 +395,7 @@ function BoardSettingsDialog({
   const navigate = useNavigate();
   const [name, setName] = useState(board.name);
   const [confirmDelete, setConfirmDelete] = useState(false);
+  const [tab, setTab] = useState<'general' | 'look'>('general');
   const refresh = () => {
     void qc.invalidateQueries({ queryKey: ['boards'] });
     void qc.invalidateQueries({ queryKey: ['board'] });
@@ -419,61 +430,89 @@ function BoardSettingsDialog({
       heading={t('board.settingsTitle', { name: board.name })}
       oncolony-close={onClose}
     >
-      <form
-        className="colony-stack"
-        onSubmit={(e) => {
-          e.preventDefault();
-          if (name.trim() && name.trim() !== board.name) save.mutate({ name: name.trim() });
-        }}
-      >
-        <Field
-          label={t('board.name')}
-          value={name}
-          maxLength={60}
-          onChange={(e) => setName(e.target.value)}
-        />
-        <div className="colony-row">
-          <colony-button type="submit" size="sm" loading={save.isPending || undefined}>
-            {t('common.save')}
-          </colony-button>
-          {save.isSuccess ? <span className="colony-muted">{t('common.saved')}</span> : null}
-        </div>
-      </form>
-      <div className="colony-stack board-actions">
-        {board.isDefault ? (
-          <p className="colony-muted">{t('board.isDefault')}</p>
-        ) : (
-          <colony-button variant="ghost" size="sm" onClick={() => save.mutate({ isDefault: true })}>
-            <colony-icon name="home" size={14}></colony-icon> {t('board.makeDefault')}
-          </colony-button>
-        )}
-        <colony-button variant="ghost" size="sm" onClick={() => duplicate.mutate()}>
-          <colony-icon name="copy" size={14}></colony-icon> {t('board.duplicate')}
-        </colony-button>
-        {confirmDelete ? (
-          <div className="error-note colony-stack">
-            <span>{t('board.deleteConfirm', { name: board.name })}</span>
-            <div className="colony-row">
-              <colony-button
-                variant="danger"
-                size="sm"
-                loading={remove.isPending || undefined}
-                onClick={() => remove.mutate()}
-              >
-                {t('board.delete')}
-              </colony-button>
-              <colony-button variant="ghost" size="sm" onClick={() => setConfirmDelete(false)}>
-                {t('common.cancel')}
-              </colony-button>
-            </div>
-          </div>
-        ) : (
-          <colony-button variant="ghost" size="sm" onClick={() => setConfirmDelete(true)}>
-            <colony-icon name="trash" size={14}></colony-icon> {t('board.delete')}
-          </colony-button>
-        )}
+      <div className="tab-row" role="tablist">
+        {(['general', 'look'] as const).map((k) => (
+          <button
+            key={k}
+            type="button"
+            role="tab"
+            aria-selected={tab === k}
+            onClick={() => setTab(k)}
+          >
+            {t(`board.tabs.${k}`)}
+          </button>
+        ))}
       </div>
-      <ErrorNote error={error} />
+      {tab === 'look' ? (
+        <BoardAppearance
+          board={board}
+          saving={save.isPending}
+          error={save.error}
+          onSave={(body) => save.mutate(body)}
+        />
+      ) : (
+        <>
+          <form
+            className="colony-stack"
+            onSubmit={(e) => {
+              e.preventDefault();
+              if (name.trim() && name.trim() !== board.name) save.mutate({ name: name.trim() });
+            }}
+          >
+            <Field
+              label={t('board.name')}
+              value={name}
+              maxLength={60}
+              onChange={(e) => setName(e.target.value)}
+            />
+            <div className="colony-row">
+              <colony-button type="submit" size="sm" loading={save.isPending || undefined}>
+                {t('common.save')}
+              </colony-button>
+              {save.isSuccess ? <span className="colony-muted">{t('common.saved')}</span> : null}
+            </div>
+          </form>
+          <div className="colony-stack board-actions">
+            {board.isDefault ? (
+              <p className="colony-muted">{t('board.isDefault')}</p>
+            ) : (
+              <colony-button
+                variant="ghost"
+                size="sm"
+                onClick={() => save.mutate({ isDefault: true })}
+              >
+                <colony-icon name="home" size={14}></colony-icon> {t('board.makeDefault')}
+              </colony-button>
+            )}
+            <colony-button variant="ghost" size="sm" onClick={() => duplicate.mutate()}>
+              <colony-icon name="copy" size={14}></colony-icon> {t('board.duplicate')}
+            </colony-button>
+            {confirmDelete ? (
+              <div className="error-note colony-stack">
+                <span>{t('board.deleteConfirm', { name: board.name })}</span>
+                <div className="colony-row">
+                  <colony-button
+                    variant="danger"
+                    size="sm"
+                    loading={remove.isPending || undefined}
+                    onClick={() => remove.mutate()}
+                  >
+                    {t('board.delete')}
+                  </colony-button>
+                  <colony-button variant="ghost" size="sm" onClick={() => setConfirmDelete(false)}>
+                    {t('common.cancel')}
+                  </colony-button>
+                </div>
+              </div>
+            ) : (
+              <colony-button variant="ghost" size="sm" onClick={() => setConfirmDelete(true)}>
+                <colony-icon name="trash" size={14}></colony-icon> {t('board.delete')}
+              </colony-button>
+            )}
+          </div>
+          <ErrorNote error={error} />
+        </>
+      )}
     </colony-modal>
   );
 }

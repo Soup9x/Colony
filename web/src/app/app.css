@@ -366,3 +366,82 @@
 .settings-content .colony-stack > colony-button {
   justify-self: start;
 }
+
+/* Theme and appearance fields */
+.link-button {
+  border: 0;
+  padding: 0;
+  background: none;
+  font: inherit;
+  font-size: var(--colony-text-sm);
+  color: var(--colony-color-accent);
+  cursor: pointer;
+}
+.link-button:focus-visible {
+  outline: 2px solid var(--colony-color-focus);
+  outline-offset: 2px;
+}
+.color-field-row {
+  display: flex;
+  align-items: center;
+  gap: var(--colony-space-2);
+}
+.color-field-row .colony-input {
+  flex: 1;
+  min-width: 0;
+  font-family: var(--colony-font-mono);
+}
+.color-field-row input[type='range'] {
+  flex: 1;
+  accent-color: var(--colony-color-accent);
+}
+.color-swatch {
+  flex: none;
+  width: 36px;
+  height: 36px;
+  padding: 2px;
+  border: 1px solid var(--colony-color-border);
+  border-radius: var(--colony-radius-sm);
+  background: var(--colony-color-surface);
+  cursor: pointer;
+}
+.color-swatch[data-unset] {
+  opacity: 0.4;
+}
+.code-area {
+  width: 100%;
+  min-height: 160px;
+  font-family: var(--colony-font-mono);
+  font-size: var(--colony-text-sm);
+  resize: vertical;
+}
+.theme-swatches {
+  display: inline-flex;
+  gap: 3px;
+}
+.theme-swatches span {
+  width: 14px;
+  height: 14px;
+  border-radius: 50%;
+  border: 1px solid var(--colony-color-border);
+}
+.tab-row {
+  display: flex;
+  gap: var(--colony-space-1);
+  border-bottom: 1px solid var(--colony-color-border);
+}
+.tab-row button {
+  border: 0;
+  border-bottom: 2px solid transparent;
+  margin-bottom: -1px;
+  padding: var(--colony-space-2) var(--colony-space-3);
+  background: none;
+  font: inherit;
+  font-size: var(--colony-text-sm);
+  color: var(--colony-color-text-muted);
+  cursor: pointer;
+}
+.tab-row button[aria-selected='true'] {
+  color: var(--colony-color-text);
+  border-bottom-color: var(--colony-color-accent);
+}

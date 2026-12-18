@@ -617,12 +617,21 @@ devices, http, db, services, mock, now })` gives an in-memory `sdk` that enforce
 - **Editor**: an edit-mode toggle. react-grid-layout gives drag/resize/snap with mouse + touch.
   A client-side command stack gives undo/redo, plus duplicate and copy to another board.
   Saves are debounced, with optimistic concurrency (`board.revision`).
-- **Themes**: a theme is a set of token values. Built-in themes are `Colony Dark` (default) and
-  `Colony Light`. Users save named themes. Resolution order: global theme → board override →
-  item accent → custom CSS (global, then board). Stable class names and tokens are documented in
-  `THEMING.md`.
-- **Backgrounds**: solid, gradient or image (upload to `/data/uploads`, or a URL), with blur,
-  dim and fit.
+- **Themes**: a theme is a few validated values (`base` dark/light, accent, background and
+  card colors, card opacity, radius, density, item gap, font from local stacks) that the web
+  turns into `--colony-*` tokens on `<html>`. Built in: `Colony Dark` (default) and `Colony
+Light`; admins save named themes. Stored in `core.settings` (`appearance`: mode
+  dark/light/auto, the theme per mode, global custom CSS; `themes`), readable without
+  signing in (`GET /appearance`) so the sign-in page and kiosks are themed. Resolution:
+  global theme for the mode (each browser may flip the mode) → board override (`use` another
+  theme and/or `tokens`) → item accent → custom CSS (global, then board). A theme in use
+  can't be deleted (`theme_in_use`). `appearance.updated` goes to every open page as the
+  live broadcast topic `appearance`. Details and stable class names: `THEMING.md`.
+- **Backgrounds**: none, color, gradient (from, to, angle) or image (an upload, or an http(s)
+  URL) with fit, blur and dim. Uploads (`POST /uploads`, admin): PNG/JPEG/WebP/GIF up to
+  10 MB, sniffed by content (never by the client's type; no SVG), stored as
+  `<data>/uploads/<sha256>.<ext>` and served from `/uploads/…` with `nosniff`, a sandbox CSP
+  and immutable caching.
 - **Icons**: the `dashboard-icons` metadata index, fetched once and cached in
   `/data/icons/index.json`. Icons are fetched on demand from jsDelivr and cached in
   `/data/icons`, so boards keep working offline. Plus uploads and icon-by-URL. Other open sets

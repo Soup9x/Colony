@@ -1,21 +1,18 @@
-import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { NavLink, Outlet } from 'react-router';
 import { useLogout, useMe } from './auth.js';
 import { LiveBridge } from './components/LiveBridge.js';
-import { getTheme, setTheme } from './theme.js';
+import { getTheme, setTheme, useThemeTokens } from './theme.js';
 
 /** Signed-in chrome: top bar with navigation, theme toggle and the user menu. */
 export function Shell() {
   const { t } = useTranslation();
   const me = useMe();
   const logout = useLogout();
-  const [theme, setThemeState] = useState(getTheme());
-  const toggleTheme = () => {
-    const next = theme === 'dark' ? 'light' : 'dark';
-    setTheme(next);
-    setThemeState(next);
-  };
+  // Re-render when the mode or theme changes (toggle, admin edits, board overrides).
+  useThemeTokens();
+  const theme = getTheme();
+  const toggleTheme = () => setTheme(theme === 'dark' ? 'light' : 'dark');
 
   return (
     <div className="shell">
