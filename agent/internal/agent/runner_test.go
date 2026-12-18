@@ -1,0 +1,144 @@
+package agent
+
+import (
+	"context"
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json"
+	"errors"
+	"io"
+	"log/slog"
+	"net/http"
+	"net/http/httptest"
+	"testing"
+	"time"
+
+	"github.com/coder/websocket"
+	"github.com/coder/websocket/wsjson"
+
+	"github.com/soup9x/colony/agent/internal/collectors"
+	"github.com/soup9x/colony/agent/internal/config"
+)
+
+func pin(srv *httptest.Server) string {
+	sum := sha256.Sum256(srv.Certificate().Raw)
+	return hex.EncodeToString(sum[:])
+}
+
+func quiet() *slog.Logger { return slog.New(slog.NewTextHandler(io.Discard, nil)) }
+
+func TestEnroll(t *testing.T) {
+	srv := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var req EnrollRequest
+		_ = json.NewDecoder(r.Body).Decode(&req)
+		if r.URL.Path != "/agent/enroll" || req.Token != "tok" {
+			w.WriteHeader(http.StatusUnauthorized)
+			_, _ = w.Write([]byte(`{"error":"invalid_token","message":"That enrollment token is invalid or expired."}`))
+			return
+		}
+		_, _ = w.Write([]byte(`{"agentId":"ag_1","credential":"cred"}`))
+	}))
+	defer srv.Close()
+
+	cfg, err := Enroll(context.Background(), srv.URL, pin(srv), "tok", "1.0.0", true, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cfg.AgentID != "ag_1" || cfg.Credential != "cred" || !cfg.AllowActions || cfg.Fingerprint != pin(srv) {
+		t.Fatalf("unexpected config %+v", cfg)
+	}
+	_, err = Enroll(context.Background(), srv.URL, pin(srv), "wrong", "1.0.0", false, false)
+	if err == nil || err.Error() != "Colony refused the enrollment: That enrollment token is invalid or expired." {
+		t.Fatalf("got %v", err)
+	}
+}
+
+// A fake Colony: checks the credential, reads hello, turns heartbeat on, sends an action
+// request, and reports what came back.
+func TestSessionHeartbeatAndReadOnly(t *testing.T) {
+	type got struct {
+		hello  map[string]any
+		sample map[string]any
+		result map[string]any
+	}
+	done := make(chan got, 1)
+	srv := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Header.Get("Authorization") != "Bearer ag_1.cred" {
+			w.WriteHeader(http.StatusUnauthorized)
+			return
+		}
+		c, err := websocket.Accept(w, r, nil)
+		if err != nil {
+			return
+		}
+		defer c.CloseNow()
+		ctx := r.Context()
+		var g got
+		_ = wsjson.Read(ctx, c, &g.hello)
+		_ = wsjson.Write(ctx, c, map[string]any{"type": "config", "agentId": "ag_1", "compatible": true,
+			"collectors": map[string]any{"heartbeat": map[string]any{"intervalSec": 30}}})
+		_ = wsjson.Read(ctx, c, &g.sample)
+		_ = wsjson.Write(ctx, c, map[string]any{"type": "action.request", "id": "r1", "collector": "heartbeat", "action": "reboot"})
+		_ = wsjson.Read(ctx, c, &g.result)
+		done <- g
+		c.Close(websocket.StatusNormalClosure, "")
+	}))
+	defer srv.Close()
+
+	r := &Runner{
+		Config:     &config.Config{Server: srv.URL, Fingerprint: pin(srv), AgentID: "ag_1", Credential: "cred"},
+		Version:    "1.2.3",
+		Platform:   "test",
+		Collectors: []collectors.Collector{&collectors.Heartbeat{AgentVersion: "1.2.3", Started: time.Now()}},
+		Log:        quiet(),
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	go func() { _ = r.session(ctx) }()
+
+	var g got
+	select {
+	case g = <-done:
+	case <-ctx.Done():
+		t.Fatal("timed out")
+	}
+	if g.hello["type"] != "hello" || g.hello["protocol"] != float64(1) || g.hello["version"] != "1.2.3" || g.hello["allowActions"] != false {
+		t.Errorf("hello = %v", g.hello)
+	}
+	if g.sample["type"] != "sample" || g.sample["collector"] != "heartbeat" {
+		t.Errorf("sample = %v", g.sample)
+	}
+	data, _ := g.sample["data"].(map[string]any)
+	if data["agentVersion"] != "1.2.3" || data["hostname"] == "" {
+		t.Errorf("heartbeat data = %v", data)
+	}
+	if g.result["type"] != "action.result" || g.result["id"] != "r1" || g.result["ok"] != false {
+		t.Errorf("action result = %v (a read-only agent must refuse)", g.result)
+	}
+}
+
+func TestSessionRejected(t *testing.T) {
+	srv := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.WriteHeader(http.StatusUnauthorized)
+	}))
+	defer srv.Close()
+	r := &Runner{
+		Config: &config.Config{Server: srv.URL, Fingerprint: pin(srv), AgentID: "x", Credential: "y"},
+		Log:    quiet(),
+	}
+	if err := r.session(context.Background()); !errors.Is(err, errRejected) {
+		t.Fatalf("got %v, want errRejected", err)
+	}
+}
+
+func TestSessionWrongPin(t *testing.T) {
+	srv := httptest.NewTLSServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) {}))
+	defer srv.Close()
+	r := &Runner{
+		Config: &config.Config{Server: srv.URL, Fingerprint: "00" + pin(srv)[2:], AgentID: "x", Credential: "y"},
+		Log:    quiet(),
+	}
+	if err := r.session(context.Background()); err == nil {
+		t.Fatal("connected despite a wrong certificate pin")
+	}
+}

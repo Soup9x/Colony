@@ -41,8 +41,8 @@ jobs:
         run: COLONY_TEST_DATABASE_URL="$(./dev db url)" COLONY_REQUIRE_DB_TESTS=1 ./dev pnpm test
       - name: Build
         run: ./dev pnpm build
-      - name: Go agent (vet + tests)
-        run: ./dev go vet ./... && ./dev go test ./...
+      - name: Go agent (gofmt, vet, tests)
+        run: ./dev go fmt ./... && git diff --exit-code -- agent && ./dev go vet ./... && ./dev go test ./...
       - name: Shell scripts (shellcheck)
         run: >
           docker run --rm -v "$PWD:/mnt" -w /mnt koalaman/shellcheck:stable
