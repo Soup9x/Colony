@@ -29,17 +29,20 @@ WORKDIR /src
 # Manifests first so the dependency layer is cached between source changes.
 COPY package.json pnpm-lock.yaml pnpm-workspace.yaml ./
 COPY core/package.json core/
+COPY updater/package.json updater/
 COPY sdk/package.json sdk/
 COPY web/package.json web/
 COPY modules/apps/package.json modules/apps/
 COPY modules/essentials/package.json modules/essentials/
 COPY modules/riskwatch/package.json modules/riskwatch/
 RUN pnpm install --frozen-lockfile --filter @colony/core... --filter @colony/web... \
+      --filter @colony/updater... \
       --filter colony-module-apps... --filter colony-module-essentials... \
       --filter colony-module-riskwatch...
 COPY tsconfig.base.json ./
 COPY sdk sdk
 COPY core core
+COPY updater updater
 COPY web web
 COPY registry registry
 COPY modules/apps modules/apps
@@ -48,19 +51,36 @@ COPY modules/riskwatch modules/riskwatch
 COPY deploy/bundle-modules.mjs deploy/
 # "@colony/core..." builds core's workspace dependencies (the SDK) first. The official
 # modules are packed into the bundled registry and installed on first boot.
-RUN pnpm --filter "@colony/core..." build \
+RUN pnpm --filter "@colony/core..." --filter @colony/updater build \
  && node deploy/bundle-modules.mjs registry \
  && pnpm --filter @colony/web build \
  && pnpm --filter @colony/core deploy --prod --legacy /out \
  && cp -r web/dist /out/web \
  && cp -r registry /out/registry
 
-# ---- runtime -------------------------------------------------------------------------
+# ---- updater: the colony-updater sidecar (docker build --target updater) ----------------
+# Only the Docker CLI and Compose plugin, and the updater's own code (no dependencies). It
+# runs as root because it needs the Docker socket; it runs one fixed procedure (updater/).
+FROM ${NODE_IMAGE} AS updater
+ARG COLONY_VERSION=0.0.0-dev
+RUN apk add --no-cache docker-cli docker-cli-compose tini
+WORKDIR /app
+COPY updater/package.json /app/package.json
+COPY --from=build /src/updater/dist /app/dist
+ENV NODE_ENV=production \
+    COLONY_BUILD_VERSION=${COLONY_VERSION}
+LABEL org.opencontainers.image.version=${COLONY_VERSION}
+HEALTHCHECK --interval=30s --timeout=3s --start-period=10s --retries=3 \
+  CMD node -e "fetch('http://127.0.0.1:8090/healthz').then(r=>process.exit(r.ok?0:1),()=>process.exit(1))"
+ENTRYPOINT ["/sbin/tini", "--", "node", "/app/dist/main.js"]
+CMD ["serve"]
+
+# ---- runtime (the default target) -------------------------------------------------------
 FROM ${NODE_IMAGE}
 ARG COLONY_VERSION=0.0.0-dev
 # pg_dump/pg_restore for pre-migration and scheduled backups; tini reaps child processes
 # (module workers) and forwards signals.
-RUN apk add --no-cache postgresql18-client tini \
+RUN apk add --no-cache postgresql18-client tini tar \
  && mkdir -p /data && chown node:node /data
 WORKDIR /app
 COPY --from=build --chown=node:node /out /app
