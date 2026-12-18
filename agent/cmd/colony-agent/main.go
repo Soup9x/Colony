@@ -139,7 +139,14 @@ func cmdInstall(args []string) error {
 	}
 	if f.token != "" {
 		if err := enroll(f); err != nil {
-			return err
+			// Rerunning the same command after a failed install: the first run already used
+			// the code and saved a credential for this Colony. Keep that one.
+			prev, lerr := config.Load(f.configPath)
+			srv, serr := config.NormalizeServer(f.server)
+			if !errors.Is(err, agent.ErrTokenRejected) || lerr != nil || serr != nil || prev.Server != srv {
+				return err
+			}
+			fmt.Printf("This code was already used; keeping the saved enrollment as agent %s.\n", prev.AgentID)
 		}
 	} else if _, err := config.Load(f.configPath); err != nil {
 		return err
@@ -315,14 +322,11 @@ func newService(cfgPath string, p service.Interface) (service.Service, error) {
 		return nil, err
 	}
 	return service.New(p, &service.Config{
-		Name:        "colony-agent",
-		DisplayName: "Colony Agent",
-		Description: "Reports this host to Colony (outbound connection only).",
-		Arguments:   []string{"run", "--config", abs},
-		Dependencies: []string{
-			"Wants=network-online.target",
-			"After=network-online.target",
-		},
+		Name:         "colony-agent",
+		DisplayName:  "Colony Agent",
+		Description:  "Reports this host to Colony (outbound connection only).",
+		Arguments:    []string{"run", "--config", abs},
+		Dependencies: serviceDependencies(service.Platform()),
 		Option: service.KeyValue{
 			"Restart":                "always",
 			"SystemdScript":          systemdUnit,
@@ -331,6 +335,22 @@ func newService(cfgPath string, p service.Interface) (service.Service, error) {
 			"OnFailureResetPeriod":   60,
 		},
 	})
+}
+
+// serviceDependencies returns the start-order dependencies in each service manager's own
+// syntax. kardianos/service passes them through verbatim: systemd lines on Windows become
+// service dependencies that don't exist ("The dependency service does not exist"), and on
+// OpenRC they'd end up in depend(). Windows needs none (the agent retries until the network
+// is up); FreeBSD's rc.d template orders by its own REQUIRE line.
+func serviceDependencies(platform string) []string {
+	switch platform {
+	case "linux-systemd":
+		return []string{"Wants=network-online.target", "After=network-online.target"}
+	case "linux-openrc":
+		return []string{"need net"}
+	default:
+		return nil
+	}
 }
 
 // systemdUnit is kardianos' default unit with a short restart delay (the default waits two
