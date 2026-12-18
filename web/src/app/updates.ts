@@ -36,6 +36,51 @@ export interface CommitLine {
   url: string;
 }
 
+export interface Release {
+  tag: string;
+  name: string | null;
+  notes: string;
+  url: string;
+  publishedAt: string | null;
+}
+
+export interface UpdateStep {
+  at: string;
+  state: string;
+  message: string;
+}
+
+/** "Update now" (core/src/updates/installer.ts). */
+export interface InstallView {
+  available: boolean;
+  reason: 'not_release' | 'not_configured' | 'unreachable' | 'no_update' | 'busy' | null;
+  detail: string | null;
+  updaterVersion: string | null;
+  job: {
+    id: string;
+    from: string;
+    target: string;
+    state: 'backing-up' | 'installing';
+    startedAt: string;
+    backup: string | null;
+    steps: UpdateStep[];
+  } | null;
+  last: {
+    id: string;
+    from: string;
+    target: string;
+    result: 'updated' | 'rolled-back' | 'failed';
+    error: string | null;
+    logs: string | null;
+    backup: string | null;
+    release: Release | null;
+    steps: UpdateStep[];
+    startedAt: string;
+    finishedAt: string;
+    seen: boolean;
+  } | null;
+}
+
 /** GET /updates (admins). */
 export interface UpdateView {
   attemptAt: string | null;
@@ -53,13 +98,7 @@ export interface UpdateView {
     commits?: CommitLine[];
     pullRequests?: { number: number; title: string; url: string }[];
     latestVersion?: string;
-    release?: {
-      tag: string;
-      name: string | null;
-      notes: string;
-      url: string;
-      publishedAt: string | null;
-    };
+    release?: Release;
   } | null;
   build: VersionInfo & { sourceDir: string | null; installDir: string | null };
   command: string;
@@ -67,6 +106,7 @@ export interface UpdateView {
   token: 'saved' | 'env' | null;
   checking: boolean;
   updateAvailable: boolean;
+  install: InstallView;
 }
 
 export const useVersion = () =>
@@ -83,7 +123,9 @@ export function useUpdates() {
     queryKey: ['updates'],
     queryFn: () => get<UpdateView>('/updates'),
     enabled: me.data?.user.role === 'admin',
-    // The server checks on its own schedule; this only picks up its answer.
-    refetchInterval: 10 * 60_000,
+    // The server checks on its own schedule; this only picks up its answer. During an update,
+    // every 2 s, also while Colony restarts and doesn't answer (the last answer stays).
+    refetchInterval: (q) => (q.state.data?.install.job ? 2000 : 10 * 60_000),
+    retry: (n) => n < 2,
   });
 }

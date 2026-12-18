@@ -5,7 +5,7 @@ import { LiveBridge } from './components/LiveBridge.js';
 import { CommandPalette, useCommandPalette } from './search/CommandPalette.js';
 import { usePages } from './pages/ModuleRoutePage.js';
 import { getTheme, setTheme, useThemeTokens } from './theme.js';
-import { useUpdates, useVersion } from './updates.js';
+import { useUpdates, useVersion, type UpdateView } from './updates.js';
 
 /** Signed-in chrome: top bar with navigation, theme toggle and the user menu. */
 export function Shell() {
@@ -57,12 +57,7 @@ export function Shell() {
           </NavLink>
         </nav>
         <div className="topbar-end">
-          {updates.data?.updateAvailable ? (
-            <NavLink to="/admin/updates" className="update-badge" title={t('updates.badgeTitle')}>
-              <colony-icon name="download" size={14}></colony-icon>
-              <span>{t('updates.badge')}</span>
-            </NavLink>
-          ) : null}
+          <UpdateBadge v={updates.data} />
           <button
             type="button"
             className="search-trigger"
@@ -119,5 +114,37 @@ export function Shell() {
       <LiveBridge />
       {palette ? <CommandPalette onClose={() => setPalette(false)} /> : null}
     </div>
+  );
+}
+
+/** Top bar, admins: an update running, how the last one ended (until dismissed), or a newer version. */
+function UpdateBadge({ v }: { v: UpdateView | undefined }) {
+  const { t } = useTranslation();
+  if (!v) return null;
+  const last = v.install.last;
+  const [text, title] = v.install.job
+    ? [
+        t('updates.badgeUpdating', { version: v.install.job.target }),
+        t('updates.badgeUpdatingTitle'),
+      ]
+    : last && !last.seen
+      ? [
+          t(`updates.badgeResult.${last.result}`, { version: last.target }),
+          t('updates.badgeResultTitle'),
+        ]
+      : v.updateAvailable
+        ? [t('updates.badge'), t('updates.badgeTitle')]
+        : [null, null];
+  if (!text) return null;
+  const failed = !v.install.job && last && !last.seen && last.result !== 'updated';
+  return (
+    <NavLink
+      to="/admin/updates"
+      className={failed ? 'update-badge update-badge-alert' : 'update-badge'}
+      title={title ?? undefined}
+    >
+      <colony-icon name={failed ? 'alert' : 'download'} size={14}></colony-icon>
+      <span>{text}</span>
+    </NavLink>
   );
 }

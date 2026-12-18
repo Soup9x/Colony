@@ -6,6 +6,7 @@ import { CopyButton } from '../../components/CopyButton.js';
 import { ErrorNote } from '../../components/ErrorNote.js';
 import { useUpdates, type UpdateView } from '../../updates.js';
 import { useFormat } from '../../useFormat.js';
+import { LastUpdate, UpdateNowButton, UpdateNowUnavailable, UpdateProgress } from './UpdateNow.js';
 
 const INTERVALS = [0, 1, 6, 12, 24, 168];
 /** docs/INSTALL.md "Back up the database": the same command. */
@@ -23,16 +24,22 @@ export function UpdatesPage() {
     onSuccess: set,
   });
   const v = updates.data;
+  // During an update Colony goes away for a while: that's expected, not an error to show.
+  const away = Boolean(v?.install.job && updates.isError);
 
   return (
     <div className="colony-stack updates-page">
+      {v ? <UpdateProgress v={v} away={away} /> : null}
+      {v ? <LastUpdate v={v} onChange={set} /> : null}
       <colony-card heading={t('updates.title')}>
         <div className="colony-stack">
-          <ErrorNote error={updates.error ?? check.error} />
+          <ErrorNote error={(away ? null : updates.error) ?? check.error} />
           {v ? (
             <>
               <Summary v={v} />
+              <UpdateNowUnavailable v={v} />
               <div className="colony-row">
+                <UpdateNowButton v={v} />
                 <colony-button
                   size="sm"
                   loading={check.isPending || v.checking || undefined}
