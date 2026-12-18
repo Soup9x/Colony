@@ -6,6 +6,7 @@ export declare const SDK_API_VERSION = 1;
 export * from './manifest.ts';
 export * from './module.ts';
 export * from './format.ts';
+export type * from './frontend.ts';
 export { hostAllowed, integrationHosts } from './network.ts';
 
 // ==== manifest.ts ====
@@ -350,6 +351,11 @@ export interface WidgetIntegration {
     config: Record<string, Json>;
     /** Secret settings; only for integrations of this module's own types (else empty). */
     secrets: Record<string, string>;
+    /** Its health, from the core's connection checks. */
+    status?: {
+        state: 'up' | 'degraded' | 'down' | 'unknown';
+        reason: string | null;
+    };
 }
 export interface WidgetContext extends HandlerContext {
     widgetId: string;
@@ -1000,9 +1006,12 @@ export declare class RpcPeer {
             "$ref": "#/$defs/localId"
           },
           "integrationTypes": {
+            "description": "Integration types the widget can bind: this module's type ids, \"<module>.<type>\" for another module's, or \"*\" for any (the widget then gets no secrets of other modules' types).",
             "items": {
+              "pattern": "^(\\*|[a-z][a-z0-9-]*(\\.[a-z][a-z0-9-]*)?)$",
               "type": "string"
             },
+            "maxItems": 50,
             "type": "array"
           },
           "name": {

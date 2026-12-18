@@ -70,6 +70,7 @@ export interface IntegrationContext {
   config: Record<string, Json>;
   /** Only for the module that defines the type; other modules get none. */
   secrets: Record<string, string>;
+  status: { state: 'up' | 'degraded' | 'down' | 'unknown'; reason: string | null };
 }
 
 export const IntegrationCreate = z.object({
@@ -490,12 +491,14 @@ export class IntegrationService {
   async forWidget(id: number, moduleId: string): Promise<IntegrationContext | null> {
     const [row] = await this.db.select().from(integrations).where(eq(integrations.id, id));
     if (!row) return null;
+    const st = await this.status.get(`integration:${id}`);
     return {
       id: row.id,
       type: row.type,
       name: row.name,
       config: row.config as Record<string, Json>,
       secrets: row.moduleId === moduleId ? await this.openSecrets(id) : {},
+      status: { state: st.state, reason: st.reason ?? null },
     };
   }
 
@@ -505,7 +508,7 @@ export class IntegrationService {
       .select({ type: integrations.type })
       .from(integrations)
       .where(eq(integrations.id, id));
-    return Boolean(row && types.includes(row.type));
+    return Boolean(row && (types.includes('*') || types.includes(row.type)));
   }
 
   // ---- helpers -------------------------------------------------------------------------------

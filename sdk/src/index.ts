@@ -3,4 +3,5 @@ export const SDK_API_VERSION = 1;
 export * from './manifest.ts';
 export * from './module.ts';
 export * from './format.ts';
+export type * from './frontend.ts';
 export { hostAllowed, integrationHosts } from './network.ts';

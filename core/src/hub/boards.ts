@@ -578,7 +578,8 @@ export class BoardService {
       if (!type) throw new BoardError('invalid', `There's no integration ${it.integrationId}.`);
       const w = widgets.get(it.widget!);
       // A widget whose module is off keeps its binding; it renders as unavailable.
-      if (w && !bindingTypes(w).includes(type)) {
+      const accepts = w ? bindingTypes(w) : [];
+      if (w && !accepts.includes('*') && !accepts.includes(type)) {
         throw new BoardError('invalid', `${w.name} can't use a ${type} integration.`, {
           problems: [{ itemId: it.id, message: `Wrong integration type ${type}.` }],
         });
@@ -841,5 +842,8 @@ type Tx = Parameters<Parameters<Db['transaction']>[0]>[0];
  * widget's own module (`"endpoint"`) or a full `"<module>.<type>"`.
  */
 export function bindingTypes(w: { moduleId: string; integrationTypes?: string[] }): string[] {
-  return (w.integrationTypes ?? []).map((t) => (t.includes('.') ? t : `${w.moduleId}.${t}`));
+  // "*": any integration (e.g. an app tile showing the health of what it links to).
+  return (w.integrationTypes ?? []).map((t) =>
+    t === '*' || t.includes('.') ? t : `${w.moduleId}.${t}`,
+  );
 }

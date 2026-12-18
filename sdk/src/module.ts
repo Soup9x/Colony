@@ -215,6 +215,8 @@ export interface WidgetIntegration {
   config: Record<string, Json>;
   /** Secret settings; only for integrations of this module's own types (else empty). */
   secrets: Record<string, string>;
+  /** Its health, from the core's connection checks. */
+  status?: { state: 'up' | 'degraded' | 'down' | 'unknown'; reason: string | null };
 }
 
 export interface WidgetContext extends HandlerContext {

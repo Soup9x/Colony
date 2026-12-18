@@ -133,6 +133,8 @@ export type JsonSchema = {
   description?: string;
   default?: unknown;
   enum?: unknown[];
+  /** Choices with labels: `oneOf: [{ const: 'tab', title: 'New tab' }, …]`. */
+  oneOf?: { const?: unknown; title?: string }[];
   format?: string;
   writeOnly?: boolean;
   minimum?: number;

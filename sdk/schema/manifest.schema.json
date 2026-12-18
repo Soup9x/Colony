@@ -164,10 +164,13 @@
             "$ref": "#/$defs/objectSchema"
           },
           "integrationTypes": {
+            "description": "Integration types the widget can bind: this module's type ids, \"<module>.<type>\" for another module's, or \"*\" for any (the widget then gets no secrets of other modules' types).",
             "type": "array",
             "items": {
-              "type": "string"
-            }
+              "type": "string",
+              "pattern": "^(\\*|[a-z][a-z0-9-]*(\\.[a-z][a-z0-9-]*)?)$"
+            },
+            "maxItems": 50
           },
           "data": {
             "type": "object",

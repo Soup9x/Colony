@@ -3,6 +3,7 @@ import { NavLink, Outlet } from 'react-router';
 import { useLogout, useMe } from './auth.js';
 import { LiveBridge } from './components/LiveBridge.js';
 import { CommandPalette, useCommandPalette } from './search/CommandPalette.js';
+import { usePages } from './pages/ModuleRoutePage.js';
 import { getTheme, setTheme, useThemeTokens } from './theme.js';
 
 /** Signed-in chrome: top bar with navigation, theme toggle and the user menu. */
@@ -13,6 +14,7 @@ export function Shell() {
   // Re-render when the mode or theme changes (toggle, admin edits, board overrides).
   useThemeTokens();
   const [palette, setPalette] = useCommandPalette();
+  const pages = usePages();
   const theme = getTheme();
   const toggleTheme = () => setTheme(theme === 'dark' ? 'light' : 'dark');
 
@@ -28,6 +30,14 @@ export function Shell() {
             <colony-icon name="grid" size={16}></colony-icon>
             <span>{t('nav.dashboard')}</span>
           </NavLink>
+          {(pages.data?.items ?? [])
+            .filter((p) => p.nav)
+            .map((p) => (
+              <NavLink key={p.key} to={`/m/${p.moduleId}/${p.id}`}>
+                <colony-icon name={p.icon ?? 'box'} size={16}></colony-icon>
+                <span>{p.title}</span>
+              </NavLink>
+            ))}
           {me.data?.user.role === 'admin' ? (
             <NavLink to="/admin">
               <colony-icon name="box" size={16}></colony-icon>

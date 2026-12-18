@@ -179,6 +179,8 @@ describe.runIf(TEST_DB_URL)('integrations API (integration)', () => {
         name: 'NAS 2',
         config: { url: 'http://127.0.0.3:9/' }, // PATCH replaced the plain fields
         secrets: { apiKey: 'k3y' },
+        // Its health, from the connection checks (down: nothing listens there).
+        status: { state: expect.any(String), reason: expect.toBeOneOf([null, expect.any(String)]) },
       },
     });
   });

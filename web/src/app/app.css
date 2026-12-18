@@ -602,3 +602,10 @@
 .bang-table td:nth-child(3) {
   width: 55%;
 }
+
+/* Module pages (/m/:module/:page) */
+.module-page {
+  padding: var(--colony-space-5) var(--colony-space-4);
+  max-width: 1200px;
+  margin-inline: auto;
+}

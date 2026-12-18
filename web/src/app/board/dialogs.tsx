@@ -149,7 +149,9 @@ type Patch = Partial<
 
 /** Full integration type keys a widget accepts (own type ids are relative to its module). */
 export function bindingTypes(w: WidgetType): string[] {
-  return (w.integrationTypes ?? []).map((x) => (x.includes('.') ? x : `${w.moduleId}.${x}`));
+  return (w.integrationTypes ?? []).map((x) =>
+    x === '*' || x.includes('.') ? x : `${w.moduleId}.${x}`,
+  );
 }
 
 /** Title, look and (for widgets) the options form generated from the widget's schema. */
@@ -181,7 +183,9 @@ export function ItemSettingsDialog({
     queryFn: () => get<{ items: Integration[] }>('/integrations'),
     enabled: accepts.length > 0,
   });
-  const choices = (integrations.data?.items ?? []).filter((x) => accepts.includes(x.type));
+  const choices = (integrations.data?.items ?? []).filter(
+    (x) => accepts.includes('*') || accepts.includes(x.type),
+  );
   const set = (p: Partial<ItemAppearance>) => setAppearance((a) => ({ ...a, ...p }));
 
   return (

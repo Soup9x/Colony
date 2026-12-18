@@ -23,6 +23,7 @@ export function LiveBridge() {
     const offModules = live.on('modules', (m) => {
       const id = (m.data as { id?: string } | undefined)?.id ?? '';
       void qc.invalidateQueries({ queryKey: ['widget-types'] });
+      void qc.invalidateQueries({ queryKey: ['pages'] });
       void qc.invalidateQueries({ queryKey: ['modules'] });
       void qc.invalidateQueries({ queryKey: ['module'] });
       if (!frontendRunning(id)) return;

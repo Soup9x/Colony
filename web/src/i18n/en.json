@@ -669,5 +669,8 @@
     "notFoundTitle": "This board isn't available",
     "notFound": "It may have been made private or removed. Sign in to Colony to see your boards.",
     "offline": "Can't reach Colony. Trying again…"
+  },
+  "modulePage": {
+    "notFound": "This page isn't available. Its module may be disabled or removed."
   }
 }
