@@ -42,6 +42,8 @@ out="$("$ROOT/deploy/install.sh" --build --yes --dir "$DIR" --port "$P1" 2>&1)" 
 code="$(grep -oE '[0-9A-Z]{4}-[0-9A-Z]{4}-[0-9A-Z]{4}' <<<"$out" | head -1)"
 [ -n "$code" ] || { echo "$out"; fail "no setup code in output"; }
 grep -q "http://.*:$P1" <<<"$out" || fail "no URL with port $P1 in output"
+grep -q "Upgrade later with: cd $ROOT && git pull && ./deploy/install.sh --build --dir $DIR" <<<"$out" ||
+  fail "fresh --build install should print the build upgrade hint"
 pass "fresh install prints URL and setup code ($code)"
 
 [ "$(stat -c %a "$DIR/.env")" = 600 ] || fail ".env is not mode 600"
@@ -69,5 +71,15 @@ out="$("$ROOT/deploy/install.sh" --yes --dir "$DIR" --port "$P2" 2>&1)" || { ech
 grep -q "^COLONY_PORT=$P2$" "$DIR/.env" || fail ".env port not updated"
 grep -q ready <<<"$(curl -fsS "http://127.0.0.1:$P2/readyz")" || fail "readyz not ready on $P2"
 pass "port change via --port works ($P1 -> $P2)"
+
+# 6. Upgrade: --build on the existing install rebuilds and restarts, keeping settings and data.
+before="$(sha256sum "$DIR/.env" "$DIR/docker-compose.yml")"
+out="$("$ROOT/deploy/install.sh" --build --yes --dir "$DIR" 2>&1)" || { echo "$out"; fail "upgrade failed"; }
+[ "$before" = "$(sha256sum "$DIR/.env" "$DIR/docker-compose.yml")" ] || fail "upgrade modified .env or compose"
+grep -q "$code" <<<"$out" || fail "upgrade lost the instance (setup code changed)"
+grep -q "git pull && ./deploy/install.sh --build --dir $DIR" <<<"$out" || fail "no build upgrade hint: $out"
+grep -q "Building the Colony image" <<<"$out" || fail "upgrade didn't rebuild the image"
+grep -q ready <<<"$(curl -fsS "http://127.0.0.1:$P2/readyz")" || fail "readyz not ready after upgrade"
+pass "--build on an existing install upgrades it and keeps .env, compose and data"
 
 echo "All installer checks passed in $(( $(date +%s) - start ))s."

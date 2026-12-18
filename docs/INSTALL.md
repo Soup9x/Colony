@@ -37,7 +37,56 @@ Optional: put `COLONY_PORT=9000` (and other settings from
 | --------------------- | ------------------------------------------------------------------------------ |
 | Show the setup code   | `docker exec colony colony setup-code` (also in `/data/setup-code.txt`)        |
 | Change the port       | Edit `COLONY_PORT` in `.env`, then `docker compose up -d`, or re-run installer |
-| Upgrade               | `docker compose pull && docker compose up -d` (backup + migrations automatic)  |
+| Upgrade               | See [Upgrading](#upgrading) below                                              |
 | Forgot admin password | `docker exec colony colony reset-admin`                                        |
 | Start without modules | Set `COLONY_SAFE_MODE=1` in `.env`, then `docker compose up -d`                |
 | HTTPS / reverse proxy | See [REVERSE_PROXY.md](REVERSE_PROXY.md)                                       |
+
+## Upgrading
+
+Colony keeps everything in its Docker volumes and `.env`; an upgrade only replaces the
+`colony` image. On start, the new version takes its own database backup (`pg_dump`, in the
+data volume under `/data/backups`) before applying any new migrations, and migrates nothing
+if that backup fails. It doesn't restore anything by itself, so take your own backup first.
+
+### 1. Back up the database
+
+```sh
+docker exec colony-db sh -c 'pg_dumpall -U "$POSTGRES_USER"' > ~/colony-backup-$(date +%F).sql
+```
+
+The dump includes secrets, encrypted with the master key from `.env` (also in your recovery
+kit). Keep both: the dump is no use without the key.
+
+### 2. Upgrade
+
+Which command depends on how you installed. The installer prints the right one at the end,
+and `COLONY_VERSION` in `.env` tells you: `local` means you built from a clone.
+
+**Published images (GHCR)**, the default:
+
+```sh
+cd /opt/colony && docker compose pull && docker compose up -d
+```
+
+**Built from a clone** (`./deploy/install.sh --build`): there is nothing to pull, so update
+the clone and run the installer again with `--build` and your install folder:
+
+```sh
+cd <your clone> && git pull && ./deploy/install.sh --build --dir /opt/colony
+```
+
+On an existing install this rebuilds the image from the clone and restarts Colony. It leaves
+`.env`, `docker-compose.yml` and the data volumes as they are. If `.env` belongs to root
+(you installed with `sudo`), run the installer part with `sudo`; keep `git pull` as yourself.
+
+### 3. Check
+
+`docker logs colony` shows the backup and migration lines, then `colony ready`. Sign in and
+check your boards.
+
+### If something goes wrong
+
+Keep the dump and the `.env` (or recovery kit) and don't delete any volumes. A tested restore
+procedure comes with the backup and restore feature (Phase 7); until then, ask for help in
+an issue with the `docker logs colony` output.
