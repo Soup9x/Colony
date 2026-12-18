@@ -4,11 +4,14 @@
  *   docker exec colony colony setup-code --status   print "pending" or "complete"
  *   docker exec colony colony setup-code --plain    just the code (for scripts)
  *   docker exec colony colony reset-admin           temporary admin password, 2FA off
+ *   docker exec colony colony backup list|create|restore <id>
  */
 import { parseArgs } from 'node:util';
 import { resetAdmin } from '../auth/resetAdmin.js';
 import { loadConfig } from '../config.js';
+import { createBackup, listBackups, requestRestore } from '../backup/backups.js';
 import { createDb } from '../db/client.js';
+import { CORE_VERSION } from '../version.js';
 import { box, readSetupCode } from '../setup/setupCode.js';
 
 const HELP = `Usage: colony <command>
@@ -17,6 +20,10 @@ Commands:
   setup-code [--status|--plain]
                           Show the one-time setup code (until setup is finished)
   reset-admin             Reset the admin password and 2FA
+  backup list             List the backups (newest first)
+  backup create           Back up the database and data files now
+  backup restore <id>     Restore a backup at the next start, then restart Colony:
+                            docker compose up -d --force-recreate colony
   help                    Show this help
 `;
 
@@ -76,6 +83,44 @@ async function resetAdminCmd(): Promise<number> {
   }
 }
 
+async function backupCmd(args: string[]): Promise<number> {
+  const config = loadConfig();
+  const [sub, id] = args;
+  if (sub === 'list') {
+    const all = await listBackups(config.dataDir);
+    if (!all.length) console.log('No backups yet.');
+    for (const b of all) {
+      const mb = ((b.files.db.size + b.files.data.size) / 1e6).toFixed(1);
+      console.log(`${b.id}  ${b.kind.padEnd(10)}  ${b.label}  (Colony ${b.coreVersion}, ${mb} MB)`);
+    }
+    return 0;
+  }
+  if (sub === 'create') {
+    const b = await createBackup({
+      databaseUrl: config.databaseUrl,
+      dataDir: config.dataDir,
+      kind: 'manual',
+      label: 'colony backup create',
+      coreVersion: config.build.version || CORE_VERSION,
+    });
+    console.log(`Backed up: ${b.id}`);
+    return 0;
+  }
+  if (sub === 'restore' && id) {
+    await requestRestore(config.dataDir, id, 'colony backup restore');
+    console.log(
+      [
+        `Colony restores ${id} the next time it starts. Restart it now, from the install folder:`,
+        '  docker compose up -d --force-recreate colony',
+        'The database and data files go back to that backup; anything newer is lost.',
+      ].join('\n'),
+    );
+    return 0;
+  }
+  console.error(`Usage: colony backup list | create | restore <id>`);
+  return 2;
+}
+
 async function main(argv: string[]): Promise<number> {
   const [cmd, ...rest] = argv;
   switch (cmd) {
@@ -83,6 +128,8 @@ async function main(argv: string[]): Promise<number> {
       return setupCode(rest);
     case 'reset-admin':
       return resetAdminCmd();
+    case 'backup':
+      return backupCmd(rest);
     case undefined:
     case 'help':
     case '--help':
