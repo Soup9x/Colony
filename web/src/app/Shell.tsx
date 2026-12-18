@@ -5,6 +5,7 @@ import { LiveBridge } from './components/LiveBridge.js';
 import { CommandPalette, useCommandPalette } from './search/CommandPalette.js';
 import { usePages } from './pages/ModuleRoutePage.js';
 import { getTheme, setTheme, useThemeTokens } from './theme.js';
+import { useUpdates, useVersion } from './updates.js';
 
 /** Signed-in chrome: top bar with navigation, theme toggle and the user menu. */
 export function Shell() {
@@ -17,6 +18,8 @@ export function Shell() {
   const pages = usePages();
   const theme = getTheme();
   const toggleTheme = () => setTheme(theme === 'dark' ? 'light' : 'dark');
+  const updates = useUpdates(); // admins only
+  const version = useVersion();
 
   return (
     <div className="shell">
@@ -54,6 +57,12 @@ export function Shell() {
           </NavLink>
         </nav>
         <div className="topbar-end">
+          {updates.data?.updateAvailable ? (
+            <NavLink to="/admin/updates" className="update-badge" title={t('updates.badgeTitle')}>
+              <colony-icon name="download" size={14}></colony-icon>
+              <span>{t('updates.badge')}</span>
+            </NavLink>
+          ) : null}
           <button
             type="button"
             className="search-trigger"
@@ -85,6 +94,28 @@ export function Shell() {
         </div>
       </header>
       <Outlet />
+      {version.data ? (
+        <footer className="app-footer">
+          <span>Colony {version.data.version}</span>
+          {version.data.shortSha ? (
+            <>
+              {' · '}
+              {version.data.commitUrl ? (
+                <a
+                  href={version.data.commitUrl}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  title={t('about.commitTitle', { sha: version.data.sha })}
+                >
+                  <code>{version.data.shortSha}</code>
+                </a>
+              ) : (
+                <code>{version.data.shortSha}</code>
+              )}
+            </>
+          ) : null}
+        </footer>
+      ) : null}
       <LiveBridge />
       {palette ? <CommandPalette onClose={() => setPalette(false)} /> : null}
     </div>

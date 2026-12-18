@@ -201,3 +201,50 @@ textarea.colony-input.mono {
   gap: var(--colony-space-2);
   margin: 0;
 }
+
+/* Admin → Updates */
+.updates-status {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--colony-space-2);
+  margin: 0;
+}
+.updates-sub {
+  margin: 0;
+  font-size: var(--colony-text-sm);
+  font-weight: var(--colony-weight-medium);
+}
+.updates-list {
+  margin: var(--colony-space-1) 0 0;
+  padding-left: var(--colony-space-4);
+  display: grid;
+  gap: var(--colony-space-1);
+  font-size: var(--colony-text-sm);
+}
+.release-notes {
+  margin: 0;
+  white-space: pre-wrap;
+  font-family: inherit;
+  font-size: var(--colony-text-sm);
+  max-height: 24rem;
+  overflow: auto;
+}
+.updates-command > .colony-row {
+  font-size: var(--colony-text-sm);
+}
+.updates-error {
+  border: 1px solid var(--colony-color-border);
+  border-left: 3px solid var(--colony-color-down);
+  border-radius: var(--colony-radius);
+  padding: var(--colony-space-2) var(--colony-space-3);
+}
+.updates-error p {
+  margin: 0;
+}
+.updates-error p + p {
+  margin-top: var(--colony-space-1);
+}
+.updates-page p {
+  margin: 0;
+}
