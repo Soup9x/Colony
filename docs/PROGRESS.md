@@ -3,10 +3,34 @@
 A new session should read `docs/SPEC.md` (source of truth), this file, `docs/PLAN.md` and
 `docs/ARCHITECTURE.md`, in that order.
 
-## Current state — 2026-12-17
+## Current state — 2026-12-18
 
-**Phase:** 1, Foundation, **complete and awaiting review** on branch `phase-1-foundation`
-(not pushed, not merged). Next: Phase 2 (module system), after the owner's go-ahead.
+**Phase 1** is merged to `main` (PR #1). **Phase 2** (core hub + module system) is in progress
+on branch `phase-2-core-hub` (not pushed): steps 2.1–2.9 are done, **2.10 is next** (SDK CLI,
+mock mode, fake-core harness, `hello` module, contract tests, `docs/MODULES.md`, bundled
+official modules). Then the end-of-phase checks and a stop for review.
+
+### Done (Phase 2 so far)
+
+- 2.1–2.3: package format + manifest schema, registry (bundled + remote, ETag cache, offline),
+  package store; sandboxed workers (Node permission model + process lockdown) under a
+  supervisor with crash backoff; JSON-RPC over IPC; SDK host (kv, secrets, http allowlist with
+  rebinding protection and rate limits, scheduler).
+- 2.4: per-module DB role + schema, migrations, lifecycle (install → approve → enable/disable →
+  upgrade with snapshot and automatic rollback → rollback → uninstall with export). Tested: a
+  failed upgrade (hook throws, code won't load, migration fails) restores the old version, its
+  settings and its data.
+- 2.5: `requires` checks with readable reasons; provides/consumes service routing.
+- 2.6: status model with rollups, typed event bus, pg-boss jobs with progress, activity search.
+- 2.7: device inventory (types from core + manifests, validated custom fields, parent links),
+  metrics hypertable with real-time 5m/1h continuous aggregates and retention.
+- 2.8: action service (one run path, admin-only, confirmation tokens, actions_log),
+  `sdk.notify` (activity log only until Phase 7), widget/page/integration/search registries.
+- 2.9: module + jobs API; Admin UI (Modules, module page, Jobs, Activity); JSON-Schema settings
+  form with component tests; secret settings sealed at rest. Walkthrough done with Playwright
+  against a throwaway instance (upload → approve → settings → logs → disable/enable → activity
+  → uninstall with export).
+- Tests: core 152, web 16, sdk 5, all passing; lint and typecheck clean.
 
 ### Done (Phase 1)
 
@@ -41,7 +65,7 @@ A new session should read `docs/SPEC.md` (source of truth), this file, `docs/PLA
 
 ### In progress
 
-- Nothing.
+- Phase 2, step 2.10.
 
 ### Decisions (and why)
 
@@ -52,7 +76,7 @@ A new session should read `docs/SPEC.md` (source of truth), this file, `docs/PLA
 | 2026-12-17 | TimescaleDB non-OSS image (`2.32.x-pg18`)                                                          | The OSS build lacks retention policies, compression and continuous aggregates. Free for self-hosting. |
 | 2026-12-17 | pg-boss for the job queue, croner for the scheduler                                                | Postgres-backed, no extra service. Matches the spec's split between scheduler and durable queue.      |
 | 2026-12-17 | Module workers sandboxed with Node's permission model (no net/fs-write/child-process)              | Enforces "modules only talk through the core", not just by convention.                                |
-| 2026-12-17 | Per-module Postgres schema + role, queries run with `SET LOCAL ROLE`                               | The DB itself enforces isolation between modules.                                                     |
+| 2026-12-17 | Per-module Postgres schema + role (see 2026-12-18 change: login role, not `SET LOCAL ROLE`)        | The DB itself enforces isolation between modules.                                                     |
 | 2026-12-17 | Design system as framework-free custom elements                                                    | The same components work in the React shell and in module web components. Tokens pierce shadow DOM.   |
 | 2026-12-17 | Official modules bundled in the image and installed through the loader                             | Same path the marketplace will use. Works offline and while the repo is private.                      |
 | 2026-12-17 | Agent binaries served by Colony itself                                                             | Install and self-update work on LANs without internet and while GHCR/releases are private.            |
@@ -73,11 +97,25 @@ A new session should read `docs/SPEC.md` (source of truth), this file, `docs/PLA
 | 2026-12-17 | Service worker caches the app shell only, registered only in secure contexts                       | Live data must never be stale. Browsers refuse SWs on plain-HTTP LAN addresses anyway.                |
 | 2026-12-17 | CI runs the same `./dev` containers as local development                                           | One toolchain definition; CI can't drift from what developers run.                                    |
 | 2026-12-17 | GitHub releases are created as drafts                                                              | A human reviews before anything is published.                                                         |
+| 2026-12-18 | Per-module LOGIN role with its own connection pool (not `SET LOCAL ROLE`)                          | Module SQL could `RESET ROLE` back to the core's role. A separate login can't escape.                 |
+| 2026-12-18 | Module SQL forced onto the extended protocol                                                       | node-pg falls back to the simple protocol (multiple statements) when there are no parameters.         |
+| 2026-12-18 | Device types come from the core list + manifests (no table)                                        | One source of truth; a device keeps its type and fields if the module goes away.                      |
+| 2026-12-18 | Secret module settings (`writeOnly`/`password`) sealed in `core.secrets`                           | SPEC: secrets encrypted at rest and never returned to the frontend.                                   |
+| 2026-12-18 | The web reuses `@colony/sdk`'s formatter via the `colony-source` condition                         | Modules and the shell format dates and units identically, with no SDK build step for the web.         |
 
 ### Known issues / risks
 
-- Node's permission model + IPC channel combination must be verified early in Phase 2
-  (fallback: Unix-socket IPC).
+- **ARCHITECTURE.md** still needs a pass for Phase 2 details (scheduler callbacks run via the
+  core, the `process.*` lockdown, secret settings). §6.4 is already updated.
+- Modules can read devices but not create/edit them yet, even with `devices: write`. Add when a
+  module needs it.
+- Metrics retention periods are fixed; making them a setting is planned for later.
+- Module frontends (`/modules/<id>/<version>/frontend.js`) aren't served yet; Phase 3 renders
+  widgets.
+- The static file server indexes `web/dist` at startup, so a dev rebuild needs a core restart
+  (never an issue in the image).
+- **Don't run `./e2e/first-run.sh` on the owner's host (mh-colony)**: it installs with the fixed
+  container names `colony`/`colony-db` and would clash with the real install there. CI runs it.
 - **Not yet run on GitHub:** the CI and release workflows pass `actionlint`, `goreleaser check`
   and a goreleaser snapshot build locally, but they first run for real when the branch is pushed.
   The **arm64 image** is built only in the release workflow (QEMU). It hasn't been built here,
