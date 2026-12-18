@@ -237,6 +237,10 @@ abstract class Base<D> extends HTMLElement {
   get size() {
     return this.#size;
   }
+  protected cells() {
+    const [w = 2, h = 2] = this.#size.split('x').map(Number);
+    return { w, h };
+  }
   set size(v: string) {
     this.#size = v || '2x2';
     this.queue();
@@ -264,24 +268,39 @@ type SummaryData = Totals & { host: string | null; stale: boolean };
 
 class Summary extends Base<SummaryData> {
   protected override css() {
-    return `.wrap { display: flex; gap: var(--colony-space-4); align-items: center; height: 100%; }
-      .wrap.tall { flex-direction: column; align-items: stretch; justify-content: center; }`;
+    return `.wrap { display: flex; gap: var(--colony-space-3); align-items: center; height: 100%;
+        padding: 0 var(--colony-space-3); box-sizing: border-box; }
+      .wrap.tall { flex-direction: column; align-items: flex-start; justify-content: center; }
+      .side { display: flex; flex-direction: column; gap: var(--colony-space-1); align-items: flex-start; }`;
   }
   protected view() {
     const d = this.data;
     if (!d) return [el('p', 'empty', 'Loading…')];
     if (!d.hosts && !d.host)
       return [el('p', 'empty', 'No Docker hosts yet: add an agent on a host that runs Docker.')];
-    const wrap = el('div', `wrap${this.size === '2x2' ? ' tall' : ''}`);
+    const tall = this.cells().h >= 2;
+    const where = d.host ? ` on ${d.host}` : '';
+    const stopped = `${d.stopped} stopped${d.host ? '' : ` · ${d.hosts} host${d.hosts === 1 ? '' : 's'}`}`;
+    const wrap = el('div', `wrap${tall ? ' tall' : ''}`);
+    // Small: the number and "running", the rest beside it. Taller: a labelled stat.
     const running = make('colony-stat', {
-      label: d.host ? `Running on ${d.host}` : 'Containers running',
       value: String(d.running),
-      hint: `${d.stopped} stopped${d.host ? '' : ` · ${d.hosts} host${d.hosts === 1 ? '' : 's'}`}`,
-      ...(d.unhealthy ? { status: 'degraded' } : {}),
+      unit: 'running',
+      // (Small: the badge says it; the stat's status dot needs a label line.)
+      ...(tall
+        ? {
+            label: `Containers${where}`,
+            hint: stopped,
+            ...(d.unhealthy ? { status: 'degraded' } : {}),
+          }
+        : {}),
     });
     if (d.stale) running.setAttribute('stale', '');
     wrap.append(running);
-    if (d.unhealthy) wrap.append(badge(`${d.unhealthy} unhealthy`, 'down'));
+    const side = el('div', 'side');
+    if (!tall) side.append(el('span', 'faint', d.host ? `${d.host} · ${stopped}` : stopped));
+    if (d.unhealthy) side.append(badge(`${d.unhealthy} unhealthy`, 'down'));
+    if (side.childElementCount) wrap.append(side);
     return [wrap];
   }
 }

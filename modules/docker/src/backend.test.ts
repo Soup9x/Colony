@@ -209,7 +209,9 @@ describe('docker module', () => {
     ]);
     // The page shows it at once, and the event is sent once (the next reading agrees).
     const page = (await core.page('all')) as Page;
-    expect(page.hosts[0]!.containers[0]!.state).toBe('exited');
+    expect(page.hosts[0]!.containers[0]).toMatchObject({ state: 'exited', status: 'Exited' });
+    expect(page.hosts[0]!.containers[0]).not.toHaveProperty('cpuPercent');
+    expect(page.hosts[0]!.containers[0]).not.toHaveProperty('memBytes');
     await sample('nas', reading(c('web', 'exited')));
     expect(core.published.map((e) => e.type)).toEqual(['container.stopped']);
     expect(core.published[0]!.payload).toMatchObject({ via: 'colony' });

@@ -143,6 +143,17 @@ function action(kind: keyof typeof VERB) {
     // next reading then sees no change, so the event isn't sent twice).
     const before = container.state;
     if (typeof result.state === 'string' && result.state) container.state = result.state;
+    if (!isRunning(container.state)) {
+      // Readings of a running container no longer apply.
+      for (const k of ['cpuPercent', 'memBytes', 'memLimit', 'health', 'startedAt'] as const)
+        delete container[k];
+      container.status = 'Exited';
+    } else if (kind !== 'stop') {
+      container.startedAt = new Date().toISOString();
+      delete container.cpuPercent;
+      if (container.health) container.health = 'starting';
+      container.status = 'Up';
+    }
     const change: Change | null =
       kind === 'restart'
         ? { type: 'container.restarted', container }
