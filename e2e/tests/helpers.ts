@@ -21,7 +21,12 @@ export async function apiOf(page: Page) {
     const origin = new URL(page.url()).origin;
     const res = await page.request.fetch(`/api/v1${path}`, {
       method,
-      headers: { 'x-colony-csrf': csrf, origin, 'content-type': type },
+      // No body, no content-type: Fastify refuses an empty JSON body (e.g. on DELETE).
+      headers: {
+        'x-colony-csrf': csrf,
+        origin,
+        ...(data === undefined ? {} : { 'content-type': type }),
+      },
       ...(data === undefined ? {} : { data: data as string }),
     });
     expect(res.ok(), `${method} ${path}: ${res.status()} ${await res.text()}`).toBe(true);
