@@ -46,7 +46,7 @@ jobs:
       - name: Shell scripts (shellcheck)
         run: >
           docker run --rm -v "$PWD:/mnt" -w /mnt koalaman/shellcheck:stable
-          dev deploy/install.sh deploy/test-install.sh deploy/colony-cli.sh e2e/first-run.sh
+          dev deploy/install.sh deploy/test-install.sh deploy/colony-cli.sh deploy/build-agents.sh e2e/first-run.sh
 
   installer:
     name: Installer paths
