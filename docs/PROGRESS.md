@@ -5,10 +5,11 @@ A new session should read `docs/SPEC.md` (source of truth), this file, `docs/PLA
 
 ## Current state — 2026-12-18
 
-**Phase 1** and **Phase 2** are merged to `main` (PRs #1 and #2). **Phase 3** (dashboard
-engine) is in progress on branch `phase-3-dashboard`; its log lands here when it merges.
+**Phases 1–3** are done. Phase 3 (dashboard engine, branch `phase-3-dashboard`) merges to
+`main` once CI is green (merge pre-approved); **Phase 4** (Apps + Essentials) starts after on
+`phase-4-apps-essentials`.
 
-### In progress (Phase 3, branch `phase-3-dashboard`)
+### Done (Phase 3)
 
 - Done: 3.1 boards (CRUD, revisions, copy), 3.2 board editor (nested grids, sections, undo,
   debounced save with conflict handling), 3.3 module widgets with live data over the WebSocket
@@ -28,7 +29,6 @@ engine) is in progress on branch `phase-3-dashboard`; its log lands here when it
   guest socket that loses a board the moment it goes private; board options tab title,
   favicon, columns, header and clock). Each step has unit/API tests and Playwright coverage
   (34 e2e tests pass).
-- Next: Phase 3 merges (pre-approved), then Phase 4 (Apps + Essentials).
 - Decisions: secrets of an integration reach a widget's provider only when the widget's module
   defines the type; restored revisions and copies drop bindings to deleted integrations
   (saved as unbound) instead of failing. Search hides device rows until device pages exist
@@ -114,7 +114,7 @@ CI runs them.
 
 ### In progress
 
-- Nothing. Waiting for review of Phase 2.
+- Phase 4: Apps module, Essentials module, both bundled on first boot.
 
 ### Decisions (and why)
 
