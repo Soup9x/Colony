@@ -59,6 +59,6 @@ echo "==> Two Docker hosts (real agents) for the Docker module test"
 "$ROOT/e2e/docker-hosts.sh" up "$PORT" "$WORK"
 
 echo "==> Running the rest of the e2e suite (not timed)"
-COLONY_E2E_DOCKER=1 "$ROOT/dev" e2e --project desktop --no-deps "$@"
+COLONY_E2E_DOCKER=1 COLONY_E2E_RESTORE=1 "$ROOT/dev" e2e --project desktop --no-deps "$@"
 # A spec run picked by hand may leave the Docker test out.
 if [ $# -eq 0 ]; then "$ROOT/e2e/docker-hosts.sh" check "$WORK"; fi
