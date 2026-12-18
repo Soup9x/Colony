@@ -11,6 +11,8 @@ import { join, resolve } from 'node:path';
 
 /** Installed and enabled on first boot. Hello is the SDK reference, not bundled. */
 const DEFAULT_MODULES = ['apps', 'essentials'];
+/** Bundled too, for admins to install from Admin → Modules. */
+const OPTIONAL_MODULES = ['riskwatch'];
 
 const [outArg, ...ids] = process.argv.slice(2);
 if (!outArg) {
@@ -29,7 +31,7 @@ try {
   /* start fresh */
 }
 
-for (const id of ids.length ? ids : DEFAULT_MODULES) {
+for (const id of ids.length ? ids : [...DEFAULT_MODULES, ...OPTIONAL_MODULES]) {
   const dir = join(root, 'modules', id);
   const manifest = JSON.parse(readFileSync(join(dir, 'manifest.json'), 'utf8'));
   execFileSync('pnpm', ['run', 'pack'], { cwd: dir, stdio: ['ignore', 'ignore', 'inherit'] });
