@@ -147,7 +147,11 @@ export function realDocker(installDir: string): Docker {
         return '';
       }
     },
-    startRefresh: async ({ image, installSource, installDir }) => {
+    // The install folder goes in at its path on the host, whatever path this container uses:
+    // `docker compose` there resolves the updater's `.` mount from the folder it runs in, and
+    // a path that only exists in here (an install without COLONY_INSTALL_DIR in .env mounts
+    // it at /install) would give the new updater an empty folder from the host.
+    startRefresh: async ({ image, installSource }) => {
       await docker(['rm', '-f', 'colony-updater-refresh']).catch(() => '');
       await docker([
         'run',
@@ -158,9 +162,9 @@ export function realDocker(installDir: string): Docker {
         '-v',
         '/var/run/docker.sock:/var/run/docker.sock',
         '-v',
-        `${installSource}:${installDir}`,
+        `${installSource}:${installSource}`,
         '-e',
-        `COLONY_INSTALL_DIR=${installDir}`,
+        `COLONY_INSTALL_DIR=${installSource}`,
         image,
         'refresh',
       ]);

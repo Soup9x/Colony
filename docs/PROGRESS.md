@@ -51,6 +51,15 @@ workflow stops at the signing check.
     (`_runningBuild`) and records any change at start, by commit for builds from a clone
     (they all say 0.0.0-dev, so upgrades by install.sh used to go unrecorded).
 
+- **Updater kept its install folder after refreshing itself** (branch `updater-install-path`):
+  on installs whose `.env` predates `COLONY_INSTALL_DIR`, the updater has the install
+  folder at `/install`; when it recreated itself after an update, `docker compose` resolved
+  its `.` mount from that in-container path, so the new updater got an empty `/install`
+  from the host and crash-looped (the update itself had worked). Now the refresh container
+  mounts the folder at its host path and passes it as `COLONY_INSTALL_DIR`, `install.sh`
+  writes `COLONY_INSTALL_DIR` on upgrades, the CI test runs Update now on such an old-style
+  install, and Admin → Updates warns when the updater stops answering during an update.
+
 ### Phase 8, part 4: passkeys, hardening, README, v1 checklist
 
 - **Passkeys** (Settings → Security): a second factor next to TOTP for users who have it
