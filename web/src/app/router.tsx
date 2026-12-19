@@ -68,6 +68,7 @@ export const router = createBrowserRouter([
               { index: true, element: <Navigate to="/admin/modules" replace /> },
               { path: 'modules', Component: ModulesPage },
               { path: 'modules/:id', Component: ModulePage },
+              { path: 'm/:moduleId/:pageId', element: <ModuleRoutePage embedded /> },
               { path: 'jobs', Component: JobsPage },
               { path: 'integrations', Component: IntegrationsPage },
               { path: 'agents', Component: AgentsPage },

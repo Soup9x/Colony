@@ -38,7 +38,7 @@ export function Shell() {
             <span>{t('nav.devices')}</span>
           </NavLink>
           {(pages.data?.items ?? [])
-            .filter((p) => p.nav)
+            .filter((p) => p.nav && !p.admin)
             .map((p) => (
               <NavLink key={p.key} to={`/m/${p.moduleId}/${p.id}`}>
                 <colony-icon name={p.icon ?? 'box'} size={16}></colony-icon>

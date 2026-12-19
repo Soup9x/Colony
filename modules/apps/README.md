@@ -12,7 +12,7 @@ board.
   public one. The response time is the TCP connect time (ICMP ping needs privileges a
   container doesn't have). Link a device ("Runs on") or any integration: the tile then shows
   the integration's health when it has no check of its own.
-- **Page "Add apps"** (admins): paste a list, one app per line
+- **Page "Add apps"** (admins, under Admin): paste a list, one app per line
   (`Name | address | icon | description`, only the address is required), or import a Homarr
   configuration.
 
