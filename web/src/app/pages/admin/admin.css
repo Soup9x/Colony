@@ -273,3 +273,9 @@ textarea.colony-input.mono {
   min-width: 0;
   display: block;
 }
+
+/* Admin → Alerts: suggested rules */
+.alert-suggestions {
+  flex-wrap: wrap;
+  gap: var(--colony-space-2);
+}

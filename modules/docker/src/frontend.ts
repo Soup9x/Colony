@@ -92,7 +92,7 @@ function uptime(c: ContainerView, f: Format | undefined) {
  * is one and a half cores; the bar is full from one core up); memory is of the container's
  * limit, which is the host's memory unless one is set.
  */
-function miniBar(percent: number | undefined, text: string, title: string) {
+function miniBar(percent: number | undefined, text: string, title: string, levels = true) {
   const wrap = el('div', 'mini');
   if (percent === undefined) return wrap;
   const p = Math.max(0, Math.min(100, percent));
@@ -101,11 +101,13 @@ function miniBar(percent: number | undefined, text: string, title: string) {
   fill.style.width = `${p}%`;
   fill.style.setProperty(
     '--c',
-    p >= 95
-      ? 'var(--colony-color-down)'
-      : p >= 80
-        ? 'var(--colony-color-degraded)'
-        : 'var(--colony-color-accent)',
+    !levels
+      ? 'var(--colony-color-accent)'
+      : p >= 95
+        ? 'var(--colony-color-down)'
+        : p >= 80
+          ? 'var(--colony-color-degraded)'
+          : 'var(--colony-color-accent)',
   );
   track.append(fill);
   wrap.title = title;
@@ -157,6 +159,22 @@ function cellOf(node: Node, cls: string) {
   return td;
 }
 
+/**
+ * Disk: what the container wrote to its own layer, as a bar against the host's biggest
+ * container (so the ones filling the disk stand out); the image and volumes aren't in it.
+ */
+const disk = (c: ContainerView, biggest: number, f: Format | undefined) => {
+  if (c.diskBytes === undefined || !f) return miniBar(undefined, '', '');
+  return miniBar(
+    biggest > 0 ? (c.diskBytes / biggest) * 100 : 0,
+    f.bytes(c.diskBytes),
+    `Disk: ${f.bytes(c.diskBytes)} written by the container` +
+      (c.imageBytes !== undefined ? `, plus its image (${f.bytes(c.imageBytes)}, shared)` : '') +
+      '. Volumes not included. Measured every 10 minutes.',
+    false,
+  );
+};
+
 /** A host's containers as a table, with action buttons when allowed. */
 function containerTable(
   host: HostView,
@@ -166,6 +184,8 @@ function containerTable(
 ) {
   if (!list.length) return el('p', 'empty', 'No containers match.');
   const canAct = Boolean(ctx?.runAction) && !ctx?.readOnly && host.canAct;
+  const sized = list.some((c) => c.diskBytes !== undefined);
+  const biggest = Math.max(0, ...list.map((c) => c.diskBytes ?? 0));
   const table = el('table');
   const head = el('tr');
   for (const [label, cls] of [
@@ -175,6 +195,7 @@ function containerTable(
     ['Status', ''],
     ['CPU', ''],
     ['Memory', ''],
+    ...(sized ? [['Disk', 'wide']] : []),
     ['Ports', 'wide'],
     ...(canAct ? [['', '']] : []),
   ] as [string, string][]) {
@@ -202,6 +223,7 @@ function containerTable(
       el('td', 'muted', uptime(c, ctx?.format)),
       cellOf(cpu(c), 'meter'),
       cellOf(mem(c, ctx?.format), 'meter'),
+      ...(sized ? [cellOf(disk(c, biggest, ctx?.format), 'meter wide')] : []),
       el('td', 'wide muted', ports(c)),
     );
     if (canAct) {
