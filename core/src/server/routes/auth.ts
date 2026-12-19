@@ -24,6 +24,7 @@ import {
   totpUri,
   verifyTotp,
 } from '../../auth/totp.js';
+import { PasskeyError, PasskeyService, relyingParty } from '../../auth/passkeys.js';
 import { backupCodes, users } from '../../db/schema/index.js';
 import type { AppDeps } from '../app.js';
 import { HttpError, tooManyAttempts } from '../errors.js';
@@ -43,8 +44,28 @@ const totpAad = (userId: string) => `user:${userId}:totp`;
 const invalidCredentials = () =>
   new HttpError(401, 'invalid_credentials', 'Wrong username or password.');
 
+const PASSKEY_STATUS = {
+  unavailable: 409,
+  not_enabled: 409,
+  no_passkeys: 409,
+  invalid: 400,
+  limit: 409,
+  not_found: 404,
+} as const;
+function passkeyError(err: unknown): never {
+  if (err instanceof PasskeyError)
+    throw new HttpError(PASSKEY_STATUS[err.code], `passkey_${err.code}`, err.message);
+  throw err;
+}
+/** A WebAuthn response from the browser; the library checks the rest. */
+const WebAuthnResponse = z
+  .object({ id: z.string().max(1400), rawId: z.string().max(1400), type: z.literal('public-key') })
+  .passthrough()
+  .refine((v) => JSON.stringify(v).length <= 64 * 1024, 'Too large.');
+
 export const authRoutes: FastifyPluginAsyncZod<AppDeps> = async (app, deps) => {
   const { db } = deps;
+  const passkeySvc = new PasskeyService(db);
 
   async function issueBackupCodes(userId: string): Promise<string[]> {
     const codes = generateBackupCodes();
@@ -117,7 +138,11 @@ export const authRoutes: FastifyPluginAsyncZod<AppDeps> = async (app, deps) => {
 
   app.get('/me', { config: { access: 'session' } }, async (req) => {
     const a = req.auth!;
-    return { user: publicUser(a.user), state: a.state, csrfToken: a.session.csrfToken };
+    return {
+      user: { ...publicUser(a.user), passkeys: await passkeySvc.count(a.user.id) },
+      state: a.state,
+      csrfToken: a.session.csrfToken,
+    };
   });
 
   app.post('/logout', { config: { access: 'session' } }, async (req, reply) => {
@@ -305,6 +330,7 @@ export const authRoutes: FastifyPluginAsyncZod<AppDeps> = async (app, deps) => {
         .set({ totpSecret: null, totpEnabledAt: null, totpLastStep: null, updatedAt: new Date() })
         .where(eq(users.id, user.id));
       await db.delete(backupCodes).where(eq(backupCodes.userId, user.id));
+      await passkeySvc.removeAll(user.id); // they're a second factor: without 2FA, they go too
       await recordActivity(db, {
         actorType: 'user',
         actorId: user.id,
@@ -314,6 +340,129 @@ export const authRoutes: FastifyPluginAsyncZod<AppDeps> = async (app, deps) => {
         ip: req.ip,
       });
       return { ok: true };
+    },
+  );
+
+  // ---- passkeys ----------------------------------------------------------------------------
+
+  app.get('/passkeys', async (req) => ({ items: await passkeySvc.list(req.auth!.user.id) }));
+
+  app.post('/passkeys/options', async (req) => {
+    const { user, session } = req.auth!;
+    try {
+      return await passkeySvc.registrationOptions(user, session.idHash, relyingParty(req));
+    } catch (err) {
+      passkeyError(err);
+    }
+  });
+
+  app.post(
+    '/passkeys',
+    {
+      schema: {
+        body: z.object({ name: z.string().trim().min(1).max(60), response: WebAuthnResponse }),
+      },
+    },
+    async (req) => {
+      const { user, session } = req.auth!;
+      try {
+        const made = await passkeySvc.register(
+          user,
+          session.idHash,
+          relyingParty(req),
+          req.body.name,
+          req.body.response as never,
+        );
+        await recordActivity(db, {
+          actorType: 'user',
+          actorId: user.id,
+          action: 'auth.passkey_add',
+          subject: `user:${user.id}`,
+          result: 'ok',
+          details: { name: made.name },
+          ip: req.ip,
+        });
+        return made;
+      } catch (err) {
+        passkeyError(err);
+      }
+    },
+  );
+
+  app.delete(
+    '/passkeys/:id',
+    { schema: { params: z.object({ id: z.string().min(1).max(1400) }) } },
+    async (req, reply) => {
+      const { user } = req.auth!;
+      const name = await passkeySvc.remove(user.id, req.params.id).catch(passkeyError);
+      await recordActivity(db, {
+        actorType: 'user',
+        actorId: user.id,
+        action: 'auth.passkey_remove',
+        subject: `user:${user.id}`,
+        result: 'ok',
+        details: { name },
+        ip: req.ip,
+      });
+      return reply.status(204).send();
+    },
+  );
+
+  /** At sign-in: a passkey instead of the code. */
+  app.post('/2fa/passkey/options', { config: { access: 'session' } }, async (req) => {
+    const { user, session } = req.auth!;
+    if (session.mfaPassed)
+      throw new HttpError(409, 'not_needed', 'No second factor is pending for this session.');
+    try {
+      return await passkeySvc.loginOptions(user, session.idHash, relyingParty(req));
+    } catch (err) {
+      passkeyError(err);
+    }
+  });
+
+  app.post(
+    '/2fa/passkey/verify',
+    { config: { access: 'session' }, schema: { body: z.object({ response: WebAuthnResponse }) } },
+    async (req) => {
+      const { user, session } = req.auth!;
+      if (!user.totpEnabledAt || session.mfaPassed)
+        throw new HttpError(409, 'not_needed', 'No second factor is pending for this session.');
+      const wait = deps.limiters.mfa.retryAfter(user.id);
+      if (wait > 0) throw tooManyAttempts(wait);
+      let name: string;
+      try {
+        name = await passkeySvc.login(
+          user,
+          session.idHash,
+          relyingParty(req),
+          req.body.response as never,
+        );
+      } catch (err) {
+        deps.limiters.mfa.fail(user.id);
+        await recordActivity(db, {
+          actorType: 'user',
+          actorId: user.id,
+          action: 'auth.2fa',
+          subject: `user:${user.id}`,
+          result: 'denied',
+          details: { method: 'passkey' },
+          ip: req.ip,
+        });
+        passkeyError(err);
+      }
+      deps.limiters.mfa.reset(user.id);
+      await markMfaPassed(db, session.idHash);
+      await recordActivity(db, {
+        actorType: 'user',
+        actorId: user.id,
+        action: 'auth.2fa',
+        subject: `user:${user.id}`,
+        result: 'ok',
+        details: { method: 'passkey', passkey: name },
+        ip: req.ip,
+      });
+      const fresh = { ...session, mfaPassed: true };
+      return { state: sessionState(user, fresh, await deps.settings.get()) };
     },
   );
 

@@ -199,8 +199,19 @@ tags jsonb)`. Continuous aggregates `samples_5m` and `samples_1h` (avg/min/max/l
   endpoints return 410 from then on. `colony setup-code` prints the code (or "setup already
   complete").
 - **2FA:** TOTP enrollment under Settings → Security, with 10 one-time backup codes. The admin
-  setting `require2fa` forces enrollment at the next sign-in. Passkeys are a stretch goal for
-  Phase 8.
+  setting `require2fa` forces enrollment at the next sign-in.
+- **Passkeys** (`core/src/auth/passkeys.ts`, `@simplewebauthn/server`, table `core.passkeys`):
+  a second factor _next to_ TOTP, for users who have TOTP on. At the 2FA step a passkey
+  replaces typing a code (`/auth/2fa/passkey/options` → `/verify`, same per-user limiter as
+  codes). TOTP stays the requirement so that `require2fa`, backup codes and recovery are
+  unchanged, and because browsers only offer WebAuthn on HTTPS with a host name (or
+  localhost), not on the default plain-HTTP LAN address. Relying party = the request's host
+  name (refused for IP addresses and plain HTTP other than localhost), origin =
+  `protocol://host` (honours `COLONY_TRUST_PROXY`). Challenges are kept in memory per
+  session for 5 minutes and answer once. Up to 10 per user; attestation `none`; the signature
+  counter is stored. Turning TOTP off, an admin reset and `colony reset-admin` remove the
+  user's passkeys. Tests use a software authenticator (`core/src/test/webauthn.ts`), so the
+  real verification runs; e2e uses Chromium's virtual authenticator.
 - `colony reset-admin`: sets a random temporary password (printed once), clears the admin's
   2FA, revokes all their sessions, and forces a password change at next sign-in. Logged.
 - Roles: one `admin` and read-only `viewer`s, managed in Admin → Users (`/api/v1/users`). A

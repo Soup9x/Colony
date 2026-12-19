@@ -150,9 +150,13 @@ const plugin: FastifyPluginAsync<AppDeps> = async (app, deps) => {
     const key = req.auth?.apiKey;
     if (key) {
       // No cookies are involved, so no CSRF checks; the key's limits apply instead.
+      // Before anything else: the live socket is public (kiosks) but a key must not open it as
+      // the user who made it.
+      if (req.headers.upgrade)
+        throw new HttpError(403, 'api_key_not_allowed', "API keys can't be used here.");
       if (access === 'public') return;
       const rule = apiKeyRule(req.method, req.routeOptions.url ?? '');
-      if (access === 'session' || rule === 'denied' || req.headers.upgrade) {
+      if (access === 'session' || rule === 'denied') {
         throw new HttpError(403, 'api_key_not_allowed', "API keys can't be used here.");
       }
       const need: Scope = rule;

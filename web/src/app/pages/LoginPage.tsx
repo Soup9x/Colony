@@ -1,6 +1,7 @@
 import { useState, type FormEvent } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useNavigate } from 'react-router';
+import { browserSupportsWebAuthn, startAuthentication } from '@simplewebauthn/browser';
 import { post, type Me, type SessionState } from '../api.js';
 import { useMe, useRefreshSession } from '../auth.js';
 import { AuthLayout } from '../components/AuthLayout.js';
@@ -43,8 +44,10 @@ export function LoginPage() {
     e.preventDefault();
     void run(async () => {
       const r = await post<Me>('/auth/login', { username, password });
-      if (r.state === 'mfa_required') setStep('code');
-      else await done();
+      if (r.state === 'mfa_required') {
+        await refresh(); // learn whether this account has passkeys
+        setStep('code');
+      } else await done();
     });
   };
 
@@ -55,6 +58,17 @@ export function LoginPage() {
       await done();
     });
   };
+
+  const usePasskey = () =>
+    void run(async () => {
+      const optionsJSON = await post<Parameters<typeof startAuthentication>[0]['optionsJSON']>(
+        '/auth/2fa/passkey/options',
+      );
+      const response = await startAuthentication({ optionsJSON });
+      await post<{ state: SessionState }>('/auth/2fa/passkey/verify', { response });
+      await done();
+    });
+  const offerPasskey = (me.data?.user.passkeys ?? 0) > 0 && browserSupportsWebAuthn();
 
   return (
     <AuthLayout>
@@ -110,6 +124,12 @@ export function LoginPage() {
           <colony-button type="submit" variant="primary" loading={busy || undefined}>
             {t('login.verify')}
           </colony-button>
+          {offerPasskey ? (
+            <colony-button variant="ghost" disabled={busy || undefined} onClick={usePasskey}>
+              <colony-icon name="key" size={14}></colony-icon>
+              {t('login.usePasskey')}
+            </colony-button>
+          ) : null}
         </form>
       )}
     </AuthLayout>

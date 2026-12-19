@@ -133,6 +133,12 @@ async function main() {
     );
   }
   await hub.start();
+  if (migration.previousVersion && migration.previousVersion !== CORE_VERSION) {
+    const from = migration.previousVersion;
+    void hub.installer
+      .noteUpgrade(from)
+      .catch((err: unknown) => log.warn({ err }, 'could not record the upgrade'));
+  }
   if (config.safeMode) log.warn('safe mode: modules are not started');
   const devWatcher =
     config.moduleDevDir && !config.safeMode

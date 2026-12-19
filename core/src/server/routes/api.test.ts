@@ -40,7 +40,7 @@ describe.runIf(TEST_DB_URL)('API keys, OpenAPI and incoming webhooks (integratio
     const token = made.body.token as string;
     expect(token).toMatch(/^colony_[0-9a-f]{12}_[A-Za-z0-9_-]{32}$/);
     const list = await admin.get('/api/v1/api-keys');
-    expect(JSON.stringify(list.body)).not.toContain(token.split('_')[2]);
+    expect(JSON.stringify(list.body)).not.toContain(token.slice('colony_000000000000_'.length));
     expect(list.body.items[0]).toMatchObject({ name: 'Read only', scopes: ['read'] });
 
     expect((await call('GET', '/api/v1/devices', token)).status).toBe(200);

@@ -5,7 +5,7 @@ import { recordActivity } from '../../activity/activity.js';
 import { hashPassword } from '../../auth/passwords.js';
 import { temporaryPassword } from '../../auth/resetAdmin.js';
 import { deleteUserSessions } from '../../auth/sessions.js';
-import { backupCodes, users } from '../../db/schema/index.js';
+import { backupCodes, passkeys, users } from '../../db/schema/index.js';
 import type { AppDeps } from '../app.js';
 import { HttpError } from '../errors.js';
 import { USERNAME } from './setup.js';
@@ -99,6 +99,7 @@ export const userRoutes: FastifyPluginAsyncZod<AppDeps> = async (app, deps) => {
       .where(eq(users.id, u.id))
       .returning();
     await db.delete(backupCodes).where(eq(backupCodes.userId, u.id));
+    await db.delete(passkeys).where(eq(passkeys.userId, u.id));
     await deleteUserSessions(db, u.id);
     await recordActivity(db, {
       actorType: 'user',

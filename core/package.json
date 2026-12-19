@@ -21,6 +21,7 @@
     "@fastify/type-provider-zod": "1.0.4",
     "@fastify/websocket": "11.3.8",
     "@node-rs/argon2": "2.2.2",
+    "@simplewebauthn/server": "14.2.1",
     "ajv": "8.20.0",
     "ajv-formats": "3.0.1",
     "croner": "11.2.0",

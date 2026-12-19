@@ -1,12 +1,14 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useEffect, useState, type FormEvent } from 'react';
 import { useTranslation } from 'react-i18next';
-import { get, patch, post, type Settings } from '../../api.js';
+import { browserSupportsWebAuthn, startRegistration } from '@simplewebauthn/browser';
+import { del, get, patch, post, type Settings } from '../../api.js';
 import { useMe, useRefreshSession } from '../../auth.js';
 import { CopyButton, downloadText } from '../../components/CopyButton.js';
 import { ErrorNote } from '../../components/ErrorNote.js';
 import { Field } from '../../components/Field.js';
 import { PasswordForm } from '../PasswordPage.js';
+import { useFormat } from '../../useFormat.js';
 
 export function SecuritySettings() {
   const { t } = useTranslation();
@@ -23,6 +25,7 @@ export function SecuritySettings() {
         </div>
       ) : null}
       <TwoFactorCard enabled={user.twoFactorEnabled} />
+      {user.twoFactorEnabled && !enrolling ? <PasskeysCard /> : null}
       {!enrolling ? (
         <colony-card heading={t('security.passwordTitle')}>
           <PasswordForm onDone={() => {}} />
@@ -260,6 +263,112 @@ function AdminSecurityCard() {
           </span>
         </label>
         <ErrorNote error={save.error ?? settings.error} />
+      </div>
+    </colony-card>
+  );
+}
+
+interface Passkey {
+  id: string;
+  name: string;
+  createdAt: string;
+  lastUsedAt: string | null;
+}
+
+/** Passkeys: a quicker second factor than typing a code, where the browser allows them. */
+function PasskeysCard() {
+  const { t } = useTranslation();
+  const fmt = useFormat();
+  const qc = useQueryClient();
+  const refresh = useRefreshSession();
+  const list = useQuery({
+    queryKey: ['passkeys'],
+    queryFn: () => get<{ items: Passkey[] }>('/auth/passkeys'),
+  });
+  const [name, setName] = useState('');
+  const changed = () => {
+    void qc.invalidateQueries({ queryKey: ['passkeys'] });
+    void refresh();
+  };
+  const add = useMutation({
+    mutationFn: async () => {
+      const optionsJSON =
+        await post<Parameters<typeof startRegistration>[0]['optionsJSON']>(
+          '/auth/passkeys/options',
+        );
+      const response = await startRegistration({ optionsJSON });
+      return post('/auth/passkeys', {
+        name: name.trim() || t('security.passkeyDefault'),
+        response,
+      });
+    },
+    onSuccess: () => {
+      setName('');
+      changed();
+    },
+  });
+  const remove = useMutation({
+    mutationFn: (id: string) => del(`/auth/passkeys/${encodeURIComponent(id)}`),
+    onSuccess: changed,
+  });
+  // Browsers only offer passkeys on HTTPS (or localhost) with a host name, not an IP.
+  const ipHost = /^[\d.]+$|^\[?[0-9a-f:]+\]?$/i.test(window.location.hostname);
+  const usable = browserSupportsWebAuthn() && window.isSecureContext && !ipHost;
+
+  return (
+    <colony-card heading={t('security.passkeysTitle')}>
+      <div className="colony-stack">
+        <p className="colony-muted">{t('security.passkeysIntro')}</p>
+        {list.data?.items.length ? (
+          <ul className="passkey-list">
+            {list.data.items.map((p) => (
+              <li key={p.id} className="colony-row" data-passkey={p.name}>
+                <colony-icon name="key" size={14}></colony-icon>
+                <span>
+                  <strong>{p.name}</strong>{' '}
+                  <span className="colony-muted">
+                    {p.lastUsedAt
+                      ? t('security.passkeyUsed', { when: fmt.relative(p.lastUsedAt) })
+                      : t('security.passkeyAdded', { when: fmt.relative(p.createdAt) })}
+                  </span>
+                </span>
+                <colony-button
+                  size="sm"
+                  variant="ghost"
+                  label={t('security.passkeyRemove', { name: p.name })}
+                  loading={(remove.isPending && remove.variables === p.id) || undefined}
+                  onClick={() => remove.mutate(p.id)}
+                >
+                  <colony-icon name="trash" size={14}></colony-icon>
+                </colony-button>
+              </li>
+            ))}
+          </ul>
+        ) : null}
+        {usable ? (
+          <form
+            className="colony-row passkey-add"
+            onSubmit={(e) => {
+              e.preventDefault();
+              add.mutate();
+            }}
+          >
+            <Field
+              label={t('security.passkeyName')}
+              value={name}
+              maxLength={60}
+              placeholder={t('security.passkeyDefault')}
+              onChange={(e) => setName(e.target.value)}
+            />
+            <colony-button type="submit" loading={add.isPending || undefined}>
+              <colony-icon name="plus" size={14}></colony-icon>
+              {t('security.passkeyAdd')}
+            </colony-button>
+          </form>
+        ) : (
+          <span className="colony-hint">{t('security.passkeysUnavailable')}</span>
+        )}
+        <ErrorNote error={add.error ?? remove.error ?? list.error} />
       </div>
     </colony-card>
   );

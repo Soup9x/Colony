@@ -38,21 +38,52 @@ export { hostAllowed };
 
 const deny = (msg: string) => new RpcError(msg, 'ERR_PERMISSION');
 
-/** Loopback, link-local (cloud metadata) and unspecified addresses. */
-export function isSensitiveAddress(addr: string): boolean {
-  const a = addr.toLowerCase().replace(/^::ffff:/, '');
-  if (isIP(a) === 4) {
-    const [x, y] = a.split('.').map(Number);
-    return x === 127 || x === 0 || (x === 169 && y === 254);
+/** An IPv6 address as 16 bytes (any spelling: compressed, full, with a dotted IPv4 tail). */
+function ipv6Bytes(a: string): number[] | null {
+  let s = a;
+  const v4 = /(\d+\.\d+\.\d+\.\d+)$/.exec(s);
+  if (v4) {
+    const [w, x, y, z] = v4[1]!.split('.').map(Number) as [number, number, number, number];
+    s =
+      s.slice(0, -v4[1]!.length) + `${((w << 8) | x).toString(16)}:${((y << 8) | z).toString(16)}`;
   }
-  return (
-    a === '::1' ||
-    a === '::' ||
-    a.startsWith('fe8') ||
-    a.startsWith('fe9') ||
-    a.startsWith('fea') ||
-    a.startsWith('feb')
-  );
+  const [head = '', tail] = s.split('::');
+  const parts = (p: string) => (p ? p.split(':') : []);
+  const h = parts(head);
+  const t = tail === undefined ? [] : parts(tail);
+  const groups = tail === undefined ? h : [...h, ...Array(8 - h.length - t.length).fill('0'), ...t];
+  if (groups.length !== 8) return null;
+  return groups.flatMap((g) => {
+    const n = parseInt(g, 16);
+    return [n >> 8, n & 255];
+  });
+}
+
+function sensitiveV4(a: string): boolean {
+  const [x, y] = a.split('.').map(Number);
+  return x === 127 || x === 0 || (x === 169 && y === 254);
+}
+
+/**
+ * Loopback, link-local (cloud metadata) and unspecified addresses, however they're written:
+ * IPv4, IPv6, and IPv4 inside IPv6 (mapped `::ffff:`, compatible `::`, NAT64 `64:ff9b::`).
+ */
+export function isSensitiveAddress(addr: string): boolean {
+  const a = addr
+    .toLowerCase()
+    .replace(/^\[|\]$/g, '')
+    .replace(/%.*$/, '');
+  if (isIP(a) === 4) return sensitiveV4(a);
+  if (isIP(a) !== 6) return false;
+  const b = ipv6Bytes(a);
+  if (!b) return true; // can't read it: don't connect
+  const zero = (from: number, to: number) => b.slice(from, to).every((x) => x === 0);
+  const tailV4 = b.slice(12).join('.');
+  if (zero(0, 10) && b[10] === 0xff && b[11] === 0xff) return sensitiveV4(tailV4); // mapped
+  if (b[0] === 0x00 && b[1] === 0x64 && b[2] === 0xff && b[3] === 0x9b && zero(4, 12))
+    return sensitiveV4(tailV4); // NAT64
+  if (zero(0, 12)) return zero(12, 15) ? b[15]! <= 1 : sensitiveV4(tailV4); // ::, ::1, ::a.b.c.d
+  return b[0] === 0xfe && (b[1]! & 0xc0) === 0x80; // fe80::/10 link-local
 }
 
 const HOP_BY_HOP = new Set([

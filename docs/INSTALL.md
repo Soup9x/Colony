@@ -77,6 +77,11 @@ newer release is out. After you confirm:
 Every update and its result are in the activity log (`update.install`, `backup.create`,
 `backup.restore`).
 
+Upgrading any other way (`docker compose pull && docker compose up -d`, or
+`install.sh --build`) is noticed when Colony starts on the new version: admins get the same
+"Updated to …" notice in the top bar and on Admin → Updates, with the release notes once
+Colony's update check has fetched them (activity: `update.detected`).
+
 **The updater** is a second, small container (`colony-updater`, in the same
 `docker-compose.yml`). It's the only container with access to Docker (the socket), so
 Colony itself never has it. It has no published port, answers only Colony (with a token they

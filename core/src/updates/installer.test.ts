@@ -233,6 +233,23 @@ describe.runIf(TEST_DB_URL)('Update now (integration)', () => {
       expect(v.install.job).toBeNull();
     },
   );
+
+  it('an upgrade from outside (docker compose) is shown like one from Update now', async () => {
+    await installer().noteUpgrade('0.9.0');
+    const v = (await admin.get('/api/v1/updates')).body;
+    expect(v.install.last).toMatchObject({
+      from: '0.9.0',
+      target: '1.0.0',
+      result: 'updated',
+      seen: false,
+    });
+    const id = v.install.last.id;
+    // Starting again on the same version records nothing new.
+    await installer().noteUpgrade('0.9.0');
+    expect((await admin.get('/api/v1/updates')).body.install.last.id).toBe(id);
+    const log = (await admin.get('/api/v1/activity?action=update.detected')).body.items;
+    expect(log[0]).toMatchObject({ details: { from: '0.9.0', target: '1.0.0' } });
+  });
 });
 
 describe.runIf(TEST_DB_URL)('Update now on a build from a clone', () => {

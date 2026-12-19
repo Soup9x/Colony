@@ -69,7 +69,7 @@ case "$cmd" in
     # Host networking so tests reach a stack published on localhost (e.g. by install.sh).
     docker run --rm --init --user "$(id -u):$(id -g)" --network host --ipc host \
       -v "$ROOT:/repo" -w /repo/e2e -e HOME=/repo/.cache/home \
-      -e COLONY_URL="${COLONY_URL:-http://localhost:8080}" -e COLONY_SETUP_CODE="${COLONY_SETUP_CODE:-}" -e COLONY_SCREENSHOTS="${COLONY_SCREENSHOTS:-}" -e COLONY_E2E_SELF_URL="${COLONY_E2E_SELF_URL:-}" -e COLONY_E2E_DOCKER="${COLONY_E2E_DOCKER:-}" -e COLONY_E2E_RESTORE="${COLONY_E2E_RESTORE:-}" \
+      -e COLONY_URL="${COLONY_URL:-http://localhost:8080}" -e COLONY_SETUP_CODE="${COLONY_SETUP_CODE:-}" -e COLONY_SCREENSHOTS="${COLONY_SCREENSHOTS:-}" -e COLONY_E2E_SELF_URL="${COLONY_E2E_SELF_URL:-}" -e COLONY_E2E_DOCKER="${COLONY_E2E_DOCKER:-}" -e COLONY_E2E_RESTORE="${COLONY_E2E_RESTORE:-}" -e COLONY_README_SHOTS="${COLONY_README_SHOTS:-}" \
       "$PLAYWRIGHT_IMAGE" npx playwright test "$@" ;;
   shell)
     ensure_image; mapfile -t flags < <(run_flags)
