@@ -8,7 +8,7 @@ import type { ItemInput } from './boards.js';
 const WELCOME = `## Getting started
 
 - **Edit** (top right) moves, resizes and adds widgets.
-- **Add apps** in the top bar: paste a list of your services, or import a Homarr board.
+- **Admin → Add apps**: paste a list of your services, or import a Homarr board.
 - **Admin → Modules** has more widgets; **Admin → Integrations** connects services.
 - Press **Ctrl K** to search everything.
 

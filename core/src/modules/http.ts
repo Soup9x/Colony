@@ -106,6 +106,50 @@ export type Resolver = (
 const systemResolver: Resolver = (hostname, cb) =>
   dnsLookup(hostname, { all: true }, (err, addrs) => cb(err, addrs));
 
+interface RawResponse {
+  status: number;
+  ok: boolean;
+  headers: Record<string, string>;
+  body: Buffer;
+}
+
+/**
+ * A GET for the core itself (not for modules): any http(s) host, following redirects, with
+ * the same guard as modules (never loopback or link-local, however the address is written or
+ * resolved), TLS verified, and the body as bytes, at most `maxBytes`.
+ */
+export async function guardedGet(
+  input: string,
+  opts: { maxBytes: number; timeoutMs: number; accept?: string },
+  resolver: Resolver = systemResolver,
+): Promise<RawResponse & { url: string }> {
+  const deadline = Date.now() + opts.timeoutMs;
+  const headers: Record<string, string> = { 'user-agent': 'Colony', accept: opts.accept ?? '*/*' };
+  let url = new URL(input);
+  for (let hop = 0; ; hop++) {
+    if (url.protocol !== 'http:' && url.protocol !== 'https:') {
+      throw new RpcError('Only http and https addresses work.', 'ERR_INVALID');
+    }
+    const res = await requestOnce(
+      url,
+      'GET',
+      headers,
+      undefined,
+      deadline,
+      false,
+      [],
+      resolver,
+      opts.maxBytes,
+    );
+    if ([301, 302, 303, 307, 308].includes(res.status) && res.headers.location) {
+      if (hop >= HTTP_LIMITS.maxRedirects) throw new RpcError('Too many redirects.', 'ERR_HTTP');
+      url = new URL(res.headers.location, url);
+      continue;
+    }
+    return { ...res, url: url.toString() };
+  }
+}
+
 export async function moduleFetch(
   req: ModuleHttpRequest,
   allow: string[],
@@ -145,7 +189,7 @@ export async function moduleFetch(
         `This module may not connect to ${url.host}. Allowed hosts: ${allow.length ? allow.join(', ') : 'none'}.`,
       );
     }
-    const res = await requestOnce(
+    const raw = await requestOnce(
       url,
       method,
       headers,
@@ -154,7 +198,9 @@ export async function moduleFetch(
       req.insecureTls === true,
       allow,
       resolver,
+      HTTP_LIMITS.maxResponseBytes,
     );
+    const res = { ...raw, body: raw.body.toString('utf8') };
     if ([301, 302, 303, 307, 308].includes(res.status) && res.headers.location) {
       if (hop >= HTTP_LIMITS.maxRedirects) throw new RpcError('Too many redirects.', 'ERR_HTTP');
       const next = new URL(res.headers.location, url);
@@ -182,7 +228,8 @@ function requestOnce(
   insecureTls: boolean,
   allow: string[],
   resolver: Resolver,
-): Promise<ModuleHttpResponse> {
+  maxBytes: number,
+): Promise<RawResponse> {
   const host = url.hostname.replace(/^\[|\]$/g, '');
   // Only an allowlist entry that *is* the address (a literal IP or "localhost") approves a
   // loopback/link-local target. An approved name that resolves there (DNS rebinding) does not.
@@ -245,9 +292,14 @@ function requestOnce(
         let size = 0;
         res.on('data', (c: Buffer) => {
           size += c.length;
-          if (size > HTTP_LIMITS.maxResponseBytes) {
+          if (size > maxBytes) {
             res.destroy();
-            reject(new RpcError('Response is larger than 5 MB.', 'ERR_TOO_LARGE'));
+            reject(
+              new RpcError(
+                `Response is larger than ${Math.round(maxBytes / 1024)} KB.`,
+                'ERR_TOO_LARGE',
+              ),
+            );
             return;
           }
           chunks.push(c);
@@ -261,7 +313,7 @@ function requestOnce(
             status,
             ok: status >= 200 && status < 300,
             headers: out,
-            body: Buffer.concat(chunks).toString('utf8'),
+            body: Buffer.concat(chunks),
           });
         });
         res.on('error', (e) => reject(new RpcError(e.message, 'ERR_HTTP')));

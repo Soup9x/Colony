@@ -18,6 +18,8 @@ export interface PageInfo {
   script: string;
   nav?: boolean;
   icon?: string;
+  /** Admin-only tool: listed under Admin rather than in the top bar. */
+  admin?: boolean;
   data?: { provider: string; intervalSec?: number };
 }
 
@@ -29,13 +31,13 @@ export const usePages = () =>
   });
 
 /**
- * `/m/:module/:page`: a module's full page (manifest.pages). The shell loads the module's
+ * `/m/:module/:page` (admin-only pages: `/admin/m/:module/:page`, inside Admin): a module's full page (manifest.pages). The shell loads the module's
  * frontend, creates the page element and gives it `context`: format, t, navigate, refresh, and
  * for admins `runAction` and `boards` (list boards, add items). Viewers get `readOnly: true`.
  * A page with `data` gets its provider's result as the element's `data`, refreshed every
  * `intervalSec`.
  */
-export function ModuleRoutePage() {
+export function ModuleRoutePage({ embedded = false }: { embedded?: boolean }) {
   const { t, i18n } = useTranslation();
   const { moduleId = '', pageId = '' } = useParams();
   const pages = usePages();
@@ -110,8 +112,9 @@ export function ModuleRoutePage() {
       <FullPageMessage error={new Error(t('modulePage.notFound'))} />
     );
   }
+  const Wrap = embedded ? 'div' : 'main';
   return (
-    <main className="module-page" data-page={page.key}>
+    <Wrap className={embedded ? 'module-page-embedded' : 'module-page'} data-page={page.key}>
       {error ? (
         <p className="error-note" role="alert">
           {t('board.widget.loadFailed')} <small>{error}</small>
@@ -123,6 +126,6 @@ export function ModuleRoutePage() {
         </p>
       ) : null}
       <div ref={host} className="module-page-host" />
-    </main>
+    </Wrap>
   );
 }

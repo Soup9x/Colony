@@ -1,7 +1,7 @@
 import { useMutation, useQuery } from '@tanstack/react-query';
 import { useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { get, upload } from '../api.js';
+import { get, iconFromSite, upload } from '../api.js';
 import { ErrorNote } from '../components/ErrorNote.js';
 import { Field } from '../components/Field.js';
 import { ICON_SETS, iconSrc } from './icons.js';
@@ -46,13 +46,29 @@ export function IconField({
   label,
   value,
   onChange,
+  site,
 }: {
   label: string;
   value: string | null | undefined;
   onChange: (ref: string | null) => void;
+  /** The app's address: offers its icon, and fetches it by itself while there's no icon. */
+  site?: string | undefined;
 }) {
   const { t } = useTranslation();
   const [open, setOpen] = useState(false);
+  const fetchIcon = useMutation({ mutationFn: iconFromSite, onSuccess: (ref) => onChange(ref) });
+  // No icon yet and an address typed in: get the site's icon once the address stops changing.
+  // Each address is tried once, so a site without one doesn't get asked on every keystroke.
+  const tried = useRef(new Set<string>());
+  const { mutate } = fetchIcon;
+  useEffect(() => {
+    if (value || !site || tried.current.has(site)) return;
+    const h = setTimeout(() => {
+      tried.current.add(site);
+      mutate(site);
+    }, 800);
+    return () => clearTimeout(h);
+  }, [site, value, mutate]);
   return (
     <div className="colony-field">
       <span className="field-caption">{label}</span>
@@ -67,12 +83,34 @@ export function IconField({
         <colony-button size="sm" onClick={() => setOpen(true)}>
           {t(value ? 'icons.change' : 'icons.choose')}
         </colony-button>
+        {site ? (
+          <colony-button
+            size="sm"
+            variant="ghost"
+            disabled={fetchIcon.isPending || undefined}
+            onClick={() => {
+              tried.current.add(site);
+              fetchIcon.mutate(site);
+            }}
+          >
+            {t('icons.fromSite')}
+          </colony-button>
+        ) : null}
         {value ? (
           <button type="button" className="link-button" onClick={() => onChange(null)}>
             {t('icons.remove')}
           </button>
         ) : null}
       </div>
+      {fetchIcon.isPending ? (
+        <span className="colony-hint" role="status">
+          {t('icons.fetching')}
+        </span>
+      ) : fetchIcon.error ? (
+        <span className="colony-hint" role="status">
+          {fetchIcon.error instanceof Error ? fetchIcon.error.message : String(fetchIcon.error)}
+        </span>
+      ) : null}
       {open ? (
         <IconPicker
           onPick={(ref) => {
@@ -121,6 +159,7 @@ export function IconPicker({
     onSuccess: (r) => onPick(r.url),
   });
   const urlOk = /^https?:\/\/\S+$/i.test(url.trim());
+  const fromSite = useMutation({ mutationFn: iconFromSite, onSuccess: (ref) => onPick(ref) });
 
   return (
     <colony-modal open heading={t('icons.title')} oncolony-close={onClose}>
@@ -239,11 +278,20 @@ export function IconPicker({
               onChange={(e) => setUrl(e.target.value)}
             />
             {urlOk ? <IconImg icon={url.trim()} size={48} /> : null}
-            <div>
+            <p className="colony-hint">{t('icons.urlHint')}</p>
+            <div className="colony-row">
               <colony-button type="submit" disabled={!urlOk || undefined}>
                 {t('icons.useUrl')}
               </colony-button>
+              <colony-button
+                variant="ghost"
+                disabled={!urlOk || fromSite.isPending || undefined}
+                onClick={() => fromSite.mutate(url.trim())}
+              >
+                {t(fromSite.isPending ? 'icons.fetching' : 'icons.fromSite')}
+              </colony-button>
             </div>
+            <ErrorNote error={fromSite.error} />
           </form>
         ) : null}
       </div>

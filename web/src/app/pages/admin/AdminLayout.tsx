@@ -1,11 +1,14 @@
 import { useTranslation } from 'react-i18next';
 import { Navigate, NavLink, Outlet } from 'react-router';
 import { useMe } from '../../auth.js';
+import { usePages } from '../ModuleRoutePage.js';
 import './admin.css';
 
 export function AdminLayout() {
   const { t } = useTranslation();
   const me = useMe();
+  // Modules' admin-only tools (e.g. Apps → Add apps) live here, not in the top bar.
+  const tools = (usePages().data?.items ?? []).filter((p) => p.nav && p.admin);
   if (me.data && me.data.user.role !== 'admin') return <Navigate to="/" replace />;
   return (
     <main className="page admin-page">
@@ -68,6 +71,17 @@ export function AdminLayout() {
             <colony-icon name="info" size={16}></colony-icon>
             {t('admin.about')}
           </NavLink>
+          {tools.length ? (
+            <>
+              <span className="settings-nav-group">{t('admin.fromModules')}</span>
+              {tools.map((p) => (
+                <NavLink key={p.key} to={`/admin/m/${p.moduleId}/${p.id}`}>
+                  <colony-icon name={p.icon ?? 'box'} size={16}></colony-icon>
+                  {p.title}
+                </NavLink>
+              ))}
+            </>
+          ) : null}
         </nav>
         <div className="admin-content">
           <Outlet />
