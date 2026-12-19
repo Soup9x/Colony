@@ -12,6 +12,10 @@ import type { UpdateService } from './service.js';
  * "Update now" (docs/PLAN.md Phase 6). The core backs up, then hands the upgrade to the
  * colony-updater sidecar, which replaces this container. The core never touches Docker.
  *
+ * Two kinds of install: published images (`release`: a version to a newer version) and
+ * builds from a clone (`local`: the running commit to the newest commit on main, which the
+ * updater fetches into the clone and builds). For the second, `from`/`target` are commits.
+ *
  * Because the core is replaced half-way, the job is kept in core.settings (`_updateJob`) and
  * picked up by the next start (`resume`), whichever version that is: the new one when the
  * update worked, or the previous one after a rollback, which restored the backup taken here.
@@ -30,7 +34,16 @@ export interface UpdaterJob {
   from: string;
   target: string;
   backup: string;
-  state: 'pulling' | 'switching' | 'starting' | 'rolling-back' | 'done' | 'rolled-back' | 'failed';
+  state:
+    | 'pulling'
+    | 'fetching'
+    | 'building'
+    | 'switching'
+    | 'starting'
+    | 'rolling-back'
+    | 'done'
+    | 'rolled-back'
+    | 'failed';
   error: string | null;
   logs: string | null;
   steps: { at: string; state: string; message: string }[];
@@ -39,8 +52,16 @@ export interface UpdaterJob {
 }
 const FINAL = ['done', 'rolled-back', 'failed'];
 
+/** What a build from a clone brings: its merged pull requests, or else its commits. */
+export interface Change {
+  title: string;
+  url: string;
+}
+
 export interface InstallJob {
   id: string;
+  /** `release`: versions; `source`: commits of a build from a clone. Older records: release. */
+  kind?: 'release' | 'source';
   from: string;
   target: string;
   state: 'backing-up' | 'installing';
@@ -48,12 +69,15 @@ export interface InstallJob {
   actorId: string | null;
   backup: string | null;
   release: Release | null;
+  /** source: what the new commits bring (there are no release notes). */
+  changes?: Change[];
   /** The updater's progress while this core is still up to ask. */
   steps: UpdaterJob['steps'];
 }
 
 export interface LastUpdate {
   id: string;
+  kind?: 'release' | 'source';
   from: string;
   target: string;
   result: 'updated' | 'rolled-back' | 'failed';
@@ -61,6 +85,7 @@ export interface LastUpdate {
   logs: string | null;
   backup: string | null;
   release: Release | null;
+  changes?: Change[];
   steps: UpdaterJob['steps'];
   startedAt: string;
   finishedAt: string;
@@ -69,7 +94,16 @@ export interface LastUpdate {
 }
 
 export type UnavailableReason =
-  'not_release' | 'not_configured' | 'unreachable' | 'no_update' | 'busy';
+  | 'not_release'
+  | 'not_configured'
+  | 'unreachable'
+  | 'no_update'
+  | 'busy'
+  // builds from a clone
+  | 'source_unknown'
+  | 'not_main'
+  | 'dirty'
+  | 'diverged';
 
 export interface InstallView {
   /** Whether "Update now" can run now, and if not, why. */
@@ -200,14 +234,23 @@ export class UpdateInstaller {
     const status = await this.updaterStatus();
     let reason: UnavailableReason | null = null;
     let detail: string | null = null;
-    if (this.d.build.installType !== 'release') reason = 'not_release';
+    const b = this.d.build;
+    const source = b.installType === 'local';
+    const r = state.result;
+    if (b.installType !== 'release' && !source) reason = 'not_release';
     else if (!this.d.updaterToken) reason = 'not_configured';
     else if (status instanceof Error) {
       reason = 'unreachable';
       detail = status.message.slice(0, 300);
     } else if (job || status?.busy) reason = 'busy';
-    else if (!(state.result?.kind === 'release' && state.result.updateAvailable))
-      reason = 'no_update';
+    else if (source) {
+      // The updater fast-forwards the clone on main: only a clean build of main can follow it.
+      if (!b.sha) reason = 'source_unknown';
+      else if (b.branch !== 'main') reason = 'not_main';
+      else if (b.dirty) reason = 'dirty';
+      else if (!(r?.kind === 'commits' && r.updateAvailable && r.latest)) reason = 'no_update';
+      else if ((r.aheadBy ?? 0) > 0) reason = 'diverged';
+    } else if (!(r?.kind === 'release' && r.updateAvailable)) reason = 'no_update';
     // An upgrade from outside (compose) has no notes of its own: the release check has them.
     const known = state.result?.kind === 'release' ? state.result : null;
     const withNotes =
@@ -272,6 +315,9 @@ export class UpdateInstaller {
    * Returns once the job is recorded; the backup and the hand-over run in the background.
    */
   async install(target: string, actorId: string): Promise<InstallJob> {
+    const source = this.d.build.installType === 'local';
+    // A build from a clone gets the newest commit on main: ask GitHub again first.
+    if (source && (await this.view()).available) await this.d.updates.check('manual', actorId);
     const view = await this.view();
     if (!view.available) {
       throw new InstallError(
@@ -281,22 +327,33 @@ export class UpdateInstaller {
       );
     }
     const state = await this.d.updates.state();
-    if (state.result?.latestVersion !== target) {
+    const r = state.result!;
+    if (!source && r.latestVersion !== target) {
       throw new InstallError(
         'stale_target',
         409,
-        `${target} isn't the version the last check found (${state.result?.latestVersion ?? 'none'}). Check again.`,
+        `${target} isn't the version the last check found (${r.latestVersion ?? 'none'}). Check again.`,
       );
     }
     const job: InstallJob = {
       id: randomBytes(6).toString('hex'),
-      from: this.d.build.version,
-      target,
+      kind: source ? 'source' : 'release',
+      from: source ? this.d.build.sha! : this.d.build.version,
+      // Whatever main is now (it may have moved on since the page was loaded).
+      target: source ? r.latest!.sha : target,
       state: 'backing-up',
       startedAt: new Date(this.now()).toISOString(),
       actorId,
       backup: null,
-      release: state.result.release ?? null,
+      release: source ? null : (r.release ?? null),
+      ...(source
+        ? {
+            changes: (r.pullRequests?.length
+              ? r.pullRequests.map((p) => ({ title: `#${p.number} ${p.title}`, url: p.url }))
+              : (r.commits ?? []).map((c) => ({ title: c.title, url: c.url }))
+            ).slice(0, 50),
+          }
+        : {}),
       steps: [],
     };
     await this.write(JOB_KEY, job);
@@ -312,7 +369,7 @@ export class UpdateInstaller {
         databaseUrl: this.d.databaseUrl,
         dataDir: this.d.dataDir,
         kind: 'pre-update',
-        label: `${job.from} → ${job.target}`,
+        label: `${short(job.from)} → ${short(job.target)}`,
         coreVersion: this.d.build.version,
       });
       job.backup = backup.id;
@@ -326,6 +383,9 @@ export class UpdateInstaller {
       job.state = 'installing';
       await this.write(JOB_KEY, job);
       const r = await this.call<{ job: UpdaterJob }>('POST', '/v1/update', {
+        ...(job.kind === 'source'
+          ? { kind: 'source', token: (await this.d.updates.githubToken()) ?? undefined }
+          : {}),
         target: job.target,
         from: job.from,
         backup: backup.id,
@@ -425,6 +485,8 @@ export class UpdateInstaller {
   ) {
     const last: LastUpdate = {
       id: job.id,
+      ...(job.kind ? { kind: job.kind } : {}),
+      ...(job.changes ? { changes: job.changes } : {}),
       from: job.from,
       target: job.target,
       result: end.result,
@@ -444,7 +506,7 @@ export class UpdateInstaller {
       actorType: job.actorId ? 'user' : 'system',
       actorId: job.actorId,
       action: 'update.install',
-      subject: `colony@${job.target}`,
+      subject: `colony@${short(job.target)}`,
       result: end.result === 'updated' ? 'ok' : 'error',
       details: {
         from: job.from,
@@ -459,3 +521,6 @@ export class UpdateInstaller {
     if (end.result !== 'failed' || job.backup) void this.d.updates.check('start').catch(() => {});
   }
 }
+
+/** A commit as people read it (abc1234); versions stay as they are. */
+const short = (v: string) => (/^[0-9a-f]{40}$/.test(v) ? v.slice(0, 7) : v);

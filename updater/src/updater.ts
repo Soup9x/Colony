@@ -3,6 +3,7 @@ import { chown, mkdir, readFile, rename, stat, writeFile } from 'node:fs/promise
 import { join } from 'node:path';
 import { CommandError, tail, type Docker } from './docker.js';
 import { readEnvValue, writeEnvValue } from './envfile.js';
+import { SHA, type Git } from './git.js';
 
 /**
  * The one procedure the updater runs (docs/PLAN.md Phase 6): upgrade the `colony` service to
@@ -13,6 +14,18 @@ import { readEnvValue, writeEnvValue } from './envfile.js';
  *   switching → COLONY_VERSION in .env is set to the new version and `colony` recreated
  *   starting → wait until the container is healthy and runs the new version
  *   done | rolling-back → rolled-back | failed
+ *
+ * An install built from a clone (`install.sh --build`, COLONY_VERSION=local) has nothing to
+ * pull. Its procedure takes the clone to the commit Colony found on `main` and builds it:
+ *
+ *   fetching → `git fetch origin main`; the target must be on it, a fast-forward from the
+ *              running commit; a failure here changes nothing
+ *   building → the clone moves to the target and the images are built from it; if the
+ *              Colony image doesn't build, the clone goes back and nothing else changed
+ *   switching → `colony` recreated on the new image (the previous one is kept as
+ *              `:local-previous`)
+ *   starting → as above, by commit; a rollback retags the previous image, puts the clone
+ *              back on the previous commit and restores the backup
  */
 
 export const VERSION = /^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)$/;
@@ -21,13 +34,25 @@ export const COLONY = 'colony';
 export const SELF = 'colony-updater';
 
 export type JobState =
-  'pulling' | 'switching' | 'starting' | 'rolling-back' | 'done' | 'rolled-back' | 'failed';
+  | 'pulling'
+  | 'fetching'
+  | 'building'
+  | 'switching'
+  | 'starting'
+  | 'rolling-back'
+  | 'done'
+  | 'rolled-back'
+  | 'failed';
 const FINAL: JobState[] = ['done', 'rolled-back', 'failed'];
 
 export interface Job {
   id: string;
+  /** `release`: versions from/to; `source`: commits (a build from a clone). */
+  kind?: 'release' | 'source';
   from: string;
   target: string;
+  /** source: the image `colony` ran before, which a rollback puts back. */
+  previousImage?: string | null;
   /** COLONY_VERSION in .env before the update (what a rollback puts back). */
   previousTag: string;
   backup: string;
@@ -71,6 +96,9 @@ export interface UpdaterDeps {
   healthTimeoutMs: number;
   pollMs: number;
   log: (msg: string, o?: object) => void;
+  /** The clone a build-from-clone install is built from (COLONY_SOURCE_DIR), if any. */
+  git?: Git | null;
+  sourceDir?: string | null;
   now?: () => Date;
   sleep?: (ms: number) => Promise<void>;
 }
@@ -86,6 +114,8 @@ export class Updater {
     this.#d = {
       now: () => new Date(),
       sleep: (ms) => new Promise((r) => setTimeout(r, ms)),
+      git: null,
+      sourceDir: null,
       ...deps,
     };
   }
@@ -123,11 +153,17 @@ export class Updater {
   }
 
   /** Validate an update request and start it. Returns the new job. */
-  async start(req: { target: unknown; from: unknown; backup: unknown }): Promise<Job> {
+  async start(req: {
+    kind?: unknown;
+    target: unknown;
+    from: unknown;
+    backup: unknown;
+    token?: unknown;
+  }): Promise<Job> {
     if (this.busy) throw new RequestError('busy', 'An update is already running.', 409);
     this.#claimed = true;
     try {
-      return await this.#start(req);
+      return req.kind === 'source' ? await this.#startSource(req) : await this.#start(req);
     } finally {
       this.#claimed = false;
     }
@@ -211,7 +247,7 @@ export class Updater {
       await writeEnvValue(this.#envFile, 'COLONY_VERSION', job.target);
       await d.docker.compose(['up', '-d', '--no-deps', COLONY]);
       await this.#step('starting', `Waiting for Colony ${job.target} to start.`);
-      const problem = await this.#waitFor(job.target);
+      const problem = await this.#waitFor({ version: job.target }, job.target);
       if (!problem) {
         await this.#finish('done', null);
         await this.#refreshSelf(job.target);
@@ -233,7 +269,7 @@ export class Updater {
       await this.#requestRestore(job.backup, `Update to ${job.target} failed: ${reason}`);
       await writeEnvValue(this.#envFile, 'COLONY_VERSION', job.previousTag);
       await d.docker.compose(['up', '-d', '--no-deps', '--force-recreate', COLONY]);
-      const problem = await this.#waitFor(job.from);
+      const problem = await this.#waitFor({ version: job.from }, job.from);
       if (!problem) {
         await this.#finish('rolled-back', reason);
         return;
@@ -252,13 +288,278 @@ export class Updater {
     }
   }
 
-  /** Null once `colony` is healthy on `version`, else why not (timeout, crash loop). */
-  async #waitFor(version: string): Promise<string | null> {
+  // ---- builds from a clone ----------------------------------------------------------------
+
+  async #startSource(req: {
+    target: unknown;
+    from: unknown;
+    backup: unknown;
+    token?: unknown;
+  }): Promise<Job> {
+    const { target, from, backup, token } = req;
+    const d = this.#d;
+    if (typeof target !== 'string' || !SHA.test(target)) {
+      throw new RequestError('bad_request', 'target must be a full commit id');
+    }
+    if (typeof from !== 'string' || !SHA.test(from)) {
+      throw new RequestError('bad_request', 'from must be a full commit id');
+    }
+    if (typeof backup !== 'string' || !BACKUP_ID.test(backup)) {
+      throw new RequestError('bad_request', 'backup must be a backup id');
+    }
+    if (token != null && (typeof token !== 'string' || !/^[A-Za-z0-9_]{20,255}$/.test(token))) {
+      throw new RequestError('bad_request', 'token must be a GitHub token');
+    }
+    if (target === from) throw new RequestError('not_newer', 'Colony already runs that commit.');
+    const git = d.git;
+    if (!git || !d.sourceDir) {
+      throw new RequestError(
+        'no_source',
+        "The updater can't see the clone this Colony was built from. Run install.sh --build " +
+          'once more from the clone to set it up.',
+      );
+    }
+    const manifest = join(d.dataDir, 'backups', backup, 'manifest.json');
+    if (!(await stat(manifest).catch(() => null))) {
+      throw new RequestError('no_backup', `Backup ${backup} doesn't exist.`);
+    }
+    const previousTag = await readEnvValue(this.#envFile, 'COLONY_VERSION').catch(() => null);
+    if (previousTag !== 'local') {
+      throw new RequestError(
+        'not_local',
+        "This install uses published images, it isn't built from a clone.",
+      );
+    }
+    const running = await d.docker.inspect(COLONY);
+    if (running?.sha !== from) {
+      throw new RequestError(
+        'version_mismatch',
+        `Colony runs ${short(running?.sha) || 'nothing'}, not ${short(from)}.`,
+        409,
+      );
+    }
+    // The clone has to be where that build came from, with nothing of the admin's own in it.
+    let head: string;
+    try {
+      const branch = await git.branch();
+      if (branch !== 'main') {
+        throw new RequestError(
+          'not_main',
+          `The clone (${d.sourceDir}) is on ${branch ?? 'a detached commit'}, not main.`,
+          409,
+        );
+      }
+      if (await git.dirty()) {
+        throw new RequestError(
+          'dirty',
+          `The clone (${d.sourceDir}) has uncommitted changes. Commit or undo them first.`,
+          409,
+        );
+      }
+      head = await git.head();
+    } catch (err) {
+      if (err instanceof RequestError) throw err;
+      throw new RequestError(
+        'no_source',
+        `Can't read the clone at ${d.sourceDir}: ${detail(err)}`,
+        500,
+      );
+    }
+    if (head !== from) {
+      throw new RequestError(
+        'clone_moved',
+        `The clone is at ${short(head)}, but Colony runs ${short(from)}. Run install.sh --build ` +
+          'to build what the clone has, or move the clone back.',
+        409,
+      );
+    }
+    const now = d.now().toISOString();
+    this.#job = {
+      id: randomBytes(8).toString('hex'),
+      kind: 'source',
+      from,
+      target,
+      previousTag,
+      previousImage: running.imageId,
+      backup,
+      state: 'fetching',
+      error: null,
+      logs: null,
+      steps: [],
+      startedAt: now,
+      finishedAt: null,
+    };
+    await this.#step('fetching', `Getting ${short(target)} from main.`);
+    const snapshot = structuredClone(this.#job);
+    // The token is used for this fetch and never stored, not even in the job file.
+    const fetchToken = typeof token === 'string' ? token : null;
+    this.#running = this.#runSource(this.#job, git, fetchToken).finally(() => {
+      this.#running = null;
+    });
+    return snapshot;
+  }
+
+  async #images() {
+    const env = async (k: string, fallback: string) =>
+      (await readEnvValue(this.#envFile, k).catch(() => null)) || fallback;
+    return {
+      colony: await env('COLONY_IMAGE', 'ghcr.io/soup9x/colony'),
+      updater: await env('COLONY_UPDATER_IMAGE', 'ghcr.io/soup9x/colony-updater'),
+      // Fixed: the core's install commands for Docker agents name this one (local builds).
+      agent: 'ghcr.io/soup9x/colony-agent',
+    };
+  }
+
+  async #runSource(job: Job, git: Git, token: string | null): Promise<void> {
+    const d = this.#d;
+    const src = d.sourceDir!;
+    try {
+      await git.fetchMain(token);
+      const tip = await git.originMain();
+      if (!(await git.isAncestor(job.target, tip))) {
+        throw new Error(`${short(job.target)} isn't on main.`);
+      }
+      if (!(await git.isAncestor(job.from, job.target))) {
+        throw new Error(
+          `${short(job.target)} doesn't follow ${short(job.from)} (no fast-forward).`,
+        );
+      }
+    } catch (err) {
+      await this.#finish(
+        'failed',
+        `Couldn't get the new code; nothing was changed. ${detail(err)}`,
+      );
+      return;
+    }
+
+    const images = await this.#images();
+    try {
+      await this.#step(
+        'building',
+        `Building Colony ${short(job.target)}. This takes a few minutes.`,
+      );
+      await git.fastForward(job.target);
+      // What runs now stays at hand under another name: the rollback puts it back.
+      await d.docker.tag(job.previousImage!, `${images.colony}:local-previous`);
+      await d.docker.build({
+        context: src,
+        dockerfile: 'deploy/Dockerfile',
+        tag: `${images.colony}:local`,
+        args: {
+          COLONY_LOCAL_BUILD: '1',
+          COLONY_BUILD_SHA: job.target,
+          COLONY_BUILD_BRANCH: 'main',
+          COLONY_BUILD_COMMIT_DATE: await git.commitDate(job.target),
+          COLONY_BUILD_REPO: await git.githubRepo(),
+          COLONY_BUILD_DIRTY: '0',
+          COLONY_BUILD_TIME: d
+            .now()
+            .toISOString()
+            .replace(/\.\d+Z$/, 'Z'),
+          COLONY_BUILD_SOURCE_DIR: src,
+          COLONY_BUILD_INSTALL_DIR: d.installDir,
+        },
+      });
+    } catch (err) {
+      await git.resetTo(job.from).catch(() => {});
+      await this.#finish(
+        'failed',
+        `Colony ${short(job.target)} didn't build; nothing was changed. ${detail(err)}`,
+      );
+      return;
+    }
+    // The updater and the Docker agent's image follow; Colony runs without them.
+    let updaterBuilt = true;
+    for (const [what, opts] of [
+      [
+        'updater',
+        {
+          context: src,
+          dockerfile: 'deploy/Dockerfile',
+          target: 'updater',
+          tag: `${images.updater}:local`,
+          args: {},
+        },
+      ],
+      [
+        'agent',
+        { context: src, dockerfile: 'agent/Dockerfile', tag: `${images.agent}:local`, args: {} },
+      ],
+    ] as const) {
+      try {
+        await d.docker.build({ ...opts });
+      } catch (err) {
+        if (what === 'updater') updaterBuilt = false;
+        d.log(`could not build the ${what} image`, { err: detail(err) });
+      }
+    }
+
+    try {
+      await this.#step('switching', `Switching to ${short(job.target)}.`);
+      await d.docker.compose(['up', '-d', '--no-deps', '--force-recreate', COLONY]);
+      await this.#step('starting', `Waiting for Colony ${short(job.target)} to start.`);
+      const problem = await this.#waitFor({ sha: job.target }, short(job.target));
+      if (!problem) {
+        await this.#finish('done', null);
+        if (updaterBuilt) await this.#refreshSelf(job.target, `${images.updater}:local`);
+        return;
+      }
+      job.logs = await d.docker.logsTail(COLONY, 40);
+      await this.#rollBackSource(job, git, images.colony, problem);
+    } catch (err) {
+      job.logs ??= await d.docker.logsTail(COLONY, 40).catch(() => null);
+      await this.#rollBackSource(
+        job,
+        git,
+        images.colony,
+        `The update stopped with an error: ${detail(err)}`,
+      );
+    }
+  }
+
+  async #rollBackSource(job: Job, git: Git, image: string, reason: string): Promise<void> {
+    const d = this.#d;
+    try {
+      await this.#step('rolling-back', `${reason} Going back to ${short(job.from)}.`);
+      await this.#requestRestore(job.backup, `Update to ${short(job.target)} failed: ${reason}`);
+      await d.docker.tag(job.previousImage!, `${image}:local`);
+      await git
+        .resetTo(job.from)
+        .catch((err: unknown) => d.log('could not move the clone back', { err: detail(err) }));
+      await d.docker.compose(['up', '-d', '--no-deps', '--force-recreate', COLONY]);
+      const problem = await this.#waitFor({ sha: job.from }, short(job.from));
+      if (!problem) {
+        await this.#finish('rolled-back', reason);
+        return;
+      }
+      await this.#finish(
+        'failed',
+        `${reason} Going back to ${short(job.from)} didn't work either: ${problem} ` +
+          `The backup made before the update is ${job.backup}; see docs/INSTALL.md.`,
+      );
+    } catch (err) {
+      await this.#finish(
+        'failed',
+        `${reason} Going back to ${short(job.from)} failed: ${detail(err)} ` +
+          `The backup made before the update is ${job.backup}; see docs/INSTALL.md.`,
+      );
+    }
+  }
+
+  /**
+   * Null once `colony` is healthy on that version (or commit, for builds from a clone), else
+   * why not (timeout, crash loop). `version` in the messages is how people know it.
+   */
+  async #waitFor(
+    want: { version?: string; sha?: string },
+    version: string,
+  ): Promise<string | null> {
     const d = this.#d;
     const deadline = d.now().getTime() + d.healthTimeoutMs;
     for (;;) {
       const c = await d.docker.inspect(COLONY);
-      if (c?.running && c.version === version && c.health === 'healthy') return null;
+      const is = want.sha ? c?.sha === want.sha : c?.version === want.version;
+      if (c?.running && is && c.health === 'healthy') return null;
       if (c && c.restartCount >= 3) {
         return `Colony ${version} keeps stopping (restarted ${c.restartCount} times).`;
       }
@@ -287,7 +588,7 @@ export class Updater {
    * The updater's own image moves to the new version too. It can't recreate its own
    * container (that stops it half-way), so a one-off container from the new image does.
    */
-  async #refreshSelf(target: string) {
+  async #refreshSelf(target: string, image?: string) {
     const d = this.#d;
     try {
       const self = await d.docker.inspect(SELF);
@@ -295,7 +596,7 @@ export class Updater {
       if (!self || !mount) throw new Error('the updater container or its install mount is missing');
       const repo = self.image.replace(/:[^/:]+$/, '');
       await d.docker.startRefresh({
-        image: `${repo}:${target}`,
+        image: image ?? `${repo}:${target}`,
         installSource: mount.source,
         installDir: d.installDir,
       });
@@ -320,9 +621,9 @@ export class Updater {
     job.finishedAt = this.#d.now().toISOString();
     const message =
       state === 'done'
-        ? `Updated to ${job.target}.`
+        ? `Updated to ${short(job.target)}.`
         : state === 'rolled-back'
-          ? `Rolled back to ${job.from}.`
+          ? `Rolled back to ${short(job.from)}.`
           : `Update failed: ${error}`;
     await this.#step(state, message);
   }
@@ -340,3 +641,7 @@ function detail(err: unknown): string {
   if (err instanceof CommandError) return `${err.message}: ${tail(err.output, 5)}`;
   return err instanceof Error ? err.message : String(err);
 }
+
+/** A commit as people see it (abc1234); versions stay as they are. */
+export const short = (v: string | null | undefined) =>
+  v && SHA.test(v) ? v.slice(0, 7) : (v ?? '');

@@ -30,6 +30,7 @@ that are installed at runtime.
 ./e2e/first-run.sh            # acceptance test: fresh install -> dashboard in < 5 min (must always pass)
 ./deploy/test-install.sh      # installer paths
 ./deploy/test-update.sh       # Update now: local registry, update + rollback (CI; needs no other colony container)
+./deploy/test-update-source.sh # Update now on a --build install: throwaway git repo, update + refusal + rollback (CI only)
 ./deploy/install.sh --build   # run a full local stack from this clone
 DEV_PORTS="8080" ./dev ...    # publish ports
 ```
@@ -112,7 +113,10 @@ e2e/       Playwright tests (incl. the 5-minute first-run test)
 ## Updates and backups (details: ARCHITECTURE.md §5.11, §5.13; docs/INSTALL.md)
 
 - The core never gets the Docker socket. Only `updater/` does, and it runs one fixed
-  procedure; never give it a way to run other commands or take arbitrary image names.
+  procedure per kind of install (release: pull + switch; source: fetch `main` into the clone,
+  fast-forward, build, switch); never give it a way to run other commands or take arbitrary
+  image names, branches or refs. Source updates only fast-forward along `main` to a full
+  commit id; git runs as the clone's owner (`updater/src/git.ts`).
 - Its API (`updater/src/server.ts`) and the core's client (`core/src/updates/installer.ts`)
   change together. The restore request file (`/data/restore/pending.json`) is written by both
   `core/src/backup/backups.ts` and `updater/src/updater.ts`: keep the format in step.

@@ -3,7 +3,14 @@ import type { AddressInfo } from 'node:net';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { CommandError, parseInspect, type ContainerState, type Docker } from './docker.js';
+import {
+  CommandError,
+  parseInspect,
+  type BuildOptions,
+  type ContainerState,
+  type Docker,
+} from './docker.js';
+import type { Git } from './git.js';
 import { getValue, setValue } from './envfile.js';
 import { createApi } from './server.js';
 import { Updater, compareVersions, type RequestError } from './updater.js';
@@ -34,7 +41,9 @@ class FakeDocker implements Docker {
     return {
       id: tag,
       image: `ghcr.io/soup9x/colony:${tag}`,
+      imageId: `sha256:${tag}`,
       version: this.aliases[tag] ?? tag,
+      sha: null,
       running: true,
       status: 'running',
       health: 'starting',
@@ -73,6 +82,12 @@ class FakeDocker implements Docker {
   }
   async startRefresh(opts: unknown) {
     this.refresh = opts;
+  }
+  async build() {
+    throw new Error('release installs never build');
+  }
+  async tag() {
+    throw new Error('release installs never tag');
   }
 }
 
@@ -307,5 +322,271 @@ describe('helpers', () => {
       ]),
     );
     expect(c).toMatchObject({ version: '1.2.3', health: 'healthy', restartCount: 1 });
+  });
+});
+
+// ---- builds from a clone ----------------------------------------------------------------
+
+const C = (n: number) =>
+  String(n)
+    .repeat(40)
+    .slice(0, 40)
+    .replace(/[^0-9a-f]/g, 'a');
+const [A, B, D] = [C(1), C(2), C(3)];
+const LOCAL_ENV = ENV.replace('COLONY_VERSION=1.0.0', 'COLONY_VERSION=local');
+const TOKEN = 'github_pat_' + 'x'.repeat(30);
+
+/** The clone: a straight line of commits on main; `head` moves with fast-forward/reset. */
+class FakeGit implements Git {
+  line = [A, B, D];
+  head_ = A;
+  tip = B;
+  branch_: string | null = 'main';
+  dirty_ = false;
+  fetchFails = false;
+  fetched: (string | null)[] = [];
+  async head() {
+    return this.head_;
+  }
+  async branch() {
+    return this.branch_;
+  }
+  async dirty() {
+    return this.dirty_;
+  }
+  async fetchMain(token: string | null) {
+    this.fetched.push(token);
+    if (this.fetchFails) throw new CommandError('git fetch failed', 'Authentication failed');
+  }
+  async originMain() {
+    return this.tip;
+  }
+  async isAncestor(a: string, b: string) {
+    return this.line.indexOf(a) >= 0 && this.line.indexOf(a) <= this.line.indexOf(b);
+  }
+  async fastForward(sha: string) {
+    this.head_ = sha;
+  }
+  async resetTo(sha: string) {
+    this.head_ = sha;
+  }
+  async commitDate() {
+    return '2031-01-01T00:00:00Z';
+  }
+  async githubRepo() {
+    return 'Soup9x/Colony';
+  }
+}
+
+/** Docker for a local build: images by id, tags pointing at them, `colony` runs `:local`. */
+class FakeBuildDocker implements Docker {
+  calls: string[] = [];
+  tags = new Map<string, string>([['ghcr.io/soup9x/colony:local', `sha256:${A}`]]);
+  /** image id → commit it was built from */
+  shaOf = new Map<string, string>([[`sha256:${A}`, A]]);
+  behavior: Record<string, Behavior> = { [A]: 'healthy', [B]: 'healthy' };
+  buildFails = false;
+  built: { tag: string; args: Record<string, string> }[] = [];
+  refresh: unknown = null;
+  colony = this.#run();
+  #run(): ContainerState {
+    const imageId = this.tags.get('ghcr.io/soup9x/colony:local')!;
+    return {
+      id: imageId,
+      image: 'ghcr.io/soup9x/colony:local',
+      imageId,
+      version: '0.0.0-dev',
+      sha: this.shaOf.get(imageId) ?? null,
+      running: true,
+      status: 'running',
+      health: 'starting',
+      restartCount: 0,
+      mounts: [],
+    };
+  }
+  async compose(args: string[]) {
+    this.calls.push(args.join(' '));
+    if (args[0] === 'up') this.colony = this.#run();
+    return '';
+  }
+  async inspect(name: string) {
+    if (name === 'colony-updater') {
+      return {
+        ...this.#run(),
+        image: 'ghcr.io/soup9x/colony-updater:local',
+        mounts: [{ source: '/opt/colony', destination: installDir }],
+      };
+    }
+    const c = this.colony;
+    const b = this.behavior[c.sha ?? ''] ?? 'hang';
+    if (b === 'healthy') c.health = c.health === 'starting' ? 'starting-2' : 'healthy';
+    if (b === 'crash') c.restartCount++;
+    return { ...c };
+  }
+  async logsTail() {
+    return 'Error: broken on purpose';
+  }
+  async startRefresh(opts: unknown) {
+    this.refresh = opts;
+  }
+  async build(o: BuildOptions) {
+    this.calls.push(`build ${o.tag}`);
+    if (this.buildFails && o.tag.endsWith('colony:local')) {
+      throw new CommandError('docker build failed', 'ERROR: failed to solve');
+    }
+    this.built.push({ tag: o.tag, args: o.args });
+    const sha = o.args.COLONY_BUILD_SHA;
+    if (sha) {
+      this.tags.set(o.tag, `sha256:${sha}`);
+      this.shaOf.set(`sha256:${sha}`, sha);
+    }
+  }
+  async tag(source: string, name: string) {
+    this.calls.push(`tag ${source.slice(0, 14)} ${name}`);
+    this.tags.set(name, this.tags.get(source) ?? source);
+  }
+}
+
+describe('updating a build from a clone', () => {
+  let git: FakeGit;
+  let bd: FakeBuildDocker;
+  const src = '/home/me/colony-src';
+  const req = { kind: 'source', target: B, from: A, backup: BACKUP, token: TOKEN };
+
+  beforeEach(async () => {
+    await writeFile(join(installDir, '.env'), LOCAL_ENV, { mode: 0o600 });
+    git = new FakeGit();
+    bd = new FakeBuildDocker();
+  });
+  const makeSource = (over: Partial<ConstructorParameters<typeof Updater>[0]> = {}) =>
+    make({ docker: bd, git, sourceDir: src, ...over });
+
+  it('fetches main, fast-forwards the clone, builds, switches and refreshes itself', async () => {
+    const u = makeSource();
+    const job = await u.start(req);
+    expect(job).toMatchObject({ kind: 'source', state: 'fetching', from: A, target: B });
+    await u.idle();
+    expect(u.job?.state).toBe('done');
+    expect(u.job?.steps.map((s) => s.state)).toEqual([
+      'fetching',
+      'building',
+      'switching',
+      'starting',
+      'done',
+    ]);
+    expect(u.job?.steps.at(-1)?.message).toBe(`Updated to ${B.slice(0, 7)}.`);
+    expect(git.fetched).toEqual([TOKEN]);
+    expect(git.head_).toBe(B);
+    expect(bd.calls).toEqual([
+      `tag sha256:${A.slice(0, 7)} ghcr.io/soup9x/colony:local-previous`,
+      'build ghcr.io/soup9x/colony:local',
+      'build ghcr.io/soup9x/colony-updater:local',
+      'build ghcr.io/soup9x/colony-agent:local',
+      'up -d --no-deps --force-recreate colony',
+    ]);
+    expect(bd.built[0]!.args).toMatchObject({
+      COLONY_LOCAL_BUILD: '1',
+      COLONY_BUILD_SHA: B,
+      COLONY_BUILD_BRANCH: 'main',
+      COLONY_BUILD_REPO: 'Soup9x/Colony',
+      COLONY_BUILD_SOURCE_DIR: src,
+      COLONY_BUILD_INSTALL_DIR: installDir,
+    });
+    expect(bd.refresh).toMatchObject({ image: 'ghcr.io/soup9x/colony-updater:local' });
+    // .env isn't touched, and the token was never written anywhere.
+    expect(await env()).toBe(LOCAL_ENV);
+    expect(await readFile(join(dataDir, 'updater', 'job.json'), 'utf8')).not.toContain(TOKEN);
+  });
+
+  it('uses the image names from .env (a mirror, or the CI test)', async () => {
+    await writeFile(join(installDir, '.env'), `${LOCAL_ENV}COLONY_IMAGE=test/colony\n`);
+    bd.tags.set('test/colony:local', `sha256:${A}`);
+    const u = makeSource();
+    await u.start(req);
+    await u.idle();
+    expect(bd.calls[1]).toBe('build test/colony:local');
+  });
+
+  it('refuses before changing anything when the clone or Colony is not where they should be', async () => {
+    const refusal = async (setup: () => void | Promise<void>, code: string) => {
+      git = new FakeGit();
+      bd = new FakeBuildDocker();
+      await writeFile(join(installDir, '.env'), LOCAL_ENV, { mode: 0o600 });
+      await setup();
+      const u = makeSource();
+      await expect(u.start(req)).rejects.toMatchObject({ code });
+      expect(u.busy).toBe(false);
+      expect(bd.calls).toEqual([]);
+      expect(git.fetched).toEqual([]);
+    };
+    await refusal(() => {
+      git.dirty_ = true;
+    }, 'dirty');
+    await refusal(() => {
+      git.branch_ = 'feature';
+    }, 'not_main');
+    await refusal(() => {
+      git.head_ = B;
+    }, 'clone_moved');
+    await refusal(() => {
+      bd.tags.set('ghcr.io/soup9x/colony:local', 'sha256:other');
+      bd.colony = { ...bd.colony, sha: D };
+    }, 'version_mismatch');
+    await refusal(() => writeFile(join(installDir, '.env'), ENV), 'not_local');
+    await expect(make({ docker: bd }).start(req)).rejects.toMatchObject({ code: 'no_source' });
+    await expect(makeSource().start({ ...req, token: 'x; rm -rf /' })).rejects.toMatchObject({
+      code: 'bad_request',
+    });
+    await expect(makeSource().start({ ...req, target: 'main' })).rejects.toMatchObject({
+      code: 'bad_request',
+    });
+  });
+
+  it('changes nothing when the commit is not on main or the fetch fails', async () => {
+    git.tip = A; // main hasn't got B
+    const u = makeSource();
+    await u.start(req);
+    await u.idle();
+    expect(u.job?.state).toBe('failed');
+    expect(u.job?.error).toMatch(/nothing was changed.*isn't on main/);
+    expect(git.head_).toBe(A);
+    expect(bd.calls).toEqual([]);
+
+    git = new FakeGit();
+    git.fetchFails = true;
+    const v = makeSource();
+    await v.start(req);
+    await v.idle();
+    expect(v.job?.error).toMatch(
+      /Couldn't get the new code; nothing was changed.*Authentication failed/,
+    );
+  });
+
+  it('puts the clone back when the new version does not build', async () => {
+    bd.buildFails = true;
+    const u = makeSource();
+    await u.start(req);
+    await u.idle();
+    expect(u.job?.state).toBe('failed');
+    expect(u.job?.error).toMatch(/didn't build; nothing was changed.*failed to solve/);
+    expect(git.head_).toBe(A);
+    expect(bd.calls.some((c) => c.startsWith('up'))).toBe(false);
+    expect(bd.colony.sha).toBe(A);
+  });
+
+  it('rolls back to the previous image and commit, and asks for the backup back', async () => {
+    bd.behavior[B] = 'crash';
+    const u = makeSource();
+    await u.start(req);
+    await u.idle();
+    expect(u.job?.state).toBe('rolled-back');
+    expect(u.job?.error).toBe(`Colony ${B.slice(0, 7)} keeps stopping (restarted 3 times).`);
+    expect(u.job?.logs).toContain('broken on purpose');
+    expect(bd.tags.get('ghcr.io/soup9x/colony:local')).toBe(`sha256:${A}`);
+    expect(bd.colony.sha).toBe(A);
+    expect(git.head_).toBe(A);
+    const restore = JSON.parse(await readFile(join(dataDir, 'restore', 'pending.json'), 'utf8'));
+    expect(restore.backup).toBe(BACKUP);
+    expect(bd.refresh).toBeNull();
   });
 });

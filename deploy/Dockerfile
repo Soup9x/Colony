@@ -61,11 +61,12 @@ RUN pnpm --filter "@colony/core..." --filter @colony/updater build \
  && cp -r registry /out/registry
 
 # ---- updater: the colony-updater sidecar (docker build --target updater) ----------------
-# Only the Docker CLI and Compose plugin, and the updater's own code (no dependencies). It
-# runs as root because it needs the Docker socket; it runs one fixed procedure (updater/).
+# Only the Docker CLI with Compose and Buildx, git, and the updater's own code (no
+# dependencies). It runs as root because it needs the Docker socket; it runs one fixed
+# procedure per kind of install (updater/). git and Buildx are for builds from a clone.
 FROM ${NODE_IMAGE} AS updater
 ARG COLONY_VERSION=0.0.0-dev
-RUN apk add --no-cache docker-cli docker-cli-compose tini
+RUN apk add --no-cache docker-cli docker-cli-compose docker-cli-buildx git tini
 WORKDIR /app
 COPY updater/package.json /app/package.json
 COPY --from=build /src/updater/dist /app/dist

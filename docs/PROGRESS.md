@@ -15,6 +15,27 @@ maintainer's. **Maintainer to do:** run `deploy/agent-signing-key.sh` (see
 "Signed agent updates" below); until then agents refuse every self-update and the release
 workflow stops at the signing check.
 
+### After v1 (2026-12-19)
+
+- **Docker actions on the device page** (PR #20, merged): admins get Start/Stop/Restart there
+  too, not only in the widget.
+- **Admin pages from modules** (PR #21, branch `admin-module-pages`): module pages marked
+  `admin` + `nav` (Apps' "Add apps") moved from the top bar to Admin → "From modules".
+- **App icons from the site** (PR #22, branch `app-icons-from-site`): `POST
+/api/v1/icons/from-site` finds a site's icon (apple-touch-icon, `<link rel=icon>`,
+  `/favicon.ico`, ICO incl. bitmap entries → PNG) through the same SSRF guard as modules;
+  the icon field fetches it by itself for a new tile. Apps 1.1.0.
+- **Update now for builds from a clone** (branch `update-from-source`): the updater gets a
+  second procedure: fetch `main` into the clone, fast-forward, build, switch, health check,
+  rollback (image + clone + backup). The core offers it for clean `main` builds that are
+  behind and not ahead, checks GitHub again on click so it takes the newest `main`, and
+  passes the saved GitHub token for the fetch (never stored by the updater). `install.sh
+--build` turns the updater on (rerun once on older installs: it appends to `.env` and
+  replaces `docker-compose.yml`, keeping a `.bak`). CI: `deploy/test-update-source.sh`
+  (throwaway git repo via `url.*.insteadOf`, fake compare API): update, refusal with local
+  changes, rollback of a commit that never starts. Decided: follow `main` (maintainer:
+  "Ideally every update will pull the latest version published to main"), not releases.
+
 ### Phase 8, part 4: passkeys, hardening, README, v1 checklist
 
 - **Passkeys** (Settings → Security): a second factor next to TOTP for users who have it

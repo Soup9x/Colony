@@ -111,14 +111,16 @@ Each of these is a small amount of our own code.
   official module `.zip` packages are copied into `/app/bundled-modules` (§6.1).
 - `ghcr.io/soup9x/colony-agent:<version>`: the Docker build of the agent (distroless/static).
 - `ghcr.io/soup9x/colony-updater:<version>`: the updater sidecar (`deploy/Dockerfile`, target
-  `updater`): Node, the Docker CLI and Compose plugin, and `updater/` (no dependencies). §5.13.
+  `updater`): Node, the Docker CLI with Compose and Buildx, git, and `updater/` (no
+  dependencies). §5.13.
 - `deploy/docker-compose.yml`: services `colony` and `db`, named volumes `colony-data` and
   `colony-db`, `restart: unless-stopped`, health checks on both, `colony` `depends_on: db:
 condition: service_healthy`. Only `colony` publishes a port (`${COLONY_PORT:-8080}`). The
   DB is only reachable on the internal network.
 - Service `updater` (profile `updater`, on when `.env` has `COMPOSE_PROFILES=updater`): the
   Docker socket, the install folder bind-mounted at its host path (`.` →
-  `${COLONY_INSTALL_DIR}`), and `colony-data` at `/colony-data`. No published port.
+  `${COLONY_INSTALL_DIR}`), `colony-data` at `/colony-data`, and for `--build` installs the
+  clone at its host path (`COLONY_SOURCE_DIR`). No published port.
 - Both images' tag comes from `COLONY_VERSION` in `.env`. The installer asks for `1` (the
   latest 1.x) and pins it to the exact version it pulled (the image's
   `org.opencontainers.image.version` label), so an upgrade is a deliberate change of that
@@ -490,8 +492,12 @@ base64url secret>`; only the SHA-256 of the secret is stored (it's 192 random bi
   upgrade drops it. Every check → activity `update.check`.
 - Token: `core.secrets` owner `core:updates`, name `githubToken` (sealed; AAD
   `core:updates:githubToken`), else `COLONY_GITHUB_TOKEN`. Never returned.
-- **Update now** (`installer.ts`, published images only): `POST /api/v1/updates/install
-{version}` must name the newer release the last check found. The core records the job in
+- **Update now** (`installer.ts`): published images, and builds from a clone of `main`
+  (`local`, clean, not ahead of `main`). `POST /api/v1/updates/install {version}`: for a
+  release it must name the newer release the last check found; for a build from a clone it
+  is a commit id, and the core checks GitHub again and takes whatever `main` is then
+  (`{kind: 'source', target: sha, from: build sha, token}`, the token only for the updater's
+  fetch, never stored there). The core records the job in
   `core.settings` (`_updateJob`), makes a `pre-update` backup, and hands
   `{target, from, backup}` to the updater (`POST /v1/update`, bearer `COLONY_UPDATER_TOKEN`).
   It follows the updater's job until it's replaced. Each start runs `resume()` in the
@@ -509,10 +515,20 @@ base64url secret>`; only the SHA-256 of the secret is stored (it's 192 random bi
   the new image with a one-off container (`refresh`), since it can't recreate its own
   container. Compose runs with a bare environment so only `.env` decides. The job is kept in
   `/colony-data/updater/job.json`; one interrupted half-way is marked failed at its next start.
-- Builds from a clone have no updater (decided: they show the command). If they get one later,
-  it would mount the clone too and run `git fetch` + `git merge --ff-only <sha>` (clean tree
-  only), the same `docker build` as `install.sh --build` tagged with the commit (the previous
-  tag is the rollback), then the same health check and rollback.
+- **Builds from a clone** (`kind: 'source'`; `updater/src/git.ts`): checked first (full
+  commit ids, the backup exists, `COLONY_VERSION=local`, `colony` runs `from`, the clone is on
+  `main`, clean (tracked files) and at `from`). Then `fetching`: `git fetch origin main` (the
+  token as an `http.extraHeader` for github.com only, via `GIT_CONFIG_*`, never in argv or a
+  file); the target must be on `origin/main` and follow `from` (nothing changed otherwise).
+  `building`: `merge --ff-only <target>`; tag the running image id `:local-previous`;
+  `docker build` as `install.sh --build` does with the same build args (failure: `reset
+--keep <from>`, nothing changed); then the updater and agent images (not fatal).
+  `switching`/`starting`: `up -d --force-recreate colony`, wait for health and
+  `COLONY_BUILD_SHA` = target. Rollback: restore request, re-tag the previous image id as
+  `:local`, `reset --keep <from>`, recreate, wait for `from`. git runs as the clone's owner
+  (uid/gid of the folder), with `safe.directory` for that folder only, no system config, no
+  credential helpers and no prompts. Image names come from `.env` (`COLONY_IMAGE`,
+  `COLONY_UPDATER_IMAGE`) or the defaults, never from the request.
 
 ## 6. Module system
 

@@ -955,6 +955,10 @@
     "badgeResultTitle": "How the last update ended",
     "now": {
       "button": "Update now to {{version}}",
+      "buttonCommits_one": "Update now (1 new commit)",
+      "buttonCommits_other": "Update now ({{count}} new commits)",
+      "confirmTitleCommits": "Update Colony to the latest main?",
+      "confirmBuild": "Then the updater gets the newest main into your clone and builds it. That takes a few minutes; Colony keeps running meanwhile.",
       "confirmTitle": "Update Colony to {{version}}?",
       "confirmBody": "Colony goes from {{from}} to {{version}}:",
       "confirmBackup": "First it backs up the database and its files.",
@@ -979,6 +983,11 @@
       "dismiss": "Dismiss",
       "unavailable": {
         "not_configured": "“Update now” needs the updater, which isn’t set up on this install. See docs/INSTALL.md (“Updating from the web UI”), or upgrade with the commands below.",
+        "not_configured_local": "“Update now” needs the updater, which isn’t set up on this install yet. Run the upgrade command below once: it also sets up the updater, and after that this button does it for you.",
+        "source_unknown": "“Update now” needs to know which commit this Colony was built from, and the build didn’t record it. Upgrade once with the commands below.",
+        "not_main": "“Update now” follows main, but this Colony was built from another branch. Upgrade with the commands below.",
+        "dirty": "“Update now” needs a clean clone, but this Colony was built with uncommitted changes in {{dir}}. Commit or undo them, then upgrade with the commands below.",
+        "diverged": "This Colony has commits that main doesn’t, so “Update now” can’t simply move it forward. Upgrade with the commands below.",
         "unreachable": "“Update now” needs the updater, which doesn’t answer ({{detail}}). Is the colony-updater container running? You can also upgrade with the commands below."
       }
     }

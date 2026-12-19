@@ -70,7 +70,8 @@ services:
   # Upgrades Colony when an admin clicks "Update now", and rolls back if the new version
   # doesn't come up (docs/INSTALL.md). The only container with the Docker socket; it runs one
   # fixed procedure and has no published port. On when COMPOSE_PROFILES=updater is in .env
-  # (install.sh adds it); remove that line to turn it off.
+  # (install.sh adds it); remove that line to turn it off. For a build from a clone
+  # (install.sh --build) it builds the newest main from that clone (COLONY_SOURCE_DIR).
   updater:
     image: ${COLONY_UPDATER_IMAGE:-ghcr.io/soup9x/colony-updater}:${COLONY_VERSION:-1}
     container_name: colony-updater
@@ -79,12 +80,16 @@ services:
     environment:
       COLONY_UPDATER_TOKEN: ${COLONY_UPDATER_TOKEN:-}
       COLONY_INSTALL_DIR: ${COLONY_INSTALL_DIR:-/install}
+      COLONY_SOURCE_DIR: ${COLONY_SOURCE_DIR:-}
     volumes:
       - /var/run/docker.sock:/var/run/docker.sock
       # This folder (docker-compose.yml, .env), at the same path as on the host.
       - .:${COLONY_INSTALL_DIR:-/install}
       # Backups, and where a rollback asks Colony to restore one.
       - colony-data:/colony-data
+      # Builds from a clone: the clone, at the same path as on the host. Without one this
+      # mounts this folder a second time, unused.
+      - ${COLONY_SOURCE_DIR:-.}:${COLONY_SOURCE_DIR:-/no-source}
 
 volumes:
   colony-db:

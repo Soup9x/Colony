@@ -53,11 +53,23 @@ export interface UpdateStep {
 /** "Update now" (core/src/updates/installer.ts). */
 export interface InstallView {
   available: boolean;
-  reason: 'not_release' | 'not_configured' | 'unreachable' | 'no_update' | 'busy' | null;
+  reason:
+    | 'not_release'
+    | 'not_configured'
+    | 'unreachable'
+    | 'no_update'
+    | 'busy'
+    | 'source_unknown'
+    | 'not_main'
+    | 'dirty'
+    | 'diverged'
+    | null;
   detail: string | null;
   updaterVersion: string | null;
   job: {
     id: string;
+    /** `source`: a build from a clone; from/target are commits. */
+    kind?: 'release' | 'source';
     from: string;
     target: string;
     state: 'backing-up' | 'installing';
@@ -67,6 +79,9 @@ export interface InstallView {
   } | null;
   last: {
     id: string;
+    kind?: 'release' | 'source';
+    /** source: what the new commits brought (merged pull requests, else commits). */
+    changes?: { title: string; url: string }[];
     from: string;
     target: string;
     result: 'updated' | 'rolled-back' | 'failed';

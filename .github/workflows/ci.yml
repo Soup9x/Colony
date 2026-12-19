@@ -67,6 +67,14 @@ jobs:
       - uses: actions/checkout@v7
       - run: ./deploy/test-update.sh
 
+  updates-source:
+    name: Update now (build from a clone + rollback)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 75
+    steps:
+      - uses: actions/checkout@v7
+      - run: ./deploy/test-update-source.sh
+
   first-run:
     name: First run in under 5 minutes (E2E)
     runs-on: ubuntu-24.04

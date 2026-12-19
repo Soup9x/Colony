@@ -20,6 +20,8 @@ function fakes() {
     outcome: 'done' as UpdaterJob['state'],
     down: false,
   };
+  /** GitHub's compare (builds from a clone): main is ahead of the build by these commits. */
+  const github = { compare: null as unknown };
   const send = (res: ServerResponse, status: number, body: unknown) => {
     res.writeHead(status, { 'content-type': 'application/json' });
     res.end(JSON.stringify(body));
@@ -27,7 +29,7 @@ function fakes() {
   const read = async (req: IncomingMessage) => {
     let s = '';
     for await (const c of req) s += c;
-    return JSON.parse(s) as { target: string; from: string; backup: string };
+    return JSON.parse(s) as { target: string; from: string; backup: string; kind?: string };
   };
   const server = createServer((req, res) => {
     void (async () => {
@@ -40,6 +42,9 @@ function fakes() {
           published_at: '2026-12-20T10:00:00Z',
         });
       }
+      if (req.url?.startsWith('/repos/Soup9x/Colony/compare/') && github.compare) {
+        return send(res, 200, github.compare);
+      }
       if (!req.url?.startsWith('/updater/')) return send(res, 404, { message: 'Not Found' });
       if (updater.down) {
         req.socket.destroy();
@@ -50,7 +55,7 @@ function fakes() {
       }
       if (req.method === 'GET' && req.url === '/updater/v1/status') {
         // Between two looks the updater finished the job the way the test wants.
-        if (updater.job && updater.job.state === 'pulling') {
+        if (updater.job && ['pulling', 'fetching'].includes(updater.job.state)) {
           updater.job.state = updater.outcome;
           updater.job.finishedAt = new Date().toISOString();
           updater.job.error =
@@ -67,10 +72,11 @@ function fakes() {
       if (req.method === 'POST' && req.url === '/updater/v1/update') {
         const body = await read(req);
         updater.requests.push(body);
+        const { kind: _kind, token: _token, ...fields } = body as typeof body & { token?: string };
         updater.job = {
           id: 'job1',
-          ...body,
-          state: 'pulling',
+          ...fields,
+          state: body.kind === 'source' ? 'fetching' : 'pulling',
           error: null,
           logs: null,
           steps: [{ at: new Date().toISOString(), state: 'pulling', message: 'Downloading' }],
@@ -82,7 +88,7 @@ function fakes() {
       return send(res, 404, { error: 'not_found' });
     })();
   });
-  return { server, updater };
+  return { server, updater, github };
 }
 
 describe.runIf(TEST_DB_URL)('Update now (integration)', () => {
@@ -252,14 +258,108 @@ describe.runIf(TEST_DB_URL)('Update now (integration)', () => {
   });
 });
 
-describe.runIf(TEST_DB_URL)('Update now on a build from a clone', () => {
-  it('isn’t offered: those upgrade with install.sh --build', { timeout: 30_000 }, async () => {
-    const t = await createTestApp({ COLONY_LOCAL_BUILD: '1', COLONY_UPDATER_TOKEN: TOKEN });
+describe.runIf(TEST_DB_URL)('Update now on a build from a clone without the updater', () => {
+  it('says the updater isn’t set up (install.sh --build sets it up)', async () => {
+    const t = await createTestApp({ COLONY_LOCAL_BUILD: '1', COLONY_BUILD_SHA: 'a'.repeat(40) });
     try {
       const v = await t.deps.hub.installer.view();
-      expect(v).toMatchObject({ available: false, reason: 'not_release' });
+      expect(v).toMatchObject({ available: false, reason: 'not_configured' });
     } finally {
       await t.close();
     }
+  });
+});
+
+describe.runIf(TEST_DB_URL)('Update now for a build from a clone (integration)', () => {
+  const A = 'a'.repeat(40);
+  const B = 'b'.repeat(40);
+  const C = 'c'.repeat(40);
+  const GH = 'github_pat_' + 'g'.repeat(30);
+  let t: Awaited<ReturnType<typeof createTestApp>>;
+  let admin: TestClient;
+  let f: ReturnType<typeof fakes>;
+  const commit = (sha: string, message: string) => ({
+    sha,
+    commit: { message, author: { name: 'dev', date: '2026-12-19T10:00:00Z' } },
+    author: { login: 'dev' },
+  });
+  /** main is `ahead` commits past the build (newest last, as GitHub lists them). */
+  const behind = (commits: ReturnType<typeof commit>[], aheadOfMain = 0) => ({
+    status: aheadOfMain ? 'diverged' : 'ahead',
+    ahead_by: commits.length,
+    behind_by: aheadOfMain,
+    base_commit: commit(A, 'base'),
+    merge_base_commit: commit(A, 'base'),
+    commits,
+  });
+
+  beforeAll(async () => {
+    f = fakes();
+    await new Promise<void>((r) => f.server.listen(0, '127.0.0.1', r));
+    const base = `http://127.0.0.1:${(f.server.address() as AddressInfo).port}`;
+    t = await createTestApp({
+      COLONY_GITHUB_API_URL: base,
+      COLONY_GITHUB_TOKEN: GH,
+      // What install.sh --build bakes in.
+      COLONY_LOCAL_BUILD: '1',
+      COLONY_BUILD_SHA: A,
+      COLONY_BUILD_BRANCH: 'main',
+      COLONY_BUILD_REPO: 'Soup9x/Colony',
+      COLONY_UPDATER_URL: `${base}/updater`,
+      COLONY_UPDATER_TOKEN: TOKEN,
+    });
+    admin = new TestClient(t.app);
+    await admin.post('/api/v1/setup/verify-code', { code: t.setupCode });
+    await admin.post('/api/v1/setup/admin', {
+      code: t.setupCode,
+      username: 'admin',
+      password: 'correct horse battery staple 9',
+    });
+  });
+  afterAll(async () => {
+    await t?.close();
+    await new Promise((r) => f?.server.close(r));
+  });
+
+  it('is offered once main has new commits, and not when the build has its own', async () => {
+    f.github.compare = behind([], 0);
+    let r = await admin.post('/api/v1/updates/check', {});
+    expect(r.body.install).toMatchObject({ available: false, reason: 'no_update' });
+    f.github.compare = behind([commit(B, 'Merge pull request #20 from x/fix\n\nFix it')], 2);
+    r = await admin.post('/api/v1/updates/check', {});
+    expect(r.body.install).toMatchObject({ available: false, reason: 'diverged' });
+    f.github.compare = behind([commit(B, 'Merge pull request #20 from x/fix\n\nFix it')]);
+    r = await admin.post('/api/v1/updates/check', {});
+    expect(r.body.install).toMatchObject({ available: true, reason: null });
+  });
+
+  it('checks again, then hands the newest commit on main (and the token) to the updater', async () => {
+    // main moved on after the page was loaded: the update takes the newest commit.
+    f.github.compare = behind([
+      commit(B, 'Merge pull request #20 from x/fix\n\nFix it'),
+      commit(C, 'Merge pull request #21 from x/more\n\nMore'),
+    ]);
+    const r = await admin.post('/api/v1/updates/install', { version: B });
+    expect(r.status).toBe(202);
+    expect(r.body.install.job).toMatchObject({ kind: 'source', from: A, target: C });
+    await t.deps.hub.installer.idle();
+
+    const backups = await readdir(join(t.deps.config.dataDir, 'backups'));
+    const id = backups.find((b) => b.includes('-pre-update-'))!;
+    expect(f.updater.requests).toEqual([
+      { kind: 'source', token: GH, target: C, from: A, backup: id },
+    ]);
+    const last = (await admin.get('/api/v1/updates')).body.install.last;
+    expect(last).toMatchObject({ kind: 'source', from: A, target: C, result: 'updated' });
+    expect(last.changes.map((c: { title: string }) => c.title)).toEqual(['#21 More', '#20 Fix it']);
+    // The token went to the updater only; nothing the browser sees has it.
+    expect(JSON.stringify((await admin.get('/api/v1/updates')).body)).not.toContain(GH);
+    const log = (await admin.get('/api/v1/activity?action=update.install')).body.items;
+    expect(log[0]).toMatchObject({ result: 'ok', subject: `colony@${C.slice(0, 7)}` });
+  });
+
+  it('refuses odd input', async () => {
+    const r = await admin.post('/api/v1/updates/install', { version: 'main; reboot' });
+    expect(r.status).toBe(400);
   });
 });

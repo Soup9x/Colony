@@ -45,7 +45,11 @@ export const updateRoutes: FastifyPluginAsyncZod<AppDeps> = async (app, { hub, d
     {
       config: { access: 'admin' },
       schema: {
-        body: z.object({ version: z.string().regex(/^[0-9]+\.[0-9]+\.[0-9]+$/) }).strict(),
+        // A release's version, or (a build from a clone) the commit the page showed; the
+        // update goes to whatever main is when it starts.
+        body: z
+          .object({ version: z.string().regex(/^([0-9]+\.[0-9]+\.[0-9]+|[0-9a-f]{40})$/) })
+          .strict(),
       },
     },
     async (req, reply) => {

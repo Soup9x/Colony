@@ -50,7 +50,10 @@ docker image inspect ghcr.io/soup9x/colony-agent:local >/dev/null 2>&1 ||
   fail "--build didn't build the agent image ghcr.io/soup9x/colony-agent:local"
 [ "$(docker compose --project-directory "$DIR" -f "$DIR/docker-compose.yml" exec -T colony printenv COLONY_LOCAL_BUILD)" = 1 ] ||
   fail "the --build image doesn't know it's a local build (COLONY_LOCAL_BUILD)"
-pass "--build also builds the agent image, and the core knows it's a local build"
+grep -qx "COLONY_SOURCE_DIR=$ROOT" "$DIR/.env" || fail "a --build install doesn't record its clone"
+[ "$(docker inspect -f '{{.State.Running}}' colony-updater 2>/dev/null)" = true ] ||
+  fail "a --build install doesn't start the updater"
+pass "--build also builds the agent image and starts the updater, and the core knows it's a local build"
 
 # The image carries what it was built from (Admin -> About, the update check).
 env_of() { docker compose --project-directory "$DIR" -f "$DIR/docker-compose.yml" exec -T colony printenv "$1"; }
@@ -99,5 +102,26 @@ grep -q "git pull && ./deploy/install.sh --build --dir $DIR" <<<"$out" || fail "
 grep -q "Building the Colony image" <<<"$out" || fail "upgrade didn't rebuild the image"
 grep -q ready <<<"$(curl -fsS "http://127.0.0.1:$P2/readyz")" || fail "readyz not ready after upgrade"
 pass "--build on an existing install upgrades it and keeps .env, compose and data"
+
+# 7. An older --build install (from before the updater built from a clone): the upgrade
+#    turns the updater on, once.
+compose_old="$WORK/compose-old.yml"
+grep -v 'COLONY_SOURCE_DIR' "$DIR/docker-compose.yml" >"$compose_old"
+cp "$compose_old" "$DIR/docker-compose.yml"
+sed -i -e '/^COMPOSE_PROFILES=/d' -e '/^COLONY_UPDATER_TOKEN=/d' -e '/^COLONY_SOURCE_DIR=/d' "$DIR/.env"
+docker compose --project-directory "$DIR" -f "$DIR/docker-compose.yml" up -d --remove-orphans >/dev/null 2>&1
+out="$("$ROOT/deploy/install.sh" --build --yes --dir "$DIR" 2>&1)" || { echo "$out"; fail "upgrade of an older install failed"; }
+grep -qx 'COMPOSE_PROFILES=updater' "$DIR/.env" || fail "the upgrade didn't turn the updater on"
+grep -qE '^COLONY_UPDATER_TOKEN=[0-9a-f]{64}$' "$DIR/.env" || fail "no updater token"
+grep -qx "COLONY_SOURCE_DIR=$ROOT" "$DIR/.env" || fail "COLONY_SOURCE_DIR isn't the clone"
+[ "$(stat -c %a "$DIR/.env")" = 600 ] || fail ".env lost its mode"
+cmp -s "$compose_old" "$DIR/docker-compose.yml.bak" || fail "the old docker-compose.yml wasn't kept as .bak"
+grep -q COLONY_SOURCE_DIR "$DIR/docker-compose.yml" || fail "docker-compose.yml wasn't replaced"
+[ "$(docker inspect -f '{{.State.Running}}' colony-updater 2>/dev/null)" = true ] || fail "colony-updater isn't running"
+[ "$(docker exec colony-updater printenv COLONY_SOURCE_DIR)" = "$ROOT" ] || fail "the updater doesn't see the clone"
+before="$(sha256sum "$DIR/.env" "$DIR/docker-compose.yml")"
+"$ROOT/deploy/install.sh" --build --yes --dir "$DIR" >/dev/null 2>&1 || fail "second upgrade failed"
+[ "$before" = "$(sha256sum "$DIR/.env" "$DIR/docker-compose.yml")" ] || fail "the updater was set up twice"
+pass "--build on an older install turns the updater on once (old compose kept as .bak)"
 
 echo "All installer checks passed in $(( $(date +%s) - start ))s."
