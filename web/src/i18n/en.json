@@ -669,6 +669,9 @@
     "uploadButton": "Upload image",
     "url": "Image URL",
     "useUrl": "Use this image",
+    "urlHint": "An image's address, or a web app's address: \"Use the site's icon\" fetches its icon and keeps a copy.",
+    "fromSite": "Use the site's icon",
+    "fetching": "Getting the site's icon…",
     "choose": "Choose icon",
     "change": "Change",
     "remove": "Remove"

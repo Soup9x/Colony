@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.1.0
+
+- A tile without an icon gets its app's own icon: Colony fetches it from the address when you
+  type it (or with "Use the site's icon") and keeps a copy. Tiles added in bulk get it too.
+
 ## 1.0.0
 
 - App tiles with status dot and response time (checks run by Colony), open modes (new tab,

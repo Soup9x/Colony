@@ -264,7 +264,10 @@ something changes.
 
 `optionsSchema` is JSON Schema; the board editor renders it as a form. Besides the usual
 types it understands `oneOf: [{ const, title }, …]` (a labelled choice), `format:
-"colony-icon"` on a string (the icon picker: library, upload or URL), `format:
+"colony-icon"` on a string (the icon picker: library, upload or URL; add
+`"x-colony-icon-site": "<field>"` to name the field holding the app's address, and the icon
+fills itself in from that site while it's empty, with a "Use the site's icon" button too:
+see the Apps tile), `format:
 "colony-device"` on an integer (a device picker), `format: "colony-latitude"` /
 `"colony-longitude"` on a number (also reads `43.23° N`, `86.25 W` and a typographic minus)
 and `x-colony-lookup` on a string (a search box, see **lookups** above). Number fields keep
