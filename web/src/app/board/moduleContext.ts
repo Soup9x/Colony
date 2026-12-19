@@ -44,6 +44,18 @@ export const boardsApi = {
  * tiles) get the site's icon, as in the editor. A site without a usable icon keeps none.
  */
 async function withSiteIcons(items: NewItem[]): Promise<NewItem[]> {
+  return (await fillSiteIcons(items)).items;
+}
+
+/**
+ * Copies of `items` where each one without an icon, whose widget takes it from an address,
+ * has the site's icon (or a library icon by the app's name when the site can't be read).
+ * Also on a board already set up (the editor's "Find missing icons"). `filled` counts the
+ * icons found, `missing` the items still without one.
+ */
+export async function fillSiteIcons<
+  T extends { widget?: string | null; options?: Record<string, unknown> },
+>(items: T[]): Promise<{ items: T[]; filled: number; missing: number }> {
   const types = (await get<{ items: WidgetType[] }>('/widgets')).items;
   const fieldsOf = new Map(
     types.map((w) => [
@@ -64,6 +76,7 @@ async function withSiteIcons(items: NewItem[]): Promise<NewItem[]> {
         : [];
     }),
   );
+  let filled = 0;
   // A few at a time: each one is a fetch by Colony's server.
   for (let i = 0; i < todo.length; i += 4) {
     await Promise.all(
@@ -73,8 +86,9 @@ async function withSiteIcons(items: NewItem[]): Promise<NewItem[]> {
           typeof job.it.options.name === 'string' ? job.it.options.name : undefined,
         ).catch(() => undefined);
         if (job.it.options[job.name] === undefined) delete job.it.options[job.name];
+        else filled++;
       }),
     );
   }
-  return out;
+  return { items: out, filled, missing: todo.length - filled };
 }

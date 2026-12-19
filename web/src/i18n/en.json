@@ -406,6 +406,16 @@
       "layouts": "layouts: {{layouts}}",
       "restore": "Restore",
       "confirm": "Restore version {{n}}"
+    },
+    "icons": {
+      "find": "Find icons",
+      "finding": "Finding icons…",
+      "findHint": "Fetch an icon for every app tile on this board that has none, from its site or the icon library",
+      "result": "Found icons for {{filled}} of {{total}} app tiles. Colony can’t read the others’ sites (or finds no icon there): pick theirs in the tile’s settings.",
+      "resultAll_one": "Found an icon for {{count}} tile.",
+      "resultAll_other": "Found icons for {{count}} tiles.",
+      "none": "Every app tile on this board already has an icon.",
+      "failed": "Couldn’t look for icons. Try again."
     }
   },
   "schemaForm": {
@@ -753,6 +763,7 @@
     "state": "State",
     "system": "System",
     "version": "Version",
+    "devBuild": "Built from a clone",
     "lastSeen": "Last seen",
     "uptime": "Host uptime",
     "runsAs": "Runs as",
@@ -1019,6 +1030,8 @@
   "about": {
     "title": "About",
     "version": "Version",
+    "buildOf": "build of {{date}}",
+    "devBuild": "development build",
     "installType": "Installed as",
     "installTypes": {
       "local": "Built from a clone (install.sh --build)",

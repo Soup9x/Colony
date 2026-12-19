@@ -1,6 +1,29 @@
 import { useQuery } from '@tanstack/react-query';
+import type { TFunction } from 'i18next';
 import { get } from './api.js';
 import { useMe } from './auth.js';
+
+/** Builds from a clone (and dev runs) carry no release number: `0.0.0-dev`. */
+export const isDevVersion = (v: string | null | undefined): boolean => !!v && v.endsWith('-dev');
+
+/**
+ * What to call this Colony's version on screen: the release number, or for a build from a
+ * clone the date of the commit it was built from (the commit itself shows next to it).
+ */
+export function versionLabel(
+  v: Pick<VersionInfo, 'version' | 'commitDate'>,
+  t: TFunction,
+  date: (d: string) => string,
+): string {
+  if (!isDevVersion(v.version)) return v.version;
+  return v.commitDate ? t('about.buildOf', { date: date(v.commitDate) }) : t('about.devBuild');
+}
+
+/** An agent's version; agents built from a clone (like Colony) all say `0.0.0-dev`. */
+export function agentVersion(v: string | null | undefined, t: TFunction): string {
+  if (!v) return '—';
+  return isDevVersion(v) ? t('agents.devBuild') : v;
+}
 
 /** GET /version: what this Colony was built from (every signed-in user). */
 export interface VersionInfo {

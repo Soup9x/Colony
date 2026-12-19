@@ -60,6 +60,14 @@ workflow stops at the signing check.
   writes `COLONY_INSTALL_DIR` on upgrades, the CI test runs Update now on such an old-style
   install, and Admin → Updates warns when the updater stops answering during an update.
 
+- **Find icons, friendlier versions** (branch `icons-and-versions`): edit mode on a board has
+  "Find icons", which fetches an icon for every app tile without one (the site's, or the icon
+  library's by the app's name when the site can't be read, e.g. behind Cloudflare Access),
+  so tiles added before icons were fetched automatically get them in one click. Builds from
+  a clone show "build of <commit date>" (footer, About) and agents built from a clone show
+  "Built from a clone" instead of `0.0.0-dev`; the semver underneath is unchanged because
+  module compatibility and agent updates compare it.
+
 ### Phase 8, part 4: passkeys, hardening, README, v1 checklist
 
 - **Passkeys** (Settings → Security): a second factor next to TOTP for users who have it
