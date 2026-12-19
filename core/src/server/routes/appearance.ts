@@ -76,7 +76,7 @@ export const appearanceRoutes: FastifyPluginAsyncZod<AppDeps> = async (app, { hu
  * so files are immutable and uploading the same image twice stores it once. Served publicly
  * (public kiosk boards show them); the hash is not guessable.
  */
-export const uploadRoutes: FastifyPluginAsyncZod<AppDeps> = async (app, { config }) => {
+export const uploadRoutes: FastifyPluginAsyncZod<AppDeps> = async (app, { config, hub }) => {
   const dir = join(config.dataDir, 'uploads');
   /** Content-addressed: the same image is stored once, and a name never changes meaning. */
   const store = async (body: Buffer, ext: string) => {
@@ -108,19 +108,36 @@ export const uploadRoutes: FastifyPluginAsyncZod<AppDeps> = async (app, { config
 
     // "Use the site's icon" (app tiles): Colony fetches the site's icon once and keeps it as an
     // upload. Admins only, like uploads; never with an API key (it makes Colony fetch a URL).
+    // When the site gives none (or hides behind a sign-in page), the icon library's icon
+    // named exactly like the app (its name, else the address's first label) stands in.
     api.post('/api/v1/icons/from-site', { config: { access: 'admin' } }, async (req) => {
-      const body = z.object({ url: z.string().min(1).max(2048) }).safeParse(req.body);
-      if (!body.success) throw new HttpError(400, 'icon_invalid', 'Send { url }.');
+      const body = z
+        .object({ url: z.string().min(1).max(2048), name: z.string().max(100).optional() })
+        .safeParse(req.body);
+      if (!body.success) throw new HttpError(400, 'icon_invalid', 'Send { url, name? }.');
       try {
         const img = await findFavicon(body.data.url);
         return { url: await store(img.bytes, img.ext) };
       } catch (err) {
-        if (err instanceof FaviconError) {
-          throw new HttpError(err.code === 'invalid' ? 400 : 422, `icon_${err.code}`, err.message);
+        if (!(err instanceof FaviconError)) throw err;
+        if (err.code !== 'invalid') {
+          const ref = await libraryIcon([body.data.name, firstLabel(body.data.url)]);
+          if (ref) return { url: ref };
         }
-        throw err;
+        throw new HttpError(err.code === 'invalid' ? 400 : 422, `icon_${err.code}`, err.message);
       }
     });
+
+    const libraryIcon = async (names: (string | undefined)[]) => {
+      for (const n of names) {
+        const q = n?.trim().toLowerCase().replace(/\s+/g, '-');
+        if (!q) continue;
+        const hits = await hub.icons.search(q).catch(() => []);
+        const exact = hits.find((h) => h.name === q);
+        if (exact) return exact.ref;
+      }
+      return null;
+    };
   });
 
   app.get<{ Params: { name: string } }>(
@@ -139,3 +156,13 @@ export const uploadRoutes: FastifyPluginAsyncZod<AppDeps> = async (app, { config
     },
   );
 };
+
+/** `radarr` for https://radarr.example.com/ (nothing for an IP address). */
+function firstLabel(url: string): string | undefined {
+  try {
+    const host = new URL(url).hostname;
+    return /^[\d.]+$|:/.test(host) ? undefined : host.split('.')[0];
+  } catch {
+    return undefined;
+  }
+}

@@ -68,7 +68,10 @@ async function withSiteIcons(items: NewItem[]): Promise<NewItem[]> {
   for (let i = 0; i < todo.length; i += 4) {
     await Promise.all(
       todo.slice(i, i + 4).map(async (job) => {
-        job.it.options[job.name] = await iconFromSite(job.site).catch(() => undefined);
+        job.it.options[job.name] = await iconFromSite(
+          job.site,
+          typeof job.it.options.name === 'string' ? job.it.options.name : undefined,
+        ).catch(() => undefined);
         if (job.it.options[job.name] === undefined) delete job.it.options[job.name];
       }),
     );

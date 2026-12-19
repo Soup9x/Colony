@@ -1,9 +1,9 @@
-import { eq } from 'drizzle-orm';
+import { and, desc, eq, inArray, lt, sql } from 'drizzle-orm';
 import { randomBytes } from 'node:crypto';
 import { recordActivity } from '../activity/activity.js';
 import { createBackup } from '../backup/backups.js';
 import type { Db } from '../db/client.js';
-import { settings as settingsTable } from '../db/schema/index.js';
+import { activityLog, settings as settingsTable, users } from '../db/schema/index.js';
 import type { BuildInfo } from './buildInfo.js';
 import type { Release } from './github.js';
 import type { UpdateService } from './service.js';
@@ -25,6 +25,22 @@ import type { UpdateService } from './service.js';
 
 const JOB_KEY = '_updateJob';
 const LAST_KEY = '_lastUpdate';
+/** The build this core ran last time it started: how upgrades from outside are noticed. */
+const RUNNING_KEY = '_runningBuild';
+
+/** One update in Admin → Updates → History, from the activity log. */
+export interface HistoryEntry {
+  id: number;
+  time: string;
+  /** Who: an admin (Update now), or "outside" (install.sh, docker compose; seen at start). */
+  by: { type: 'user'; id: string; name: string | null } | { type: 'outside' } | { type: 'system' };
+  kind: 'release' | 'source';
+  from: string;
+  target: string;
+  result: 'updated' | 'rolled-back' | 'failed';
+  error: string | null;
+  backup: string | null;
+}
 /** How long to wait for the updater to report the end of a job after a start. */
 const RESUME_LIMIT_MS = 30 * 60_000;
 
@@ -272,8 +288,31 @@ export class UpdateInstaller {
    * records its own result), e.g. `docker compose pull && up -d`, record it the same way so
    * admins see what changed: the top bar and Admin → Updates show it until dismissed.
    */
-  async noteUpgrade(from: string): Promise<void> {
-    const to = this.d.build.version;
+  /**
+   * At start: compare this build with the one that ran last time and record a change. Builds
+   * from a clone all say 0.0.0-dev, so for those the commit decides. `migratedFrom` (the
+   * schema's previous version) covers the first start with this record.
+   */
+  async noteStart(migratedFrom: string | null): Promise<void> {
+    const b = this.d.build;
+    const prev = await this.read<{ version: string; sha: string | null }>(RUNNING_KEY);
+    await this.write(RUNNING_KEY, { version: b.version, sha: b.sha });
+    if (!prev) {
+      if (migratedFrom && migratedFrom !== b.version) await this.noteUpgrade(migratedFrom);
+      return;
+    }
+    if (b.installType === 'local' && b.sha && prev.sha && prev.sha !== b.sha) {
+      await this.noteUpgrade(prev.sha, b.sha, 'source');
+    } else if (prev.version !== b.version) {
+      await this.noteUpgrade(prev.version);
+    }
+  }
+
+  async noteUpgrade(
+    from: string,
+    to: string = this.d.build.version,
+    kind: 'release' | 'source' = 'release',
+  ): Promise<void> {
     const [job, last] = await Promise.all([
       this.read<InstallJob>(JOB_KEY),
       this.read<LastUpdate>(LAST_KEY),
@@ -282,6 +321,7 @@ export class UpdateInstaller {
     const at = new Date(this.now()).toISOString();
     await this.write(LAST_KEY, {
       id: `start-${to}`,
+      ...(kind === 'source' ? { kind } : {}),
       from,
       target: to,
       result: 'updated',
@@ -297,10 +337,61 @@ export class UpdateInstaller {
     await recordActivity(this.d.db, {
       actorType: 'system',
       action: 'update.detected',
-      subject: `colony@${to}`,
+      subject: `colony@${short(to)}`,
       result: 'ok',
-      details: { from, target: to },
+      details: { from, target: to, kind },
     });
+  }
+
+  /** Every update, newest first: Update now (who, and how it ended) and upgrades from outside. */
+  async history(
+    before?: number,
+    limit = 50,
+  ): Promise<{ items: HistoryEntry[]; next: number | null }> {
+    const rows = await this.d.db
+      .select({
+        id: activityLog.id,
+        time: activityLog.time,
+        action: activityLog.action,
+        actorType: activityLog.actorType,
+        actorId: activityLog.actorId,
+        details: activityLog.details,
+        username: users.username,
+      })
+      .from(activityLog)
+      .leftJoin(users, sql`${users.id}::text = ${activityLog.actorId}`)
+      .where(
+        and(
+          inArray(activityLog.action, ['update.install', 'update.detected']),
+          before ? lt(activityLog.id, before) : undefined,
+        ),
+      )
+      .orderBy(desc(activityLog.id))
+      .limit(limit + 1);
+    const items = rows.slice(0, limit).map((r): HistoryEntry => {
+      const d = r.details as Record<string, unknown>;
+      const str = (v: unknown) => (typeof v === 'string' ? v : null);
+      const from = str(d.from) ?? '';
+      const target = str(d.target) ?? '';
+      const sha = /^[0-9a-f]{40}$/;
+      return {
+        id: r.id,
+        time: r.time.toISOString(),
+        by:
+          r.action === 'update.detected'
+            ? { type: 'outside' }
+            : r.actorType === 'user' && r.actorId
+              ? { type: 'user', id: r.actorId, name: r.username }
+              : { type: 'system' },
+        kind: d.kind === 'source' || (sha.test(from) && sha.test(target)) ? 'source' : 'release',
+        from,
+        target,
+        result: d.result === 'rolled-back' || d.result === 'failed' ? d.result : 'updated',
+        error: str(d.error),
+        backup: str(d.backup),
+      };
+    });
+    return { items, next: rows.length > limit ? items.at(-1)!.id : null };
   }
 
   async dismissLast(): Promise<void> {

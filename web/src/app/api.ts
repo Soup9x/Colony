@@ -52,8 +52,9 @@ export const get = <T>(path: string) => api<T>('GET', path);
 export const post = <T>(path: string, body: unknown = {}) => api<T>('POST', path, body);
 
 /** Colony fetches a site's icon and keeps it as an upload; resolves to the upload's path. */
-export const iconFromSite = async (url: string) =>
-  (await post<{ url: string }>('/icons/from-site', { url })).url;
+/** The site's icon (kept as an upload), else the library icon named like the app. */
+export const iconFromSite = async (url: string, name?: string) =>
+  (await post<{ url: string }>('/icons/from-site', { url, ...(name ? { name } : {}) })).url;
 export const patch = <T>(path: string, body: unknown) => api<T>('PATCH', path, body);
 export const put = <T>(path: string, body: unknown) => api<T>('PUT', path, body);
 export const del = <T>(path: string) => api<T>('DELETE', path);

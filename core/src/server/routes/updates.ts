@@ -63,6 +63,17 @@ export const updateRoutes: FastifyPluginAsyncZod<AppDeps> = async (app, { hub, d
     },
   );
 
+  app.get(
+    '/updates/history',
+    {
+      config: { access: 'admin' },
+      schema: {
+        querystring: z.object({ before: z.coerce.number().int().positive().optional() }),
+      },
+    },
+    async (req) => installer.history(req.query.before),
+  );
+
   app.post('/updates/last/dismiss', { config: { access: 'admin' } }, async () => {
     await installer.dismissLast();
     return view();

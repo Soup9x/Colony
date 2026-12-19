@@ -47,16 +47,22 @@ export function IconField({
   value,
   onChange,
   site,
+  appName,
 }: {
   label: string;
   value: string | null | undefined;
   onChange: (ref: string | null) => void;
   /** The app's address: offers its icon, and fetches it by itself while there's no icon. */
   site?: string | undefined;
+  /** The app's name: the library icon of that name when the site has none to give. */
+  appName?: string | undefined;
 }) {
   const { t } = useTranslation();
   const [open, setOpen] = useState(false);
-  const fetchIcon = useMutation({ mutationFn: iconFromSite, onSuccess: (ref) => onChange(ref) });
+  const fetchIcon = useMutation({
+    mutationFn: (url: string) => iconFromSite(url, appName),
+    onSuccess: (ref) => onChange(ref),
+  });
   // No icon yet and an address typed in: get the site's icon once the address stops changing.
   // Each address is tried once, so a site without one doesn't get asked on every keystroke.
   const tried = useRef(new Set<string>());
@@ -159,7 +165,10 @@ export function IconPicker({
     onSuccess: (r) => onPick(r.url),
   });
   const urlOk = /^https?:\/\/\S+$/i.test(url.trim());
-  const fromSite = useMutation({ mutationFn: iconFromSite, onSuccess: (ref) => onPick(ref) });
+  const fromSite = useMutation({
+    mutationFn: (u: string) => iconFromSite(u),
+    onSuccess: (ref) => onPick(ref),
+  });
 
   return (
     <colony-modal open heading={t('icons.title')} oncolony-close={onClose}>

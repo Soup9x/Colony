@@ -174,6 +174,8 @@ export class ModuleManager {
   /** Hosts of the module's integrations (set by the hub; `"integration"` in permissions.network). */
   integrationHosts: (moduleId: string) => string[] = () => [];
   widgetHosts: (moduleId: string) => string[] = () => [];
+  /** Collectors (name, version) of the agents connected now (set by the hub). */
+  connectedCollectors: () => { name: string; version: number }[] = () => [];
   /** The agent gateway, for sdk.agents and ctx.agents.act (set by the hub). */
   agentAccess: {
     list(): Promise<AgentView[]>;
@@ -906,7 +908,11 @@ export class ModuleManager {
       if (!this.findProvider(ref, m.id))
         out.push(`Uses the "${ref}" service, which no installed module provides yet.`);
     }
+    const connected = this.connectedCollectors();
     for (const [c, range] of Object.entries(m.requires?.collectors ?? {})) {
+      // Only while no connected agent has a version of it that fits.
+      if (connected.some((x) => x.name === c && semver.satisfies(`${x.version}.0.0`, range)))
+        continue;
       out.push(
         `Needs the "${c}" collector (${range}) on an agent; it has data once an agent with it connects.`,
       );

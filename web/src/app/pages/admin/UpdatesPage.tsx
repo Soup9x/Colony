@@ -6,6 +6,7 @@ import { CopyButton } from '../../components/CopyButton.js';
 import { ErrorNote } from '../../components/ErrorNote.js';
 import { useUpdates, type UpdateView } from '../../updates.js';
 import { useFormat } from '../../useFormat.js';
+import { UpdateHistory } from './UpdateHistory.js';
 import { LastUpdate, UpdateNowButton, UpdateNowUnavailable, UpdateProgress } from './UpdateNow.js';
 
 const INTERVALS = [0, 1, 6, 12, 24, 168];
@@ -54,6 +55,7 @@ export function UpdatesPage() {
       </colony-card>
       {v?.result?.updateAvailable ? <WhatsNew v={v} /> : null}
       {v ? <HowToUpgrade v={v} /> : null}
+      {v ? <UpdateHistory repo={v.build.repo} /> : null}
       {v ? <CheckSettings v={v} onSaved={set} /> : null}
     </div>
   );

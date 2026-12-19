@@ -36,6 +36,21 @@ workflow stops at the signing check.
   changes, rollback of a commit that never starts. Decided: follow `main` (maintainer:
   "Ideally every update will pull the latest version published to main"), not releases.
 
+- **Fixes after the first Update now** (branch `fixes-after-update`):
+  - Module warnings about agent collectors now appear only while no connected agent has a
+    fitting version (they used to show always).
+  - App icons: a site that sends Colony to a sign-in page on another domain (Cloudflare
+    Access, SSO) is reported as such instead of its sign-in page's icon being used; then the
+    icon library's icon named exactly like the app (or the address's first label) is used.
+    Images by URL load in the browser, so a URL behind Cloudflare Access breaks there too
+    (its cookie isn't sent for images on another site).
+  - The settings glyph is a gear (it read as a sun). Untitled cards (search bar) get their
+    edit tools in a row of their own while editing instead of over the content.
+  - **Update history** (Admin → Updates; `GET /api/v1/updates/history`): every update, who
+    (admin, or "on the host"), when, from → to, result. Colony now remembers the build it ran
+    (`_runningBuild`) and records any change at start, by commit for builds from a clone
+    (they all say 0.0.0-dev, so upgrades by install.sh used to go unrecorded).
+
 ### Phase 8, part 4: passkeys, hardening, README, v1 checklist
 
 - **Passkeys** (Settings → Security): a second factor next to TOTP for users who have it

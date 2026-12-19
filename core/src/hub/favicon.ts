@@ -27,7 +27,7 @@ export const FAVICON_LIMITS = {
 
 export class FaviconError extends Error {
   constructor(
-    readonly code: 'invalid' | 'unreachable' | 'tls' | 'not_found',
+    readonly code: 'invalid' | 'unreachable' | 'tls' | 'not_found' | 'sign_in',
     message: string,
   ) {
     super(message);
@@ -260,6 +260,13 @@ export async function findFavicon(site: string, resolver?: Resolver): Promise<Im
   if (direct && page.ok) return direct;
 
   const final = new URL(page.url);
+  // Sent off to another site (Cloudflare Access, an SSO page): its icon isn't the app's.
+  if (siteOf(final.hostname) !== siteOf(start.hostname)) {
+    throw new FaviconError(
+      'sign_in',
+      `${start.hostname} sends Colony to a sign-in page (${final.hostname}), so Colony can't see its icon. Pick one from the library or upload it instead.`,
+    );
+  }
   const candidates = [
     ...iconLinks(html, page.url),
     new URL('/apple-touch-icon.png', final).toString(),
@@ -282,4 +289,16 @@ export async function findFavicon(site: string, resolver?: Resolver): Promise<Im
     'not_found',
     "Colony couldn't find an icon it can use on that site (SVG icons aren't supported). Pick one from the library or upload it instead.",
   );
+}
+
+/**
+ * The site a host belongs to, roughly (its last two labels, or three under a two-letter
+ * second-level such as co.uk): enough to tell app.example.com from login.other.com.
+ */
+export function siteOf(host: string): string {
+  const h = host.toLowerCase().replace(/\.$/, '');
+  if (/^[\d.]+$/.test(h) || h.includes(':')) return h;
+  const labels = h.split('.');
+  const n = labels.length >= 3 && /^(co|com|net|org|gov|ac|edu)$/.test(labels.at(-2)!) ? 3 : 2;
+  return labels.slice(-n).join('.');
 }

@@ -44,6 +44,13 @@ test('the footer, Admin → About and Admin → Updates show what this Colony wa
       .first(),
   ).toBeVisible();
 
+  // Every update is listed under History (a fresh install has none yet).
+  const history = page.locator('colony-card[heading="Update history"]');
+  await expect(history).toBeVisible();
+  await expect(
+    history.getByText(/No updates recorded yet|Updated|Rolled back|Failed/).first(),
+  ).toBeVisible();
+
   // The check is in the activity log.
   const log = await (await page.request.get('/api/v1/activity?action=update.check')).json();
   expect(log.items.length).toBeGreaterThan(0);

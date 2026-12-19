@@ -477,6 +477,12 @@ describe.runIf(TEST_DB_URL)('module lifecycle (integration)', () => {
     expect(v.warnings).toEqual([
       `Needs the "docker" collector (>=1.0.0) on an agent; it has data once an agent with it connects.`,
     ]);
+    // Gone once an agent with a fitting version is connected; back if only an old one is.
+    h.manager.connectedCollectors = () => [{ name: 'docker', version: 1 }];
+    expect(h.manager.view(`collects-${uid}`).warnings).toEqual([]);
+    h.manager.connectedCollectors = () => [{ name: 'docker', version: 0 }];
+    expect(h.manager.view(`collects-${uid}`).warnings).toHaveLength(1);
+    h.manager.connectedCollectors = () => [];
   });
 
   it('lets modules report status, exchange declared events and run jobs', async () => {
