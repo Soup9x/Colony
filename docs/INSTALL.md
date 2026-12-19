@@ -74,6 +74,37 @@ newer release is out. After you confirm:
    restores the backup from step 1 when it starts. The page says what happened and shows the
    last lines of the log.
 
+### Installs built from a clone (`install.sh --build`)
+
+Here **Update now** follows `main`: once Colony's update check finds new commits on GitHub,
+the button reads "Update now (N new commits)". After you confirm:
+
+1. Colony checks GitHub again (so you get whatever `main` is now) and backs up.
+2. The updater fetches `main` into your clone and fast-forwards it to that commit. If the
+   fetch fails, nothing has changed.
+3. It builds the new Colony image from the clone (a few minutes; Colony keeps running), then
+   the updater's and the Docker agent's images. If Colony's build fails, the clone goes back
+   to where it was and nothing else has changed.
+4. It restarts Colony on the new image and waits for it to become healthy.
+5. If it doesn't, the updater tags the previous image as `:local` again, moves the clone back,
+   restarts Colony on it, and the backup from step 1 is restored. The page shows what happened.
+
+The updater only ever moves the clone forward along `main`, so it refuses (and changes
+nothing) when the clone is on another branch, has uncommitted changes to tracked files, or
+isn't at the commit Colony was built from; Admin → Updates then says why, and the commands
+below still work. Untracked files in the clone are left alone. Git runs as the clone's
+owner, so file ownership doesn't change. For a private repository it uses the GitHub token
+saved for the update check (it needs "Contents: read"); the token is used for that one
+fetch and never stored by the updater.
+
+**Turn it on:** run the upgrade once more by hand
+(`cd <clone> && git pull && ./deploy/install.sh --build --dir <install folder>`). The
+installer adds `COMPOSE_PROFILES=updater`, `COLONY_UPDATER_TOKEN` and `COLONY_SOURCE_DIR`
+(the clone) to `.env`, and replaces `docker-compose.yml` with the version that mounts the
+clone into the updater (keeping the old one as `docker-compose.yml.bak`). Fresh `--build`
+installs have it on from the start. The installer needs to write `.env`, so run it as the
+user who owns the install folder, or with `sudo`.
+
 Every update and its result are in the activity log (`update.install`, `backup.create`,
 `backup.restore`).
 
@@ -85,12 +116,15 @@ Colony's update check has fetched them (activity: `update.detected`).
 **The updater** is a second, small container (`colony-updater`, in the same
 `docker-compose.yml`). It's the only container with access to Docker (the socket), so
 Colony itself never has it. It has no published port, answers only Colony (with a token they
-share through `.env`), and runs one fixed procedure: download, switch `COLONY_VERSION`, wait
-for health, and roll back. It can't run anything else. It mounts the install folder (to edit
-`COLONY_VERSION` in `.env`) and the data volume (backups and the restore request).
+share through `.env`), and runs one fixed procedure per kind of install: download, switch
+`COLONY_VERSION`, wait for health, and roll back; or, for a build from a clone, fetch `main`,
+build, switch, wait for health, and roll back. It can't run anything else: it takes only
+commit ids and version numbers, never commands, branches or image names. It mounts the install
+folder (to edit `COLONY_VERSION` in `.env`), the data volume (backups and the restore
+request) and, for builds from a clone, the clone (`COLONY_SOURCE_DIR`).
 
 - It's on when `.env` has `COMPOSE_PROFILES=updater` and a `COLONY_UPDATER_TOKEN`; the
-  installer adds both for published-image installs.
+  installer adds both (and `COLONY_SOURCE_DIR` for `--build` installs).
 - **Turn it off:** delete the `COMPOSE_PROFILES=updater` line, then
   `docker compose up -d --remove-orphans`. Admin → Updates then shows only the commands.
 - **Older installs** (before the updater existed): copy the new `docker-compose.yml` into the

@@ -9,8 +9,12 @@ export interface ContainerState {
   id: string;
   /** e.g. ghcr.io/soup9x/colony:1.2.3 */
   image: string;
+  /** The image's id (sha256:…), whatever tags point at it now. */
+  imageId: string;
   /** COLONY_BUILD_VERSION baked into the image (deploy/Dockerfile). */
   version: string | null;
+  /** COLONY_BUILD_SHA: the commit a build from a clone was made from. */
+  sha: string | null;
   running: boolean;
   status: string;
   health: string | null;
@@ -29,7 +33,25 @@ export interface Docker {
   logsTail(container: string, lines: number): Promise<string>;
   /** Start the one-off container that recreates the updater on its new image. */
   startRefresh(opts: { image: string; installSource: string; installDir: string }): Promise<void>;
+  /** `docker build` of the clone (builds from a clone only). */
+  build(opts: BuildOptions): Promise<void>;
+  /** `docker tag`: an image id or name gets another name. */
+  tag(source: string, name: string): Promise<void>;
 }
+
+export interface BuildOptions {
+  /** The clone (the build context), and its Dockerfile relative to it. */
+  context: string;
+  dockerfile: string;
+  target?: string;
+  tag: string;
+  args: Record<string, string>;
+}
+
+/** Image names and build arguments the updater passes on: nothing that reads as an option. */
+const IMAGE = /^[a-z0-9][a-z0-9._/:-]{0,250}$/;
+const IMAGE_ID = /^sha256:[0-9a-f]{64}$/;
+const BUILD_ARG = /^[A-Z][A-Z0-9_]{0,60}$/;
 
 export class CommandError extends Error {
   constructor(
@@ -67,6 +89,7 @@ export const tail = (s: string, lines: number) => s.split('\n').slice(-lines).jo
 
 type Inspect = {
   Id: string;
+  Image: string;
   Config: { Image: string; Env: string[] | null };
   State: { Running: boolean; Status: string; Health?: { Status: string } };
   RestartCount: number;
@@ -77,11 +100,16 @@ export function parseInspect(raw: string): ContainerState | null {
   const [c] = JSON.parse(raw) as Inspect[];
   if (!c) return null;
   const env = c.Config.Env ?? [];
-  const v = env.find((e) => e.startsWith('COLONY_BUILD_VERSION='));
+  const val = (k: string) => {
+    const e = env.find((x) => x.startsWith(`${k}=`));
+    return e ? e.slice(k.length + 1) : null;
+  };
   return {
     id: c.Id,
     image: c.Config.Image,
-    version: v ? v.slice('COLONY_BUILD_VERSION='.length) : null,
+    imageId: c.Image,
+    version: val('COLONY_BUILD_VERSION'),
+    sha: val('COLONY_BUILD_SHA') || null,
     running: c.State.Running,
     status: c.State.Status,
     health: c.State.Health?.Status ?? null,
@@ -136,6 +164,30 @@ export function realDocker(installDir: string): Docker {
         image,
         'refresh',
       ]);
+    },
+    build: async (o) => {
+      if (!IMAGE.test(o.tag)) throw new Error(`bad image name: ${o.tag}`);
+      const args = Object.entries(o.args).flatMap(([k, v]) => {
+        if (!BUILD_ARG.test(k) || /[\n\r\0]/.test(v)) throw new Error(`bad build argument: ${k}`);
+        return ['--build-arg', `${k}=${v}`];
+      });
+      await docker([
+        'build',
+        '--quiet',
+        '-f',
+        join(o.context, o.dockerfile),
+        ...(o.target ? ['--target', o.target] : []),
+        ...args,
+        '-t',
+        o.tag,
+        o.context,
+      ]);
+    },
+    tag: async (source, name) => {
+      if (!(IMAGE.test(source) || IMAGE_ID.test(source)) || !IMAGE.test(name)) {
+        throw new Error(`bad image name: ${source} → ${name}`);
+      }
+      await docker(['tag', source, name]);
     },
   };
 }

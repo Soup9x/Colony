@@ -6,16 +6,22 @@ import { ErrorNote } from '../../components/ErrorNote.js';
 import { useVersion, type UpdateView } from '../../updates.js';
 import { useFormat } from '../../useFormat.js';
 
+/** A commit as people read it (abc1234); versions stay as they are. */
+export const shortRef = (v: string) => (/^[0-9a-f]{40}$/.test(v) ? v.slice(0, 7) : v);
+
 /**
- * "Update now" (published images with the updater running): a confirmation, the progress
- * while the updater replaces Colony (this page loses Colony for a minute and reconnects),
- * then how it ended.
+ * "Update now" (the updater running): a confirmation, the progress while the updater
+ * replaces Colony (this page loses Colony for a minute and reconnects), then how it ended.
+ * A published image goes to the newer release; a build from a clone to the newest commit on
+ * main, which the updater fetches into the clone and builds.
  */
 export function UpdateNowButton({ v }: { v: UpdateView }) {
   const { t } = useTranslation();
   const qc = useQueryClient();
   const [confirming, setConfirming] = useState(false);
-  const target = v.result?.latestVersion;
+  const source = v.result?.kind === 'commits';
+  const target = source ? v.result?.latest?.sha : v.result?.latestVersion;
+  const from = source ? (v.build.sha ?? '') : v.build.version;
   const install = useMutation({
     mutationFn: () => post<UpdateView>('/updates/install', { version: target }),
     onSuccess: (r) => {
@@ -27,18 +33,27 @@ export function UpdateNowButton({ v }: { v: UpdateView }) {
   return (
     <>
       <colony-button size="sm" variant="primary" onClick={() => setConfirming(true)}>
-        {t('updates.now.button', { version: target })}
+        {source
+          ? t('updates.now.buttonCommits', { count: v.result?.behindBy ?? 0 })
+          : t('updates.now.button', { version: target })}
       </colony-button>
       {confirming ? (
         <colony-modal
           open
-          heading={t('updates.now.confirmTitle', { version: target })}
+          heading={
+            source
+              ? t('updates.now.confirmTitleCommits')
+              : t('updates.now.confirmTitle', { version: target })
+          }
           oncolony-close={() => setConfirming(false)}
         >
           <div className="colony-stack">
-            <p>{t('updates.now.confirmBody', { from: v.build.version, version: target })}</p>
+            <p>
+              {t('updates.now.confirmBody', { from: shortRef(from), version: shortRef(target) })}
+            </p>
             <ul className="updates-list">
               <li>{t('updates.now.confirmBackup')}</li>
+              {source ? <li>{t('updates.now.confirmBuild')}</li> : null}
               <li>{t('updates.now.confirmRestart')}</li>
               <li>{t('updates.now.confirmRollback')}</li>
             </ul>
@@ -62,15 +77,30 @@ export function UpdateNowButton({ v }: { v: UpdateView }) {
   );
 }
 
-/** Why there's no "Update now" for a newer release (a published-image install). */
+const EXPLAINED = [
+  'not_configured',
+  'unreachable',
+  'source_unknown',
+  'not_main',
+  'dirty',
+  'diverged',
+];
+
+/** Why there's no "Update now" although there is something newer. */
 export function UpdateNowUnavailable({ v }: { v: UpdateView }) {
   const { t } = useTranslation();
   const reason = v.install.reason;
-  if (v.build.installType !== 'release' || !v.result?.updateAvailable) return null;
-  if (reason !== 'not_configured' && reason !== 'unreachable') return null;
+  const type = v.build.installType;
+  if ((type !== 'release' && type !== 'local') || !v.result?.updateAvailable) return null;
+  if (!reason || !EXPLAINED.includes(reason)) return null;
+  // A build from a clone without the updater: re-running the installer once sets it up.
+  const key = reason === 'not_configured' && type === 'local' ? 'not_configured_local' : reason;
   return (
     <p className="colony-hint">
-      {t(`updates.now.unavailable.${reason}`, { detail: v.install.detail ?? '' })}
+      {t(`updates.now.unavailable.${key}`, {
+        detail: v.install.detail ?? '',
+        dir: v.build.sourceDir ?? '',
+      })}
     </p>
   );
 }
@@ -82,7 +112,7 @@ export function UpdateProgress({ v, away }: { v: UpdateView; away: boolean }) {
   const job = v.install.job;
   if (!job) return null;
   return (
-    <colony-card heading={t('updates.now.progressTitle', { version: job.target })}>
+    <colony-card heading={t('updates.now.progressTitle', { version: shortRef(job.target) })}>
       <div className="colony-stack" role="status" aria-live="polite">
         <p className="updates-status">
           <span className="spinner" aria-hidden="true"></span>
@@ -125,7 +155,10 @@ export function LastUpdate({ v, onChange }: { v: UpdateView; onChange: (v: Updat
   const tone = last.result === 'updated' ? 'up' : 'down';
   return (
     <colony-card
-      heading={t(`updates.now.result.${last.result}`, { from: last.from, version: last.target })}
+      heading={t(`updates.now.result.${last.result}`, {
+        from: shortRef(last.from),
+        version: shortRef(last.target),
+      })}
       status={tone}
     >
       <div className="colony-stack">
@@ -138,11 +171,22 @@ export function LastUpdate({ v, onChange }: { v: UpdateView; onChange: (v: Updat
             </colony-button>
           </div>
         ) : null}
+        {last.result === 'updated' && last.changes?.length ? (
+          <ul className="updates-list">
+            {last.changes.map((c) => (
+              <li key={c.url}>
+                <a href={c.url} target="_blank" rel="noopener noreferrer">
+                  {c.title}
+                </a>
+              </li>
+            ))}
+          </ul>
+        ) : null}
         {last.result !== 'updated' ? (
           <>
             {last.error ? <p>{last.error}</p> : null}
             {last.result === 'rolled-back' ? (
-              <p>{t('updates.now.rolledBackHint', { from: last.from })}</p>
+              <p>{t('updates.now.rolledBackHint', { from: shortRef(last.from) })}</p>
             ) : (
               <p>{t('updates.now.failedHint', { backup: last.backup ?? '—' })}</p>
             )}

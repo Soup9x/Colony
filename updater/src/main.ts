@@ -1,6 +1,7 @@
 import { stat } from 'node:fs/promises';
 import { join } from 'node:path';
 import { realDocker } from './docker.js';
+import { realGit } from './git.js';
 import { createApi } from './server.js';
 import { Updater } from './updater.js';
 
@@ -17,6 +18,8 @@ const log = (msg: string, o: object = {}) =>
 const installDir = process.env.COLONY_INSTALL_DIR || '/install';
 const dataDir = process.env.COLONY_UPDATER_DATA_DIR || '/colony-data';
 const version = process.env.COLONY_BUILD_VERSION || '0.0.0-dev';
+// Installs built from a clone: the clone, mounted at the same path as on the host.
+const sourceDir = process.env.COLONY_SOURCE_DIR || null;
 
 async function main(mode: string) {
   const docker = realDocker(installDir);
@@ -38,10 +41,15 @@ async function main(mode: string) {
     );
   }
   const healthTimeoutS = Number(process.env.COLONY_UPDATER_HEALTH_TIMEOUT || 900);
+  const hasClone =
+    sourceDir !== null && (await stat(join(sourceDir, '.git')).catch(() => null)) !== null;
+  if (sourceDir && !hasClone) log('COLONY_SOURCE_DIR is set but is not a git clone', { sourceDir });
   const updater = new Updater({
     docker,
     installDir,
     dataDir,
+    git: hasClone ? realGit(sourceDir!) : null,
+    sourceDir: hasClone ? sourceDir : null,
     healthTimeoutMs: healthTimeoutS * 1000,
     pollMs: 3000,
     log,
@@ -50,7 +58,12 @@ async function main(mode: string) {
   const port = Number(process.env.COLONY_UPDATER_PORT || 8090);
   const server = createApi({ updater, token, version });
   server.listen(port, '0.0.0.0', () =>
-    log('colony-updater listening', { port, version, installDir }),
+    log('colony-updater listening', {
+      port,
+      version,
+      installDir,
+      sourceDir: hasClone ? sourceDir : null,
+    }),
   );
 
   const stop = () => {

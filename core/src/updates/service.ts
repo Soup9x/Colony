@@ -123,6 +123,11 @@ export class UpdateService {
     return row ? this.deps.secretBox.open(row.value, this.aad()) : null;
   }
 
+  /** The GitHub token, for the updater's `git fetch` of a private repository (never logged). */
+  async githubToken(): Promise<string | null> {
+    return (await this.token()).value;
+  }
+
   private async token(): Promise<{ value: string | null; source: UpdateView['token'] }> {
     const saved = await this.savedToken();
     if (saved) return { value: saved, source: 'saved' };

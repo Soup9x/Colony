@@ -15,8 +15,9 @@
 #   5. prints the URL and the one-time setup code
 # Re-running it on an existing install changes nothing unless you pick an option, except:
 #   ./deploy/install.sh --build --dir DIR    on an existing local-build install upgrades it:
-#   rebuilds the image from this clone and restarts. .env, docker-compose.yml and the data
-#   volumes are left as they are.
+#   rebuilds the images from this clone and restarts. The data volumes stay; .env and
+#   docker-compose.yml only change to set up the updater ("Update now") if they predate it
+#   (the old docker-compose.yml is kept next to it as docker-compose.yml.bak).
 set -euo pipefail
 
 REPO_RAW="${COLONY_RAW_BASE:-https://raw.githubusercontent.com/Soup9x/Colony/main}"
@@ -142,7 +143,7 @@ upgrade_hint() {
 }
 
 compose() { docker compose --project-directory "$DIR" -f "$DIR/docker-compose.yml" "$@"; }
-env_value() { grep -E "^$1=" "$DIR/.env" | tail -1 | cut -d= -f2-; }
+env_value() { { grep -E "^$1=" "$DIR/.env" || true; } | tail -1 | cut -d= -f2-; }
 
 # COLONY_VERSION=1 follows the latest 1.x; pin it to the exact version just pulled, so an
 # upgrade is a deliberate change of that one value (Admin -> Updates does it for you).
@@ -207,7 +208,8 @@ collect_build_info() {
     date="$(git -C "$src" log -1 --format=%cI 2>/dev/null || true)"
     [ -z "$(git -C "$src" status --porcelain --untracked-files=no 2>/dev/null)" ] || dirty=1
     # owner/name of a GitHub remote; nothing else (a URL may carry credentials).
-    url="$(git -C "$src" remote get-url origin 2>/dev/null || true)"
+    # As configured: a url.*.insteadOf mirror still counts as the GitHub repository.
+    url="$(git -C "$src" config --get remote.origin.url 2>/dev/null || true)"
     repo="$(printf '%s\n' "$url" | sed -nE 's#^(https://([^/@]+@)?github\.com/|git@github\.com:|ssh://git@github\.com/)([A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+)$#\3#p' | sed 's/\.git$//')"
   fi
   build_info=(
@@ -224,11 +226,19 @@ start_stack() {
     info "Building the Colony image from $(dirname "$SCRIPT_DIR")..."
     # What was built, from where, for where: Admin -> About shows it, and the update check
     # compares the commit with GitHub and prints the upgrade command with these folders.
-    local src; src="$(dirname "$SCRIPT_DIR")"
+    local src image uimage
+    src="$(dirname "$SCRIPT_DIR")"
+    image="$(env_value COLONY_IMAGE)"
+    image="${image:-ghcr.io/soup9x/colony}"
+    uimage="$(env_value COLONY_UPDATER_IMAGE)"
+    uimage="${uimage:-ghcr.io/soup9x/colony-updater}"
     docker build -f "$SCRIPT_DIR/Dockerfile" --build-arg COLONY_LOCAL_BUILD=1 \
       "${build_info[@]}" \
       --build-arg "COLONY_BUILD_SOURCE_DIR=$src" --build-arg "COLONY_BUILD_INSTALL_DIR=$DIR" \
-      -t ghcr.io/soup9x/colony:local "$src"
+      -t "$image:local" "$src"
+    # The updater: from now on "Update now" builds the newest main from this clone.
+    info "Building the updater image..."
+    docker build -f "$SCRIPT_DIR/Dockerfile" --target updater -t "$uimage:local" "$src"
     # The Docker agent's image, for the install command Colony shows (Admin -> Agents).
     info "Building the Colony agent image..."
     docker build -f "$(dirname "$SCRIPT_DIR")/agent/Dockerfile" \
@@ -244,6 +254,36 @@ start_stack() {
   info "Starting Colony..."
   compose up -d
   wait_healthy
+}
+
+# A local-build install from before the updater handled builds from a clone: add what
+# "Update now" needs. Appends to .env and replaces a docker-compose.yml without the clone
+# mount (keeping the old one as .bak). Changes nothing when it's all there already.
+ensure_source_updater() {
+  local src
+  src="$(dirname "$SCRIPT_DIR")"
+  if ! grep -q '^COLONY_UPDATER_TOKEN=' "$DIR/.env"; then
+    info "Setting up the updater, for \"Update now\" in Admin -> Updates."
+    local profiles=1
+    grep -q '^COMPOSE_PROFILES=' "$DIR/.env" || profiles=0
+    {
+      echo "# The updater: \"Update now\" in Admin -> Updates builds the newest main from the"
+      echo "# clone, with a backup first and an automatic rollback. Remove COMPOSE_PROFILES to turn it off."
+      [ "$profiles" -eq 1 ] || echo "COMPOSE_PROFILES=updater"
+      echo "COLONY_UPDATER_TOKEN=$(random_hex 32)"
+    } >>"$DIR/.env"
+  fi
+  if ! grep -q '^COLONY_SOURCE_DIR=' "$DIR/.env"; then
+    printf '%s\n' "# The clone \"Update now\" builds from." "COLONY_SOURCE_DIR=$src" >>"$DIR/.env"
+  elif [ "$(env_value COLONY_SOURCE_DIR)" != "$src" ]; then
+    sed -i.bak -e "s|^COLONY_SOURCE_DIR=.*|COLONY_SOURCE_DIR=$src|" "$DIR/.env" && rm -f "$DIR/.env.bak"
+  fi
+  if ! grep -q 'COLONY_SOURCE_DIR' "$DIR/docker-compose.yml"; then
+    cp "$DIR/docker-compose.yml" "$DIR/docker-compose.yml.bak"
+    cp "$SCRIPT_DIR/docker-compose.yml" "$DIR/docker-compose.yml"
+    chmod 644 "$DIR/docker-compose.yml"
+    info "Updated $DIR/docker-compose.yml for the updater (the old one is docker-compose.yml.bak)."
+  fi
 }
 
 # ---- 2. install folder -------------------------------------------------------------------
@@ -262,11 +302,13 @@ if [ -f "$DIR/docker-compose.yml" ]; then
     [ "$installed" = local ] || die "This install uses published images (COLONY_VERSION=${installed:-1}), not a local build.
   Upgrade it with: cd $DIR && docker compose pull && docker compose up -d"
     [ -z "$PORT" ] || warn "--port is ignored while upgrading; run again with only --port to change it."
+    [ -w "$DIR/.env" ] || die "Can't write $DIR/.env (it's private to its owner). Run the installer with sudo."
     info "Upgrading Colony in $DIR from $(dirname "$SCRIPT_DIR")."
     info "On start, Colony backs up its database before applying any new migrations."
+    ensure_source_updater
     start_stack
     show_result
-    echo "Upgraded. Next time: $(upgrade_hint)"
+    echo "Upgraded. From now on: Admin -> Updates -> Update now (or: $(upgrade_hint))"
     exit 0
   fi
   current_port="$(grep -E '^COLONY_PORT=' "$DIR/.env" | cut -d= -f2)"
@@ -333,13 +375,15 @@ COLONY_INSTALL_DIR=$DIR
 COLONY_DB_PASSWORD=$(random_hex 24)
 COLONY_MASTER_KEY=$(random_b64 32)
 EOF
-  if [ "$BUILD" -eq 0 ]; then
-    cat >>"$DIR/.env" <<EOF
+  cat >>"$DIR/.env" <<EOF
 # The updater: "Update now" in Admin -> Updates, with a backup first and an automatic
 # rollback. Remove the COMPOSE_PROFILES line (then docker compose up -d) to turn it off.
 COMPOSE_PROFILES=updater
 COLONY_UPDATER_TOKEN=$(random_hex 32)
 EOF
+  if [ "$BUILD" -eq 1 ]; then
+    printf '%s\n' "# The clone \"Update now\" builds the newest main from." \
+      "COLONY_SOURCE_DIR=$(dirname "$SCRIPT_DIR")" >>"$DIR/.env"
   fi
   # A registry mirror, if one was asked for (COLONY_IMAGE=... ./install.sh).
   [ -z "${COLONY_IMAGE:-}" ] || echo "COLONY_IMAGE=$COLONY_IMAGE" >>"$DIR/.env"
