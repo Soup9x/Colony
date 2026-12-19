@@ -256,6 +256,17 @@ start_stack() {
   wait_healthy
 }
 
+# Installs from before COLONY_INSTALL_DIR: the updater mounts this folder at that path, the
+# same as on the host, so that what it runs with `docker compose` sees the same paths.
+ensure_install_dir() {
+  [ "$(env_value COLONY_INSTALL_DIR)" = "$DIR" ] && return 0
+  if grep -q '^COLONY_INSTALL_DIR=' "$DIR/.env"; then
+    sed -i.bak -e "s|^COLONY_INSTALL_DIR=.*|COLONY_INSTALL_DIR=$DIR|" "$DIR/.env" && rm -f "$DIR/.env.bak"
+  else
+    printf '%s\n' "# This folder, at the same path inside the updater." "COLONY_INSTALL_DIR=$DIR" >>"$DIR/.env"
+  fi
+}
+
 # A local-build install from before the updater handled builds from a clone: add what
 # "Update now" needs. Appends to .env and replaces a docker-compose.yml without the clone
 # mount (keeping the old one as .bak). Changes nothing when it's all there already.
@@ -305,6 +316,7 @@ if [ -f "$DIR/docker-compose.yml" ]; then
     [ -w "$DIR/.env" ] || die "Can't write $DIR/.env (it's private to its owner). Run the installer with sudo."
     info "Upgrading Colony in $DIR from $(dirname "$SCRIPT_DIR")."
     info "On start, Colony backs up its database before applying any new migrations."
+    ensure_install_dir
     ensure_source_updater
     start_stack
     show_result

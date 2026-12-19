@@ -133,6 +133,11 @@ export function UpdateProgress({ v, away }: { v: UpdateView; away: boolean }) {
             ))}
           </ol>
         ) : null}
+        {!away && v.install.reason === 'unreachable' ? (
+          <p className="colony-hint updates-warning" role="alert">
+            {t('updates.now.updaterSilent', { detail: v.install.detail ?? '' })}
+          </p>
+        ) : null}
         <p className="colony-hint">{t('updates.now.keepOpen')}</p>
       </div>
     </colony-card>

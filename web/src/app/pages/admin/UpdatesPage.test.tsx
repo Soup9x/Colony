@@ -246,6 +246,31 @@ describe('Update now', () => {
     });
     expect(page().querySelector('colony-card')!.getAttribute('heading')).toBe('Updating to 1.1.0');
     expect(page().textContent).toContain('Downloading Colony 1.1.0.');
+    expect(page().querySelector('[role=alert]')).toBeNull();
+  });
+
+  it('says so when the updater stops answering during an update', () => {
+    render(<UpdatesPage />, {
+      ...release,
+      install: {
+        ...release.install,
+        available: false,
+        reason: 'unreachable',
+        detail: 'connect ECONNREFUSED',
+        job: {
+          id: 'j',
+          from: '1.0.0',
+          target: '1.1.0',
+          state: 'installing',
+          startedAt: base.attemptAt!,
+          backup: '20261218T120000Z-pre-update-abc123',
+          steps: [],
+        },
+      },
+    });
+    const alert = page().querySelector('[role=alert]');
+    expect(alert?.textContent).toContain('The updater doesn’t answer (connect ECONNREFUSED)');
+    expect(alert?.textContent).toContain('docker logs colony-updater');
   });
 
   it('after a rollback, says what happened and shows the log', () => {
