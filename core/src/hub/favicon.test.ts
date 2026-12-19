@@ -6,7 +6,7 @@ import { networkInterfaces } from 'node:os';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { inflateSync } from 'node:zlib';
 import { createSelfSigned } from '../agents/cert.js';
-import { findFavicon, iconLinks, pngFromIco, sniffImage, usableImage } from './favicon.js';
+import { findFavicon, iconLinks, pngFromIco, siteOf, sniffImage, usableImage } from './favicon.js';
 
 /** A real 1×1 PNG, and one a different size so the ICO test can tell them apart. */
 const PNG = Buffer.from(
@@ -107,6 +107,14 @@ describe('favicon parsing', () => {
     expect(usableImage(ico8)?.ext).toBe('png');
   });
 
+  it('tells sites apart by their domain', () => {
+    expect(siteOf('radarr.example.com')).toBe('example.com');
+    expect(siteOf('example.cloudflareaccess.com')).toBe('cloudflareaccess.com');
+    expect(siteOf('app.home.example.co.uk')).toBe('example.co.uk');
+    expect(siteOf('192.168.1.5')).toBe('192.168.1.5');
+    expect(siteOf('nas')).toBe('nas');
+  });
+
   it('lists icon links best first and skips SVG and data URLs', () => {
     const html = `<html><head>
       <link rel="icon" type="image/svg+xml" href="/logo.svg">
@@ -186,6 +194,34 @@ describe.skipIf(!lan)('findFavicon against real servers', () => {
     routes.set('/', { type: 'text/html', body: '<link rel="icon" href="/x.svg">' });
     routes.set('/x.svg', { type: 'image/svg+xml', body: '<svg/>' });
     await expect(findFavicon(`${base}/`)).rejects.toMatchObject({ code: 'not_found' });
+  });
+
+  it('stops at a sign-in page on another site instead of taking its icon', async () => {
+    // app.example.test and login.sso.test both live on the test server.
+    const resolver = (
+      _h: string,
+      cb: (e: null, a: { address: string; family: number }[]) => void,
+    ) => cb(null, [{ address: lan!, family: 4 }]);
+    const port = (server.address() as AddressInfo).port;
+    routes.clear();
+    routes.set('/', {
+      type: 'text/html',
+      status: 302,
+      body: '',
+      location: `http://login.sso.test:${port}/login`,
+    });
+    routes.set('/login', { type: 'text/html', body: '<link rel="icon" href="/sso.png">' });
+    routes.set('/sso.png', { type: 'image/png', body: PNG });
+    await expect(findFavicon(`http://app.example.test:${port}/`, resolver)).rejects.toMatchObject({
+      code: 'sign_in',
+      message: expect.stringContaining('login.sso.test'),
+    });
+    // A sign-in page on the same site is the app's own: its icon is fine.
+    routes.set('/', { type: 'text/html', status: 307, body: '', location: '/login' });
+    await expect(findFavicon(`http://app.example.test:${port}/`, resolver)).resolves.toEqual({
+      ext: 'png',
+      bytes: PNG,
+    });
   });
 
   it("doesn't trust a self-signed certificate", async () => {

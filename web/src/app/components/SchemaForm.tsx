@@ -273,6 +273,7 @@ function SchemaField({
           value={typeof value === 'string' ? value : null}
           onChange={(icon) => onChange(icon ?? undefined)}
           site={siteOf(siblings, schema['x-colony-icon-site'])}
+          appName={typeof siblings.name === 'string' ? siblings.name : undefined}
         />
         {note}
       </div>

@@ -166,6 +166,12 @@
 .board-item.no-head .item-head > * {
   pointer-events: auto;
 }
+/* While editing, the tools get a row of their own instead of covering the content (a search
+   bar, a tile): the card is only that much taller in the editor. */
+.is-editing .board-item.no-head .item-head {
+  position: static;
+  pointer-events: auto;
+}
 .item-body {
   flex: 1;
   min-height: 0;

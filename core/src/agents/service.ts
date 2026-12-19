@@ -300,6 +300,15 @@ export class AgentService {
     return a.length === b.length && timingSafeEqual(a, b) ? row : null;
   }
 
+  /** Collectors of the compatible agents connected now (for module requirement warnings). */
+  connectedCollectors(): { name: string; version: number }[] {
+    const out: { name: string; version: number }[] = [];
+    for (const s of this.sessions.values()) {
+      if (s.hello && s.compatible) out.push(...s.hello.collectors);
+    }
+    return out;
+  }
+
   // ---- sessions --------------------------------------------------------------------------
 
   attach(agent: AgentRow, socket: AgentSocket, ip: string | null) {

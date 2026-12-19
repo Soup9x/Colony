@@ -994,6 +994,25 @@
         "diverged": "This Colony has commits that main doesn’t, so “Update now” can’t simply move it forward. Upgrade with the commands below.",
         "unreachable": "“Update now” needs the updater, which doesn’t answer ({{detail}}). Is the colony-updater container running? You can also upgrade with the commands below."
       }
+    },
+    "history": {
+      "title": "Update history",
+      "none": "No updates recorded yet. From now on every update shows here: from Update now, and upgrades done on the host (noticed when Colony starts).",
+      "when": "When",
+      "who": "Who",
+      "change": "From → to",
+      "result": "Result",
+      "by": {
+        "outside": "On the host (installer or Docker Compose)",
+        "system": "Colony"
+      },
+      "deletedUser": "A deleted user",
+      "results": {
+        "updated": "Updated",
+        "rolled-back": "Rolled back",
+        "failed": "Failed"
+      },
+      "more": "Show older"
     }
   },
   "about": {

@@ -255,6 +255,20 @@ describe.runIf(TEST_DB_URL)('Update now (integration)', () => {
     expect((await admin.get('/api/v1/updates')).body.install.last.id).toBe(id);
     const log = (await admin.get('/api/v1/activity?action=update.detected')).body.items;
     expect(log[0]).toMatchObject({ details: { from: '0.9.0', target: '1.0.0' } });
+    // In the history: who (Update now by admin, or from outside), from and to, how it ended.
+    const h = (await admin.get('/api/v1/updates/history')).body.items;
+    expect(h[0]).toMatchObject({ by: { type: 'outside' }, kind: 'release', from: '0.9.0' });
+    expect(h.find((e: { result: string }) => e.result === 'rolled-back')).toMatchObject({
+      from: '1.0.0',
+      target: '1.1.0',
+    });
+    const byAdmin = h.find(
+      (e: { by: { type: string }; result: string }) =>
+        e.by.type === 'user' && e.result === 'updated',
+    );
+    expect(byAdmin).toMatchObject({ by: { name: 'admin' }, from: '1.0.0', target: '1.1.0' });
+    // Viewers can't read it.
+    expect((await new TestClient(t.app).get('/api/v1/updates/history')).status).toBe(401);
   });
 });
 
@@ -361,5 +375,38 @@ describe.runIf(TEST_DB_URL)('Update now for a build from a clone (integration)',
   it('refuses odd input', async () => {
     const r = await admin.post('/api/v1/updates/install', { version: 'main; reboot' });
     expect(r.status).toBe(400);
+  });
+
+  it('notices an upgrade from outside by its commit (all clone builds say 0.0.0-dev)', async () => {
+    const installer = t.deps.hub.installer;
+    // Last start ran C (Update now above); this one runs A, as if install.sh --build ran.
+    await t.deps.db
+      .insert(settingsTable)
+      .values({ key: '_runningBuild', value: { version: '0.0.0-dev', sha: C } })
+      .onConflictDoUpdate({
+        target: settingsTable.key,
+        set: { value: { version: '0.0.0-dev', sha: C } },
+      });
+    await installer.noteStart(null);
+    // Starting again on the same commit records nothing.
+    await installer.noteStart(null);
+
+    const h = (await admin.get('/api/v1/updates/history')).body;
+    expect(h.items).toHaveLength(2);
+    expect(h.items[0]).toMatchObject({
+      by: { type: 'outside' },
+      kind: 'source',
+      from: C,
+      target: A,
+      result: 'updated',
+    });
+    expect(h.items[1]).toMatchObject({
+      by: { type: 'user', name: 'admin' },
+      kind: 'source',
+      from: A,
+      target: C,
+      result: 'updated',
+    });
+    expect(h.next).toBeNull();
   });
 });
