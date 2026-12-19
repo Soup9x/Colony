@@ -90,5 +90,14 @@ test('a container is found with Ctrl+K, and the device page lists its host', asy
   await page.goto('/devices');
   await page.locator('tr[data-device="e2e-dock-a"]').getByRole('link').first().click();
   await expect(page.getByRole('heading', { name: 'e2e-dock-a', level: 1 })).toBeVisible();
+  const section = page.locator('colony-docker-device');
+  await expect(section).toContainText('colony-e2e-web');
+  // An admin gets the actions here too, on a host that allows them.
+  await expect(section.getByRole('button', { name: 'Restart colony-e2e-web' })).toBeVisible();
+
+  await page.goto('/devices');
+  await page.locator('tr[data-device="e2e-dock-b"]').getByRole('link').first().click();
+  await expect(page.getByRole('heading', { name: 'e2e-dock-b', level: 1 })).toBeVisible();
   await expect(page.locator('colony-docker-device')).toContainText('colony-e2e-web');
+  await expect(page.locator('colony-docker-device').getByRole('button')).toHaveCount(0);
 });

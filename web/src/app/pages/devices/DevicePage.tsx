@@ -5,7 +5,7 @@ import type { TFunction } from 'i18next';
 import { Link, useNavigate, useParams } from 'react-router';
 import { del, get, type ActivityItem } from '../../api.js';
 import { useMe } from '../../auth.js';
-import { loadFrontend } from '../../board/modules.js';
+import { loadFrontend, runAction } from '../../board/modules.js';
 import { ErrorNote } from '../../components/ErrorNote.js';
 import { FullPageMessage } from '../../components/FullPageMessage.js';
 import {
@@ -314,6 +314,8 @@ function SectionHost({ section, device }: { section: DeviceSection; device: Devi
       t: (key: string, vars: Record<string, unknown> = {}) => i18n.t(key, vars),
       navigate: (to: string) => void navigate(to),
       readOnly: me.data?.user.role !== 'admin',
+      // Admins can run the module's actions here too, as on its own pages (confirmed, logged).
+      ...(me.data?.user.role === 'admin' ? { runAction } : {}),
       deviceId: device.id,
       device: {
         id: device.id,
