@@ -34,10 +34,19 @@ test.afterAll(async () => {
 
 test('bulk add puts tiles on a board with a live status dot', async () => {
   await admin.goto('/');
+  // An admin tool: not in the top bar, but under Admin.
+  await expect(
+    admin.getByRole('navigation', { name: 'Main' }).getByRole('link', { name: 'Add apps' }),
+  ).toHaveCount(0);
   await admin
     .getByRole('navigation', { name: 'Main' })
+    .getByRole('link', { name: 'Admin' })
+    .click();
+  await admin
+    .getByRole('navigation', { name: 'Admin' })
     .getByRole('link', { name: 'Add apps' })
     .click();
+  await expect(admin).toHaveURL(/\/admin\/m\/apps\/add$/);
   await expect(admin.getByRole('heading', { name: 'Add apps', level: 1 })).toBeVisible();
   await admin.getByLabel('Apps', { exact: true }).fill(`Colony itself | ${SELF}\n\nnot an app`);
   await admin.getByLabel('In a new section (optional)').fill('Services');

@@ -346,6 +346,15 @@
   display: grid;
   gap: var(--colony-space-1);
 }
+.settings-nav-group {
+  margin-top: var(--colony-space-3);
+  padding: 0 var(--colony-space-3);
+  color: var(--colony-color-text-faint);
+  font-size: var(--colony-text-xs);
+  font-weight: var(--colony-weight-medium);
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+}
 .settings-content {
   max-width: 640px;
   min-width: 0;
@@ -357,6 +366,9 @@
   .settings-nav {
     display: flex;
     flex-wrap: wrap;
+  }
+  .settings-nav-group {
+    flex-basis: 100%;
   }
 }
 .qr {

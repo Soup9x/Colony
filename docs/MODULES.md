@@ -291,7 +291,9 @@ For viewers and on public kiosk boards the context has `readOnly: true` and no `
 hide buttons that run actions then (the core refuses them anyway).
 
 **Pages** (`manifest.pages`) are served at `/m/<module>/<page>`; `nav: true` adds them to the
-top bar, `admin: true` hides them from viewers. A page element gets `data` when the page has
+top bar, `admin: true` hides them from viewers. A page with both is an admin tool: it's listed
+under Admin ("From modules") instead of the top bar and opens inside Admin, at
+`/admin/m/<module>/<page>` (`/m/<module>/<page>` still works). A page element gets `data` when the page has
 a provider (see **pages** above) and `context`: the same `format`, `t`, `navigate` and
 `readOnly`, `refresh()` (fetch `data` now, e.g. after an action), and for admins `runAction` and
 `boards`: `list()`, `widgetTypes()` and `addItems(board, items)`, which appends widgets and
