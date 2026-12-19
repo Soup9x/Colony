@@ -3,6 +3,7 @@ import { mkdir, readFile, rename, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import type { FastifyPluginAsyncZod } from '@fastify/type-provider-zod';
 import { z } from 'zod';
+import { FaviconError, findFavicon } from '../../hub/favicon.js';
 import { AppearanceError, AppearanceInput, ThemeInput, ThemePatch } from '../../hub/appearance.js';
 import type { AppDeps } from '../app.js';
 import { HttpError } from '../errors.js';
@@ -77,6 +78,15 @@ export const appearanceRoutes: FastifyPluginAsyncZod<AppDeps> = async (app, { hu
  */
 export const uploadRoutes: FastifyPluginAsyncZod<AppDeps> = async (app, { config }) => {
   const dir = join(config.dataDir, 'uploads');
+  /** Content-addressed: the same image is stored once, and a name never changes meaning. */
+  const store = async (body: Buffer, ext: string) => {
+    const name = `${createHash('sha256').update(body).digest('hex')}.${ext}`;
+    await mkdir(dir, { recursive: true, mode: 0o750 });
+    const tmp = join(dir, `.${name}.${process.pid}.tmp`);
+    await writeFile(tmp, body, { mode: 0o640 });
+    await rename(tmp, join(dir, name));
+    return `/uploads/${name}`;
+  };
 
   await app.register(async (api) => {
     api.addContentTypeParser(
@@ -93,12 +103,23 @@ export const uploadRoutes: FastifyPluginAsyncZod<AppDeps> = async (app, { config
       if (!kind) {
         throw new HttpError(400, 'upload_invalid', 'Upload a PNG, JPEG, WebP or GIF image.');
       }
-      const name = `${createHash('sha256').update(body).digest('hex')}.${kind.ext}`;
-      await mkdir(dir, { recursive: true, mode: 0o750 });
-      const tmp = join(dir, `.${name}.${process.pid}.tmp`);
-      await writeFile(tmp, body, { mode: 0o640 });
-      await rename(tmp, join(dir, name));
-      return { url: `/uploads/${name}`, type: kind.type, bytes: body.length };
+      return { url: await store(body, kind.ext), type: kind.type, bytes: body.length };
+    });
+
+    // "Use the site's icon" (app tiles): Colony fetches the site's icon once and keeps it as an
+    // upload. Admins only, like uploads; never with an API key (it makes Colony fetch a URL).
+    api.post('/api/v1/icons/from-site', { config: { access: 'admin' } }, async (req) => {
+      const body = z.object({ url: z.string().min(1).max(2048) }).safeParse(req.body);
+      if (!body.success) throw new HttpError(400, 'icon_invalid', 'Send { url }.');
+      try {
+        const img = await findFavicon(body.data.url);
+        return { url: await store(img.bytes, img.ext) };
+      } catch (err) {
+        if (err instanceof FaviconError) {
+          throw new HttpError(err.code === 'invalid' ? 400 : 422, `icon_${err.code}`, err.message);
+        }
+        throw err;
+      }
     });
   });
 

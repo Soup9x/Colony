@@ -1,7 +1,7 @@
 {
   "id": "apps",
   "name": "Apps",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "description": "App tiles for your services: icon, link, a live status dot and response time.",
   "author": "Colony",
   "license": "MIT",
@@ -46,6 +46,7 @@
           "icon": {
             "type": "string",
             "format": "colony-icon",
+            "x-colony-icon-site": "url",
             "title": "Icon"
           },
           "description": {

@@ -43,6 +43,7 @@ export const API_KEY_DENIED: RegExp[] = [
   /^\/api\/v1\/backups\/:id\/restore$/,
   /^\/api\/v1\/agents\/(tokens|settings)$/,
   /^\/api\/v1\/(export|import)$/,
+  /^\/api\/v1\/icons\/from-site$/,
 ];
 /** Routes that need the `actions` scope (they run actions on hosts, containers and modules). */
 export const API_KEY_ACTIONS: RegExp[] = [/^\/api\/v1\/actions\/:key\/run$/];

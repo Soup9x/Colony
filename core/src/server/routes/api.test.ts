@@ -51,7 +51,9 @@ describe.runIf(TEST_DB_URL)('API keys, OpenAPI and incoming webhooks (integratio
       expect((await call('GET', url, token)).body.error, url).toBe('api_key_not_allowed');
     expect((await call('GET', '/api/v1/auth/me', token)).body.error).toBe('api_key_not_allowed');
 
-    const bad = await call('GET', '/api/v1/devices', `${token.slice(0, -1)}x`);
+    // Change the last character (to something else: the secret may already end in x).
+    const wrong = `${token.slice(0, -1)}${token.endsWith('x') ? 'y' : 'x'}`;
+    const bad = await call('GET', '/api/v1/devices', wrong);
     expect(bad).toMatchObject({ status: 401, body: { error: 'invalid_api_key' } });
     // A bad key is refused even when a valid session cookie comes along.
     const both = await admin.req('GET', '/api/v1/devices', undefined, {

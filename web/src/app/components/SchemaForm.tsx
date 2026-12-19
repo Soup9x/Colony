@@ -150,6 +150,7 @@ function ObjectFields({
           secretSet={path === '' ? secretSet : {}}
           disabled={disabled}
           lookup={lookup}
+          siblings={value}
         />
       ))}
     </>
@@ -169,6 +170,8 @@ type FieldProps = {
   /** Change several fields of the enclosing object at once (undefined removes one). */
   onMerge: (patch: Record<string, unknown>) => void;
   lookup: Props['lookup'];
+  /** The other values of the enclosing object (an icon field reads its app's address). */
+  siblings: Record<string, unknown>;
 };
 
 function SchemaField({
@@ -183,6 +186,7 @@ function SchemaField({
   secretSet,
   disabled,
   lookup,
+  siblings,
 }: FieldProps) {
   const { t } = useTranslation();
   const id = useId();
@@ -268,6 +272,7 @@ function SchemaField({
           label={label}
           value={typeof value === 'string' ? value : null}
           onChange={(icon) => onChange(icon ?? undefined)}
+          site={siteOf(siblings, schema['x-colony-icon-site'])}
         />
         {note}
       </div>
@@ -680,4 +685,10 @@ function safeTest(pattern: string, v: string) {
   } catch {
     return true;
   }
+}
+
+/** The app address an icon field may take its icon from (an http(s) sibling value). */
+function siteOf(values: Record<string, unknown>, key: string | undefined): string | undefined {
+  const v = key ? values[key] : undefined;
+  return typeof v === 'string' && /^https?:\/\/\S+$/i.test(v.trim()) ? v.trim() : undefined;
 }

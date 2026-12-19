@@ -66,6 +66,35 @@ test('bulk add puts tiles on a board with a live status dot', async () => {
   await expect(tile).toHaveAttribute('aria-label', /Colony itself, Up/, { timeout: 45_000 });
 });
 
+test("an app tile gets the site's icon by itself", async () => {
+  // The address of an image on Colony itself stands in for a web app: Colony's server fetches
+  // it, so it must be an address the server can reach (not localhost).
+  test.skip(!process.env.COLONY_E2E_SELF_URL, 'needs COLONY_E2E_SELF_URL (CI)');
+  const png = Buffer.from(
+    'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==',
+    'base64',
+  );
+  const up = (await (await apiOf(admin))('POST', '/uploads', png, 'image/png')) as { url: string };
+  const site = new URL(up.url, SELF).toString();
+
+  await admin.goto(`/b/${BOARD}`);
+  await admin.getByRole('button', { name: /Edit/ }).first().click();
+  const card = admin.locator('.board-item', { has: admin.locator('colony-apps-tile') }).first();
+  await card.getByRole('button', { name: 'Settings' }).click();
+  const modal = admin.locator('colony-modal');
+  await modal.getByLabel('Address *', { exact: true }).fill(site);
+  // No icon yet, so it fetches one when the address stops changing: the same bytes, so the
+  // same content-addressed upload.
+  await expect(modal.locator(`.icon-preview img[src="${up.url}"]`)).toBeVisible({
+    timeout: 20_000,
+  });
+  await modal.getByRole('button', { name: 'Save' }).click();
+  await admin.getByRole('button', { name: /Done/ }).first().click();
+  await expect(
+    admin.locator('colony-apps-tile').first().locator(`img[src="${up.url}"]`),
+  ).toBeVisible();
+});
+
 test('imports a Homarr configuration into sections', async () => {
   await admin.goto('/m/apps/add');
   const config = {
