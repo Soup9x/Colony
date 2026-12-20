@@ -95,8 +95,8 @@ workflow stops at the signing check.
     matched and counted as public. The default now goes by the matched route pattern
     (`core/src/auth/plugin.ts`); regression test in `core/src/server/app.test.ts` (no DB).
   - **Security: module migration table read as the core's DB role.** The module owns
-    `mod_<id>._colony_migrations`; it is now read as the module's role. Still open: module
-    snapshots are restored with `pg_restore` as the core's role.
+    `mod_<id>._colony_migrations`; it is now read as the module's role, and a module snapshot
+    is loaded by `pg_restore` logged in as the module's role (fifth batch).
   - Settings → General could never save (the card sent every setting; `PATCH /settings` is
     strict). It sends only its own keys.
   - Board editor: a widget with required settings was added with `{}`, the save got 400 and
@@ -153,12 +153,16 @@ workflow stops at the signing check.
     found. A list field in a settings form takes a second line. Widgets shown as "not
     available" after a restart are covered by the 503 `starting` answer of the second
     batch: the live socket is only accepted once modules are loaded.
+  - Fifth batch: module snapshots (upgrade rollback) are loaded as the module's role into
+    a schema Colony makes empty first, so SQL inside a snapshot never runs with Colony's
+    rights. Notes keep the caret while typing (the widget re-rendered its text box on every
+    data push).
   - **Decided / left alone:** bundled modules still upgrade through Admin → Modules
     (ARCHITECTURE §6.1), not by themselves. A failed startup restore still stops the core
     and retries on the next start (documented in `restorePending`); a corrupt backup named
     in `pending.json` therefore crash-loops until the file is removed. Maintainer's call.
   - **Known issues, not fixed yet:** agents built as `0.0.0-dev` never self-update and the
-    signing key is still missing; module snapshots are restored as the core's DB role; the
+    signing key is still missing; the
     compose file of an install is never refreshed by Update now and old images aren't pruned;
     alert rules can't cover integrations, backups or core metrics; Update now takes its
     backup before the updater refuses a clone that was moved by hand. DB-backed tests can't run where this branch was written (no

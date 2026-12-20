@@ -462,6 +462,7 @@ class Notes extends Widget {
   #draft = '';
   /** Shown until the next data push after a save. */
   #local: NoteData | null = null;
+  #area: HTMLTextAreaElement | null = null;
 
   protected css = `
     .note { height: 100%; box-sizing: border-box; padding: var(--colony-space-2) var(--colony-space-3) var(--colony-space-3);
@@ -537,18 +538,30 @@ class Notes extends Widget {
     const canEdit = Boolean(this.context?.runAction) && !this.context?.readOnly;
     if (this.#editing && canEdit) {
       const box = el('div', 'editor');
-      const area = el('textarea');
-      area.value = this.#draft;
-      area.maxLength = 20_000;
-      area.setAttribute('aria-label', 'Note (Markdown)');
-      area.addEventListener('input', () => (this.#draft = area.value));
-      area.addEventListener('keydown', (e) => {
-        if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) void this.save();
-        if (e.key === 'Escape') {
-          this.#editing = false;
-          this.render();
-        }
-      });
+      // One text box for the whole edit: every data push re-renders the widget, and a new
+      // box each time put the caret at the end while typing.
+      const kept = this.#area;
+      const was = kept && {
+        start: kept.selectionStart,
+        end: kept.selectionEnd,
+        top: kept.scrollTop,
+        focused: this.root.activeElement === kept,
+      };
+      const area = kept ?? el('textarea');
+      if (!kept) {
+        this.#area = area;
+        area.value = this.#draft;
+        area.maxLength = 20_000;
+        area.setAttribute('aria-label', 'Note (Markdown)');
+        area.addEventListener('input', () => (this.#draft = area.value));
+        area.addEventListener('keydown', (e) => {
+          if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) void this.save();
+          if (e.key === 'Escape') {
+            this.#editing = false;
+            this.render();
+          }
+        });
+      }
       const row = el('div', 'row');
       if (this.#error) row.append(el('span', 'error', this.#error));
       row.append(
@@ -559,9 +572,17 @@ class Notes extends Widget {
         this.button(this.#saving ? 'Saving…' : 'Save', 'primary', () => void this.save()),
       );
       box.append(area, row);
-      queueMicrotask(() => area.isConnected && document.activeElement !== area && area.focus());
+      queueMicrotask(() => {
+        if (!area.isConnected) return;
+        if (!was || was.focused) area.focus();
+        if (was) {
+          area.setSelectionRange(was.start, was.end);
+          area.scrollTop = was.top;
+        }
+      });
       return box;
     }
+    this.#area = null;
     const wrap = el('div', `note${note.text.trim() ? '' : ' empty-note'}`);
     if (note.text.trim()) wrap.append(renderMarkdown(note.text));
     else

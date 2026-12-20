@@ -1,6 +1,6 @@
 import { execFile } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
-import { mkdir } from 'node:fs/promises';
+import { mkdir, rm, writeFile } from 'node:fs/promises';
 import { dirname } from 'node:path';
 import { promisify } from 'node:util';
 import { and, eq } from 'drizzle-orm';
@@ -45,7 +45,7 @@ export class ModuleDbError extends Error {}
 
 /**
  * Make the module's role own everything in its schema again. A restored backup
- * (`pg_restore --no-owner`, also after an update rollback) leaves the module's tables owned by
+ * (a full backup restored with `pg_restore --no-owner`) leaves the module's tables owned by
  * Colony's own role, and the module would lose access to its data.
  */
 async function giveBack(client: pg.PoolClient, schema: string, role: string) {
@@ -150,9 +150,8 @@ export class ModuleDb {
     await this.closePool(id); // old connections used the old password
   }
 
-  private async pool(id: string): Promise<pg.Pool> {
-    const existing = this.pools.get(id);
-    if (existing) return existing;
+  /** The connection string that logs in as the module's own role. */
+  private async moduleUrl(id: string): Promise<string> {
     const [row] = await this.db
       .select({ value: secrets.value })
       .from(secrets)
@@ -161,8 +160,14 @@ export class ModuleDb {
     const url = new URL(this.adminUrl);
     url.username = roleName(id);
     url.password = this.secretBox.open(row.value, `${PASSWORD_OWNER}:${id}`);
+    return url.toString();
+  }
+
+  private async pool(id: string): Promise<pg.Pool> {
+    const existing = this.pools.get(id);
+    if (existing) return existing;
     const pool = new pg.Pool({
-      connectionString: url.toString(),
+      connectionString: await this.moduleUrl(id),
       max: MODULE_DB_LIMITS.connectionsPerModule,
       idleTimeoutMillis: 30_000,
     });
@@ -294,18 +299,48 @@ export class ModuleDb {
     });
   }
 
-  /** Replace the module's schema with a snapshot (data and migration bookkeeping). */
+  /**
+   * Replace the module's schema with a snapshot (data and migration bookkeeping).
+   *
+   * The snapshot holds what the module made: defaults, index expressions and triggers that
+   * call its own functions run while the data loads. So it is loaded as the module's role,
+   * never as Colony's (`--role` wouldn't do: that is `SET ROLE`, which SQL can undo). Only
+   * the empty schema is made by Colony, since the module may not create one.
+   */
   async restore(id: string, file: string): Promise<void> {
+    const schema = schemaName(id);
+    const role = roleName(id);
+    const moduleUrl = await this.moduleUrl(id);
     await this.closePool(id);
-    await this.adminPool.query(`DROP SCHEMA IF EXISTS ${ident(schemaName(id))} CASCADE`);
-    await run(
-      'pg_restore',
-      ['--exit-on-error', `--dbname=${new URL(this.adminUrl).pathname.slice(1)}`, file],
-      {
-        env: pgEnv(this.adminUrl),
-        maxBuffer: 16 * 1024 * 1024,
-      },
+    const { stdout } = await run('pg_restore', ['--list', file], { maxBuffer: 16 * 1024 * 1024 });
+    const list = `${file}.list`;
+    await writeFile(
+      list,
+      stdout
+        .split('\n')
+        .filter((line) => !/^\d+; \d+ \d+ SCHEMA - /.test(line))
+        .join('\n'),
+      { mode: 0o600 },
     );
+    try {
+      await this.adminPool.query(`DROP SCHEMA IF EXISTS ${ident(schema)} CASCADE`);
+      await this.adminPool.query(`CREATE SCHEMA ${ident(schema)} AUTHORIZATION ${ident(role)}`);
+      await this.adminPool.query(`REVOKE ALL ON SCHEMA ${ident(schema)} FROM PUBLIC`);
+      await run(
+        'pg_restore',
+        [
+          '--exit-on-error',
+          '--no-owner',
+          '--no-acl',
+          `--use-list=${list}`,
+          `--dbname=${new URL(moduleUrl).pathname.slice(1)}`,
+          file,
+        ],
+        { env: pgEnv(moduleUrl), maxBuffer: 16 * 1024 * 1024 },
+      );
+    } finally {
+      await rm(list, { force: true });
+    }
   }
 
   /** Drop schema, role and stored password. */

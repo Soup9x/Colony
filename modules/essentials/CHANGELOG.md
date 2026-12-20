@@ -5,6 +5,8 @@
 - Calendar: feeds with many long-running repeating events load in a moment instead of
   taking a minute or timing out, and a malformed line can't stall the parser.
 - Calendar: the calendar's address is no longer sent to visitors of a public board.
+- Notes: the caret stays where it is while you type (it used to jump to the end whenever
+  the board refreshed the widget).
 
 ## 1.1.0
 
