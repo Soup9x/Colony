@@ -87,6 +87,123 @@ workflow stops at the signing check.
   "Built from a clone" instead of `0.0.0-dev`; the semver underneath is unchanged because
   module compatibility and agent updates compare it.
 
+- **Fixes from the full review** (branch `claude/eager-archimedes-mq7blr`, 2026-12-20). A
+  review of `main` at a779b0f found these; fixed so far:
+  - **Security: default access went by the raw URL.** Routes without an explicit `access`
+    were "signed-in only" when `req.url` started with `/api/`, but the router decodes the
+    path first, so `/%61pi/v1/boards` (also the passkey, 2FA-disable and backup-code routes)
+    matched and counted as public. The default now goes by the matched route pattern
+    (`core/src/auth/plugin.ts`); regression test in `core/src/server/app.test.ts` (no DB).
+  - **Security: module migration table read as the core's DB role.** The module owns
+    `mod_<id>._colony_migrations`; it is now read as the module's role, and a module snapshot
+    is loaded by `pg_restore` logged in as the module's role (fifth batch).
+  - Settings → General could never save (the card sent every setting; `PATCH /settings` is
+    strict). It sends only its own keys.
+  - Board editor: a widget with required settings was added with `{}`, the save got 400 and
+    was retried every 700 ms forever. Such widgets open their settings first; a refused save
+    waits for the next edit; an edit made just before leaving the board is saved.
+  - Update now: the hand-over to the updater gets 60 s (it validates before answering) and a
+    missing answer is checked against `/v1/status` before the update is called failed. The
+    "reload this page" hint compares commits, not only versions (clone builds share one).
+  - Scheduler time zone was UTC after every restart (only set on a settings change); a zone
+    change reschedules backups. Core housekeeping and module cron jobs created earlier keep
+    their zone until the next restart.
+  - Docker module: its fix from ceeaae1 had no version bump, so nobody was offered it; it now
+    ships in 1.1.0 (main bumped the version while this branch was open; the changelog lists it).
+  - SDK runtime returns `undefined` (as typed, and as the fake core does) for a missing kv
+    value, secret or device; the core answers `null` over IPC (RiskWatch's cache check).
+  - Restoring the oldest manual backup no longer prunes it while making the safety backup.
+  - An alert that fires again within the notification cooldown is announced once the
+    cooldown allows, while it still fires (it used to stay silent). Kept in memory only.
+  - Admin → Integrations refreshes health every 10 s.
+  - Second batch: API keys are refused on deleting backups and on backup, update-check and
+    heartbeat settings (`API_KEY_DENIED`, docs/API.md). The API and agent gateway answer
+    503 `starting` until Colony is ready (the port opens before migrations). The editor
+    clamps every stored position into its container after each command (`fit` in
+    `web/src/app/board/editor.ts`), so narrowing a section or moving an item into one no
+    longer produces a board `checkLayout` refuses. The Agents page takes an address without
+    a scheme and no longer crashes on a half-typed one. A busy or disabled `colony-button`
+    ignores clicks on the element and Enter. The icon picker no longer closes or submits
+    the dialog it was opened from (`colony-close` doesn't bubble any more).
+  - Integration secrets stay with their host (maintainer's decision, 2026-12-20): a save or
+    draft test that names a new `hostname:port` needs the secrets sent again
+    (`integration_secret_required`); `integrations.test.ts` changed to match.
+  - Third batch: `COLONY_TRUST_PROXY` also takes the proxies' addresses or networks
+    (`172.18.0.0/16`), so forwarded headers count only from them (docs/REVERSE_PROXY.md).
+    The HTTP server's header and request timeouts now run (it never listens itself, so Node
+    hadn't started them; `core/src/agents/sniff.ts`). Modules can't publish core event types
+    (one list, `sdk/src/coreEvents.ts`, used by the core and the fake core). Essentials
+    1.1.1: the calendar parser reuses one time zone formatter per zone and skips to the
+    window for rules without COUNT (a few hundred old weekly events took over a minute);
+    its line regex can't backtrack. The agent installer polls for the new agent (the wizard
+    has no live updates). The install/update/e2e test scripts refuse to run when any
+    `colony` container or Compose volume exists (`deploy/test-guard.sh`): they end with
+    `down -v` for the same project name.
+  - Fourth batch: sign-in and second-factor attempts run one at a time per address or user
+    (`FailureLimiter.lock`), so a burst of parallel guesses can't all pass before the first
+    failure is counted. A public board no longer hands signed-out visitors the widget
+    options a module marks `"x-colony-private": true` (new, docs/MODULES.md; Essentials
+    1.1.1 marks the calendar's address); the core still fetches the data with all of them.
+    One stored setting that no longer validates falls back alone (it used to reset every
+    setting, `require2fa` and the finished wizard included). The agent certificate's serial
+    never starts with a zero byte (about 1 in 256 certificates was refused by Node). A job
+    cancelled while it runs stays cancelled. Event rule filters compare as text, so
+    `exitCode=1` matches the number. New boards never get an all-digit or `default`
+    address (the API reads those as an id or the default board); one made earlier is still
+    found. A list field in a settings form takes a second line. Widgets shown as "not
+    available" after a restart are covered by the 503 `starting` answer of the second
+    batch: the live socket is only accepted once modules are loaded.
+  - Fifth batch: module snapshots (upgrade rollback) are loaded as the module's role into
+    a schema Colony makes empty first, so SQL inside a snapshot never runs with Colony's
+    rights. Notes keep the caret while typing (the widget re-rendered its text box on every
+    data push).
+  - Sixth batch (the rest of both reviews, by area; details in the commits and in
+    ARCHITECTURE, MODULES, AGENT, INSTALL and THEMING):
+    - Agents: the gateway certificate is only created when none exists (a damaged one is an
+      error, not a silent replacement); a rolled-back self-update is reported in the next
+      hello (`failedUpdate`), so the same version isn't offered straight away; a new install
+      command on an enrolled host keeps its agent and device; enrollment is one
+      transaction; the Windows credential file gets an owner-only access list (cross-compiled
+      only, never run on Windows).
+    - Modules runtime: upgrade hooks run with the new manifest and permissions; a crash
+      restart gets the current settings; the rollback message says whether the data really
+      came back (and the old version stays stopped when it didn't); `sdk.db.query` stops at
+      its row or 64 MB cap instead of buffering; schema patterns from manifests run under a
+      time limit (`core/src/modules/schemaRegExp.ts`); a widgets-permission fetch may follow
+      redirects, each hop through the address guard; migrations wait for approval.
+    - Updates and install: the updater's `POST /v1/check` runs before the backup; an SSH
+      origin is refused with the fix; Colony's own superseded images are removed;
+      `install.sh` refuses a second install next to an existing one; the release workflow
+      moves `1.2`, `1` and `latest` only when the draft release is published (never run:
+      the maintainer should read it). Refreshing `docker-compose.yml` stays manual
+      (docs/INSTALL.md).
+    - Core: a write to a closed route is refused before its body is read; the guest socket
+      has a message limit and 10 guests per address; signed-out visitors only get cached
+      icons; one probe queue for checks; devices of an uninstalled module's type can be
+      edited; board duplicate, 2FA and password writes are transactions; the activity log
+      (365 days / 1,000,000 rows, no setting yet) and module logs (50,000 lines a module)
+      are pruned and a deleted device's metrics go with it; new core events
+      `integration.down` and `backup.failed` for event rules.
+    - Web: server validation messages on forms; no false conflict after a board settings
+      change; queries retry while Colony answers `starting`; design-system text through a
+      strings registry; raw colours replaced.
+    - Official modules: linear feed parsing; calendar rules (BYSETPOS, BYMONTH, yearly,
+      WKST; unsupported parts show the first occurrence only; floating times in Colony's
+      zone); Apps 1.1.1 importer no longer reads "Draw.io" as an address.
+    - Example host names in the docs are generic now.
+  - **Decided / left alone:** bundled modules still upgrade through Admin → Modules
+    (ARCHITECTURE §6.1), not by themselves. A failed startup restore still stops the core
+    and retries on the next start (documented in `restorePending`); a corrupt backup named
+    in `pending.json` therefore crash-loops until the file is removed. Maintainer's call.
+  - **Known issues, not fixed yet:** modules have no way to ship translations (their
+    frontends are English); old commits carry a personal e-mail address (needs a history
+    rewrite: maintainer's call); agents built as `0.0.0-dev` never self-update and the
+    signing key is still missing; the
+    compose file of an install is never refreshed by Update now and old images aren't pruned;
+    alert rules can't cover integrations, backups or core metrics; Update now takes its
+    backup before the updater refuses a clone that was moved by hand. DB-backed tests can't run where this branch was written (no
+    TimescaleDB): CI runs them.
+
 ### Phase 8, part 4: passkeys, hardening, README, v1 checklist
 
 - **Passkeys** (Settings → Security): a second factor next to TOTP for users who have it
@@ -661,7 +778,7 @@ weather, search, bookmarks, notes, iframe, RSS, calendar, images, and a Homarr i
 - Metrics retention periods are fixed; making them a setting is planned for later.
 - The static file server indexes `web/dist` at startup, so a dev rebuild needs a core restart
   (never an issue in the image).
-- **Don't run `./e2e/first-run.sh` on the owner's host (mh-colony)**: it installs with the fixed
+- **Don't run `./e2e/first-run.sh` on the owner's host**: it installs with the fixed
   container names `colony`/`colony-db` and would clash with the real install there. CI runs it.
 - **Not yet run on GitHub:** the CI and release workflows pass `actionlint`, `goreleaser check`
   and a goreleaser snapshot build locally, but they first run for real when the branch is pushed.

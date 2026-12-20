@@ -25,9 +25,11 @@ import {
   verifyTotp,
 } from '../../auth/totp.js';
 import { PasskeyError, PasskeyService, relyingParty } from '../../auth/passkeys.js';
-import { backupCodes, users } from '../../db/schema/index.js';
+import type { DbOrTx } from '../../db/client.js';
+import { backupCodes, passkeys, users } from '../../db/schema/index.js';
 import type { AppDeps } from '../app.js';
 import { HttpError, tooManyAttempts } from '../errors.js';
+import type { FailureLimiter } from '../../auth/rateLimit.js';
 
 /** What the browser may know about a user. Never the hash or TOTP secret. */
 export function publicUser(u: User) {
@@ -63,16 +65,27 @@ const WebAuthnResponse = z
   .passthrough()
   .refine((v) => JSON.stringify(v).length <= 64 * 1024, 'Too large.');
 
+/** One sign-in or code attempt at a time per key, so a burst can't outrun the limiter. */
+async function attempt(limiter: FailureLimiter, key: string): Promise<() => void> {
+  const release = await limiter.lock(key);
+  if (!release) throw tooManyAttempts(1);
+  return release;
+}
+
 export const authRoutes: FastifyPluginAsyncZod<AppDeps> = async (app, deps) => {
   const { db } = deps;
   const passkeySvc = new PasskeyService(db);
 
-  async function issueBackupCodes(userId: string): Promise<string[]> {
+  /** New backup codes replace the old ones in one transaction: never none, never both. */
+  async function issueBackupCodes(userId: string, tx?: DbOrTx): Promise<string[]> {
     const codes = generateBackupCodes();
-    await db.delete(backupCodes).where(eq(backupCodes.userId, userId));
-    await db
-      .insert(backupCodes)
-      .values(codes.map((c) => ({ userId, codeHash: hashBackupCode(c) })));
+    const write = async (q: DbOrTx) => {
+      await q.delete(backupCodes).where(eq(backupCodes.userId, userId));
+      await q
+        .insert(backupCodes)
+        .values(codes.map((c) => ({ userId, codeHash: hashBackupCode(c) })));
+    };
+    await (tx ? write(tx) : db.transaction(write));
     return codes;
   }
 
@@ -90,49 +103,54 @@ export const authRoutes: FastifyPluginAsyncZod<AppDeps> = async (app, deps) => {
     async (req, reply) => {
       const username = req.body.username.trim().toLowerCase();
       const userKey = `${req.ip}|${username}`;
-      const wait = Math.max(
-        deps.limiters.login.retryAfter(userKey),
-        deps.limiters.loginIp.retryAfter(req.ip),
-      );
-      if (wait > 0) throw tooManyAttempts(wait);
+      const release = await attempt(deps.limiters.loginIp, req.ip);
+      try {
+        const wait = Math.max(
+          deps.limiters.login.retryAfter(userKey),
+          deps.limiters.loginIp.retryAfter(req.ip),
+        );
+        if (wait > 0) throw tooManyAttempts(wait);
 
-      const [user] = await db.select().from(users).where(eq(users.username, username));
-      const ok = user
-        ? await verifyPassword(user.passwordHash, req.body.password)
-        : (await burnPasswordCheck(req.body.password), false);
-      if (!user || !ok) {
-        deps.limiters.login.fail(userKey);
-        deps.limiters.loginIp.fail(req.ip);
+        const [user] = await db.select().from(users).where(eq(users.username, username));
+        const ok = user
+          ? await verifyPassword(user.passwordHash, req.body.password)
+          : (await burnPasswordCheck(req.body.password), false);
+        if (!user || !ok) {
+          deps.limiters.login.fail(userKey);
+          deps.limiters.loginIp.fail(req.ip);
+          await recordActivity(db, {
+            actorType: 'anonymous',
+            action: 'auth.login',
+            subject: user ? `user:${user.id}` : null,
+            result: 'denied',
+            details: { username },
+            ip: req.ip,
+          });
+          throw invalidCredentials();
+        }
+        deps.limiters.login.reset(userKey);
+
+        const { token, session } = await createSession(db, user.id, {
+          mfaPassed: user.totpEnabledAt === null,
+          ip: req.ip,
+          userAgent: req.headers['user-agent'],
+        });
+        await db.update(users).set({ lastLoginAt: new Date() }).where(eq(users.id, user.id));
+        setSessionCookie(req, reply, token);
+        const state = sessionState(user, session, await deps.settings.get());
         await recordActivity(db, {
-          actorType: 'anonymous',
+          actorType: 'user',
+          actorId: user.id,
           action: 'auth.login',
-          subject: user ? `user:${user.id}` : null,
-          result: 'denied',
-          details: { username },
+          subject: `user:${user.id}`,
+          result: 'ok',
+          details: state === 'mfa_required' ? { secondFactor: 'pending' } : {},
           ip: req.ip,
         });
-        throw invalidCredentials();
+        return { user: publicUser(user), state, csrfToken: session.csrfToken };
+      } finally {
+        release();
       }
-      deps.limiters.login.reset(userKey);
-
-      const { token, session } = await createSession(db, user.id, {
-        mfaPassed: user.totpEnabledAt === null,
-        ip: req.ip,
-        userAgent: req.headers['user-agent'],
-      });
-      await db.update(users).set({ lastLoginAt: new Date() }).where(eq(users.id, user.id));
-      setSessionCookie(req, reply, token);
-      const state = sessionState(user, session, await deps.settings.get());
-      await recordActivity(db, {
-        actorType: 'user',
-        actorId: user.id,
-        action: 'auth.login',
-        subject: `user:${user.id}`,
-        result: 'ok',
-        details: state === 'mfa_required' ? { secondFactor: 'pending' } : {},
-        ip: req.ip,
-      });
-      return { user: publicUser(user), state, csrfToken: session.csrfToken };
     },
   );
 
@@ -163,55 +181,60 @@ export const authRoutes: FastifyPluginAsyncZod<AppDeps> = async (app, deps) => {
       if (!user.totpEnabledAt || session.mfaPassed) {
         throw new HttpError(409, 'not_needed', 'No second factor is pending for this session.');
       }
-      const wait = deps.limiters.mfa.retryAfter(user.id);
-      if (wait > 0) throw tooManyAttempts(wait);
+      const release = await attempt(deps.limiters.mfa, user.id);
+      try {
+        const wait = deps.limiters.mfa.retryAfter(user.id);
+        if (wait > 0) throw tooManyAttempts(wait);
 
-      let method: 'totp' | 'backup' | null = null;
-      const secret = deps.secretBox.open(user.totpSecret!, totpAad(user.id));
-      const step = await verifyTotp(secret, req.body.code, user.totpLastStep);
-      if (step !== null) {
-        await db.update(users).set({ totpLastStep: step }).where(eq(users.id, user.id));
-        method = 'totp';
-      } else {
-        const used = await db
-          .update(backupCodes)
-          .set({ usedAt: new Date() })
-          .where(
-            and(
-              eq(backupCodes.userId, user.id),
-              eq(backupCodes.codeHash, hashBackupCode(req.body.code)),
-              isNull(backupCodes.usedAt),
-            ),
-          )
-          .returning({ id: backupCodes.id });
-        if (used.length > 0) method = 'backup';
-      }
+        let method: 'totp' | 'backup' | null = null;
+        const secret = deps.secretBox.open(user.totpSecret!, totpAad(user.id));
+        const step = await verifyTotp(secret, req.body.code, user.totpLastStep);
+        if (step !== null) {
+          await db.update(users).set({ totpLastStep: step }).where(eq(users.id, user.id));
+          method = 'totp';
+        } else {
+          const used = await db
+            .update(backupCodes)
+            .set({ usedAt: new Date() })
+            .where(
+              and(
+                eq(backupCodes.userId, user.id),
+                eq(backupCodes.codeHash, hashBackupCode(req.body.code)),
+                isNull(backupCodes.usedAt),
+              ),
+            )
+            .returning({ id: backupCodes.id });
+          if (used.length > 0) method = 'backup';
+        }
 
-      if (!method) {
-        deps.limiters.mfa.fail(user.id);
+        if (!method) {
+          deps.limiters.mfa.fail(user.id);
+          await recordActivity(db, {
+            actorType: 'user',
+            actorId: user.id,
+            action: 'auth.2fa',
+            subject: `user:${user.id}`,
+            result: 'denied',
+            ip: req.ip,
+          });
+          throw new HttpError(401, 'invalid_code', 'That code is not valid.');
+        }
+        deps.limiters.mfa.reset(user.id);
+        await markMfaPassed(db, session.idHash);
         await recordActivity(db, {
           actorType: 'user',
           actorId: user.id,
           action: 'auth.2fa',
           subject: `user:${user.id}`,
-          result: 'denied',
+          result: 'ok',
+          details: { method },
           ip: req.ip,
         });
-        throw new HttpError(401, 'invalid_code', 'That code is not valid.');
+        const fresh = { ...session, mfaPassed: true };
+        return { state: sessionState(user, fresh, await deps.settings.get()) };
+      } finally {
+        release();
       }
-      deps.limiters.mfa.reset(user.id);
-      await markMfaPassed(db, session.idHash);
-      await recordActivity(db, {
-        actorType: 'user',
-        actorId: user.id,
-        action: 'auth.2fa',
-        subject: `user:${user.id}`,
-        result: 'ok',
-        details: { method },
-        ip: req.ip,
-      });
-      const fresh = { ...session, mfaPassed: true };
-      return { state: sessionState(user, fresh, await deps.settings.get()) };
     },
   );
 
@@ -235,16 +258,15 @@ export const authRoutes: FastifyPluginAsyncZod<AppDeps> = async (app, deps) => {
       }
       const problem = passwordProblem(req.body.newPassword, user.username);
       if (problem) throw new HttpError(400, 'weak_password', problem);
-      await db
-        .update(users)
-        .set({
-          passwordHash: await hashPassword(req.body.newPassword),
-          mustChangePassword: false,
-          updatedAt: new Date(),
-        })
-        .where(eq(users.id, user.id));
-      // Changing the password signs out every other session.
-      await deleteUserSessions(db, user.id, session.idHash);
+      const passwordHash = await hashPassword(req.body.newPassword);
+      // Changing the password signs out every other session, or doesn't happen.
+      await db.transaction(async (tx) => {
+        await tx
+          .update(users)
+          .set({ passwordHash, mustChangePassword: false, updatedAt: new Date() })
+          .where(eq(users.id, user.id));
+        await deleteUserSessions(tx, user.id, session.idHash);
+      });
       await recordActivity(db, {
         actorType: 'user',
         actorId: user.id,
@@ -283,33 +305,41 @@ export const authRoutes: FastifyPluginAsyncZod<AppDeps> = async (app, deps) => {
       }
       if (user.totpEnabledAt) throw new HttpError(409, 'already_enabled', '2FA is already on.');
       if (!user.totpSecret) throw new HttpError(409, 'no_setup', 'Start 2FA setup first.');
-      const wait = deps.limiters.mfa.retryAfter(user.id);
-      if (wait > 0) throw tooManyAttempts(wait);
-      const secret = deps.secretBox.open(user.totpSecret, totpAad(user.id));
-      const step = await verifyTotp(secret, req.body.code, null);
-      if (step === null) {
-        deps.limiters.mfa.fail(user.id);
-        throw new HttpError(
-          401,
-          'invalid_code',
-          'That code is not valid. Check the time on your phone.',
-        );
+      const release = await attempt(deps.limiters.mfa, user.id);
+      try {
+        const wait = deps.limiters.mfa.retryAfter(user.id);
+        if (wait > 0) throw tooManyAttempts(wait);
+        const secret = deps.secretBox.open(user.totpSecret, totpAad(user.id));
+        const step = await verifyTotp(secret, req.body.code, null);
+        if (step === null) {
+          deps.limiters.mfa.fail(user.id);
+          throw new HttpError(
+            401,
+            'invalid_code',
+            'That code is not valid. Check the time on your phone.',
+          );
+        }
+        // Together: 2FA is never on without backup codes, or with a session left behind.
+        const codes = await db.transaction(async (tx) => {
+          await tx
+            .update(users)
+            .set({ totpEnabledAt: new Date(), totpLastStep: step, updatedAt: new Date() })
+            .where(eq(users.id, user.id));
+          await markMfaPassed(tx, session.idHash);
+          return issueBackupCodes(user.id, tx);
+        });
+        await recordActivity(db, {
+          actorType: 'user',
+          actorId: user.id,
+          action: 'auth.2fa_enable',
+          subject: `user:${user.id}`,
+          result: 'ok',
+          ip: req.ip,
+        });
+        return { backupCodes: codes, state: 'ok' as const };
+      } finally {
+        release();
       }
-      await db
-        .update(users)
-        .set({ totpEnabledAt: new Date(), totpLastStep: step, updatedAt: new Date() })
-        .where(eq(users.id, user.id));
-      await markMfaPassed(db, session.idHash);
-      const codes = await issueBackupCodes(user.id);
-      await recordActivity(db, {
-        actorType: 'user',
-        actorId: user.id,
-        action: 'auth.2fa_enable',
-        subject: `user:${user.id}`,
-        result: 'ok',
-        ip: req.ip,
-      });
-      return { backupCodes: codes, state: 'ok' as const };
     },
   );
 
@@ -325,12 +355,15 @@ export const authRoutes: FastifyPluginAsyncZod<AppDeps> = async (app, deps) => {
       if (!(await verifyPassword(user.passwordHash, req.body.password))) {
         throw new HttpError(401, 'invalid_credentials', 'The password is wrong.');
       }
-      await db
-        .update(users)
-        .set({ totpSecret: null, totpEnabledAt: null, totpLastStep: null, updatedAt: new Date() })
-        .where(eq(users.id, user.id));
-      await db.delete(backupCodes).where(eq(backupCodes.userId, user.id));
-      await passkeySvc.removeAll(user.id); // they're a second factor: without 2FA, they go too
+      await db.transaction(async (tx) => {
+        await tx
+          .update(users)
+          .set({ totpSecret: null, totpEnabledAt: null, totpLastStep: null, updatedAt: new Date() })
+          .where(eq(users.id, user.id));
+        await tx.delete(backupCodes).where(eq(backupCodes.userId, user.id));
+        // Passkeys are a second factor: without 2FA, they go too.
+        await tx.delete(passkeys).where(eq(passkeys.userId, user.id));
+      });
       await recordActivity(db, {
         actorType: 'user',
         actorId: user.id,
@@ -427,42 +460,47 @@ export const authRoutes: FastifyPluginAsyncZod<AppDeps> = async (app, deps) => {
       const { user, session } = req.auth!;
       if (!user.totpEnabledAt || session.mfaPassed)
         throw new HttpError(409, 'not_needed', 'No second factor is pending for this session.');
-      const wait = deps.limiters.mfa.retryAfter(user.id);
-      if (wait > 0) throw tooManyAttempts(wait);
-      let name: string;
+      const release = await attempt(deps.limiters.mfa, user.id);
       try {
-        name = await passkeySvc.login(
-          user,
-          session.idHash,
-          relyingParty(req),
-          req.body.response as never,
-        );
-      } catch (err) {
-        deps.limiters.mfa.fail(user.id);
+        const wait = deps.limiters.mfa.retryAfter(user.id);
+        if (wait > 0) throw tooManyAttempts(wait);
+        let name: string;
+        try {
+          name = await passkeySvc.login(
+            user,
+            session.idHash,
+            relyingParty(req),
+            req.body.response as never,
+          );
+        } catch (err) {
+          deps.limiters.mfa.fail(user.id);
+          await recordActivity(db, {
+            actorType: 'user',
+            actorId: user.id,
+            action: 'auth.2fa',
+            subject: `user:${user.id}`,
+            result: 'denied',
+            details: { method: 'passkey' },
+            ip: req.ip,
+          });
+          passkeyError(err);
+        }
+        deps.limiters.mfa.reset(user.id);
+        await markMfaPassed(db, session.idHash);
         await recordActivity(db, {
           actorType: 'user',
           actorId: user.id,
           action: 'auth.2fa',
           subject: `user:${user.id}`,
-          result: 'denied',
-          details: { method: 'passkey' },
+          result: 'ok',
+          details: { method: 'passkey', passkey: name },
           ip: req.ip,
         });
-        passkeyError(err);
+        const fresh = { ...session, mfaPassed: true };
+        return { state: sessionState(user, fresh, await deps.settings.get()) };
+      } finally {
+        release();
       }
-      deps.limiters.mfa.reset(user.id);
-      await markMfaPassed(db, session.idHash);
-      await recordActivity(db, {
-        actorType: 'user',
-        actorId: user.id,
-        action: 'auth.2fa',
-        subject: `user:${user.id}`,
-        result: 'ok',
-        details: { method: 'passkey', passkey: name },
-        ip: req.ip,
-      });
-      const fresh = { ...session, mfaPassed: true };
-      return { state: sessionState(user, fresh, await deps.settings.get()) };
     },
   );
 

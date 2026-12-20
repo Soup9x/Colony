@@ -123,7 +123,8 @@ export class BackupService {
   }
 
   private schedule(s: AllSettings) {
-    const key = `${s.backupSchedule}|${s.backupHour}`;
+    // The zone is part of it: the hour is in Colony's time zone, fixed when the cron job is made.
+    const key = `${s.backupSchedule}|${s.backupHour}|${s.timezone}`;
     if (key === this.scheduled) return;
     this.scheduled = key;
     if (this.scheduleId) this.d.scheduler.cancel(this.scheduleId);
@@ -154,7 +155,11 @@ export class BackupService {
   }
 
   /** Make a backup now (the job handler; also used before a restore). */
-  async run(kind: 'manual' | 'scheduled', label?: string): Promise<BackupManifest> {
+  async run(
+    kind: 'manual' | 'scheduled',
+    label?: string,
+    protect?: string[],
+  ): Promise<BackupManifest> {
     const s = await this.d.settings.get();
     const keep = kind === 'scheduled' ? s.backupKeep : MANUAL_KEEP;
     try {
@@ -165,6 +170,7 @@ export class BackupService {
         label: label ?? '',
         coreVersion: this.d.coreVersion,
         keep,
+        protect,
       });
       let copyError: string | undefined;
       if (s.backupCopyDir) {
@@ -307,7 +313,8 @@ export class BackupService {
   ): Promise<{ safetyBackup: string }> {
     if (!isBackupId(id) || !(await listBackups(this.d.dataDir)).some((b) => b.id === id))
       throw new BackupError('not_found', `There's no backup ${id}.`);
-    const safety = await this.run('manual', `Before restoring ${id}`);
+    // The safety backup is a manual one too: it must not push out the backup being restored.
+    const safety = await this.run('manual', `Before restoring ${id}`, [id]);
     await requestRestore(
       this.d.dataDir,
       id,

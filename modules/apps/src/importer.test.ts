@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { iconRef, parseHomarr, parseList } from './importer.ts';
+import { iconRef, looksLikeUrl, parseHomarr, parseList } from './importer.ts';
 
 describe('bulk list', () => {
   it('reads name | address | icon | description, bare addresses and comments', () => {
@@ -29,6 +29,66 @@ describe('bulk list', () => {
       options: { name: 'Jellyfin', url: 'http://jellyfin.example.com/' },
     });
     expect(plan.skipped).toEqual(['Line 5: no address in "Nothing here".']);
+  });
+
+  it('keeps a name that looks like a domain as the name', () => {
+    const plan = parseList(
+      [
+        'Draw.io | https://draw.example.com',
+        'Draw.io | draw.lan:8080 | https://example.com/draw.png | Diagrams',
+        'Node.js | nodejs.example.com',
+        'https://a.example.com | https://example.com/a.png | First',
+        'CI/CD | ci.example.com/pipelines',
+        'Notes v2.0 | someone@example.com',
+        'draw.io',
+      ].join('\n'),
+    );
+    expect(plan.items.map((i) => i.options)).toEqual([
+      { name: 'Draw.io', url: 'https://draw.example.com/' },
+      {
+        name: 'Draw.io',
+        url: 'http://draw.lan:8080/',
+        icon: 'https://example.com/draw.png',
+        description: 'Diagrams',
+      },
+      { name: 'Node.js', url: 'http://nodejs.example.com/' },
+      {
+        name: 'A',
+        url: 'https://a.example.com/',
+        icon: 'https://example.com/a.png',
+        description: 'First',
+      },
+      { name: 'CI/CD', url: 'http://ci.example.com/pipelines' },
+      { name: 'Draw', url: 'http://draw.io/' },
+    ]);
+    expect(plan.skipped).toEqual(['Line 6: no address in "Notes v2.0 | someone@example.com".']);
+  });
+
+  it('tells addresses from names and descriptions', () => {
+    for (const yes of [
+      'https://example.com',
+      'http://nas:5000/x',
+      'example.com',
+      'sub.example.co.uk/path?q=1',
+      'nas:8080',
+      'localhost',
+      '192.168.1.10',
+      '[fd00::1]:8080',
+    ])
+      expect(looksLikeUrl(yes), yes).toBe(true);
+    for (const no of [
+      'Sonarr',
+      'Version 2.0',
+      'v2.0',
+      'TV/Movies',
+      'di:sonarr.svg',
+      'ftp://example.com',
+      'me@example.com',
+      'http://',
+      'a.b',
+      '',
+    ])
+      expect(looksLikeUrl(no), no).toBe(false);
   });
 
   it('maps dashboard-icons CDN URLs to the library and keeps other URLs', () => {

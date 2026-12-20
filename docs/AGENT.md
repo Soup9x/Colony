@@ -68,6 +68,12 @@ Install it on the Colony host too, so Colony's own containers show up like any o
 The agent gets its own device in the inventory (a server, or a desktop for Windows), named
 after the host. If you started from a device page, it's linked to that device instead.
 
+Running a new install command on a host that is already enrolled with this Colony (to update
+the agent by hand, or to change its options) keeps its agent and device: the agent sends the
+credential it has along with the new code, and Colony keeps the same agent when that
+credential is still good. A new code is always needed. A host whose agent was revoked or
+deleted in Colony enrolls as a new agent.
+
 **Allow actions** is off by default. Tick it only for hosts where you want Colony to be able to
 start, stop or restart things (always after you confirm).
 
@@ -108,14 +114,17 @@ Framework 4.8, which current Windows includes):
 It installs `%ProgramFiles%\Colony Agent\colony-agent.exe` as the **Colony Agent** Windows
 service (restarts on failure, no service dependencies) and waits until the service is
 running; if it doesn't stay running, the command fails and says where to look. Config:
-`%ProgramData%\Colony Agent\agent.json`. Build: amd64.
+`%ProgramData%\Colony Agent\agent.json`, with an access list of its own (SYSTEM,
+Administrators and the installing user) instead of the folder's, which every user can read;
+files from older versions get it when the agent next starts. Build: amd64.
 
 The download is checked twice: the connection must be Colony's certificate (by fingerprint) or
 one Windows trusts, and the file must match the SHA-256 in the script.
 
 Rerunning the same command is safe, also after a failed install: an existing service is
 removed first, and if the code was already used by the earlier attempt, the enrollment saved
-then is kept. A new command (new code) re-enrolls. Tested on Windows PowerShell 5.1 in CI.
+then is kept. A new command (new code) enrolls again and keeps the same agent in Colony.
+Tested on Windows PowerShell 5.1 in CI.
 
 ### Docker
 
@@ -166,8 +175,11 @@ release assets on GitHub. `COLONY_AGENT_CONFIG` overrides the config path.
 Colony bundles the agent builds of its own version. When an older agent connects, Colony
 offers it the update: the agent downloads the new binary from Colony, checks its SHA-256,
 swaps it in and restarts. If the new version doesn't reconnect within 2 minutes, or crashes
-more than 3 times in a row, it rolls back to the previous binary on its next start, and Colony
-won't offer the same version again for an hour.
+more than 3 times in a row, it rolls back to the previous binary on its next start. The old
+binary then tells Colony which version failed when it reconnects (`failedUpdate` in its
+hello), Colony shows it as a failed update, and won't offer the same version again for an
+hour (the **Update** button still does). Without that the offer would repeat on every
+reconnect.
 
 This is automatic by default. Turn off **Update agents automatically** under Admin → Agents
 to update each agent with its **Update** button instead.
@@ -243,6 +255,11 @@ new one.
   agent reached something that is neither this Colony nor a server with a certificate the
   host trusts (a proxy with a self-signed certificate, or Colony's certificate was replaced
   by deleting `<data>/certs`). Reinstall with a fresh command.
+- **Colony's log says the agent certificate can't be read or used**: Colony only makes a
+  certificate when `<data>/certs/agent.crt` doesn't exist. A damaged or unreadable one is
+  never replaced, because every agent pins it: restore `agent.crt` and `agent.key` from a
+  backup or fix their permissions. Until then Colony serves plain HTTP only and agents can't
+  connect.
 - **"x509: certificate signed by unknown authority"** during enrollment: the command had no
   fingerprint (commands from before this fix, or typed by hand). Copy a new command from
   Colony; every generated command carries it.

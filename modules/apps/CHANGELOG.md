@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.1.1
+
+- Add apps: a name that looks like a domain ("Draw.io | https://draw.example.com") stays
+  the name instead of becoming the address, and words with a dot, slash or colon in them
+  are no longer taken for addresses.
+
 ## 1.1.0
 
 - A tile without an icon gets its app's own icon: Colony fetches it from the address when you

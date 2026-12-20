@@ -98,20 +98,22 @@ describe.runIf(TEST_DB_URL)('SDK host (integration, real sandboxed workers)', ()
           return { got, list: list.map((x) => x.key), after: await sdk.kv.get('cfg:b'), missing: await sdk.kv.get('nope') };
         `),
       );
-      expect(await a()).toEqual({
+      expect(await a()).toStrictEqual({
         ok: true,
-        value: { got: { n: 1 }, list: ['cfg:a', 'cfg:b'], after: null, missing: null },
+        // Missing values are undefined in the module (as the SDK types say), so the reply
+        // carries no `after` or `missing`.
+        value: { got: { n: 1 }, list: ['cfg:a', 'cfg:b'] },
       });
 
       const b = await h.start(
         'kvb',
         backend(`return { a: await sdk.kv.get('cfg:a'), all: await sdk.kv.list() };`),
       );
-      expect(await b()).toEqual({ ok: true, value: { a: null, all: [] } });
+      expect(await b()).toStrictEqual({ ok: true, value: { all: [] } });
 
       await new Promise((r) => setTimeout(r, 1100));
       const later = await h.start('kva', backend(`return sdk.kv.get('tmp');`));
-      expect(await later()).toEqual({ ok: true, value: null });
+      expect(await later()).toStrictEqual({ ok: true });
     });
 
     it('enforces size limits and validates arguments', async () => {
@@ -154,7 +156,7 @@ describe.runIf(TEST_DB_URL)('SDK host (integration, real sandboxed workers)', ()
       const other = await h.start('othervault', backend(`return sdk.secrets.get('token');`), {
         secrets: true,
       });
-      expect(await other()).toEqual({ ok: true, value: null });
+      expect(await other()).toStrictEqual({ ok: true });
 
       // A row copied to another owner doesn't decrypt (AAD binds owner and name).
       await h.db

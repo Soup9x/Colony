@@ -40,18 +40,21 @@ func TestEnroll(t *testing.T) {
 			_, _ = w.Write([]byte(`{"error":"invalid_token","message":"That enrollment token is invalid or expired."}`))
 			return
 		}
+		if req.AgentID != "" || req.Credential != "" {
+			t.Errorf("a first enrollment sent a credential: %+v", req)
+		}
 		_, _ = w.Write([]byte(`{"agentId":"ag_1","credential":"cred"}`))
 	}))
 	defer srv.Close()
 
-	cfg, err := Enroll(context.Background(), srv.URL, pin(srv), "tok", "1.0.0", true, false)
+	cfg, err := Enroll(context.Background(), srv.URL, pin(srv), "tok", "1.0.0", true, false, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
 	if cfg.AgentID != "ag_1" || cfg.Credential != "cred" || !cfg.AllowActions || cfg.Fingerprint != pin(srv) {
 		t.Fatalf("unexpected config %+v", cfg)
 	}
-	_, err = Enroll(context.Background(), srv.URL, pin(srv), "wrong", "1.0.0", false, false)
+	_, err = Enroll(context.Background(), srv.URL, pin(srv), "wrong", "1.0.0", false, false, nil)
 	if err == nil || err.Error() != "Colony refused the enrollment: That enrollment token is invalid or expired." {
 		t.Fatalf("got %v", err)
 	}
@@ -156,9 +159,60 @@ func TestEnrollUsedToken(t *testing.T) {
 	}))
 	defer srv.Close()
 	sum := sha256.Sum256(srv.Certificate().Raw)
-	_, err := Enroll(context.Background(), srv.URL, hex.EncodeToString(sum[:]), "cet_x", "1.0.0", false, false)
+	_, err := Enroll(context.Background(), srv.URL, hex.EncodeToString(sum[:]), "cet_x", "1.0.0", false, false, nil)
 	if !errors.Is(err, ErrTokenRejected) {
 		t.Fatalf("got %v, want ErrTokenRejected", err)
+	}
+}
+
+// Installing again on an enrolled host sends the saved credential, so Colony can keep the
+// same agent; but never to a different Colony.
+func TestEnrollAgainSendsSavedCredential(t *testing.T) {
+	var got EnrollRequest
+	srv := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		got = EnrollRequest{}
+		_ = json.NewDecoder(r.Body).Decode(&got)
+		_, _ = w.Write([]byte(`{"agentId":"ag_1","credential":"cred"}`))
+	}))
+	defer srv.Close()
+	prev := &config.Config{Server: srv.URL, AgentID: "ag_1", Credential: "cred"}
+	cfg, err := Enroll(context.Background(), srv.URL, pin(srv), "tok2", "1.1.0", false, false, prev)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.AgentID != "ag_1" || got.Credential != "cred" || cfg.AgentID != "ag_1" {
+		t.Fatalf("request = %+v, config = %+v", got, cfg)
+	}
+	other := &config.Config{Server: "https://other.example:8080", AgentID: "ag_9", Credential: "secret"}
+	if _, err := Enroll(context.Background(), srv.URL, pin(srv), "tok3", "1.1.0", false, false, other); err != nil {
+		t.Fatal(err)
+	}
+	if got.AgentID != "" || got.Credential != "" {
+		t.Fatalf("sent another Colony's credential: %+v", got)
+	}
+}
+
+// After a rolled-back update the hello names the failed version, and the note is dropped
+// once Colony has answered.
+func TestHelloReportsRolledBackUpdate(t *testing.T) {
+	cleared := make(chan struct{}, 1)
+	hello, _ := updateStatus(t, &Runner{
+		UpdatesOff:       "off",
+		FailedUpdate:     func() (string, string, bool) { return "2.0.0", "rolled back to 1.0.0: it didn't reconnect", true },
+		FailedUpdateSent: func() { cleared <- struct{}{} },
+	})
+	f, _ := hello["failedUpdate"].(map[string]any)
+	if f["version"] != "2.0.0" || !strings.Contains(fmt.Sprint(f["error"]), "rolled back") {
+		t.Fatalf("hello = %v", hello)
+	}
+	select {
+	case <-cleared:
+	default:
+		t.Fatal("the rollback note wasn't cleared after Colony answered")
+	}
+	hello, _ = updateStatus(t, &Runner{UpdatesOff: "off"})
+	if _, ok := hello["failedUpdate"]; ok {
+		t.Fatalf("hello = %v", hello)
 	}
 }
 

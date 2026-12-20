@@ -196,6 +196,10 @@ export function IconPicker({
               placeholder={t('icons.searchPlaceholder')}
               aria-label={t('icons.search')}
               onChange={(e) => setQ(e.target.value)}
+              // Enter here would submit the form of the dialog the picker was opened from.
+              onKeyDown={(e) => {
+                if (e.key === 'Enter') e.preventDefault();
+              }}
             />
             <div className="colony-row" role="group" aria-label={t('icons.sets')}>
               {[{ id: '', name: t('icons.allSets') }, ...ICON_SETS].map((s) => (
@@ -276,6 +280,8 @@ export function IconPicker({
             className="colony-stack"
             onSubmit={(e) => {
               e.preventDefault();
+              // The picker usually sits inside another dialog's form: don't submit that one.
+              e.stopPropagation();
               if (urlOk) onPick(url.trim());
             }}
           >

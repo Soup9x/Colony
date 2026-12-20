@@ -148,7 +148,7 @@ export function UpdateProgress({ v, away }: { v: UpdateView; away: boolean }) {
 export function LastUpdate({ v, onChange }: { v: UpdateView; onChange: (v: UpdateView) => void }) {
   const { t } = useTranslation();
   const fmt = useFormat();
-  const loaded = useVersion().data?.version;
+  const loaded = useVersion().data;
   const dismiss = useMutation({
     mutationFn: () => post<UpdateView>('/updates/last/dismiss'),
     onSuccess: onChange,
@@ -156,7 +156,9 @@ export function LastUpdate({ v, onChange }: { v: UpdateView; onChange: (v: Updat
   const last = v.install.last;
   if (!last || last.seen || v.install.job) return null;
   // The page still runs the previous version's code: a reload loads the new one.
-  const stale = loaded !== undefined && loaded !== v.build.version;
+  // By commit as well: every build from a clone has the same version number.
+  const stale =
+    loaded !== undefined && (loaded.version !== v.build.version || loaded.sha !== v.build.sha);
   const tone = last.result === 'updated' ? 'up' : 'down';
   return (
     <colony-card

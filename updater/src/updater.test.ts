@@ -89,6 +89,19 @@ class FakeDocker implements Docker {
   async tag() {
     throw new Error('release installs never tag');
   }
+  /** name → image id, for the names a test cares about. */
+  images: Record<string, string> = {};
+  async imageId(name: string) {
+    return this.images[name] ?? null;
+  }
+  /** Images a container still runs on: Docker won't remove those. */
+  inUse = new Set<string>(['ghcr.io/soup9x/colony-updater:1.0.0']);
+  removed: string[] = [];
+  async removeImage(image: string) {
+    if (this.inUse.has(image)) return false;
+    this.removed.push(image);
+    return true;
+  }
 }
 
 let dir: string;
@@ -155,6 +168,122 @@ describe('the update procedure', () => {
     // Saved for after a restart.
     const saved = JSON.parse(await readFile(join(dataDir, 'updater', 'job.json'), 'utf8'));
     expect(saved.state).toBe('done');
+  });
+
+  it('removes the previous version’s images after the update, its own once it has moved', async () => {
+    const u = make();
+    await u.start(request);
+    await u.idle();
+    // Colony's previous image goes; the updater still runs on its own.
+    expect(docker.removed).toEqual(['ghcr.io/soup9x/colony:1.0.0']);
+    expect(u.job?.superseded).toEqual(['ghcr.io/soup9x/colony-updater:1.0.0']);
+    // The refreshed updater starts, on the new image: now the old one can go.
+    docker.inUse.clear();
+    const next = make();
+    await next.load();
+    expect(docker.removed).toEqual([
+      'ghcr.io/soup9x/colony:1.0.0',
+      'ghcr.io/soup9x/colony-updater:1.0.0',
+    ]);
+    expect(next.job?.superseded).toEqual([]);
+    // And nothing is tried twice.
+    await make().load();
+    expect(docker.removed).toHaveLength(2);
+  });
+
+  it('removes the alias the installer pulled (“1”) while it still means the old version', async () => {
+    docker.inUse.clear();
+    docker.images = {
+      'ghcr.io/soup9x/colony:1.0.0': 'sha256:old',
+      'ghcr.io/soup9x/colony:1': 'sha256:old',
+      'ghcr.io/soup9x/colony:1.0': 'sha256:other',
+      'ghcr.io/soup9x/colony-updater:1.0.0': 'sha256:u-old',
+      'ghcr.io/soup9x/colony-updater:1': 'sha256:u-newer',
+    };
+    const u = make();
+    await u.start(request);
+    await u.idle();
+    expect(docker.removed).toEqual([
+      'ghcr.io/soup9x/colony:1',
+      'ghcr.io/soup9x/colony:1.0.0',
+      'ghcr.io/soup9x/colony-updater:1.0.0',
+    ]);
+  });
+
+  it('removes an alias and the version it stood for, and the mirror’s names', async () => {
+    await writeFile(
+      join(installDir, '.env'),
+      `${ENV.replace('COLONY_VERSION=1.0.0', 'COLONY_VERSION=1')}COLONY_IMAGE=mirror/colony\n`,
+    );
+    docker.inUse.clear();
+    const u = make();
+    await u.start(request);
+    await u.idle();
+    expect(docker.removed).toEqual([
+      'mirror/colony:1',
+      'mirror/colony:1.0.0',
+      'ghcr.io/soup9x/colony-updater:1',
+      'ghcr.io/soup9x/colony-updater:1.0.0',
+    ]);
+  });
+
+  it('keeps the previous version’s images when the update is rolled back or fails', async () => {
+    docker.behavior['1.1.0'] = 'crash';
+    docker.inUse.clear();
+    const u = make();
+    await u.start(request);
+    await u.idle();
+    expect(u.job?.state).toBe('rolled-back');
+    // Only what didn't start goes.
+    expect(docker.removed).toEqual([
+      'ghcr.io/soup9x/colony:1.1.0',
+      'ghcr.io/soup9x/colony-updater:1.1.0',
+    ]);
+
+    docker.removed = [];
+    docker.behavior['1.0.0'] = 'hang';
+    const v = make();
+    await v.start(request);
+    await v.idle();
+    expect(v.job?.state).toBe('failed');
+    expect(docker.removed).toEqual([]);
+    docker.pullFails = true;
+    docker.colony = { ...docker.colony, version: '1.0.0' };
+    const w = make();
+    await w.start(request);
+    await w.idle();
+    expect(w.job?.error).toMatch(/nothing was changed/);
+    expect(docker.removed).toEqual([]);
+  });
+
+  it('checks a request without starting it: the same refusals, no backup needed', async () => {
+    const u = make();
+    const code = (p: Promise<unknown>) =>
+      p.then(
+        () => 'ok',
+        (e: RequestError) => e.code,
+      );
+    const { backup: _backup, ...ask } = request;
+    expect(await code(u.check(ask))).toBe('ok');
+    expect(await code(u.check({ ...ask, target: '1.1.0; reboot' }))).toBe('bad_request');
+    expect(await code(u.check({ ...ask, target: '0.9.0' }))).toBe('not_newer');
+    expect(await code(u.check({ ...ask, from: '1.0.1' }))).toBe('version_mismatch');
+    await writeFile(
+      join(installDir, '.env'),
+      ENV.replace('COLONY_VERSION=1.0.0', 'COLONY_VERSION=local'),
+    );
+    expect(await code(u.check(ask))).toBe('local_build');
+    await writeFile(join(installDir, '.env'), ENV);
+    // Nothing happened: no job, no Docker command, .env as it was.
+    expect(u.job).toBeNull();
+    expect(u.busy).toBe(false);
+    expect(docker.calls).toEqual([]);
+    expect(await env()).toBe(ENV);
+    // While an update runs, the answer is "busy".
+    docker.behavior['1.1.0'] = 'hang';
+    await u.start(request);
+    expect(await code(u.check(ask))).toBe('busy');
+    await u.idle();
   });
 
   it('changes nothing when the new version can’t be downloaded', async () => {
@@ -275,6 +404,18 @@ describe('the API', () => {
       expect(s).toEqual({ version: '1.0.0', busy: false, job: null });
       const bad = await fetch(`${base}/v1/update`, { method: 'POST', headers: auth, body: '[]' });
       expect(bad.status).toBe(400);
+      // The check before the backup: yes or the refusal, and nothing starts.
+      const check = (body: object, headers: Record<string, string> = auth) =>
+        fetch(`${base}/v1/check`, { method: 'POST', headers, body: JSON.stringify(body) });
+      expect((await check({ target: '1.1.0', from: '1.0.0' }, {})).status).toBe(401);
+      const yes = await check({ target: '1.1.0', from: '1.0.0' });
+      expect([yes.status, await yes.json()]).toEqual([200, { ok: true }]);
+      const no = await check({ target: '1.1.0', from: '0.9.0' });
+      expect([no.status, ((await no.json()) as { error: string }).error]).toEqual([
+        409,
+        'version_mismatch',
+      ]);
+      expect(updater.job).toBeNull();
       const r = await fetch(`${base}/v1/update`, {
         method: 'POST',
         headers: { ...auth, 'content-type': 'application/json' },
@@ -376,6 +517,10 @@ class FakeGit implements Git {
   async githubRepo() {
     return 'Soup9x/Colony';
   }
+  ssh = false;
+  async sshOrigin() {
+    return this.ssh;
+  }
 }
 
 /** Docker for a local build: images by id, tags pointing at them, `colony` runs `:local`. */
@@ -444,6 +589,18 @@ class FakeBuildDocker implements Docker {
   async tag(source: string, name: string) {
     this.calls.push(`tag ${source.slice(0, 14)} ${name}`);
     this.tags.set(name, this.tags.get(source) ?? source);
+  }
+  async imageId(name: string) {
+    return this.tags.get(name) ?? null;
+  }
+  inUse = new Set<string>();
+  removed: string[] = [];
+  /** Like the real one: by id, and only an image no name points at. */
+  async removeImage(image: string) {
+    if ([...this.tags.values()].includes(image)) return true;
+    if (this.inUse.has(image)) return false;
+    this.removed.push(image);
+    return true;
   }
 }
 
@@ -532,6 +689,9 @@ describe('updating a build from a clone', () => {
       bd.tags.set('ghcr.io/soup9x/colony:local', 'sha256:other');
       bd.colony = { ...bd.colony, sha: D };
     }, 'version_mismatch');
+    await refusal(() => {
+      git.ssh = true;
+    }, 'ssh_origin');
     await refusal(() => writeFile(join(installDir, '.env'), ENV), 'not_local');
     await expect(make({ docker: bd }).start(req)).rejects.toMatchObject({ code: 'no_source' });
     await expect(makeSource().start({ ...req, token: 'x; rm -rf /' })).rejects.toMatchObject({
@@ -540,6 +700,73 @@ describe('updating a build from a clone', () => {
     await expect(makeSource().start({ ...req, target: 'main' })).rejects.toMatchObject({
       code: 'bad_request',
     });
+  });
+
+  it('says the same before the backup is made (the check), and how to fix an SSH origin', async () => {
+    const ask = { kind: 'source', target: B, from: A };
+    const u = makeSource();
+    await expect(u.check(ask)).resolves.toBeUndefined();
+    git.dirty_ = true;
+    await expect(u.check(ask)).rejects.toMatchObject({ code: 'dirty', status: 409 });
+    git.dirty_ = false;
+    git.head_ = B;
+    await expect(u.check(ask)).rejects.toMatchObject({ code: 'clone_moved' });
+    git.head_ = A;
+    git.branch_ = null;
+    await expect(u.check(ask)).rejects.toMatchObject({ code: 'not_main' });
+    git.branch_ = 'main';
+    git.ssh = true;
+    await expect(u.check(ask)).rejects.toMatchObject({
+      code: 'ssh_origin',
+      message: expect.stringContaining(
+        `git -C ${src} remote set-url origin https://github.com/Soup9x/Colony.git`,
+      ),
+    });
+    await expect(make({ docker: bd }).check(ask)).rejects.toMatchObject({ code: 'no_source' });
+    await expect(u.check({ ...ask, target: 'main' })).rejects.toMatchObject({
+      code: 'bad_request',
+    });
+    // Nothing was touched, and nothing started.
+    expect(u.job).toBeNull();
+    expect(bd.calls).toEqual([]);
+    expect(git.fetched).toEqual([]);
+  });
+
+  it('removes the images an update leaves without a name, and no others', async () => {
+    // Left by the update before this one, and by this one: the image before the previous
+    // (`:local-previous`), and the updater's and the agent's previous builds.
+    bd.tags.set('ghcr.io/soup9x/colony:local-previous', 'sha256:before');
+    bd.tags.set('ghcr.io/soup9x/colony-updater:local', 'sha256:updater-a');
+    bd.tags.set('ghcr.io/soup9x/colony-agent:local', 'sha256:agent-a');
+    bd.tags.set('someone/else:latest', 'sha256:theirs');
+    bd.inUse.add('sha256:updater-a'); // this updater runs on it
+    const build = bd.build.bind(bd);
+    bd.build = async (o) => {
+      await build(o);
+      if (!o.args.COLONY_BUILD_SHA) bd.tags.set(o.tag, `${bd.tags.get(o.tag)}-new`);
+    };
+    const u = makeSource();
+    await u.start(req);
+    await u.idle();
+    expect(u.job?.state).toBe('done');
+    expect(bd.removed.sort()).toEqual(['sha256:agent-a', 'sha256:before']);
+    expect(u.job?.superseded).toEqual(['sha256:updater-a']);
+    // What ran before stays, for going back by hand.
+    expect(bd.tags.get('ghcr.io/soup9x/colony:local-previous')).toBe(`sha256:${A}`);
+    bd.inUse.clear();
+    const next = makeSource();
+    await next.load();
+    expect(bd.removed).toContain('sha256:updater-a');
+    expect(next.job?.superseded).toEqual([]);
+  });
+
+  it('leaves an image alone that still has a name (nothing was rebuilt)', async () => {
+    bd.tags.set('ghcr.io/soup9x/colony-updater:local', 'sha256:updater-a');
+    const u = makeSource();
+    await u.start(req);
+    await u.idle();
+    expect(u.job?.state).toBe('done');
+    expect(bd.removed).toEqual([]);
   });
 
   it('changes nothing when the commit is not on main or the fetch fails', async () => {
@@ -588,5 +815,7 @@ describe('updating a build from a clone', () => {
     const restore = JSON.parse(await readFile(join(dataDir, 'restore', 'pending.json'), 'utf8'));
     expect(restore.backup).toBe(BACKUP);
     expect(bd.refresh).toBeNull();
+    // The image that didn't start isn't kept; the one that runs again is.
+    expect(bd.removed).toEqual([`sha256:${B}`]);
   });
 });

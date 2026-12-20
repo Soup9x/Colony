@@ -18,6 +18,37 @@ export class ApiError extends Error {
   }
 }
 
+/** One thing the server found wrong with what was sent: a JSON pointer ("/port") and why. */
+export interface ApiIssue {
+  path: string;
+  message: string;
+}
+
+/**
+ * The issues a rejected form came back with: `details.issues` on validation errors of
+ * settings and integrations, `issues` on a request body that doesn't fit the route.
+ */
+export function issuesOf(err: unknown): ApiIssue[] {
+  if (!(err instanceof ApiError)) return [];
+  const list = (err.details as { issues?: unknown } | undefined)?.issues;
+  if (!Array.isArray(list)) return [];
+  return list.flatMap((i: { path?: unknown; message?: unknown } | null) =>
+    i && typeof i.message === 'string'
+      ? [{ path: typeof i.path === 'string' ? i.path : '', message: i.message }]
+      : [],
+  );
+}
+
+function errorOf(res: Response, json: Record<string, unknown>): ApiError {
+  return new ApiError(
+    res.status,
+    String(json.error ?? 'unknown'),
+    String(json.message ?? res.statusText),
+    typeof json.retryAfter === 'number' ? json.retryAfter : undefined,
+    json.details ?? (Array.isArray(json.issues) ? { issues: json.issues } : undefined),
+  );
+}
+
 let csrfToken = '';
 export const setCsrfToken = (token: string) => {
   csrfToken = token;
@@ -35,15 +66,7 @@ export async function api<T = unknown>(method: string, path: string, body?: unkn
   });
   const text = await res.text();
   const json = text ? (JSON.parse(text) as Record<string, unknown>) : {};
-  if (!res.ok) {
-    throw new ApiError(
-      res.status,
-      String(json.error ?? 'unknown'),
-      String(json.message ?? res.statusText),
-      typeof json.retryAfter === 'number' ? json.retryAfter : undefined,
-      json.details,
-    );
-  }
+  if (!res.ok) throw errorOf(res, json);
   if (typeof json.csrfToken === 'string') setCsrfToken(json.csrfToken);
   return json as T;
 }
@@ -77,13 +100,7 @@ export async function upload<T>(
   });
   const text = await res.text();
   const json = text ? (JSON.parse(text) as Record<string, unknown>) : {};
-  if (!res.ok) {
-    throw new ApiError(
-      res.status,
-      String(json.error ?? 'unknown'),
-      String(json.message ?? res.statusText),
-    );
-  }
+  if (!res.ok) throw errorOf(res, json);
   return json as T;
 }
 

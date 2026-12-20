@@ -1,4 +1,4 @@
-import { createHash } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import { mkdir, readFile, rename, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import type { FastifyPluginAsyncZod } from '@fastify/type-provider-zod';
@@ -82,7 +82,8 @@ export const uploadRoutes: FastifyPluginAsyncZod<AppDeps> = async (app, { config
   const store = async (body: Buffer, ext: string) => {
     const name = `${createHash('sha256').update(body).digest('hex')}.${ext}`;
     await mkdir(dir, { recursive: true, mode: 0o750 });
-    const tmp = join(dir, `.${name}.${process.pid}.tmp`);
+    // A name of its own: the same image uploaded twice at once would share the file.
+    const tmp = join(dir, `.${name}.${process.pid}.${randomUUID()}.tmp`);
     await writeFile(tmp, body, { mode: 0o640 });
     await rename(tmp, join(dir, name));
     return `/uploads/${name}`;

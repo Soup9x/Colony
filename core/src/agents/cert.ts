@@ -1,4 +1,11 @@
-import { createHash, generateKeyPairSync, sign, X509Certificate, randomBytes } from 'node:crypto';
+import {
+  createHash,
+  createPrivateKey,
+  generateKeyPairSync,
+  sign,
+  X509Certificate,
+  randomBytes,
+} from 'node:crypto';
 import { chmod, mkdir, readFile, rename, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 
@@ -25,20 +32,55 @@ const KEY_FILE = 'agent.key';
 
 export async function loadOrCreateCert(dataDir: string, now = new Date()): Promise<AgentCert> {
   const dir = path.join(dataDir, 'certs');
-  try {
-    const [key, cert] = await Promise.all([
-      readFile(path.join(dir, KEY_FILE), 'utf8'),
-      readFile(path.join(dir, CERT_FILE), 'utf8'),
-    ]);
-    return describe(key, cert);
-  } catch {
-    // Missing or unreadable: make a new one below.
+  const keyFile = path.join(dir, KEY_FILE);
+  const certFile = path.join(dir, CERT_FILE);
+  // Only a certificate that isn't there is made. Agents pin it, so replacing one that is
+  // unreadable or damaged would lock every agent out without a word: refuse to start it instead.
+  const cert = await readIfExists(certFile);
+  if (cert !== null) {
+    const key = await readIfExists(keyFile);
+    if (key === null) {
+      throw new Error(
+        `${certFile} exists but its key ${keyFile} is missing. Restore the key from a backup. ` +
+          `To start over with a new certificate, delete ${certFile}: every agent that pins the ` +
+          `old one must then be installed again.`,
+      );
+    }
+    try {
+      const loaded = describe(key, cert);
+      if (!new X509Certificate(cert).checkPrivateKey(createPrivateKey(key))) {
+        throw new Error('the key does not belong to the certificate');
+      }
+      return loaded;
+    } catch (err) {
+      throw new Error(
+        `the agent certificate in ${dir} can't be used (${err instanceof Error ? err.message : String(err)}). ` +
+          `Restore ${CERT_FILE} and ${KEY_FILE} from a backup. To start over with a new certificate, ` +
+          `delete both files: every agent that pins the old one must then be installed again.`,
+        { cause: err },
+      );
+    }
   }
-  const { key, cert } = createSelfSigned(now);
+  // The key is written first, so a key without a certificate is a first run that was cut short.
+  const made = createSelfSigned(now);
   await mkdir(dir, { recursive: true, mode: 0o700 });
-  await writeAtomic(path.join(dir, KEY_FILE), key, 0o600);
-  await writeAtomic(path.join(dir, CERT_FILE), cert, 0o644);
-  return describe(key, cert);
+  await writeAtomic(keyFile, made.key, 0o600);
+  await writeAtomic(certFile, made.cert, 0o644);
+  return describe(made.key, made.cert);
+}
+
+/** The file's text, or null when there is no such file. Any other error is the caller's. */
+async function readIfExists(file: string): Promise<string | null> {
+  try {
+    return await readFile(file, 'utf8');
+  } catch (err) {
+    if ((err as NodeJS.ErrnoException).code === 'ENOENT') return null;
+    throw new Error(
+      `can't read ${file} (${err instanceof Error ? err.message : String(err)}). Fix its ` +
+        `permissions; Colony won't replace the agent certificate, because agents pin it.`,
+      { cause: err },
+    );
+  }
 }
 
 async function writeAtomic(file: string, data: string, mode: number) {
@@ -70,7 +112,9 @@ export function createSelfSigned(now = new Date()): { key: string; cert: string 
   const ecdsaSha256 = seq(oid('1.2.840.10045.4.3.2'));
   const name = seq(set(seq(oid('2.5.4.3'), utf8('Colony agent gateway'))));
   const serial = randomBytes(16);
-  serial[0]! &= 0x7f; // positive
+  // Positive, and never a leading zero byte: DER wants the shortest form, and a serial
+  // starting 00 followed by a byte under 0x80 made a certificate Node refused to load.
+  serial[0] = (serial[0]! & 0x7f) | 0x40;
   const tbs = seq(
     tag(0xa0, int(Buffer.from([2]))), // v3
     int(serial),

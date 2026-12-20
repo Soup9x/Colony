@@ -1,6 +1,8 @@
 import { randomUUID } from 'node:crypto';
 import { Ajv2020, type ValidateFunction } from 'ajv/dist/2020.js';
 import type { ColonyEvent, Json, Manifest } from '@colony/sdk';
+import { isCoreEvent } from '@colony/sdk/core-events';
+import { timedRegExp } from '../modules/schemaRegExp.js';
 
 /**
  * In-process, typed event bus (ARCHITECTURE §5.5). Every type is declared: core types here,
@@ -28,6 +30,9 @@ export const CORE_EVENT_TYPES: Record<string, string> = {
   'integration.created': 'An integration was added.',
   'integration.updated': 'An integration was changed.',
   'integration.deleted': 'An integration was removed.',
+  'integration.down':
+    'An integration started failing its health check (payload: id, name, type, moduleId, reason).',
+  'backup.failed': 'A backup failed (payload: reason).',
   'appearance.updated': 'Themes, the global appearance or global custom CSS changed.',
   'check.updated': 'An HTTP check a module asked for went up or down.',
   'agent.enrolled': 'A new agent enrolled.',
@@ -59,7 +64,11 @@ export class EventBus {
   private seq = 0;
   /** Events published since start (core metrics: event rate). */
   published = 0;
-  private readonly ajv = new Ajv2020({ strict: false, allErrors: true });
+  private readonly ajv = new Ajv2020({
+    strict: false,
+    allErrors: true,
+    code: { regExp: timedRegExp },
+  });
   private readonly validators = new Map<string, ValidateFunction>();
 
   constructor(
@@ -91,6 +100,11 @@ export class EventBus {
       if (!(input.type in CORE_EVENT_TYPES))
         throw new EventError(`Undeclared core event type "${input.type}".`);
     } else {
+      if (isCoreEvent(input.type)) {
+        throw new EventError(
+          `Event type "${input.type}" belongs to the core; modules can't publish it.`,
+        );
+      }
       const id = input.source.replace(/^module:/, '');
       const m = this.manifests().find((x) => x.id === id);
       const decl = m?.events?.find((e) => e.type === input.type);

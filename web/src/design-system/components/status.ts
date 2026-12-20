@@ -1,4 +1,4 @@
-import { ColonyElement, asStatus, esc, statusColor } from './base.js';
+import { ColonyElement, asStatus, esc, statusColor, strings } from './base.js';
 
 /**
  * <colony-status state="up|degraded|down|unknown" reason="…" label="…" variant="dot|pill" stale>
@@ -27,14 +27,16 @@ export class ColonyStatus extends ColonyElement {
     const label = this.getAttribute('label');
     const reason = this.getAttribute('reason');
     const stale = this.hasAttribute('stale');
-    const title = [label ?? state, reason, stale ? 'stale' : ''].filter(Boolean).join(' — ');
+    const words = strings();
+    const name = label ?? words.status[state];
+    const title = [name, reason, stale ? words.stale : ''].filter(Boolean).join(' — ');
     this.style.setProperty('--c', statusColor(state));
     this.setAttribute('role', 'img');
     this.setAttribute('aria-label', title);
     this.title = title;
     const cls = stale ? 'stale' : '';
     if (this.getAttribute('variant') === 'pill') {
-      return `<span class="pill ${cls}"><span class="dot"></span>${esc(label ?? state)}</span>`;
+      return `<span class="pill ${cls}"><span class="dot"></span>${esc(name)}</span>`;
     }
     return `<span class="dot ${cls}"></span>${label ? `<span>${esc(label)}</span>` : ''}`;
   }

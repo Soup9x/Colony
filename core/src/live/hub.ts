@@ -10,7 +10,9 @@
  *  - `board:<id>`: `{ revision }` when the board is saved, so other tabs can reload it.
  *
  * Guests (signed out, for kiosk boards) may only follow boards for which `canSee` says yes,
- * checked on every subscription and again whenever the board changes.
+ * checked on subscription (the answer is remembered per socket for a few seconds) and again
+ * whenever the board changes. Guest sockets are capped in total and per address, and every
+ * socket may only send so many messages per window.
  *  - `modules` is sent to every socket without subscribing: a module was installed, upgraded,
  *    enabled… The browser reloads widget types and, if it already ran that module's
  *    frontend.js, the page.
@@ -33,6 +35,16 @@ export const LIVE_LIMITS = {
   revalidateMs: 60_000,
   /** Signed-out (kiosk) sockets at once. */
   guestSockets: 50,
+  /** ...and from one address, so one client can't take every slot. */
+  guestSocketsPerIp: 10,
+  /**
+   * Messages a socket may send per window. The page sends one message per widget when a board
+   * opens, so the burst allowed is as large as the topic limit; beyond it the socket is closed.
+   */
+  messagesPerWindow: 600,
+  messageWindowMs: 10_000,
+  /** How long a guest socket remembers whether a board is public. */
+  guestBoardCacheMs: 5000,
 } as const;
 
 export type LiveStatus = 'ok' | 'loading' | 'error' | 'unavailable';
@@ -105,11 +117,49 @@ function boardOf(topic: string): number | null {
 class Client {
   readonly topics = new Set<string>();
   alive = true;
+  /** Start of the current message window and the messages received in it. */
+  private windowStart = 0;
+  private received = 0;
+  /** What `canSee` said lately, per board (also shared by lookups still running). */
+  private readonly seen = new Map<number, { at: number; ok: Promise<boolean> }>();
   constructor(
     readonly socket: LiveSocket,
     /** Set for guests: may this socket follow that board? */
     readonly canSee?: (boardId: number) => Promise<boolean>,
+    /** Set for guests: the address they connected from. */
+    readonly ip?: string,
   ) {}
+  /** Count one message; false when the socket sent too many in this window. */
+  allow(now: number): boolean {
+    if (now - this.windowStart >= LIVE_LIMITS.messageWindowMs) {
+      this.windowStart = now;
+      this.received = 0;
+    }
+    return ++this.received <= LIVE_LIMITS.messagesPerWindow;
+  }
+  /** The board changed: what was remembered about it no longer counts. */
+  forget(boardId: number) {
+    this.seen.delete(boardId);
+  }
+  /**
+   * `canSee`, asked at most once per board every few seconds: a board's widgets are subscribed
+   * to one by one, and each would otherwise be a database query. `fresh` skips what is
+   * remembered (the board just changed).
+   */
+  mayFollow(boardId: number, now: number, fresh = false): Promise<boolean> {
+    const hit = this.seen.get(boardId);
+    if (!fresh && hit && now - hit.at < LIVE_LIMITS.guestBoardCacheMs) return hit.ok;
+    const ok = this.canSee!(boardId);
+    const entry = { at: now, ok };
+    this.seen.set(boardId, entry);
+    // A failed lookup isn't remembered. Nor do boards pile up: the map is emptied when large.
+    ok.catch(() => this.seen.get(boardId) === entry && this.seen.delete(boardId));
+    if (this.seen.size > 100) {
+      this.seen.clear();
+      this.seen.set(boardId, entry);
+    }
+    return ok;
+  }
   send(p: LivePayload) {
     if (this.socket.readyState === OPEN) this.socket.send(JSON.stringify(p));
   }
@@ -155,10 +205,20 @@ export class LiveHub {
   }
 
   /** Serve a signed-out socket that may only follow boards `canSee` allows (kiosks). */
-  attachGuest(socket: LiveSocket, canSee: (boardId: number) => Promise<boolean>): void {
-    const guests = [...this.clients].filter((c) => c.canSee).length;
-    if (guests >= LIVE_LIMITS.guestSockets) return socket.close(1013, 'too many kiosks');
-    this.serve(new Client(socket, canSee));
+  attachGuest(
+    socket: LiveSocket,
+    canSee: (boardId: number) => Promise<boolean>,
+    ip?: string,
+  ): void {
+    const guests = [...this.clients].filter((c) => c.canSee);
+    if (guests.length >= LIVE_LIMITS.guestSockets) return socket.close(1013, 'too many kiosks');
+    if (
+      ip !== undefined &&
+      guests.filter((c) => c.ip === ip).length >= LIVE_LIMITS.guestSocketsPerIp
+    ) {
+      return socket.close(1013, 'too many kiosks');
+    }
+    this.serve(new Client(socket, canSee, ip));
   }
 
   private serve(client: Client, revalidate?: () => Promise<boolean>): void {
@@ -199,6 +259,7 @@ export class LiveHub {
   // ---- client messages -------------------------------------------------------------------
 
   private onMessage(client: Client, raw: unknown) {
+    if (!client.allow(this.now())) return client.socket.close(1008, 'too many messages');
     const text = typeof raw === 'string' ? raw : Buffer.isBuffer(raw) ? raw.toString('utf8') : '';
     if (text.length > LIVE_LIMITS.maxMessageBytes) return client.socket.close(1009, 'too big');
     let msg: z.infer<typeof ClientMessage>;
@@ -211,7 +272,7 @@ export class LiveHub {
       if (msg.type === 'unsub') this.leave(client, topic);
       else if (client.canSee && boardOf(topic) !== null) {
         const boardId = boardOf(topic)!;
-        client.canSee(boardId).then(
+        client.mayFollow(boardId, this.now()).then(
           (ok) => {
             if (!this.clients.has(client) || client.topics.has(topic)) return;
             if (!ok) return client.send({ topic, status: 'error', error: 'forbidden' });
@@ -387,9 +448,10 @@ export class LiveHub {
   private recheckGuests(boardId: number) {
     for (const c of this.clients) {
       if (!c.canSee) continue;
+      c.forget(boardId);
       const mine = [...c.topics].filter((t) => boardOf(t) === boardId);
       if (!mine.length) continue;
-      void c.canSee(boardId).then(
+      void c.mayFollow(boardId, this.now(), true).then(
         (ok) => ok || this.revoke(c, boardId, mine),
         () => this.revoke(c, boardId, mine),
       );

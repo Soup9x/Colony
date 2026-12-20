@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto';
 import { mkdir, readFile, rename, stat, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 
@@ -204,14 +205,22 @@ export class IconService {
       .map((s) => s.hit);
   }
 
-  /** An icon's bytes: from the cache, else fetched once and cached for good. */
-  async file(setId: string, file: string): Promise<{ body: Buffer; type: string }> {
+  /**
+   * An icon's bytes: from the cache, else fetched once and cached for good. With `cachedOnly`
+   * nothing is fetched or written: an icon not on disk yet is not found (signed-out visitors).
+   */
+  async file(
+    setId: string,
+    file: string,
+    opts: { cachedOnly?: boolean } = {},
+  ): Promise<{ body: Buffer; type: string }> {
     const set = ICON_SETS.find((s) => s.id === setId);
     if (!set || !ICON_FILE.test(file)) throw new IconError('not_found', 'No such icon.');
     const type = TYPES[file.split('.').pop()!]!;
     const path = join(this.dir(setId), 'files', file);
     const cached = await readFile(path).catch(() => null);
     if (cached) return { body: cached, type };
+    if (opts.cachedOnly) throw new IconError('not_found', 'No such icon.');
 
     const entry = (await this.index(setId)).get(file);
     if (!entry) throw new IconError('not_found', 'No such icon.');
@@ -295,7 +304,8 @@ export class IconService {
 
   private async write(path: string, body: Buffer) {
     await mkdir(join(path, '..'), { recursive: true, mode: 0o750 });
-    const tmp = `${path}.${process.pid}.tmp`;
+    // A name of its own: two requests for the same new icon would otherwise share the file.
+    const tmp = `${path}.${process.pid}.${randomUUID()}.tmp`;
     await writeFile(tmp, body, { mode: 0o640 });
     await rename(tmp, path);
   }

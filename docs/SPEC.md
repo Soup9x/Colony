@@ -109,7 +109,7 @@ The core is the admin and hub for every module. Modules never talk to each other
 
 ### Shared standards every module uses
 
-- One status model: every module, integration, device and widget reports `up | degraded | down | unknown`, plus a reason and a timestamp. The core rolls status up per device, per board, and globally ("MH-STARR: 1 problem"). Tiles, cards and headers all show status the same way.
+- One status model: every module, integration, device and widget reports `up | degraded | down | unknown`, plus a reason and a timestamp. The core rolls status up per device, per board, and globally ("media-01: 1 problem"). Tiles, cards and headers all show status the same way.
 - Freshness: every value carries a "last updated" time, and widgets show a stale state when data is old.
 - Global settings: time zone, 12/24h, units (°F/°C, MB vs MiB), date format, applied consistently through SDK formatting helpers.
 
@@ -195,7 +195,7 @@ Colony's front page is a full, highly customizable dashboard: the one-stop home 
 
 ### Integrations (Homarr-style)
 
-- An integration is a configured connection to a service: a URL plus credentials, for example "Plex on MH-PLEX" or "Sonarr on MH-STARR". Modules define integration types. I create integrations once, in a central Integrations page, then bind widgets to them.
+- An integration is a configured connection to a service: a URL plus credentials, for example "Plex on plex-01" or "Sonarr on media-01". Modules define integration types. I create integrations once, in a central Integrations page, then bind widgets to them.
 - Credentials are stored with the core's encrypted secrets. Widgets never see raw secrets.
 - Each integration has a "Test connection" button and a health status.
 - Integrations can be linked to a device in the inventory, so a device page shows everything about that host.

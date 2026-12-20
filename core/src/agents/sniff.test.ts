@@ -1,6 +1,6 @@
 import http from 'node:http';
 import https from 'node:https';
-import type { AddressInfo } from 'node:net';
+import net, { type AddressInfo } from 'node:net';
 import type { TLSSocket } from 'node:tls';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { createSelfSigned, describe as describeCert } from './cert.js';
@@ -39,6 +39,30 @@ describe('single-port TLS sniffing', () => {
       '/b tls',
     );
   });
+
+  it('drops a client that never finishes its request headers', async () => {
+    const slow = http.createServer(
+      { headersTimeout: 500, connectionsCheckingInterval: 100 },
+      (_req, res) => res.end('ok'),
+    );
+    const f = createSniffingServer({ http: slow, tls: null });
+    await new Promise<void>((r) => f.listen(0, '127.0.0.1', r));
+    try {
+      const answer = await new Promise<string>((resolve, reject) => {
+        const c = net.connect((f.address() as AddressInfo).port, '127.0.0.1', () =>
+          c.write('GET / HTTP/1.1\r\nHost: x\r\n'),
+        );
+        let out = '';
+        c.on('data', (d: Buffer) => (out += d.toString()));
+        c.on('close', () => resolve(out));
+        c.on('error', reject);
+      });
+      expect(answer).toMatch(/^HTTP\/1\.1 408/);
+    } finally {
+      f.close();
+      slow.closeAllConnections();
+    }
+  }, 5000);
 
   it('presents the certificate agents pin', async () => {
     const seen = await new Promise<string>((resolve, reject) => {

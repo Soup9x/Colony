@@ -1,4 +1,4 @@
-import { ColonyElement, esc, prefersReducedMotion } from './base.js';
+import { ColonyElement, esc, prefersReducedMotion, strings } from './base.js';
 
 /**
  * <colony-stat label="Containers" value="42" unit="running" hint="3 stopped" status="up" stale>
@@ -27,7 +27,7 @@ export class ColonyStat extends ColonyElement {
       <span class="label">${status ? `<colony-status state="${esc(status)}"></colony-status>` : ''}${esc(this.getAttribute('label') ?? '')}</span>
       <span class="value"><span class="num"></span><span class="unit">${esc(this.getAttribute('unit') ?? '')}</span></span>
       ${this.getAttribute('hint') ? `<span class="hint">${esc(this.getAttribute('hint'))}</span>` : ''}
-      ${this.hasAttribute('stale') ? '<span class="stale" part="stale">stale</span>' : ''}
+      ${this.hasAttribute('stale') ? `<span class="stale" part="stale">${esc(strings().stale)}</span>` : ''}
     </div>`;
   }
 

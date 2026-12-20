@@ -1,5 +1,21 @@
 # Changelog
 
+## 1.1.1
+
+- Calendar: feeds with many long-running repeating events load in a moment instead of
+  taking a minute or timing out, and a malformed line can't stall the parser.
+- Calendar: the calendar's address is no longer sent to visitors of a public board.
+- Calendar: repeating events follow more of their rule: "last Friday of the month", "last
+  working day" (BYSETPOS), working days only, rules limited to certain months, yearly rules
+  like "fourth Thursday of November", and weeks that start on the day the rule names. A rule
+  with a part Colony can't follow shows its first occurrence instead of wrong dates.
+- Calendar: times without a time zone are read in Colony's time zone instead of UTC, and
+  many more of Outlook's Windows zone names ("India Standard Time", …) are recognised.
+- RSS: a malformed or hostile feed can't stall the module any more (parsing takes time in
+  proportion to the feed's size).
+- Notes: the caret stays where it is while you type (it used to jump to the end whenever
+  the board refreshed the widget).
+
 ## 1.1.0
 
 - Weather: search for the place by city or ZIP/postal code and pick it; the widget shows its

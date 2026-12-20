@@ -17,6 +17,7 @@ import { recordActivity, type ActivityEntry } from '../activity/activity.js';
 import type { Db } from '../db/client.js';
 import { devices } from '../db/schema/index.js';
 import type { EventBus } from './events.js';
+import { timedRegExp } from '../modules/schemaRegExp.js';
 
 /**
  * The device inventory (ARCHITECTURE §5.10). One shared list; modules attach data by device
@@ -92,7 +93,12 @@ export interface DeviceFilter {
 type Actor = Pick<ActivityEntry, 'actorType' | 'actorId' | 'ip'>;
 
 export class DeviceService {
-  private readonly ajv = new Ajv2020({ strict: false, allErrors: true, useDefaults: true });
+  private readonly ajv = new Ajv2020({
+    strict: false,
+    allErrors: true,
+    useDefaults: true,
+    code: { regExp: timedRegExp },
+  });
   private readonly validators = new Map<string, ValidateFunction>();
 
   constructor(
@@ -183,7 +189,8 @@ export class DeviceService {
         (patch.typeId !== undefined && patch.typeId !== current.typeId ? {} : current.fields),
       notes: patch.notes !== undefined ? patch.notes : current.notes,
     };
-    const v = await this.validate(merged, id);
+    // A type whose module is gone can't be chosen, but a device that already has it keeps it.
+    const v = await this.validate(merged, id, current.typeId);
     const [row] = await this.db
       .update(devices)
       .set({ ...v, updatedAt: new Date() })
@@ -219,7 +226,7 @@ export class DeviceService {
     });
   }
 
-  private async validate(input: DeviceInput, id: number | null) {
+  private async validate(input: DeviceInput, id: number | null, storedTypeId?: string | null) {
     const parsed = DeviceInput.safeParse(input);
     if (!parsed.success) {
       const i = parsed.error.issues[0]!;
@@ -244,8 +251,11 @@ export class DeviceService {
     let fields = (d.fields ?? {}) as Record<string, Json>;
     if (d.typeId) {
       const type = this.types().find((t) => t.id === d.typeId);
-      if (!type) throw new DeviceError('invalid', `Unknown device type "${d.typeId}".`);
-      if (type.fieldsSchema) {
+      // The stored type of a module that was uninstalled: name, notes and the rest can still
+      // be edited, and its fields are kept as they are (there's no schema left to check them).
+      if (!type && d.typeId !== storedTypeId)
+        throw new DeviceError('invalid', `Unknown device type "${d.typeId}".`);
+      if (type?.fieldsSchema) {
         let v = this.validators.get(JSON.stringify(type.fieldsSchema));
         if (!v)
           this.validators.set(

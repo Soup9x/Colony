@@ -25,6 +25,10 @@ type EnrollRequest struct {
 	Version      string `json:"version"`
 	AllowActions bool   `json:"allowActions"`
 	Container    bool   `json:"container"`
+	// AgentID and Credential are what this host already has for the same Colony, if
+	// anything. With them Colony keeps the existing agent instead of adding a second one.
+	AgentID    string `json:"agentId,omitempty"`
+	Credential string `json:"credential,omitempty"`
 }
 
 type enrollResponse struct {
@@ -34,12 +38,13 @@ type enrollResponse struct {
 	Message    string `json:"message"`
 }
 
-// Enroll trades a one-time token for the agent's long-lived credential and returns the
-// config to save.
 // ErrTokenRejected means Colony refused the enrollment code: used, expired or unknown.
 var ErrTokenRejected = errors.New("the enrollment code was refused")
 
-func Enroll(ctx context.Context, server, fingerprint, token, version string, allowActions, container bool) (*config.Config, error) {
+// Enroll trades a one-time token for the agent's long-lived credential and returns the
+// config to save. prev is the enrollment saved on this host, if any: when it is for the same
+// Colony its credential is sent along, so installing again doesn't create a duplicate agent.
+func Enroll(ctx context.Context, server, fingerprint, token, version string, allowActions, container bool, prev *config.Config) (*config.Config, error) {
 	server, err := config.NormalizeServer(server)
 	if err != nil {
 		return nil, err
@@ -49,7 +54,7 @@ func Enroll(ctx context.Context, server, fingerprint, token, version string, all
 			return nil, err
 		}
 	}
-	body, _ := json.Marshal(EnrollRequest{
+	enroll := EnrollRequest{
 		Token:        token,
 		Hostname:     collectors.Hostname(),
 		OS:           runtime.GOOS,
@@ -57,7 +62,12 @@ func Enroll(ctx context.Context, server, fingerprint, token, version string, all
 		Version:      version,
 		AllowActions: allowActions,
 		Container:    container,
-	})
+	}
+	// The saved credential only ever goes to the Colony it came from.
+	if prev != nil && prev.Server == server {
+		enroll.AgentID, enroll.Credential = prev.AgentID, prev.Credential
+	}
+	body, _ := json.Marshal(enroll)
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, server+"/agent/enroll", bytes.NewReader(body))
 	if err != nil {
 		return nil, err

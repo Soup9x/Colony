@@ -3,8 +3,15 @@ import { act, useState } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeAll, describe, expect, it } from 'vitest';
 import i18n from '../../i18n/index.js';
-import type { JsonSchema, LookupHit } from '../api.js';
-import { SchemaForm, validateForm, withDefaults, type FormErrors } from './SchemaForm.js';
+import { ApiError, type JsonSchema, type LookupHit } from '../api.js';
+import { errorText } from './ErrorNote.js';
+import {
+  SchemaForm,
+  serverFormErrors,
+  validateForm,
+  withDefaults,
+  type FormErrors,
+} from './SchemaForm.js';
 
 // React's act() environment flag for jsdom.
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
@@ -156,6 +163,18 @@ describe('SchemaForm', () => {
     expect(latest.offset).toBe(-5);
   });
 
+  it('lets a list field take a second line', () => {
+    render(<Harness initial={{ host: 'nas', port: 1 }} />);
+    const tags = byLabel('Tags') as unknown as HTMLTextAreaElement;
+    type(tags, 'a\n');
+    expect(tags.value).toBe('a\n');
+    expect(latest.tags).toEqual(['a']);
+    type(tags, 'a\nb');
+    expect(latest.tags).toEqual(['a', 'b']);
+    type(tags, '');
+    expect(latest.tags).toBeUndefined();
+  });
+
   it('searches a lookup field, clears stale values while typing and fills them on a pick', async () => {
     const geo: JsonSchema = {
       type: 'object',
@@ -292,5 +311,53 @@ describe('validateForm', () => {
     expect(validateForm(t, s, {}, { token: true })).toEqual({});
     expect(validateForm(t, s, { token: null }, { token: true })).toEqual({ '/token': 'Required.' });
     expect(validateForm(t, s, {}, {})).toEqual({ '/token': 'Required.' });
+  });
+});
+
+describe('serverFormErrors', () => {
+  const t = i18n.t;
+  it('puts the issues an integration was refused for on their fields', () => {
+    const err = new ApiError(
+      400,
+      'integration_invalid',
+      "The settings don't match the type: /url must match format \"uri\"; / must have required property 'host'",
+      undefined,
+      {
+        issues: [
+          { path: '/url', message: 'must match format "uri"' },
+          { path: '/', message: "must have required property 'host'" },
+          { path: '/advanced', message: "must have required property 'note'" },
+          { path: '/tags/1', message: 'must NOT have fewer than 2 characters' },
+          { path: '/', message: 'must match "then" schema' },
+        ],
+      },
+    );
+    expect(serverFormErrors(t, err)).toEqual({
+      '/url': 'must match format "uri"',
+      '/host': 'Required.',
+      '/advanced/note': 'Required.',
+      '/tags': 'must NOT have fewer than 2 characters',
+    });
+    // The form's error text says what is wrong too, not just that something is.
+    expect(errorText(t, err)).toContain('/url must match format "uri"');
+  });
+
+  it("reads a module's refused settings from the message", () => {
+    const err = new ApiError(
+      400,
+      'module_invalid_settings',
+      "Invalid settings: /port must be >= 1; settings must have required property 'host'",
+    );
+    expect(serverFormErrors(t, err)).toEqual({ '/port': 'must be >= 1', '/host': 'Required.' });
+    expect(errorText(t, err)).toContain('/port must be >= 1');
+  });
+
+  it('marks the secrets to enter again; errors without issues mark nothing', () => {
+    const secret = new ApiError(400, 'integration_secret_required', 'x', undefined, {
+      fields: ['apiKey'],
+    });
+    expect(serverFormErrors(t, secret)).toEqual({ '/apiKey': 'Required.' });
+    expect(serverFormErrors(t, new ApiError(500, 'internal', 'x'))).toEqual({});
+    expect(serverFormErrors(t, new TypeError('offline'))).toEqual({});
   });
 });

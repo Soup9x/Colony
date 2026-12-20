@@ -4,11 +4,15 @@
  * (up to `maxLockMs`). In memory is fine: Colony runs as a single replica, and a restart
  * resetting counters is acceptable.
  */
+const MAX_WAITING = 10;
+
 export class FailureLimiter {
   readonly #entries = new Map<
     string,
     { failures: number[]; lockedUntil: number; lockouts: number }
   >();
+
+  readonly #queues = new Map<string, { tail: Promise<void>; size: number }>();
 
   constructor(
     private readonly opts: { max: number; windowMs: number; lockMs: number; maxLockMs: number },
@@ -39,6 +43,29 @@ export class FailureLimiter {
 
   reset(key: string): void {
     this.#entries.delete(key);
+  }
+
+  /**
+   * One attempt at a time per key: resolves with a `release` to call when the attempt has
+   * been counted. Without it, requests sent together all pass `retryAfter` before any of
+   * them fails, so a burst gets far more guesses than `max`. Null when too many are waiting.
+   */
+  async lock(key: string): Promise<(() => void) | null> {
+    const q = this.#queues.get(key) ?? { tail: Promise.resolve(), size: 0 };
+    if (q.size >= MAX_WAITING) return null;
+    this.#queues.set(key, q);
+    q.size++;
+    const before = q.tail;
+    let done!: () => void;
+    q.tail = new Promise<void>((r) => (done = r));
+    await before;
+    let released = false;
+    return () => {
+      if (released) return;
+      released = true;
+      if (--q.size === 0) this.#queues.delete(key);
+      done();
+    };
   }
 
   #prune(t: number) {

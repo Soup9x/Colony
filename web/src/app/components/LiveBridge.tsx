@@ -7,7 +7,8 @@ import { live } from '../live.js';
 /**
  * Shell-wide live wiring: module updates (refresh widget types; reload the page when a module
  * whose code runs here changed, or offer to while the board editor is open), the socket being
- * closed because the session ended, and confirmations asked by widgets' actions.
+ * closed because the session ended or coming back after a restart, and confirmations asked
+ * by widgets' actions.
  */
 export function LiveBridge() {
   const { t } = useTranslation();
@@ -17,6 +18,9 @@ export function LiveBridge() {
 
   useEffect(() => {
     live.onSignedOut = () => void qc.invalidateQueries({ queryKey: ['me'] });
+    // Back after Colony restarted or the network dropped: events were missed, and queries
+    // that gave up meanwhile show an error. Ask for everything on screen again.
+    live.onReconnect = () => void qc.invalidateQueries();
     const offAppearance = live.on('appearance', () => {
       void qc.invalidateQueries({ queryKey: ['appearance'] });
     });
@@ -38,6 +42,7 @@ export function LiveBridge() {
       else window.location.reload();
     });
     return () => {
+      live.onReconnect = () => {};
       offAppearance();
       offAgents();
       offModules();

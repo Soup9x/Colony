@@ -1,28 +1,22 @@
-import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { QueryClientProvider } from '@tanstack/react-query';
 import { StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
 import { RouterProvider } from 'react-router';
-import { ApiError } from './app/api.js';
 import './app/app.css';
+import { translateDesignSystem } from './app/designSystemStrings.js';
+import { makeQueryClient } from './app/queryClient.js';
 import { router } from './app/router.js';
 import { applyTheme } from './app/theme.js';
 import './design-system/base.css';
 import './design-system/tokens.css';
 import { registerDesignSystem } from './design-system/index.js';
-import './i18n/index.js';
+import i18n from './i18n/index.js';
 
 registerDesignSystem();
+translateDesignSystem(i18n);
 applyTheme();
 
-const queryClient = new QueryClient({
-  defaultOptions: {
-    queries: {
-      // Don't hammer the API on auth errors; retry network blips briefly.
-      retry: (n, err) => !(err instanceof ApiError && err.status < 500) && n < 2,
-      refetchOnWindowFocus: false,
-    },
-  },
-});
+const queryClient = makeQueryClient();
 
 // Installable PWA. Browsers only allow service workers on HTTPS or localhost, so on a
 // plain-HTTP LAN address this is skipped and Colony works as a normal web page.

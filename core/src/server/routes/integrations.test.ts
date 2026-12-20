@@ -120,7 +120,16 @@ describe.runIf(TEST_DB_URL)('integrations API (integration)', () => {
       state: 'down',
       reason: 'bad key',
     });
-    expect((await draft({ url: 'http://127.0.0.2:9/' })).body).toEqual({
+    expect((await draft({ url: 'http://127.0.0.1:9/', verbose: false })).body).toEqual({
+      state: 'up',
+      reason: 'allowed',
+    });
+    // The stored secret never goes to an address it wasn't saved for.
+    expect(await draft({ url: 'http://127.0.0.2:9/' })).toMatchObject({
+      status: 400,
+      body: { error: 'integration_secret_required', details: { fields: ['apiKey'] } },
+    });
+    expect((await draft({ url: 'http://127.0.0.2:9/', apiKey: 'k3y' })).body).toEqual({
       state: 'up',
       reason: 'allowed',
     });
@@ -129,6 +138,16 @@ describe.runIf(TEST_DB_URL)('integrations API (integration)', () => {
   });
 
   it("updates settings: secrets kept unless changed, required ones can't be cleared", async () => {
+    // A new address needs the secret again; the same address keeps it.
+    const moved = await admin.patch(`/api/v1/integrations/${id}`, {
+      config: { url: 'http://127.0.0.3:9/' },
+    });
+    expect(moved).toMatchObject({ status: 400, body: { error: 'integration_secret_required' } });
+    expect(t.deps.hub.integrations.hostsFor('svc')).toEqual(['127.0.0.1:9']);
+    const withKey = await admin.patch(`/api/v1/integrations/${id}`, {
+      config: { url: 'http://127.0.0.3:9/', apiKey: 'k3y' },
+    });
+    expect(withKey.status).toBe(200);
     const keep = await admin.patch(`/api/v1/integrations/${id}`, {
       name: 'NAS 2',
       config: { url: 'http://127.0.0.3:9/' },

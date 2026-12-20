@@ -39,8 +39,10 @@ const newSecret = () => randomBytes(24).toString('base64url');
 export const API_KEY_DENIED: RegExp[] = [
   /^\/api\/v1\/(auth|setup|users|api-keys|webhooks|settings)(\/|$)/,
   /^\/api\/v1\/modules\/(install|upload|:id\/upgrade)$/,
-  /^\/api\/v1\/updates\/(install|token)$/,
-  /^\/api\/v1\/backups\/:id\/restore$/,
+  /^\/api\/v1\/updates\/(install|token|settings)$/,
+  // Deleting backups too: a key that can change data must not also remove the way back.
+  /^\/api\/v1\/backups\/(settings|:id|:id\/restore)$/,
+  /^\/api\/v1\/system\/heartbeat$/,
   /^\/api\/v1\/agents\/(tokens|settings)$/,
   /^\/api\/v1\/(export|import)$/,
   /^\/api\/v1\/icons\/from-site$/,

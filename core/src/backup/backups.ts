@@ -69,6 +69,8 @@ export async function createBackup(opts: {
   label: string;
   coreVersion: string;
   keep?: number;
+  /** Backups that making room for this one must not delete (the one about to be restored). */
+  protect?: string[];
   now?: Date;
 }): Promise<BackupManifest> {
   const now = opts.now ?? new Date();
@@ -109,7 +111,7 @@ export async function createBackup(opts: {
     };
     await writeFile(join(tmp, 'manifest.json'), JSON.stringify(manifest, null, 2), { mode: 0o600 });
     await rename(tmp, dir);
-    await prune(opts.dataDir, opts.kind, opts.keep ?? 3, id);
+    await prune(opts.dataDir, opts.kind, opts.keep ?? 3, [id, ...(opts.protect ?? [])]);
     return manifest;
   } catch (err) {
     await rm(tmp, { recursive: true, force: true });
@@ -137,9 +139,12 @@ export async function readManifest(dataDir: string, id: string): Promise<BackupM
   return m;
 }
 
-/** Keep the newest `keep` of a kind; never the one just made (`made`), whatever the clock says. */
-async function prune(dataDir: string, kind: BackupKind, keep: number, made: string) {
-  const mine = (await listBackups(dataDir)).filter((b) => b.kind === kind && b.id !== made);
+/**
+ * Keep the newest `keep` of a kind. Never deleted: the one just made (first in `spare`,
+ * whatever the clock says) and any other backup named there.
+ */
+async function prune(dataDir: string, kind: BackupKind, keep: number, spare: string[]) {
+  const mine = (await listBackups(dataDir)).filter((b) => b.kind === kind && !spare.includes(b.id));
   for (const b of mine.slice(Math.max(keep - 1, 0)))
     await rm(join(backupsDir(dataDir), b.id), { recursive: true });
 }

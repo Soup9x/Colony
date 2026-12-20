@@ -25,6 +25,7 @@ import { SUBJECT, type StatusService } from '../hub/status.js';
 import { ModuleDb } from './moduleDb.js';
 import { sha256Hex, validateManifest, type ModulePackage } from './package.js';
 import { addedPermissions, describePermissions, type PermissionItem } from './permissions.js';
+import { onPatternSwitchedOff, timedRegExp } from './schemaRegExp.js';
 import { permissionError, SdkHost, type ModuleContext, type SdkHostDeps } from './sdkHost.js';
 import type { PackageStore } from './store.js';
 import { Supervisor, type CrashPolicy, type ModuleRunInfo } from './supervisor.js';
@@ -118,7 +119,13 @@ export interface ModuleView {
 const HOOK_TIMEOUT_MS = 30_000;
 const LOG_LEVEL = { debug: 10, info: 20, warn: 30, error: 40 } as const;
 
-const ajv = new Ajv2020({ allErrors: true, strict: false, useDefaults: true });
+const ajv = new Ajv2020({
+  allErrors: true,
+  strict: false,
+  useDefaults: true,
+  // The schema is the module's: its patterns run with a time limit.
+  code: { regExp: timedRegExp },
+});
 
 /**
  * Settings fields that hold secrets (`writeOnly: true` or `format: "password"` at the top
@@ -275,8 +282,15 @@ export class ModuleManager {
         });
       },
     });
+    onPatternSwitchedOff((pattern, why) =>
+      deps.log.warn(
+        { pattern, why },
+        "a pattern in a module's schema is too slow and was switched off; values no longer match it",
+      ),
+    );
     deps.settings.onChange((s) => {
       this.prefs = prefsOf(s);
+      for (const id of this.rows.keys()) this.supervisor.updateInit(id, { prefs: this.prefs });
       for (const id of this.supervisor.running())
         this.supervisor.worker(id)?.notify('prefsChanged', { prefs: this.prefs });
     });
@@ -287,11 +301,12 @@ export class ModuleManager {
   context(id: string): ModuleContext | undefined {
     const row = this.rows.get(id);
     if (!row) return undefined;
+    const next = this.upgrading.get(id);
     return {
       id,
-      version: row.version,
-      manifest: row.manifest,
-      permissions: row.approvedPermissions ?? {},
+      version: next?.version ?? row.version,
+      manifest: next?.manifest ?? row.manifest,
+      permissions: next?.permissions ?? row.approvedPermissions ?? {},
       integrationHosts: this.integrationHosts(id),
       widgetHosts: this.widgetHosts(id),
     };
@@ -351,6 +366,16 @@ export class ModuleManager {
 
   /** Manifests of upgrades waiting for approval (kept in memory; re-read from the store). */
   private readonly pendingManifests = new Map<string, Manifest>();
+
+  /**
+   * Modules in the middle of an upgrade: the new version's worker is running (migrateSettings,
+   * onUpgrade, onEnable) before the row is updated, and its sdk calls are checked against the
+   * new manifest and the permissions it will have, not the old version's.
+   */
+  private readonly upgrading = new Map<
+    string,
+    Pick<ModuleContext, 'version' | 'manifest' | 'permissions'>
+  >();
 
   private require(id: string): ModuleRow {
     const row = this.rows.get(id);
@@ -1030,8 +1055,10 @@ export class ModuleManager {
 
       await this.deps.store.write(pkg);
       try {
+        // The empty schema and role are Colony's own doing. The module's migrations are its
+        // code: they wait, like its backend, until the admin has approved it.
         await this.moduleDb.provision(m.id);
-        await this.moduleDb.migrate(m.id, migrationsOf(pkg));
+        if (approved) await this.moduleDb.migrate(m.id, migrationsOf(pkg));
         const [row] = await this.deps.db
           .insert(modules)
           .values({
@@ -1084,6 +1111,21 @@ export class ModuleManager {
     return this.locked(id, async () => {
       const row = this.require(id);
       if (row.state === 'pending_approval') {
+        // Held back at install. A migration that fails leaves the module waiting for approval.
+        try {
+          const pkg = await this.readStoredPackage(id, row.version);
+          await this.moduleDb.provision(id);
+          await this.moduleDb.migrate(id, migrationsOf(pkg));
+        } catch (err) {
+          await this.audit(actor, 'module.approve', id, 'error', {
+            version: row.version,
+            error: (err as Error).message,
+          });
+          throw new ModuleError(
+            'install_failed',
+            `Setting up ${row.manifest.name} failed: ${(err as Error).message}`,
+          );
+        }
         await this.setRow(id, {
           approvedPermissions: row.manifest.permissions ?? {},
           state: 'disabled',
@@ -1202,6 +1244,8 @@ export class ModuleManager {
       const settings = stripKeys(full, secretKeys);
       for (const [k, v] of Object.entries(changes)) await this.storeSecretSetting(id, k, v);
       await this.setRow(id, { settings });
+      // Also for the next crash restart, which reuses what the worker was started with.
+      this.supervisor.updateInit(id, { settings: full });
       this.supervisor.worker(id)?.notify('settingsChanged', { settings: full });
       await this.audit(actor, 'module.settings', id, 'ok', { keys: Object.keys(input) });
       return this.view(id);
@@ -1279,6 +1323,14 @@ export class ModuleManager {
       await this.moduleDb.provision(id);
       await this.moduleDb.migrate(id, migrationsOf(pkg));
       step = 'start';
+      this.upgrading.set(id, {
+        version: to,
+        manifest: pkg.manifest,
+        // Only what the admin approved: `upgrade` holds a version that asks for more.
+        permissions: opts.approve
+          ? (pkg.manifest.permissions ?? {})
+          : (row.approvedPermissions ?? {}),
+      });
       await this.startWorker(row, {
         quiet: true,
         version: to,
@@ -1301,7 +1353,9 @@ export class ModuleManager {
         /* keep what we have; the admin can fix settings in the UI */
       }
       settings = stripKeys(settings, secretSettingKeys(pkg.manifest));
-      w.notify('settingsChanged', { settings: await this.withSecrets(id, pkg.manifest, settings) });
+      const full = await this.withSecrets(id, pkg.manifest, settings);
+      this.supervisor.updateInit(id, { settings: full });
+      w.notify('settingsChanged', { settings: full });
       step = 'onUpgrade';
       await this.hook(id, 'onUpgrade', { from, to });
       if (wasEnabled) {
@@ -1323,6 +1377,7 @@ export class ModuleManager {
         rollbackSnapshot: snapshot,
         ...(opts.approve ? { approvedPermissions: pkg.manifest.permissions ?? {} } : {}),
       });
+      this.upgrading.delete(id);
       this.pendingManifests.delete(id);
       await this.defineJobs(this.require(id), row.manifest);
       await this.deps.store.prune(id, [to, from]);
@@ -1335,21 +1390,32 @@ export class ModuleManager {
         'module upgrade failed; rolling back',
       );
       await this.supervisor.stop(id, 'Upgrade failed.').catch(() => {});
-      if (step !== 'snapshot') {
-        await this.moduleDb
-          .restore(id, snapshot)
-          .catch((e: Error) =>
-            this.deps.log.error(
-              { module: id, err: e },
-              'restoring the pre-upgrade snapshot failed',
-            ),
-          );
-      }
+      this.upgrading.delete(id);
+      // Nothing was changed before the worker stopped, so there is nothing to put back then.
+      const touched = step !== 'snapshot' && step !== 'stop';
+      const restoreError = touched
+        ? await this.moduleDb.restore(id, snapshot).then(
+            () => null,
+            (e: Error) => {
+              this.deps.log.error(
+                { module: id, snapshot, err: e },
+                'restoring the pre-upgrade snapshot failed',
+              );
+              return e.message;
+            },
+          )
+        : null;
       await this.setRow(id, { pendingVersion: null });
       this.pendingManifests.delete(id);
-      if (wasEnabled) {
+      // With its data in an unknown state the old version stays stopped: starting it could
+      // make things worse. The admin restarts it after putting the data right.
+      let started = false;
+      if (wasEnabled && restoreError === null) {
         await this.moduleDb.provision(id).catch(() => {});
-        await this.startWorker(this.require(id)).catch(() => {});
+        started = await this.startWorker(this.require(id)).then(
+          () => true,
+          () => false,
+        );
       }
       await this.deps.store.prune(id, [from, row.previousVersion]);
       await this.audit(opts.actor, 'module.upgrade', id, 'error', {
@@ -1357,10 +1423,20 @@ export class ModuleManager {
         to,
         step,
         error: (err as Error).message,
+        dataRestored: touched ? restoreError === null : null,
+        ...(restoreError !== null ? { restoreError, snapshot } : {}),
       });
       throw new ModuleError(
         'upgrade_failed',
-        `Upgrading ${row.manifest.name} to ${to} failed at ${reason}. Version ${from} and its data were restored.`,
+        `Upgrading ${row.manifest.name} to ${to} failed at ${reason}. ${upgradeOutcome({
+          name: row.manifest.name,
+          from,
+          touched,
+          restoreError,
+          snapshot,
+          wasEnabled,
+          started,
+        })}`,
       );
     }
   }
@@ -1563,6 +1639,31 @@ const LIFECYCLE_EVENTS: Record<string, string> = {
   'module.enable': 'module.enabled',
   'module.disable': 'module.disabled',
 };
+
+/** What a failed upgrade left behind, for the error the admin reads. Says only what happened. */
+export function upgradeOutcome(o: {
+  name: string;
+  from: string;
+  /** Whether the upgrade got as far as changing data (migrations or later). */
+  touched: boolean;
+  restoreError: string | null;
+  snapshot: string;
+  wasEnabled: boolean;
+  started: boolean;
+}): string {
+  if (o.restoreError !== null) {
+    return (
+      `Version ${o.from} is still installed, but putting its data back failed (${o.restoreError}), ` +
+      `so the data may be partly upgraded. ${o.name} was left stopped. ` +
+      `The snapshot taken before the upgrade is at ${o.snapshot}.`
+    );
+  }
+  const data = o.touched
+    ? `Version ${o.from} and its data were restored.`
+    : `Version ${o.from} is still installed and its data was not changed.`;
+  if (o.wasEnabled && !o.started) return `${data} It didn't start again; check its logs.`;
+  return data;
+}
 
 function jobQueue(moduleId: string, jobId: string) {
   return `module.${moduleId}.${jobId}`;

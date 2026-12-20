@@ -1,11 +1,18 @@
 # Version tags (v1.2.3): multi-arch core and agent images to GHCR, agent binaries, module
 # packages.
 # The GitHub release is created as a draft for a human to review and publish.
+#
+# A tag push publishes the images under their exact version only (1.2.3), which nothing
+# installs by itself. The floating tags that installs follow (1.2, 1, latest: install.sh
+# pulls "1") move in the `promote` job, when the draft release is published: after CI on the
+# tagged commit and the draft have been looked at, not before.
 name: Release
 
 on:
   push:
     tags: ['v*.*.*']
+  release:
+    types: [published]
 
 permissions:
   contents: read
@@ -13,6 +20,7 @@ permissions:
 jobs:
   image:
     name: Core image (amd64 + arm64)
+    if: github.event_name == 'push'
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     permissions:
@@ -33,11 +41,10 @@ jobs:
         uses: docker/metadata-action@v6
         with:
           images: ${{ env.IMAGE }}
-          # 1.2.3, 1.2 and 1: install.sh pulls "1" and pins .env to the exact version.
-          tags: |
-            type=semver,pattern={{version}}
-            type=semver,pattern={{major}}.{{minor}}
-            type=semver,pattern={{major}}
+          # 1.2.3 only. 1.2, 1 and latest (install.sh pulls "1" and pins .env to the exact
+          # version) follow when the release is published: the promote job.
+          flavor: latest=false
+          tags: type=semver,pattern={{version}}
       # Agents only self-update to builds signed with this key (docs/AGENT.md#updates); it
       # is created with deploy/agent-signing-key.sh and exists nowhere else.
       - name: Check the agent signing key is set
@@ -78,6 +85,7 @@ jobs:
   # COLONY_VERSION.
   updater-image:
     name: Updater image (amd64 + arm64)
+    if: github.event_name == 'push'
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     permissions:
@@ -98,10 +106,8 @@ jobs:
         uses: docker/metadata-action@v6
         with:
           images: ${{ env.IMAGE }}
-          tags: |
-            type=semver,pattern={{version}}
-            type=semver,pattern={{major}}.{{minor}}
-            type=semver,pattern={{major}}
+          flavor: latest=false
+          tags: type=semver,pattern={{version}}
       - uses: docker/build-push-action@v7
         with:
           context: .
@@ -117,6 +123,7 @@ jobs:
 
   agent-image:
     name: Agent image (amd64 + arm64 + armv7)
+    if: github.event_name == 'push'
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     permissions:
@@ -137,10 +144,8 @@ jobs:
         uses: docker/metadata-action@v6
         with:
           images: ${{ env.IMAGE }}
-          tags: |
-            type=semver,pattern={{version}}
-            type=semver,pattern={{major}}.{{minor}}
-            type=semver,pattern={{major}}
+          flavor: latest=false
+          tags: type=semver,pattern={{version}}
       - uses: docker/build-push-action@v7
         with:
           context: .
@@ -155,6 +160,7 @@ jobs:
 
   agent:
     name: Agent binaries
+    if: github.event_name == 'push'
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     permissions:
@@ -177,6 +183,7 @@ jobs:
 
   modules:
     name: Module packages
+    if: github.event_name == 'push'
     # After the agent job: goreleaser creates the draft release these are attached to.
     needs: agent
     runs-on: ubuntu-24.04
@@ -198,3 +205,36 @@ jobs:
         run: |
           gh release upload "$GITHUB_REF_NAME" dist-modules/packages/*.zip \
             dist-modules/packages/SHA256SUMS --clobber
+
+  # Publishing the draft release is the go-ahead: only then do the tags that installs follow
+  # move to this version. They are new names for the images the tag push built (same
+  # digests); nothing is rebuilt. Pre-releases don't move them.
+  promote:
+    name: Move the floating image tags (1.2, 1, latest)
+    if: github.event_name == 'release' && !github.event.release.prerelease
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - uses: docker/setup-buildx-action@v4
+      - uses: docker/login-action@v4
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - name: Point 1.2, 1 and latest at this release
+        env:
+          TAG: ${{ github.event.release.tag_name }}
+        run: |
+          if ! [[ "$TAG" =~ ^v([0-9]+)\.([0-9]+)\.([0-9]+)$ ]]; then
+            echo "::notice::$TAG isn't a plain version (v1.2.3): the floating tags stay where they are."
+            exit 0
+          fi
+          version="${TAG#v}" major="${BASH_REMATCH[1]}" minor="${BASH_REMATCH[2]}"
+          for name in colony colony-updater colony-agent; do
+            image="ghcr.io/${GITHUB_REPOSITORY_OWNER,,}/$name"
+            docker buildx imagetools create \
+              -t "$image:$major.$minor" -t "$image:$major" -t "$image:latest" "$image:$version"
+          done

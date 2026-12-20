@@ -1,3 +1,4 @@
+import { isIP } from 'node:net';
 import { z } from 'zod';
 import { readBuildInfo, type BuildInfo } from './updates/buildInfo.js';
 import { CORE_VERSION } from './version.js';
@@ -9,6 +10,33 @@ import { CORE_VERSION } from './version.js';
 const bool = z
   .enum(['1', '0', 'true', 'false', 'yes', 'no', ''])
   .transform((v) => v === '1' || v === 'true' || v === 'yes');
+
+/**
+ * Whose X-Forwarded-* headers count: nobody (0), whoever connects (1), or only the listed
+ * proxies ("172.18.0.5, 10.0.0.0/8"). The list is the safe choice when Colony's port can be
+ * reached without going through the proxy: with 1, such a client can claim any address.
+ */
+const trustProxy = z.string().transform((raw, ctx): boolean | string => {
+  const v = raw.trim().toLowerCase();
+  if (['', '0', 'false', 'no'].includes(v)) return false;
+  if (['1', 'true', 'yes'].includes(v)) return true;
+  const parts = v.split(',').map((p) => p.trim());
+  const ok = parts.every((p) => {
+    const [addr = '', bits, ...rest] = p.split('/');
+    const family = isIP(addr);
+    if (!family || rest.length) return false;
+    if (bits === undefined) return true;
+    return /^\d{1,3}$/.test(bits) && Number(bits) <= (family === 4 ? 32 : 128);
+  });
+  if (!ok) {
+    ctx.addIssue({
+      code: 'custom',
+      message: 'Use 0, 1, or a comma-separated list of proxy addresses (IP or CIDR).',
+    });
+    return z.NEVER;
+  }
+  return parts.join(',');
+});
 
 const EnvSchema = z.object({
   /** Full connection URL. Overrides the COLONY_DB_* parts when set. */
@@ -27,7 +55,7 @@ const EnvSchema = z.object({
   COLONY_MASTER_KEY: z.string().optional(),
   COLONY_SAFE_MODE: bool.default(false),
   /** Honor X-Forwarded-* headers (set when running behind a reverse proxy). */
-  COLONY_TRUST_PROXY: bool.default(false),
+  COLONY_TRUST_PROXY: trustProxy.default(false),
   COLONY_LOG_LEVEL: z
     .enum(['fatal', 'error', 'warn', 'info', 'debug', 'trace', 'silent'])
     .default('info'),
@@ -71,7 +99,8 @@ export type Config = {
   dataDir: string;
   masterKeyEnv: string | undefined;
   safeMode: boolean;
-  trustProxy: boolean;
+  /** false, true (any peer), or the proxies' addresses (IPs or CIDRs, comma-separated). */
+  trustProxy: boolean | string;
   logLevel: z.infer<typeof EnvSchema>['COLONY_LOG_LEVEL'];
   webDir: string | undefined;
   registryDir: string | undefined;

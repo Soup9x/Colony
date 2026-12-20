@@ -35,6 +35,11 @@
       "types": "./dist/package.d.ts",
       "default": "./dist/package.js"
     },
+    "./core-events": {
+      "colony-source": "./src/coreEvents.ts",
+      "types": "./dist/coreEvents.d.ts",
+      "default": "./dist/coreEvents.js"
+    },
     "./testing": {
       "colony-source": "./src/testing.ts",
       "types": "./dist/testing.d.ts",

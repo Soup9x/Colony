@@ -56,6 +56,11 @@ export interface Job {
   /** COLONY_VERSION in .env before the update (what a rollback puts back). */
   previousTag: string;
   backup: string;
+  /**
+   * Colony's own images this job left without a use (names, or ids of images no name points
+   * at any more), still to be removed. Emptied as they go; see `#prune`.
+   */
+  superseded?: string[];
   state: JobState;
   /** Why it was rolled back or failed: a sentence for people, not a code. */
   error: string | null;
@@ -149,7 +154,10 @@ export class Updater {
         `The updater was stopped during the update (while ${this.#job.state}). Check that Colony ` +
           `runs; the backup made before the update is ${this.#job.backup}.`,
       );
+      return;
     }
+    // What the last job couldn't remove yet: the image this updater ran on until it moved.
+    await this.#prune();
   }
 
   /** Validate an update request and start it. Returns the new job. */
@@ -169,24 +177,47 @@ export class Updater {
     }
   }
 
-  async #start(req: { target: unknown; from: unknown; backup: unknown }): Promise<Job> {
-    const { target, from, backup } = req;
+  /**
+   * Whether `start` would take this update, without starting it: the same checks (all but
+   * the backup, which the core only makes once this passes), and nothing is changed. Throws
+   * the refusal `start` would.
+   */
+  async check(req: { kind?: unknown; target: unknown; from: unknown }): Promise<void> {
+    if (this.busy) throw new RequestError('busy', 'An update is already running.', 409);
+    if (req.kind === 'source') await this.#checkSource(req, null);
+    else await this.#checkRelease(req, null);
+  }
+
+  /** The backup the core made for this update: a well-formed id of one that exists. */
+  async #checkBackup(backup: unknown): Promise<string> {
+    if (typeof backup !== 'string' || !BACKUP_ID.test(backup)) {
+      throw new RequestError('bad_request', 'backup must be a backup id');
+    }
+    const manifest = join(this.#d.dataDir, 'backups', backup, 'manifest.json');
+    if (!(await stat(manifest).catch(() => null))) {
+      throw new RequestError('no_backup', `Backup ${backup} doesn't exist.`);
+    }
+    return backup;
+  }
+
+  async #checkRelease(
+    req: { target: unknown; from: unknown },
+    backup: { id: unknown } | null,
+  ): Promise<{ target: string; from: string; previousTag: string }> {
+    const { target, from } = req;
     if (typeof target !== 'string' || !VERSION.test(target)) {
       throw new RequestError('bad_request', 'target must be a version like 1.2.3');
     }
     if (typeof from !== 'string' || !VERSION.test(from)) {
       throw new RequestError('bad_request', 'from must be a version like 1.2.3');
     }
-    if (typeof backup !== 'string' || !BACKUP_ID.test(backup)) {
+    if (backup && (typeof backup.id !== 'string' || !BACKUP_ID.test(backup.id))) {
       throw new RequestError('bad_request', 'backup must be a backup id');
     }
     if (compareVersions(target, from) <= 0) {
       throw new RequestError('not_newer', `${target} isn't newer than ${from}.`);
     }
-    const manifest = join(this.#d.dataDir, 'backups', backup, 'manifest.json');
-    if (!(await stat(manifest).catch(() => null))) {
-      throw new RequestError('no_backup', `Backup ${backup} doesn't exist.`);
-    }
+    if (backup) await this.#checkBackup(backup.id);
     const previousTag = await readEnvValue(this.#envFile, 'COLONY_VERSION').catch(() => null);
     if (!previousTag) {
       throw new RequestError('no_env', `Can't read COLONY_VERSION from ${this.#envFile}.`, 500);
@@ -205,6 +236,12 @@ export class Updater {
         409,
       );
     }
+    return { target, from, previousTag };
+  }
+
+  async #start(req: { target: unknown; from: unknown; backup: unknown }): Promise<Job> {
+    const { target, from, previousTag } = await this.#checkRelease(req, { id: req.backup });
+    const backup = req.backup as string;
     const now = this.#d.now().toISOString();
     this.#job = {
       id: randomBytes(8).toString('hex'),
@@ -250,6 +287,8 @@ export class Updater {
       const problem = await this.#waitFor({ version: job.target }, job.target);
       if (!problem) {
         await this.#finish('done', null);
+        // The version before: nothing runs it now (the updater's own goes once it has moved).
+        await this.#prune(await this.#previousImages(job));
         await this.#refreshSelf(job.target);
         return;
       }
@@ -272,6 +311,8 @@ export class Updater {
       const problem = await this.#waitFor({ version: job.from }, job.from);
       if (!problem) {
         await this.#finish('rolled-back', reason);
+        // The version that didn't start isn't kept around.
+        await this.#prune(await this.#releaseImages([job.target], job.previousTag, job.from));
         return;
       }
       await this.#finish(
@@ -290,13 +331,11 @@ export class Updater {
 
   // ---- builds from a clone ----------------------------------------------------------------
 
-  async #startSource(req: {
-    target: unknown;
-    from: unknown;
-    backup: unknown;
-    token?: unknown;
-  }): Promise<Job> {
-    const { target, from, backup, token } = req;
+  async #checkSource(
+    req: { target: unknown; from: unknown; token?: unknown },
+    backup: { id: unknown } | null,
+  ): Promise<{ target: string; from: string; git: Git; image: string }> {
+    const { target, from, token } = req;
     const d = this.#d;
     if (typeof target !== 'string' || !SHA.test(target)) {
       throw new RequestError('bad_request', 'target must be a full commit id');
@@ -304,7 +343,7 @@ export class Updater {
     if (typeof from !== 'string' || !SHA.test(from)) {
       throw new RequestError('bad_request', 'from must be a full commit id');
     }
-    if (typeof backup !== 'string' || !BACKUP_ID.test(backup)) {
+    if (backup && (typeof backup.id !== 'string' || !BACKUP_ID.test(backup.id))) {
       throw new RequestError('bad_request', 'backup must be a backup id');
     }
     if (token != null && (typeof token !== 'string' || !/^[A-Za-z0-9_]{20,255}$/.test(token))) {
@@ -319,10 +358,7 @@ export class Updater {
           'once more from the clone to set it up.',
       );
     }
-    const manifest = join(d.dataDir, 'backups', backup, 'manifest.json');
-    if (!(await stat(manifest).catch(() => null))) {
-      throw new RequestError('no_backup', `Backup ${backup} doesn't exist.`);
-    }
+    if (backup) await this.#checkBackup(backup.id);
     const previousTag = await readEnvValue(this.#envFile, 'COLONY_VERSION').catch(() => null);
     if (previousTag !== 'local') {
       throw new RequestError(
@@ -340,6 +376,7 @@ export class Updater {
     }
     // The clone has to be where that build came from, with nothing of the admin's own in it.
     let head: string;
+    let ssh: boolean;
     try {
       const branch = await git.branch();
       if (branch !== 'main') {
@@ -357,6 +394,7 @@ export class Updater {
         );
       }
       head = await git.head();
+      ssh = await git.sshOrigin();
     } catch (err) {
       if (err instanceof RequestError) throw err;
       throw new RequestError(
@@ -373,14 +411,40 @@ export class Updater {
         409,
       );
     }
+    // The fetch would fail anyway (there are no SSH keys in here): say so, and how to fix it.
+    if (ssh) {
+      const repo = await git.githubRepo().catch(() => '');
+      const url = repo ? `https://github.com/${repo}.git` : '<the HTTPS address>';
+      throw new RequestError(
+        'ssh_origin',
+        `The clone (${d.sourceDir}) fetches from its origin over SSH, and the updater has no ` +
+          `SSH keys. Let it fetch over HTTPS: git -C ${d.sourceDir} remote set-url origin ${url} ` +
+          '(pushing can stay on SSH: git remote set-url --push origin <the SSH address>). ' +
+          'Or keep upgrading with git pull and install.sh --build.',
+        409,
+      );
+    }
+    return { target, from, git, image: running.imageId };
+  }
+
+  async #startSource(req: {
+    target: unknown;
+    from: unknown;
+    backup: unknown;
+    token?: unknown;
+  }): Promise<Job> {
+    const d = this.#d;
+    const { target, from, git, image } = await this.#checkSource(req, { id: req.backup });
+    const backup = req.backup as string;
+    const { token } = req;
     const now = d.now().toISOString();
     this.#job = {
       id: randomBytes(8).toString('hex'),
       kind: 'source',
       from,
       target,
-      previousTag,
-      previousImage: running.imageId,
+      previousTag: 'local',
+      previousImage: image,
       backup,
       state: 'fetching',
       error: null,
@@ -433,12 +497,22 @@ export class Updater {
     }
 
     const images = await this.#images();
+    const replaced: string[] = [];
     try {
       await this.#step(
         'building',
         `Building Colony ${short(job.target)}. This takes a few minutes.`,
       );
       await git.fastForward(job.target);
+      // The images these names point at now; once this update is over, no name does.
+      for (const name of [
+        `${images.colony}:local-previous`,
+        `${images.updater}:local`,
+        `${images.agent}:local`,
+      ]) {
+        const id = await d.docker.imageId(name).catch(() => null);
+        if (id && id !== job.previousImage) replaced.push(id);
+      }
       // What runs now stays at hand under another name: the rollback puts it back.
       await d.docker.tag(job.previousImage!, `${images.colony}:local-previous`);
       await d.docker.build({
@@ -501,11 +575,12 @@ export class Updater {
       const problem = await this.#waitFor({ sha: job.target }, short(job.target));
       if (!problem) {
         await this.#finish('done', null);
+        await this.#prune(replaced);
         if (updaterBuilt) await this.#refreshSelf(job.target, `${images.updater}:local`);
         return;
       }
       job.logs = await d.docker.logsTail(COLONY, 40);
-      await this.#rollBackSource(job, git, images.colony, problem);
+      await this.#rollBackSource(job, git, images.colony, problem, replaced);
     } catch (err) {
       job.logs ??= await d.docker.logsTail(COLONY, 40).catch(() => null);
       await this.#rollBackSource(
@@ -513,15 +588,24 @@ export class Updater {
         git,
         images.colony,
         `The update stopped with an error: ${detail(err)}`,
+        replaced,
       );
     }
   }
 
-  async #rollBackSource(job: Job, git: Git, image: string, reason: string): Promise<void> {
+  async #rollBackSource(
+    job: Job,
+    git: Git,
+    image: string,
+    reason: string,
+    replaced: string[],
+  ): Promise<void> {
     const d = this.#d;
     try {
       await this.#step('rolling-back', `${reason} Going back to ${short(job.from)}.`);
       await this.#requestRestore(job.backup, `Update to ${short(job.target)} failed: ${reason}`);
+      // The image that didn't start loses its name here; it isn't kept around.
+      const built = await d.docker.imageId(`${image}:local`).catch(() => null);
       await d.docker.tag(job.previousImage!, `${image}:local`);
       await git
         .resetTo(job.from)
@@ -530,6 +614,7 @@ export class Updater {
       const problem = await this.#waitFor({ sha: job.from }, short(job.from));
       if (!problem) {
         await this.#finish('rolled-back', reason);
+        await this.#prune([...(built && built !== job.previousImage ? [built] : []), ...replaced]);
         return;
       }
       await this.#finish(
@@ -582,6 +667,58 @@ export class Updater {
     await writeFile(tmp, JSON.stringify(body), { mode: 0o600 });
     await chown(tmp, owner.uid, owner.gid).catch(() => {});
     await rename(tmp, join(dir, 'pending.json'));
+  }
+
+  /**
+   * The names the version before this update has here: its tag in `.env`, its version, and
+   * the aliases the installer pulled it by (`1`, `1.4`) while they still point at it.
+   */
+  async #previousImages(job: Job): Promise<string[]> {
+    const d = this.#d;
+    const images = await this.#images();
+    const [major, minor] = job.from.split('.');
+    const names: string[] = [];
+    for (const repo of [images.colony, images.updater]) {
+      const id = (name: string) => d.docker.imageId(name).catch(() => null);
+      const old = await id(`${repo}:${job.from}`);
+      for (const alias of [major!, `${major}.${minor}`]) {
+        if (old && alias !== job.target && (await id(`${repo}:${alias}`)) === old) {
+          names.push(`${repo}:${alias}`);
+        }
+      }
+    }
+    return [...names, ...(await this.#releaseImages([job.previousTag, job.from], job.target))];
+  }
+
+  /** Colony's and the updater's images at these tags, except the ones still in use. */
+  async #releaseImages(tags: string[], ...keep: string[]): Promise<string[]> {
+    const images = await this.#images();
+    const old = [...new Set(tags)].filter((t) => !keep.includes(t));
+    return [images.colony, images.updater].flatMap((repo) => old.map((t) => `${repo}:${t}`));
+  }
+
+  /**
+   * Removes the images an update left behind, so they don't pile up: only Colony's own, by
+   * the names this install uses or by the id they had (and then only when no name points at
+   * them any more), never forced. What Docker won't remove yet (the updater's previous image
+   * while it still runs on it) stays on the job and is tried again when the updater starts.
+   */
+  async #prune(add: string[] = []): Promise<void> {
+    const job = this.#job;
+    if (!job || (job.state !== 'done' && job.state !== 'rolled-back')) return;
+    const todo = [...new Set([...(job.superseded ?? []), ...add])];
+    if (todo.length === 0) return;
+    const left: string[] = [];
+    for (const image of todo) {
+      const gone = await this.#d.docker.removeImage(image).catch((err: unknown) => {
+        this.#d.log('could not remove an old image', { image, err: detail(err) });
+        return true; // not something to try again
+      });
+      if (gone) this.#d.log('removed an old image', { image });
+      else left.push(image);
+    }
+    job.superseded = left;
+    await this.#save().catch(() => {});
   }
 
   /**

@@ -117,6 +117,16 @@ export class Supervisor {
     return this.info(id);
   }
 
+  /**
+   * Change what the next start hands the worker (settings or preferences changed while it
+   * runs). The running worker is told separately; this is for the restart after a crash,
+   * which would otherwise start it with the values from its first start.
+   */
+  updateInit(id: string, patch: Partial<WorkerSpec['init']>): void {
+    const m = this.modules.get(id);
+    if (m) m.spec = { ...m.spec, init: { ...m.spec.init, ...patch } };
+  }
+
   async stop(id: string, reason = 'Stopped.'): Promise<void> {
     const m = this.modules.get(id);
     if (!m) return;

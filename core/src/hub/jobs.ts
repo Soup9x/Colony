@@ -144,12 +144,18 @@ export class JobService {
         signal,
         progress: (fraction, message) => this.progress(id, fraction, message),
       });
-      const [done] = await this.patch(id, {
-        state: 'completed',
-        progress: 1,
-        finishedAt: new Date(),
-        result: (result ?? null) as Json,
-      });
+      // Only while still active: a job cancelled while it ran stays cancelled.
+      const [done] = await this.patch(
+        id,
+        {
+          state: 'completed',
+          progress: 1,
+          finishedAt: new Date(),
+          result: (result ?? null) as Json,
+        },
+        'active',
+      );
+      if (!done) return result ?? null;
       this.bus.publish({
         type: 'job.completed',
         source: 'core',
@@ -160,12 +166,16 @@ export class JobService {
     } catch (err) {
       const message = err instanceof Error ? err.message : String(err);
       const final = retryCount >= retryLimit;
-      const [failed] = await this.patch(id, {
-        state: final ? 'failed' : 'retry',
-        error: message.slice(0, 2000),
-        ...(final ? { finishedAt: new Date() } : {}),
-      });
-      if (final) {
+      const [failed] = await this.patch(
+        id,
+        {
+          state: final ? 'failed' : 'retry',
+          error: message.slice(0, 2000),
+          ...(final ? { finishedAt: new Date() } : {}),
+        },
+        'active',
+      );
+      if (final && failed) {
         this.bus.publish({
           type: 'job.failed',
           source: 'core',

@@ -23,6 +23,7 @@ import type { WidgetType } from './contributions.js';
 import { ICON_REF } from '../icons/icons.js';
 import { Background, BoardTheme } from './appearance.js';
 import type { EventBus } from './events.js';
+import { timedRegExp } from '../modules/schemaRegExp.js';
 
 /**
  * Boards (ARCHITECTURE §7): metadata, and content (items + layouts) saved as one document
@@ -212,13 +213,41 @@ export function slugify(name: string): string {
     .replace(/^-+|-+$/g, '')
     .slice(0, 34)
     .replace(/-+$/, '');
-  return s || 'board';
+  return ambiguousSlug(s) ? `board-${s}` : s || 'board';
 }
+
+/**
+ * A widget's options as a signed-out visitor of a public board may see them: without the
+ * fields its `optionsSchema` marks `"x-colony-private": true` (a calendar's secret address).
+ * The widget's data is fetched by the core with the full options, so it still works.
+ */
+export function publicOptions<T extends Record<string, unknown>>(
+  options: T,
+  schema: Record<string, unknown> | undefined,
+): T {
+  const props = schema?.properties;
+  if (!props || typeof props !== 'object') return options;
+  const hidden = Object.entries(props as Record<string, unknown>)
+    .filter(([, p]) => (p as Record<string, unknown> | null)?.['x-colony-private'] === true)
+    .map(([k]) => k);
+  if (!hidden.some((k) => k in options)) return options;
+  return Object.fromEntries(Object.entries(options).filter(([k]) => !hidden.includes(k))) as T;
+}
+
+/** `/boards/:ref` reads digits as an id and "default" as the default board. */
+export function ambiguousSlug(slug: string): boolean {
+  return slug === 'default' || /^\d+$/.test(slug);
+}
+const AMBIGUOUS = 'An address needs a letter and can\'t be "default".';
 
 // ---- service -----------------------------------------------------------------------------
 
 export class BoardService {
-  private readonly ajv = new Ajv2020({ allErrors: false, strict: false });
+  private readonly ajv = new Ajv2020({
+    allErrors: false,
+    strict: false,
+    code: { regExp: timedRegExp },
+  });
   private readonly validators = new Map<string, ValidateFunction>();
   private optionHosts = new Map<string, string[]>();
 
@@ -330,6 +359,7 @@ export class BoardService {
   }
 
   async create(input: z.infer<typeof BoardCreate>, actor: Actor): Promise<BoardDoc> {
+    if (input.slug && ambiguousSlug(input.slug)) throw new BoardError('invalid', AMBIGUOUS);
     if (input.slug && (await this.row(input.slug))) {
       throw new BoardError('invalid', `The address "${input.slug}" is taken by another board.`);
     }
@@ -367,6 +397,7 @@ export class BoardService {
         );
       }
       if (patch.slug && patch.slug !== b.slug) {
+        if (ambiguousSlug(patch.slug)) throw new BoardError('invalid', AMBIGUOUS);
         const [other] = await tx.select().from(boards).where(eq(boards.slug, patch.slug));
         if (other) throw new BoardError('invalid', `The address "${patch.slug}" is taken.`);
       }
@@ -789,31 +820,41 @@ export class BoardService {
     return { board, copied: copies.map((c) => c.id) };
   }
 
-  /** A new board with the same settings and content. */
+  /**
+   * A new board with the same settings and content, made in one transaction: a copy is whole
+   * or doesn't exist.
+   */
   async duplicate(id: number, actor: Actor): Promise<BoardDoc> {
     const src = await this.get(id);
     if (!src) throw new BoardError('not_found', `Board ${id} doesn't exist.`);
-    const created = await this.create({ name: `${src.name} (copy)`, icon: src.icon }, actor);
-    await this.update(
-      created.id,
-      {
-        options: src.options,
-        theme: src.theme,
-        background: src.background,
-        customCss: src.customCss,
-      },
-      actor,
-    );
-    const fresh = (await this.get(created.id))!;
-    return this.saveContent(
-      created.id,
-      {
-        revision: fresh.revision,
-        items: src.items.map(({ effective: _e, ...it }) => it),
-        summary: `Duplicated from ${src.name}`,
-      },
-      actor,
-    );
+    const name = `${src.name} (copy)`.slice(0, 60);
+    const slug = await this.uniqueSlug(slugify(name));
+    // What's stored on the source is copied as it is, like a restored revision.
+    const items: BoardItem[] = src.items.map(({ effective: _e, ...it }) => it);
+    const row = await this.db.transaction(async (tx) => {
+      const [{ max } = { max: 0 }] = await tx
+        .select({ max: sql<number>`coalesce(max(${boards.sortOrder}), 0)` })
+        .from(boards);
+      const [created] = await tx
+        .insert(boards)
+        .values({
+          slug,
+          name,
+          icon: src.icon,
+          sortOrder: Number(max) + 1,
+          options: src.options,
+          theme: src.theme,
+          background: src.background,
+          customCss: src.customCss,
+        })
+        .returning();
+      await this.writeItems(tx, created!.id, items);
+      await this.snapshot(created!, items, actor, `Duplicated from ${src.name}`, tx);
+      return created!;
+    });
+    await this.audit(actor, 'board.create', row.id, { name, slug, from: id });
+    await this.publish('board.created', row);
+    return this.doc(row, items);
   }
 
   /** Hosts of URLs in each module's widget options (permissions.network `"widgets"`). */
