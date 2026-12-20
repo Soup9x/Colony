@@ -1,0 +1,66 @@
+{
+  "id": "hosts",
+  "name": "Host stats",
+  "version": "1.0.0",
+  "description": "CPU, memory, disk and network of every host with an agent, as bars at a glance, with history on each device's page.",
+  "author": "Colony",
+  "license": "MIT",
+  "colonyApi": 1,
+  "permissions": {
+    "agentCollectors": ["system"]
+  },
+  "requires": {
+    "collectors": { "system": ">=1" }
+  },
+  "resources": { "memoryMb": 64 },
+  "pages": [
+    {
+      "id": "hosts",
+      "title": "Hosts",
+      "element": "colony-hosts-page",
+      "nav": true,
+      "icon": "server",
+      "data": { "provider": "all", "intervalSec": 15 }
+    }
+  ],
+  "deviceSections": [
+    {
+      "id": "system",
+      "title": "System",
+      "element": "colony-hosts-device",
+      "icon": "server",
+      "agentOnly": true,
+      "provider": "device"
+    }
+  ],
+  "widgets": [
+    {
+      "id": "overview",
+      "name": "Hosts",
+      "description": "Every host with CPU, memory, disk and network bars, like Beszel.",
+      "element": "colony-hosts-overview",
+      "sizes": ["4x2", "4x3", "6x2", "6x3", "6x4", "8x3", "8x4", "12x3", "12x4"],
+      "data": { "provider": "overview", "intervalSec": 15, "staleAfterSec": 120 }
+    },
+    {
+      "id": "host",
+      "name": "Host",
+      "description": "One host's CPU, memory, disks and network.",
+      "element": "colony-hosts-host",
+      "sizes": ["2x2", "2x3", "3x2", "3x3", "4x2", "4x3"],
+      "data": { "provider": "host", "intervalSec": 15, "staleAfterSec": 120 },
+      "optionsSchema": {
+        "type": "object",
+        "properties": {
+          "host": {
+            "type": "string",
+            "title": "Host",
+            "description": "Type to pick a host. Empty: the first one.",
+            "maxLength": 100,
+            "x-colony-lookup": "hosts"
+          }
+        }
+      }
+    }
+  ]
+}

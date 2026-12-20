@@ -29,6 +29,17 @@ Collectors in v1:
   host without Docker it reports "not available" instead of failing. Its actions are
   `start`, `stop` (10 seconds before Docker kills) and `restart` of one container by id or
   name, and nothing else: no exec, logs, create, remove or pulls.
+- `system` (on while the Host stats module is installed; Linux, Windows, FreeBSD and the
+  Docker agent): every 15 seconds, CPU use (share of all CPU time since the last reading),
+  CPU count, load average (not on Windows), memory and swap (on Windows, the page file beyond
+  RAM), disks (local filesystems; on Windows, fixed drives) and network receive/send rates
+  (physical interfaces: loopback, Docker, bridge and VPN-style virtual ones are left out), plus
+  uptime. Linux reads `/proc` and `statfs`; Windows uses `GetSystemTimes`,
+  `GlobalMemoryStatusEx`, `GetDiskFreeSpaceEx` and `GetIfTable`; FreeBSD reads sysctl
+  (CPU, memory and `/`; no network or load yet). In the Docker agent, CPU, memory and load
+  are the host's, disks are `/` only, and network is the container's own unless it runs
+  with `--network host`. Agents older than this collector keep working; their hosts just
+  don't show up in Host stats until they're updated.
 
 ## Install
 

@@ -523,7 +523,10 @@ func cmdSettings(args []string) error {
 // installed module needs them. Docker is left out on Windows (Docker Desktop's API is on a
 // named pipe there).
 func agentCollectors(container bool) []collectors.Collector {
-	cs := []collectors.Collector{&collectors.Heartbeat{AgentVersion: version, Started: time.Now(), Container: container}}
+	cs := []collectors.Collector{
+		&collectors.Heartbeat{AgentVersion: version, Started: time.Now(), Container: container},
+		&collectors.System{Container: container},
+	}
 	if runtime.GOOS != "windows" {
 		cs = append(cs, &collectors.Docker{})
 	}
