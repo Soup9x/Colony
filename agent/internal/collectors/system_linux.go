@@ -133,18 +133,17 @@ func readDisks(container bool) []SystemDisk {
 		return nil
 	}
 	defer f.Close()
-	var out []SystemDisk
-	seen := map[string]bool{} // a device mounted twice (btrfs subvolumes, bind mounts) once
+	var entries []fsEntry
 	for _, m := range parseMounts(f) {
-		if seen[m.device] {
+		var st unix.Statfs_t
+		if unix.Statfs(m.mount, &st) != nil {
 			continue
 		}
-		if d, ok := statDisk(m.mount); ok && d.Total > 0 {
-			seen[m.device] = true
-			out = append(out, d)
-		}
+		bs := uint64(st.Bsize)
+		entries = append(entries, fsEntry{device: m.device, mount: m.mount, fs: m.fs,
+			total: st.Blocks * bs, free: st.Bfree * bs})
 	}
-	return out
+	return groupDisks(entries)
 }
 
 type mountEntry struct{ device, mount, fs string }
@@ -189,7 +188,7 @@ func readNet() netCounters {
 	return parseNetDev(f)
 }
 
-var virtualIf = []string{"lo", "veth", "docker", "br-", "virbr", "vnet", "cni", "flannel", "cali", "tap", "ifb"}
+var linuxVirtualIf = []string{"veth", "docker", "br-", "virbr", "vnet", "cni", "flannel", "cali", "tap", "ifb"}
 
 func parseNetDev(r io.Reader) netCounters {
 	var n netCounters
@@ -200,13 +199,7 @@ func parseNetDev(r io.Reader) netCounters {
 			continue // the two header lines
 		}
 		name = strings.TrimSpace(name)
-		skip := false
-		for _, p := range virtualIf {
-			if name == p || (p != "lo" && strings.HasPrefix(name, p)) {
-				skip = true
-				break
-			}
-		}
+		skip := virtualIf(name, linuxVirtualIf)
 		f := strings.Fields(rest)
 		if skip || len(f) < 9 {
 			continue

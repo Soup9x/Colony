@@ -70,6 +70,15 @@ workflow stops at the signing check.
   writes `COLONY_INSTALL_DIR` on upgrades, the CI test runs Update now on such an old-style
   install, and Admin → Updates warns when the updater stops answering during an update.
 
+- **Host stats, round two** (branch `host-stats-more`, on top of `host-stats`): FreeBSD
+  reports load (`vm.loadavg`), every local disk (`getfsstat`) and network (the interface MIB,
+  trusted only when `if_data` has the FreeBSD 11+ size); a ZFS pool is reported as one disk on
+  Linux and FreeBSD (Proxmox datasets no longer show up one by one). The Docker collector
+  measures each container's own layer and image size in the background every 10 minutes
+  (`size=1` is slow) and the Docker module shows a Disk column. Admin → Alerts suggests
+  rules for `host.disk`, `host.mem` and `host.cpu` once those metrics have data. FreeBSD
+  code is cross-compiled and unit-tested on Linux, not run on a FreeBSD host here.
+
 ### Phase 8, part 4: passkeys, hardening, README, v1 checklist
 
 - **Passkeys** (Settings → Security): a second factor next to TOTP for users who have it

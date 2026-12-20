@@ -1,8 +1,11 @@
 package collectors
 
 import (
+	"bytes"
 	"context"
+	"encoding/binary"
 	"runtime"
+	"strings"
 	"sync"
 	"time"
 )
@@ -43,6 +46,114 @@ type SystemDisk struct {
 	Total uint64 `json:"total"`
 	Used  uint64 `json:"used"`
 }
+
+// fsEntry is one mounted filesystem and its usage, before groupDisks.
+type fsEntry struct {
+	device, mount, fs string
+	total, free       uint64
+}
+
+// groupDisks turns mounted filesystems into the disks to report, in order. A device mounted
+// more than once (bind mounts, btrfs subvolumes) counts once. A ZFS pool is one disk named
+// after the pool: every dataset reports the pool's free space plus its own data, so the
+// pool's use is the datasets' data added up, and its size that plus the free space.
+func groupDisks(entries []fsEntry) []SystemDisk {
+	type pool struct {
+		at         int
+		used, free uint64
+	}
+	var out []SystemDisk
+	seen := map[string]bool{}
+	pools := map[string]*pool{}
+	for _, e := range entries {
+		if e.total == 0 || seen[e.device] {
+			continue
+		}
+		seen[e.device] = true
+		used := e.total - min(e.free, e.total)
+		if e.fs != "zfs" {
+			out = append(out, SystemDisk{Mount: e.mount, Total: e.total, Used: used})
+			continue
+		}
+		name, _, _ := strings.Cut(e.device, "/")
+		p := pools[name]
+		if p == nil {
+			p = &pool{at: len(out)}
+			pools[name] = p
+			out = append(out, SystemDisk{Mount: name})
+		}
+		p.used += used
+		p.free = max(p.free, e.free) // the same for each dataset, unless one has a quota
+	}
+	for _, p := range pools {
+		out[p.at].Used = p.used
+		out[p.at].Total = p.used + p.free
+	}
+	return out
+}
+
+// virtualIf: whether an interface is loopback or one of the virtual ones (named by prefix) that
+// containers, VMs, bridges and tunnels add; their traffic also passes a real interface.
+func virtualIf(name string, prefixes []string) bool {
+	if name == "lo" || strings.HasPrefix(name, "lo") && len(name) > 2 && name[2] >= '0' && name[2] <= '9' {
+		return true
+	}
+	for _, p := range prefixes {
+		if strings.HasPrefix(name, p) {
+			return true
+		}
+	}
+	return false
+}
+
+// parseIfmibdata reads FreeBSD's struct ifmibdata: the name (16 bytes), five ints and four
+// filler ints, then struct if_data at offset 56, whose own size (ifi_datalen, offset 6)
+// must be the 152 bytes of FreeBSD 11 and later before its counters are trusted: received
+// bytes at 64 and sent bytes at 72 within it. Little-endian, as on amd64 and arm64.
+func parseIfmibdata(b []byte) (name string, rx, tx uint64, ok bool) {
+	const at, size = 56, 152
+	if len(b) < at+size {
+		return "", 0, 0, false
+	}
+	if binary.LittleEndian.Uint16(b[at+6:]) != size {
+		return "", 0, 0, false
+	}
+	nb := b[:16]
+	if i := bytes.IndexByte(nb, 0); i >= 0 {
+		nb = nb[:i]
+	}
+	if len(nb) == 0 {
+		return "", 0, 0, false
+	}
+	return string(nb), binary.LittleEndian.Uint64(b[at+64:]), binary.LittleEndian.Uint64(b[at+72:]), true
+}
+
+// parseBSDLoadavg: three uint32 fixed-point values, then fscale as a C long (8 bytes after
+// padding on 64-bit systems, 4 bytes right after on 32-bit ones).
+func parseBSDLoadavg(b []byte) *[3]float64 {
+	var scale uint64
+	switch {
+	case len(b) >= 24:
+		scale = binary.LittleEndian.Uint64(b[16:])
+	case len(b) >= 16:
+		scale = uint64(binary.LittleEndian.Uint32(b[12:]))
+	default:
+		return nil
+	}
+	if scale == 0 {
+		return nil
+	}
+	var l [3]float64
+	for i := range 3 {
+		l[i] = float64(binary.LittleEndian.Uint32(b[i*4:])) / float64(scale)
+	}
+	return &l
+}
+
+// bsdVirtualIf (FreeBSD): interfaces whose traffic also passes a real one: bridges, jails'
+// epairs, VM taps, tunnels, VLANs and laggs (their member ports are counted), firewall logs.
+var bsdVirtualIf = []string{"bridge", "epair", "tap", "tun", "vlan", "lagg", "wg", "pflog",
+	"pfsync", "enc", "gif", "gre", "stf", "ipsec", "ovpn", "vm-", "vxlan"}
 
 // maxDisks keeps a host with many mounts from sending a huge reading.
 const maxDisks = 16

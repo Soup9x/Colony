@@ -294,6 +294,20 @@ describe('docker model', () => {
     ]);
   });
 
+  it('keeps container disk sizes, also for stopped containers', () => {
+    const r = parseReading({
+      available: true,
+      containers: [
+        { id: 'a', name: 'db', state: 'exited', diskBytes: 1073741824, imageBytes: 419430400 },
+        { id: 'b', name: 'web', state: 'running', diskBytes: 'big' },
+      ],
+    });
+    expect(r?.containers.map((c) => [c.name, c.diskBytes, c.imageBytes])).toEqual([
+      ['db', 1073741824, 419430400],
+      ['web', undefined, undefined],
+    ]);
+  });
+
   it('parses action targets strictly', () => {
     expect(parseTarget('container:abc_1/web-1.x')).toEqual({ agentId: 'abc_1', name: 'web-1.x' });
     for (const t of [null, '', 'container:abc', 'container:/web', 'container:a/b/c', 'x:a/b'])

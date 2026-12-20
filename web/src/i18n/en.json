@@ -1172,6 +1172,12 @@
       "status_degraded_one": "Unhealthy for {{count}} min",
       "status_degraded_other": "Unhealthy for {{count}} min",
       "event": "On {{type}}"
+    },
+    "suggested": {
+      "title": "Suggested:",
+      "disk": "A disk is almost full",
+      "mem": "Memory is running out",
+      "cpu": "CPU busy for a long time"
     }
   },
   "backups": {
