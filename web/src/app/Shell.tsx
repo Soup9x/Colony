@@ -5,7 +5,8 @@ import { LiveBridge } from './components/LiveBridge.js';
 import { CommandPalette, useCommandPalette } from './search/CommandPalette.js';
 import { usePages } from './pages/ModuleRoutePage.js';
 import { getTheme, setTheme, useThemeTokens } from './theme.js';
-import { useUpdates, useVersion, type UpdateView } from './updates.js';
+import { useFormat } from './useFormat.js';
+import { useUpdates, useVersion, versionLabel, type UpdateView } from './updates.js';
 
 /** Signed-in chrome: top bar with navigation, theme toggle and the user menu. */
 export function Shell() {
@@ -20,6 +21,7 @@ export function Shell() {
   const toggleTheme = () => setTheme(theme === 'dark' ? 'light' : 'dark');
   const updates = useUpdates(); // admins only
   const version = useVersion();
+  const fmt = useFormat();
 
   return (
     <div className="shell">
@@ -91,7 +93,7 @@ export function Shell() {
       <Outlet />
       {version.data ? (
         <footer className="app-footer">
-          <span>Colony {version.data.version}</span>
+          <span>Colony {versionLabel(version.data, t, (d) => fmt.date(d))}</span>
           {version.data.shortSha ? (
             <>
               {' · '}

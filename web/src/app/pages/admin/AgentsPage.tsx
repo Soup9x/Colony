@@ -13,6 +13,7 @@ import {
   type Agent,
   type AgentConnection,
 } from '../../devices/data.js';
+import { agentVersion } from '../../updates.js';
 import { useFormat } from '../../useFormat.js';
 
 export const useAgentConnection = () =>
@@ -213,7 +214,7 @@ export function AgentsPage() {
                     ) : null}
                   </td>
                   <td>
-                    {a.version ?? '—'}
+                    {agentVersion(a.version, t)}
                     {a.update?.state === 'failed' ? (
                       <div>
                         <small className="colony-error">
