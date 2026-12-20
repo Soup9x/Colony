@@ -20,8 +20,17 @@ COLONY_TRUST_PROXY=1
 
 Apply it with `docker compose up -d`.
 
-Only do this when Colony is reachable **only** through the proxy. Otherwise anyone can fake
-these headers. If the proxy runs on the same Docker host, you can also stop publishing Colony's
+Use `1` only when Colony is reachable **only** through the proxy. Otherwise anyone who
+reaches its port directly can fake these headers (and so the address that sign-in rate limits
+and the activity log go by). When the port stays reachable, name the proxy instead: its
+address, or a network in CIDR form, comma-separated for several. Then the headers count only
+when the request comes from there:
+
+```
+COLONY_TRUST_PROXY=172.18.0.0/16
+```
+
+If the proxy runs on the same Docker host, you can also stop publishing Colony's
 port to the network. In `docker-compose.yml`, change the port to `127.0.0.1:8080:8080`, or put
 the proxy on the same Docker network and remove `ports:`.
 
