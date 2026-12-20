@@ -451,6 +451,14 @@ export function AgentInstaller({
         : null,
     [agents.data],
   );
+  // While waiting for the new agent, ask again every few seconds: the live updates that
+  // refresh the list elsewhere aren't running in the first-run wizard.
+  const waiting = Boolean(token.data) && !joined;
+  useEffect(() => {
+    if (!waiting) return;
+    const timer = setInterval(() => void qc.invalidateQueries({ queryKey: ['agents'] }), 3000);
+    return () => clearInterval(timer);
+  }, [waiting, qc]);
   useEffect(() => {
     if (joined) {
       void qc.invalidateQueries({ queryKey: ['devices'] });
