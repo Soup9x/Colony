@@ -270,7 +270,11 @@ fills itself in from that site while it's empty, with a "Use the site's icon" bu
 see the Apps tile), `format:
 "colony-device"` on an integer (a device picker), `format: "colony-latitude"` /
 `"colony-longitude"` on a number (also reads `43.23° N`, `86.25 W` and a typographic minus)
-and `x-colony-lookup` on a string (a search box, see **lookups** above). Number fields keep
+and `x-colony-lookup` on a string (a search box, see **lookups** above). Mark a field
+`"x-colony-private": true` when a signed-out visitor of a public board mustn't see it (a
+calendar's secret address): the core leaves it out of the options your element gets there,
+while your `widgets` provider still gets all of them. Only do that for fields the element
+itself doesn't need. Number fields keep
 what was typed: text that isn't a number is reported, not silently dropped. A widget's `appearance` (`showTitle`,
 `card`, `border`) sets how new items look until the admin changes them; with `showTitle:
 false` and no icon the item has no header bar at all.

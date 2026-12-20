@@ -158,9 +158,17 @@ export async function getSettings(db: Db): Promise<AllSettings> {
   const rows = await db.select().from(settings);
   const merged: Record<string, unknown> = { ...DEFAULT_SETTINGS };
   for (const r of rows) if (r.key in DEFAULT_SETTINGS) merged[r.key] = r.value;
-  // Fall back to defaults for anything stored that no longer validates.
+  // Fall back to the default for each stored value that no longer validates: only those,
+  // or one bad value would also turn off require2fa and bring the setup wizard back.
   const parsed = AllSettings.safeParse(merged);
-  return parsed.success ? parsed.data : DEFAULT_SETTINGS;
+  if (parsed.success) return parsed.data;
+  const defaults: Record<string, unknown> = DEFAULT_SETTINGS;
+  for (const issue of parsed.error.issues) {
+    const key = issue.path[0];
+    if (typeof key === 'string' && key in defaults) merged[key] = defaults[key];
+  }
+  const again = AllSettings.safeParse(merged);
+  return again.success ? again.data : DEFAULT_SETTINGS;
 }
 
 /** Upsert a validated partial. Returns the full settings afterwards. */

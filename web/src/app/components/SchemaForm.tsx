@@ -426,21 +426,13 @@ function SchemaField({
     type === 'array' &&
     ['string', 'number', 'integer'].includes(typeOf(schema.items ?? {}) ?? '')
   ) {
-    const numeric = typeOf(schema.items ?? {}) !== 'string';
     control = (
-      <textarea
-        {...common}
-        className="colony-input"
-        rows={3}
+      <ListField
+        common={common}
+        numeric={typeOf(schema.items ?? {}) !== 'string'}
         placeholder={t('schemaForm.onePerLine')}
-        value={Array.isArray(value) ? value.join('\n') : ''}
-        onChange={(e) => {
-          const items = e.target.value
-            .split('\n')
-            .map((x) => x.trim())
-            .filter(Boolean);
-          onChange(items.length ? items.map((x) => (numeric ? Number(x) : x)) : undefined);
-        }}
+        value={value}
+        onChange={onChange}
       />
     );
   } else {
@@ -589,6 +581,50 @@ function NumberField({
       onChange={(e) => {
         setText(e.target.value);
         onChange(parseNumberInput(e.target.value, coordinate));
+      }}
+    />
+  );
+}
+
+const parseList = (text: string, numeric: boolean): unknown[] | undefined => {
+  const items = text
+    .split('\n')
+    .map((x) => x.trim())
+    .filter(Boolean);
+  return items.length ? items.map((x) => (numeric ? Number(x) : x)) : undefined;
+};
+
+/** One value per line. Keeps what was typed: the line break before the next value too. */
+function ListField({
+  common,
+  numeric,
+  placeholder,
+  value,
+  onChange,
+}: {
+  common: Record<string, unknown>;
+  numeric: boolean;
+  placeholder: string;
+  value: unknown;
+  onChange: (v: unknown) => void;
+}) {
+  const shown = Array.isArray(value) ? value.join('\n') : '';
+  const [text, setText] = useState(shown);
+  // Follow changes from outside, not our own parse of `text`.
+  const same = (a: unknown, b: unknown) =>
+    JSON.stringify(a ?? null, (_k, v: unknown) => (Number.isNaN(v) ? 'NaN' : v)) ===
+    JSON.stringify(b ?? null, (_k, v: unknown) => (Number.isNaN(v) ? 'NaN' : v));
+  if (!same(parseList(text, numeric), value)) setText(shown);
+  return (
+    <textarea
+      {...common}
+      className="colony-input"
+      rows={3}
+      placeholder={placeholder}
+      value={text}
+      onChange={(e) => {
+        setText(e.target.value);
+        onChange(parseList(e.target.value, numeric));
       }}
     />
   );

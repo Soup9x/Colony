@@ -70,7 +70,9 @@ export function createSelfSigned(now = new Date()): { key: string; cert: string 
   const ecdsaSha256 = seq(oid('1.2.840.10045.4.3.2'));
   const name = seq(set(seq(oid('2.5.4.3'), utf8('Colony agent gateway'))));
   const serial = randomBytes(16);
-  serial[0]! &= 0x7f; // positive
+  // Positive, and never a leading zero byte: DER wants the shortest form, and a serial
+  // starting 00 followed by a byte under 0x80 made a certificate Node refused to load.
+  serial[0] = (serial[0]! & 0x7f) | 0x40;
   const tbs = seq(
     tag(0xa0, int(Buffer.from([2]))), // v3
     int(serial),

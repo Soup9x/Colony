@@ -17,6 +17,13 @@ describe('agent certificate', () => {
     expect(x.publicKey.asymmetricKeyDetails?.namedCurve).toBe('prime256v1');
   });
 
+  it('never starts the serial with a zero byte (DER would need it shortened)', () => {
+    for (let i = 0; i < 40; i++) {
+      const serial = new X509Certificate(createSelfSigned().cert).serialNumber;
+      expect(serial).toMatch(/^[4-7][0-9A-F]{31}$/);
+    }
+  });
+
   it('uses GeneralizedTime past 2049', () => {
     const { cert } = createSelfSigned(new Date('2040-01-01T00:00:00Z'));
     expect(new Date(new X509Certificate(cert).validTo).getUTCFullYear()).toBe(2060);

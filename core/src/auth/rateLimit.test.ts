@@ -39,4 +39,31 @@ describe('FailureLimiter', () => {
     l.fail('b');
     expect(l.retryAfter('b')).toBe(0);
   });
+
+  it('lets one attempt per key through at a time', async () => {
+    const l = new FailureLimiter({ max: 3, windowMs: 1000, lockMs: 1000, maxLockMs: 1000 });
+    let passed = 0;
+    const guess = async () => {
+      const release = await l.lock('u');
+      if (!release) return;
+      try {
+        if (l.retryAfter('u') > 0) return;
+        passed++;
+        await new Promise((r) => setTimeout(r, 1));
+        l.fail('u');
+      } finally {
+        release();
+      }
+    };
+    await Promise.all(Array.from({ length: 8 }, guess));
+    expect(passed).toBe(3);
+    // A flood is turned away instead of queued without end; another key isn't held up.
+    const held = await l.lock('u');
+    const waiting = Array.from({ length: 9 }, () => l.lock('u'));
+    expect(await l.lock('u')).toBeNull();
+    expect(await l.lock('other')).toBeTypeOf('function');
+    held!();
+    for (const w of waiting) (await w)!();
+    expect(await l.lock('u')).toBeTypeOf('function');
+  });
 });

@@ -4,6 +4,7 @@
 
 - Calendar: feeds with many long-running repeating events load in a moment instead of
   taking a minute or timing out, and a malformed line can't stall the parser.
+- Calendar: the calendar's address is no longer sent to visitors of a public board.
 
 ## 1.1.0
 

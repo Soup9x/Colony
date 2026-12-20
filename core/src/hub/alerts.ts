@@ -627,11 +627,22 @@ function view(r: Row): RuleView {
   } as RuleView;
 }
 
-function payloadMatches(match: Record<string, string | number | boolean>, payload: Json): boolean {
+/**
+ * Compared as text: the rule editor is a text box, so its `exitCode=1` is the string "1"
+ * while the event carries the number.
+ */
+export function payloadMatches(
+  match: Record<string, string | number | boolean>,
+  payload: Json,
+): boolean {
   const entries = Object.entries(match);
   if (!entries.length) return true;
   if (!payload || typeof payload !== 'object' || Array.isArray(payload)) return false;
-  return entries.every(([k, v]) => (payload as Record<string, Json>)[k] === v);
+  return entries.every(([k, v]) => {
+    const got = (payload as Record<string, Json>)[k];
+    if (got === null || got === undefined || typeof got === 'object') return false;
+    return String(got) === String(v);
+  });
 }
 
 function describe(

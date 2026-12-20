@@ -139,6 +139,20 @@ workflow stops at the signing check.
     has no live updates). The install/update/e2e test scripts refuse to run when any
     `colony` container or Compose volume exists (`deploy/test-guard.sh`): they end with
     `down -v` for the same project name.
+  - Fourth batch: sign-in and second-factor attempts run one at a time per address or user
+    (`FailureLimiter.lock`), so a burst of parallel guesses can't all pass before the first
+    failure is counted. A public board no longer hands signed-out visitors the widget
+    options a module marks `"x-colony-private": true` (new, docs/MODULES.md; Essentials
+    1.1.1 marks the calendar's address); the core still fetches the data with all of them.
+    One stored setting that no longer validates falls back alone (it used to reset every
+    setting, `require2fa` and the finished wizard included). The agent certificate's serial
+    never starts with a zero byte (about 1 in 256 certificates was refused by Node). A job
+    cancelled while it runs stays cancelled. Event rule filters compare as text, so
+    `exitCode=1` matches the number. New boards never get an all-digit or `default`
+    address (the API reads those as an id or the default board); one made earlier is still
+    found. A list field in a settings form takes a second line. Widgets shown as "not
+    available" after a restart are covered by the 503 `starting` answer of the second
+    batch: the live socket is only accepted once modules are loaded.
   - **Decided / left alone:** bundled modules still upgrade through Admin → Modules
     (ARCHITECTURE §6.1), not by themselves. A failed startup restore still stops the core
     and retries on the next start (documented in `restorePending`); a corrupt backup named
@@ -146,8 +160,8 @@ workflow stops at the signing check.
   - **Known issues, not fixed yet:** agents built as `0.0.0-dev` never self-update and the
     signing key is still missing; module snapshots are restored as the core's DB role; the
     compose file of an install is never refreshed by Update now and old images aren't pruned;
-    alert rules can't cover integrations, backups or core metrics; public boards expose
-    their widgets' options. DB-backed tests can't run where this branch was written (no
+    alert rules can't cover integrations, backups or core metrics; Update now takes its
+    backup before the updater refuses a clone that was moved by hand. DB-backed tests can't run where this branch was written (no
     TimescaleDB): CI runs them.
 
 ### Phase 8, part 4: passkeys, hardening, README, v1 checklist

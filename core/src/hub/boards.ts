@@ -212,8 +212,32 @@ export function slugify(name: string): string {
     .replace(/^-+|-+$/g, '')
     .slice(0, 34)
     .replace(/-+$/, '');
-  return s || 'board';
+  return ambiguousSlug(s) ? `board-${s}` : s || 'board';
 }
+
+/**
+ * A widget's options as a signed-out visitor of a public board may see them: without the
+ * fields its `optionsSchema` marks `"x-colony-private": true` (a calendar's secret address).
+ * The widget's data is fetched by the core with the full options, so it still works.
+ */
+export function publicOptions<T extends Record<string, unknown>>(
+  options: T,
+  schema: Record<string, unknown> | undefined,
+): T {
+  const props = schema?.properties;
+  if (!props || typeof props !== 'object') return options;
+  const hidden = Object.entries(props as Record<string, unknown>)
+    .filter(([, p]) => (p as Record<string, unknown> | null)?.['x-colony-private'] === true)
+    .map(([k]) => k);
+  if (!hidden.some((k) => k in options)) return options;
+  return Object.fromEntries(Object.entries(options).filter(([k]) => !hidden.includes(k))) as T;
+}
+
+/** `/boards/:ref` reads digits as an id and "default" as the default board. */
+export function ambiguousSlug(slug: string): boolean {
+  return slug === 'default' || /^\d+$/.test(slug);
+}
+const AMBIGUOUS = 'An address needs a letter and can\'t be "default".';
 
 // ---- service -----------------------------------------------------------------------------
 
@@ -330,6 +354,7 @@ export class BoardService {
   }
 
   async create(input: z.infer<typeof BoardCreate>, actor: Actor): Promise<BoardDoc> {
+    if (input.slug && ambiguousSlug(input.slug)) throw new BoardError('invalid', AMBIGUOUS);
     if (input.slug && (await this.row(input.slug))) {
       throw new BoardError('invalid', `The address "${input.slug}" is taken by another board.`);
     }
@@ -367,6 +392,7 @@ export class BoardService {
         );
       }
       if (patch.slug && patch.slug !== b.slug) {
+        if (ambiguousSlug(patch.slug)) throw new BoardError('invalid', AMBIGUOUS);
         const [other] = await tx.select().from(boards).where(eq(boards.slug, patch.slug));
         if (other) throw new BoardError('invalid', `The address "${patch.slug}" is taken.`);
       }

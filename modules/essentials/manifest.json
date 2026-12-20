@@ -340,6 +340,7 @@
             "type": "string",
             "format": "uri",
             "title": "Calendar address",
+            "x-colony-private": true,
             "description": "The iCal / .ics link (Google: \"Secret address in iCal format\"). Use https:// for webcal:// links.",
             "maxLength": 2000,
             "pattern": "^https?://"

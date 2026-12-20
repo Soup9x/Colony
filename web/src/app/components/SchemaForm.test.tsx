@@ -156,6 +156,18 @@ describe('SchemaForm', () => {
     expect(latest.offset).toBe(-5);
   });
 
+  it('lets a list field take a second line', () => {
+    render(<Harness initial={{ host: 'nas', port: 1 }} />);
+    const tags = byLabel('Tags') as unknown as HTMLTextAreaElement;
+    type(tags, 'a\n');
+    expect(tags.value).toBe('a\n');
+    expect(latest.tags).toEqual(['a']);
+    type(tags, 'a\nb');
+    expect(latest.tags).toEqual(['a', 'b']);
+    type(tags, '');
+    expect(latest.tags).toBeUndefined();
+  });
+
   it('searches a lookup field, clears stale values while typing and fills them on a pick', async () => {
     const geo: JsonSchema = {
       type: 'object',
