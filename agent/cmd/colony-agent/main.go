@@ -123,7 +123,10 @@ func enroll(f *enrollFlags) error {
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
 	defer cancel()
-	cfg, err := agent.Enroll(ctx, f.server, f.fingerprint, f.token, version, f.allowActions, inContainer())
+	// Already enrolled here (installing again to update or change options): Colony keeps
+	// the same agent when the saved credential is still good.
+	prev, _ := config.Load(f.configPath)
+	cfg, err := agent.Enroll(ctx, f.server, f.fingerprint, f.token, version, f.allowActions, inContainer(), prev)
 	if err != nil {
 		return err
 	}
@@ -133,6 +136,10 @@ func enroll(f *enrollFlags) error {
 	}
 	if err := cfg.Save(f.configPath); err != nil {
 		return fmt.Errorf("couldn't save %s: %w", f.configPath, err)
+	}
+	if prev != nil && prev.AgentID == cfg.AgentID {
+		fmt.Printf("Colony kept this host's existing agent %s. Credentials saved in %s.\n", cfg.AgentID, f.configPath)
+		return nil
 	}
 	fmt.Printf("Enrolled with %s as agent %s. Credentials saved in %s.\n", cfg.Server, cfg.AgentID, f.configPath)
 	return nil
@@ -300,6 +307,11 @@ func cmdRun(args []string) error {
 		return err
 	}
 
+	// Older versions left the file readable by every user on Windows.
+	if err := config.Restrict(*cfgPath); err != nil {
+		log.Warn("couldn't limit who can read the config file", "path", *cfgPath, "err", err)
+	}
+
 	update.SetVersion(version)
 	isDC, why := dc.Detect()
 	selfUpdate, actions := cfg.Effective(isDC)
@@ -334,6 +346,9 @@ func cmdRun(args []string) error {
 		// Exit non-zero so the service manager starts the new binary.
 		Restart:     func() { log.Info("restarting into the new version"); os.Exit(3) },
 		OnConnected: func() { update.Confirm(log) },
+		// After a rollback, tell Colony which version failed so it isn't offered again at once.
+		FailedUpdate:     update.Failed,
+		FailedUpdateSent: update.ClearFailed,
 	}
 	if updater != nil {
 		// A fresh update must reconnect within the grace period, or the old binary comes back.

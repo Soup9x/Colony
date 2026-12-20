@@ -31,7 +31,7 @@ async function main() {
   // still serves plain HTTP; agents then need a reverse proxy with a real certificate.
   const agentCert = await loadOrCreateCert(config.dataDir).catch((err: unknown) => {
     console.error(
-      'could not create the agent certificate:',
+      'agent certificate (Colony serves plain HTTP only until this is fixed):',
       err instanceof Error ? err.message : err,
     );
     return null;

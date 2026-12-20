@@ -38,6 +38,15 @@ type Hello struct {
 	// DomainController: self-update and actions default to off on domain controllers.
 	DomainController bool            `json:"domainController"`
 	Collectors       []CollectorInfo `json:"collectors"`
+	// FailedUpdate is set after a self-update was rolled back, until Colony has answered a
+	// hello carrying it. Colony then doesn't offer that version again right away.
+	FailedUpdate *FailedUpdate `json:"failedUpdate,omitempty"`
+}
+
+// FailedUpdate names a build this agent installed and then rolled back.
+type FailedUpdate struct {
+	Version string `json:"version"`
+	Error   string `json:"error,omitempty"`
 }
 
 // CollectorConfig turns one collector on.

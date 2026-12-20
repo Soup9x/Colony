@@ -1,5 +1,6 @@
 // Package config holds the agent's on-disk configuration: where Colony is, how to trust it,
-// and the agent's own long-lived credential. The file is written with mode 0600.
+// and the agent's own long-lived credential. The file is written with mode 0600, and on
+// Windows with an access list for SYSTEM, Administrators and the writing user only.
 package config
 
 import (
@@ -120,8 +121,17 @@ func (c *Config) Save(path string) error {
 	if err := os.Chmod(tmp, 0o600); err != nil {
 		return err
 	}
+	// Before the rename, so the credential is never in place with a wider access list (the
+	// file keeps its own list when renamed). Not fatal: the enrollment code is already used.
+	if err := Restrict(tmp); err != nil {
+		fmt.Fprintf(os.Stderr, "warning: couldn't limit who can read %s (%v); other users of this machine may be able to read the agent's credential\n", path, err)
+	}
 	return os.Rename(tmp, path)
 }
+
+// Restrict makes the config file readable by its owner only where the file mode can't
+// (Windows). The agent also calls it at start, for files written by older versions.
+func Restrict(path string) error { return restrict(path) }
 
 // NormalizeServer accepts a base URL (https, or http/ws/wss for convenience) and returns
 // the https form without a trailing slash or path.

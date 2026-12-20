@@ -51,6 +51,11 @@ type Runner struct {
 	Restart func()
 	// OnConnected runs after each successful hello (used to confirm a fresh update).
 	OnConnected func()
+	// FailedUpdate returns the version of a self-update that was rolled back and why, if
+	// Colony hasn't been told yet. It goes in the hello; FailedUpdateSent runs once Colony
+	// has answered that hello.
+	FailedUpdate     func() (version, reason string, ok bool)
+	FailedUpdateSent func()
 }
 
 // errRejected means Colony refused the credential (revoked or unknown agent).
@@ -123,7 +128,9 @@ func (r *Runner) session(ctx context.Context) error {
 	defer cancel()
 	defer s.stopCollectors()
 
-	if err := s.send(sctx, r.hello()); err != nil {
+	hello := r.hello()
+	s.toldFailed = hello.FailedUpdate != nil
+	if err := s.send(sctx, hello); err != nil {
 		return err
 	}
 	go s.keepalive(sctx, cancel)
@@ -154,6 +161,12 @@ func (r *Runner) hello() protocol.Hello {
 		}
 		infos = append(infos, info)
 	}
+	var failed *protocol.FailedUpdate
+	if r.FailedUpdate != nil {
+		if v, why, ok := r.FailedUpdate(); ok {
+			failed = &protocol.FailedUpdate{Version: v, Error: why}
+		}
+	}
 	return protocol.Hello{
 		Type:             "hello",
 		Protocol:         protocol.Version,
@@ -168,6 +181,7 @@ func (r *Runner) hello() protocol.Hello {
 		SelfUpdate:       r.UpdatesOff == "",
 		DomainController: r.DomainController,
 		Collectors:       infos,
+		FailedUpdate:     failed,
 	}
 }
 
@@ -181,6 +195,8 @@ type session struct {
 	wg        sync.WaitGroup
 	updating  bool
 	connected bool
+	// toldFailed: this session's hello carried a rolled-back update.
+	toldFailed bool
 }
 
 func (s *session) send(ctx context.Context, v any) error {
@@ -245,6 +261,9 @@ func (s *session) applyConfig(ctx context.Context, m protocol.Config) {
 		}
 		if s.r.OnConnected != nil {
 			s.r.OnConnected()
+		}
+		if s.toldFailed && s.r.FailedUpdateSent != nil {
+			s.r.FailedUpdateSent()
 		}
 	}
 	cctx, cancel := context.WithCancel(ctx)
