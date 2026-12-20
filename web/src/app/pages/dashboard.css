@@ -525,6 +525,7 @@
 .colony-board-bg-dim {
   position: absolute;
   inset: 0;
+  /* Not a theme color: dimming a background image means darkening it, in any theme. */
   background: #000;
 }
 

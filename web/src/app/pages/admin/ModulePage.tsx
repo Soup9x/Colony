@@ -6,6 +6,7 @@ import { del, get, post, put, type ModuleLog, type ModuleView } from '../../api.
 import { ErrorNote } from '../../components/ErrorNote.js';
 import {
   SchemaForm,
+  serverFormErrors,
   validateForm,
   withDefaults,
   type FormErrors,
@@ -187,6 +188,8 @@ export function ModulePage() {
                 <span>{t('admin.mod.confirm.export')}</span>
               </label>
             ) : null}
+            {/* The dialog stays open when uninstalling fails: say why here, not behind it. */}
+            {confirm === 'uninstall' ? <ErrorNote error={uninstall.error} /> : null}
           </div>
           <div slot="footer" className="colony-row">
             <colony-button variant="ghost" onClick={() => setConfirm(null)}>
@@ -249,7 +252,8 @@ function ModuleSettings({ module: m }: { module: ModuleView }) {
           schema={schema}
           value={value}
           onChange={setValue}
-          errors={errors}
+          // What the form itself found, else what the server refused the last save for.
+          errors={Object.keys(errors).length ? errors : serverFormErrors(t, save.error)}
           secretSet={m.secretSettings}
           disabled={save.isPending}
         />

@@ -34,6 +34,11 @@
     "retry": "Retry",
     "close": "Close"
   },
+  "designSystem": {
+    "stale": "stale",
+    "noData": "No data yet",
+    "empty": "Nothing here yet"
+  },
   "errors": {
     "network": "Can't reach Colony. Check that it's running.",
     "starting": "Colony is starting. This takes a moment.",
@@ -52,11 +57,11 @@
     "board_conflict": "This board was changed somewhere else. Load the latest version and try again.",
     "board_last_board": "You can't delete the last board.",
     "integration_not_found": "That integration doesn't exist any more.",
-    "integration_invalid": "Some settings aren't valid.",
+    "integration_invalid": "{{message}}",
     "integration_secret_required": "The address changed, so enter the key or password again. Colony doesn't send a saved one to a new address.",
     "integration_unavailable": "The module for this integration is not enabled.",
     "theme_not_found": "That theme doesn't exist any more.",
-    "theme_invalid": "Some theme values aren't valid.",
+    "theme_invalid": "{{message}}",
     "theme_in_use": "{{message}}",
     "theme_built_in": "Built-in themes can't be changed. Duplicate one instead.",
     "upload_invalid": "Upload a PNG, JPEG, WebP or GIF image.",

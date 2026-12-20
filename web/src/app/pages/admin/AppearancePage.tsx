@@ -107,14 +107,15 @@ export function AppearancePage() {
 }
 
 function Swatches({ tokens }: { tokens: ThemeTokens }) {
-  const dark = tokens.base === 'dark';
+  // What the theme doesn't set comes from its base: the tokens of that base, which
+  // `data-theme` gives this element whatever theme the page itself uses.
   const colors = [
-    tokens.background ?? (dark ? '#0e1013' : '#f3f4f6'),
-    tokens.card ?? (dark ? '#16191e' : '#ffffff'),
-    tokens.accent ?? (dark ? '#6d9eff' : '#2f6fe4'),
+    tokens.background ?? 'var(--colony-color-bg)',
+    tokens.card ?? 'var(--colony-color-surface)',
+    tokens.accent ?? 'var(--colony-color-accent)',
   ];
   return (
-    <span className="theme-swatches" aria-hidden="true">
+    <span className="theme-swatches" data-theme={tokens.base} aria-hidden="true">
       {colors.map((c, i) => (
         <span key={i} style={{ background: c }} />
       ))}

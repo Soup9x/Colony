@@ -15,6 +15,11 @@ export const docOf = (b: BoardDoc): EditorDoc => ({
  * Editor state for one board, saved automatically: a debounced PUT with the revision it is
  * based on. One save at a time; edits made while saving go out right after. A conflict (the
  * board changed elsewhere) stops saving until the user reloads.
+ *
+ * Every change to a board bumps its revision, its settings (name, columns, look…) included.
+ * Those are saved apart from the content, so whoever changes them here calls flush() first
+ * and hands the answer to adopt(): otherwise the next content save would be based on a
+ * revision that our own change made stale, and be refused as someone else's edit.
  */
 export function useBoardEditor(board: BoardDoc, queryKey: unknown[]) {
   const qc = useQueryClient();
@@ -62,7 +67,13 @@ export function useBoardEditor(board: BoardDoc, queryKey: unknown[]) {
         loaded.current = `${saved.id}:${saved.revision}`;
         qc.setQueryData(queryKey, saved);
         void qc.invalidateQueries({ queryKey: ['boards'] });
-        if (latest.current.doc === sent) dispatch({ type: 'saved' });
+        if (latest.current.doc === sent) {
+          const columns = saved.options.columns ?? 12;
+          // Settings adopted while this was unsaved may have changed the columns.
+          if (columns !== latest.current.columns) {
+            dispatch({ type: 'load', doc: docOf(saved), columns });
+          } else dispatch({ type: 'saved' });
+        }
         setStatus('saved');
         setError(null);
       } catch (e) {
@@ -120,5 +131,20 @@ export function useBoardEditor(board: BoardDoc, queryKey: unknown[]) {
     setError(null);
   }, [board.id, qc, queryKey]);
 
-  return { state, dispatch, status, error, flush: saveNow, reload };
+  /**
+   * Take the board as the server returned it after a change of our own that isn't content
+   * (PATCH /boards/:id). Unsaved edits stay and are saved on top of the new revision.
+   */
+  const adopt = useCallback(
+    (doc: BoardDoc) => {
+      if (doc.id !== board.id) return;
+      // An older answer arriving late must not take the revision back.
+      if (doc.revision > revision.current) revision.current = doc.revision;
+      // Not dirty: the effect above loads the new version (columns included).
+      qc.setQueryData(queryKey, doc);
+    },
+    [board.id, qc, queryKey],
+  );
+
+  return { state, dispatch, status, error, flush: saveNow, reload, adopt };
 }

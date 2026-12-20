@@ -1,4 +1,4 @@
-import { ColonyElement, esc } from './base.js';
+import { ColonyElement, esc, strings } from './base.js';
 
 export type TableColumn = { key: string; label: string; align?: 'start' | 'end' | 'center' };
 export type TableRow = Record<string, unknown>;
@@ -25,7 +25,8 @@ export class ColonyTable extends ColonyElement {
   `;
   #columns: TableColumn[] = [];
   #rows: TableRow[] = [];
-  #empty = 'Nothing here yet';
+  /** Unset: the design system's own words for an empty table. */
+  #empty: string | null = null;
 
   set columns(v: TableColumn[]) {
     this.#columns = v ?? [];
@@ -47,7 +48,8 @@ export class ColonyTable extends ColonyElement {
   }
 
   protected template() {
-    if (this.#rows.length === 0) return `<div class="empty" part="empty">${esc(this.#empty)}</div>`;
+    if (this.#rows.length === 0)
+      return `<div class="empty" part="empty">${esc(this.#empty ?? strings().empty)}</div>`;
     const cls = (c: TableColumn) => (c.align && c.align !== 'start' ? ` class="${c.align}"` : '');
     const head = this.#columns.map((c) => `<th scope="col"${cls(c)}>${esc(c.label)}</th>`).join('');
     const body = this.#rows

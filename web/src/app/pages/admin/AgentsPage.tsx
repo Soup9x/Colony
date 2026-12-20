@@ -289,6 +289,7 @@ export function AgentsPage() {
           </span>
         </label>
       ) : null}
+      <ErrorNote error={autoUpdate.error} />
 
       {adding ? <AddAgentDialog onClose={() => setAdding(false)} /> : null}
       {renaming ? (

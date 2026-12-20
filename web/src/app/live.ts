@@ -1,7 +1,10 @@
 /**
  * The live hub client (ARCHITECTURE §5.8): one WebSocket per tab, shared by every widget.
  * Components read topics with useLive(); the socket subscribes to a topic while at least one
- * component uses it, reconnects with backoff and re-subscribes after a reconnect.
+ * component uses it, reconnects with backoff and re-subscribes after a reconnect. While
+ * Colony restarts (an update, a restore) the socket can't open: it keeps trying for as long
+ * as that takes, at once when the tab comes back to the front or the network returns, and
+ * tells the app when it is connected again (onReconnect), since events were missed.
  */
 import { useCallback, useSyncExternalStore } from 'react';
 
@@ -35,8 +38,12 @@ export class LiveClient {
   private backoff = 1000;
   private timer: ReturnType<typeof setTimeout> | null = null;
   private closed = false;
+  /** The socket was open before: the next open is a reconnect. */
+  private wasOpen = false;
   /** Called when the server closes the socket because the session ended. */
   onSignedOut: () => void = () => {};
+  /** Called when the socket is open again after it was lost (e.g. Colony restarted). */
+  onReconnect: () => void = () => {};
 
   constructor(private readonly url: () => string) {}
 
@@ -84,6 +91,14 @@ export class LiveClient {
     this.socket = null;
   }
 
+  /** Don't sit out the rest of a backoff wait: try to connect now (if anyone is listening). */
+  wake() {
+    if (!this.timer || this.closed) return;
+    clearTimeout(this.timer);
+    this.timer = null;
+    if (this.entries.size || this.broadcast.size) this.ensure();
+  }
+
   private send(msg: { type: 'sub' | 'unsub'; topics: string[] }) {
     if (this.socket?.readyState === WebSocket.OPEN && msg.topics.length) {
       this.socket.send(JSON.stringify(msg));
@@ -96,6 +111,8 @@ export class LiveClient {
     this.socket = ws;
     ws.onopen = () => {
       this.backoff = 1000;
+      if (this.wasOpen) this.onReconnect();
+      this.wasOpen = true;
       const topics = [...this.entries.entries()].filter(([, e]) => e.refs > 0).map(([t]) => t);
       for (let i = 0; i < topics.length; i += 200) {
         this.send({ type: 'sub', topics: topics.slice(i, i + 200) });
@@ -138,6 +155,12 @@ export const live = new LiveClient(() => {
   const proto = location.protocol === 'https:' ? 'wss:' : 'ws:';
   return `${proto}//${location.host}/api/v1/live`;
 });
+if (typeof window !== 'undefined') {
+  window.addEventListener('online', () => live.wake());
+  document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState === 'visible') live.wake();
+  });
+}
 
 /** The latest message on a topic (undefined until the first one); null topic = nothing. */
 export function useLive<T = unknown>(topic: string | null): LiveMessage<T> | undefined {

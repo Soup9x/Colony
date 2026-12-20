@@ -415,7 +415,12 @@ function BoardView({ board, queryKey }: { board: BoardDoc; queryKey: unknown[] }
         />
       ) : null}
       {dialog?.kind === 'board' ? (
-        <BoardSettingsDialog board={board} queryKey={queryKey} onClose={() => setDialog(null)} />
+        <BoardSettingsDialog
+          board={board}
+          flush={editor.flush}
+          adopt={editor.adopt}
+          onClose={() => setDialog(null)}
+        />
       ) : null}
       {dialog?.kind === 'new' ? <NewBoardDialog onClose={() => setDialog(null)} /> : null}
       {dialog?.kind === 'history' ? (
@@ -635,11 +640,15 @@ function CopyDialog({
 
 function BoardSettingsDialog({
   board,
-  queryKey,
+  flush,
+  adopt,
   onClose,
 }: {
   board: BoardDoc;
-  queryKey: unknown[];
+  /** Save pending content edits first: a settings change bumps the board's revision. */
+  flush: () => Promise<void>;
+  /** Hand the changed board back to the editor (its new revision is our own doing). */
+  adopt: (doc: BoardDoc) => void;
   onClose: () => void;
 }) {
   const { t } = useTranslation();
@@ -653,9 +662,12 @@ function BoardSettingsDialog({
     void qc.invalidateQueries({ queryKey: ['board'] });
   };
   const save = useMutation({
-    mutationFn: (body: Record<string, unknown>) => patch<BoardDoc>(`/boards/${board.id}`, body),
+    mutationFn: async (body: Record<string, unknown>) => {
+      await flush();
+      return patch<BoardDoc>(`/boards/${board.id}`, body);
+    },
     onSuccess: (doc) => {
-      qc.setQueryData(queryKey, doc);
+      adopt(doc);
       refresh();
     },
   });

@@ -1,5 +1,5 @@
 import { beforeAll, describe, expect, it } from 'vitest';
-import { registerDesignSystem } from './index.js';
+import { registerDesignSystem, setStrings, strings } from './index.js';
 
 function mount<T extends HTMLElement>(html: string): T {
   document.body.innerHTML = html;
@@ -127,5 +127,37 @@ describe('design system elements', () => {
     const el = mount('<colony-icon name="does-not-exist"></colony-icon>');
     expect(shadow(el).querySelector('svg')).not.toBeNull();
     expect(el.getAttribute('aria-hidden')).toBe('true');
+  });
+
+  it("takes its own words from setStrings and re-renders what's on the page", () => {
+    const before = strings();
+    document.body.innerHTML = `<colony-modal heading="x"></colony-modal>
+      <colony-status state="down" stale></colony-status>
+      <colony-stat label="n" value="1" stale></colony-stat>
+      <colony-table></colony-table>`;
+    const [modal, status, stat, table] = [...document.body.children] as HTMLElement[];
+    expect(shadow(modal!).querySelector('.close')!.getAttribute('aria-label')).toBe('Close');
+    expect(status!.getAttribute('aria-label')).toBe('down — stale');
+    try {
+      setStrings({
+        close: 'Sluiten',
+        stale: 'verouderd',
+        empty: 'Nog niets',
+        status: { ...before.status, down: 'Uit' },
+      });
+      expect(shadow(modal!).querySelector('.close')!.getAttribute('aria-label')).toBe('Sluiten');
+      expect(status!.getAttribute('aria-label')).toBe('Uit — verouderd');
+      expect(shadow(stat!).querySelector('.stale')!.textContent).toBe('verouderd');
+      expect(shadow(table!).querySelector('.empty')!.textContent).toBe('Nog niets');
+      // A label or an `empty` given by the page wins.
+      status!.setAttribute('label', 'Offline');
+      expect(status!.getAttribute('aria-label')).toBe('Offline — verouderd');
+      (table as HTMLElement & { empty: string }).empty = 'No containers';
+      expect(shadow(table!).querySelector('.empty')!.textContent).toBe('No containers');
+      // Status names not given keep their value.
+      expect(strings().status.up).toBe('up');
+    } finally {
+      setStrings(before);
+    }
   });
 });

@@ -375,6 +375,7 @@
   width: 200px;
   height: 200px;
   padding: var(--colony-space-2);
+  /* Not a theme color: a QR code is dark on white in every theme, or phones can't read it. */
   background: #fff;
   border-radius: var(--colony-radius);
 }

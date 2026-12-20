@@ -14,6 +14,7 @@ import { ErrorNote } from '../../components/ErrorNote.js';
 import { Field, SelectField } from '../../components/Field.js';
 import {
   SchemaForm,
+  serverFormErrors,
   validateForm,
   withDefaults,
   type FormErrors,
@@ -241,6 +242,9 @@ function IntegrationDialog({
         : post('/integrations', { type: typeKey, name: name.trim(), config, deviceId }),
     onSuccess: onSaved,
   });
+  // What the form itself found, else what the server refused the last save or test for.
+  const failure = tryIt.error ?? save.error;
+  const shown = Object.keys(errors).length ? errors : serverFormErrors(t, failure);
   const check = () => {
     const errs = validateForm(t, schema, config, secretSet);
     if (!name.trim()) errs['/name'] = t('schemaForm.required');
@@ -296,7 +300,7 @@ function IntegrationDialog({
             setConfig(v);
             tryIt.reset();
           }}
-          errors={errors}
+          errors={shown}
           secretSet={secretSet}
         />
         <SelectField
@@ -317,7 +321,7 @@ function IntegrationDialog({
             {tryIt.data.reason ? <span className="colony-muted"> {tryIt.data.reason}</span> : null}
           </p>
         ) : null}
-        <ErrorNote error={tryIt.error ?? save.error} />
+        <ErrorNote error={failure} />
         <div className="colony-row">
           <colony-button type="submit" variant="primary" loading={save.isPending || undefined}>
             {t('common.save')}

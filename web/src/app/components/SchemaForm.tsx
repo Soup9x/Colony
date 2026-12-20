@@ -2,7 +2,7 @@ import { useQuery } from '@tanstack/react-query';
 import { useEffect, useId, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import type { TFunction } from 'i18next';
-import { get, type JsonSchema, type LookupHit } from '../api.js';
+import { ApiError, get, issuesOf, type JsonSchema, type LookupHit } from '../api.js';
 import { IconField } from '../icons/IconPicker.js';
 import { coordinateOf, parseNumberInput, type Coordinate } from './numberInput.js';
 
@@ -712,6 +712,46 @@ export function validateForm(
     if (type === 'object' && p.properties && typeof v === 'object') {
       Object.assign(errors, validateForm(t, p, v as Value, {}, at));
     }
+  }
+  return errors;
+}
+
+/**
+ * What the server found wrong with a form it refused, by field: the same JSON pointers as
+ * validateForm, so SchemaForm shows each message under its field. The server's schema check
+ * knows rules this form doesn't (formats, combined rules, a module's own). Issues that
+ * belong to no single field (the path is the whole form) are left to the form's error text.
+ */
+export function serverFormErrors(t: TFunction, err: unknown): FormErrors {
+  if (!(err instanceof ApiError)) return {};
+  const errors: FormErrors = {};
+  const add = (path: string, message: string) => {
+    // "/hosts/0": the list is one field here.
+    const at = path.replace(/(\/\d+)+$/, '');
+    if (at && at !== '/') errors[at] ??= message;
+  };
+  let issues = issuesOf(err);
+  // Module settings come back as text only: "Invalid settings: /port must be >= 1; …".
+  if (!issues.length && err.code === 'module_invalid_settings') {
+    issues = err.message
+      .replace(/^[^:]*:\s*/, '')
+      .split('; ')
+      .flatMap((part) => {
+        const m = /^(\/\S*|settings) (.+)$/.exec(part);
+        return m ? [{ path: m[1] === 'settings' ? '' : m[1]!, message: m[2]! }] : [];
+      });
+  }
+  for (const { path, message } of issues) {
+    // A missing required value is reported on the object that lacks it.
+    const missing = /^must have required property '(.+)'$/.exec(message);
+    const base = path === '/' ? '' : path;
+    if (missing) add(`${base}/${missing[1]!}`, t('schemaForm.required'));
+    else add(base, message);
+  }
+  // integration_secret_required: the secrets to type again.
+  const fields = (err.details as { fields?: unknown } | undefined)?.fields;
+  if (Array.isArray(fields)) {
+    for (const f of fields) if (typeof f === 'string') add(`/${f}`, t('schemaForm.required'));
   }
   return errors;
 }
