@@ -88,17 +88,27 @@ workflow stops at the signing check.
   - An alert that fires again within the notification cooldown is announced once the
     cooldown allows, while it still fires (it used to stay silent). Kept in memory only.
   - Admin → Integrations refreshes health every 10 s.
+  - Second batch: API keys are refused on deleting backups and on backup, update-check and
+    heartbeat settings (`API_KEY_DENIED`, docs/API.md). The API and agent gateway answer
+    503 `starting` until Colony is ready (the port opens before migrations). The editor
+    clamps every stored position into its container after each command (`fit` in
+    `web/src/app/board/editor.ts`), so narrowing a section or moving an item into one no
+    longer produces a board `checkLayout` refuses. The Agents page takes an address without
+    a scheme and no longer crashes on a half-typed one. A busy or disabled `colony-button`
+    ignores clicks on the element and Enter. The icon picker no longer closes or submits
+    the dialog it was opened from (`colony-close` doesn't bubble any more).
   - **Decided / left alone:** bundled modules still upgrade through Admin → Modules
     (ARCHITECTURE §6.1), not by themselves. A failed startup restore still stops the core
     and retries on the next start (documented in `restorePending`); a corrupt backup named
     in `pending.json` therefore crash-loops until the file is removed. Maintainer's call.
-  - **Known issues, not fixed yet:** API routes answer before migrations finish (no
-    readiness gate; widgets can show "module isn't enabled" right after a restart); layouts
-    the UI can produce but `checkLayout` refuses; agents built as `0.0.0-dev` never
-    self-update and the signing key is still missing; rate limits and `trustProxy`; write-scope
-    API keys can delete backups and change backup/update settings; integration secrets follow
-    a changed URL; calendar parsing cost; missing `errors.<code>` strings. DB-backed tests
-    were not run for this branch locally (no TimescaleDB here): CI must.
+  - **Known issues, not fixed yet:** agents built as `0.0.0-dev` never self-update and the
+    signing key is still missing; `COLONY_TRUST_PROXY=1` trusts every `X-Forwarded-For`
+    (rate limits can be dodged by anyone who reaches the port directly; needs a proxy
+    address setting); an integration's stored secret is used when its URL changes without
+    the secret being typed again (tested behaviour in `integrations.test.ts`, so a
+    maintainer decision); modules may declare and publish core event types; module snapshots
+    restored as the core's DB role; calendar parsing cost. DB-backed tests can't run where
+    this branch was written (no TimescaleDB): CI runs them.
 
 ### Phase 8, part 4: passkeys, hardening, README, v1 checklist
 
