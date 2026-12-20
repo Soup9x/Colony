@@ -19,6 +19,9 @@ function fakes() {
     /** What the job looks like when the core asks next (the updater ran meanwhile). */
     outcome: 'done' as UpdaterJob['state'],
     down: false,
+    /** POST /v1/check: what it was asked, and its answer (`old`: an updater without it). */
+    checks: [] as unknown[],
+    check: 'ok' as 'ok' | 'old' | { error: string; message: string },
   };
   /** GitHub's compare (builds from a clone): main is ahead of the build by these commits. */
   const github = { compare: null as unknown };
@@ -68,6 +71,11 @@ function fakes() {
           });
         }
         return send(res, 200, { version: updater.version, busy: false, job: updater.job });
+      }
+      if (req.method === 'POST' && req.url === '/updater/v1/check' && updater.check !== 'old') {
+        updater.checks.push(await read(req));
+        if (updater.check === 'ok') return send(res, 200, { ok: true });
+        return send(res, 409, updater.check);
       }
       if (req.method === 'POST' && req.url === '/updater/v1/update') {
         const body = await read(req);
@@ -157,6 +165,8 @@ describe.runIf(TEST_DB_URL)('Update now (integration)', () => {
     const backups = await readdir(join(t.deps.config.dataDir, 'backups'));
     const id = backups.find((b) => b.includes('-pre-update-'))!;
     expect(f.updater.requests).toEqual([{ target: '1.1.0', from: '1.0.0', backup: id }]);
+    // It was asked first, before there was a backup.
+    expect(f.updater.checks).toEqual([{ target: '1.1.0', from: '1.0.0' }]);
 
     const v = (await admin.get('/api/v1/updates')).body;
     expect(v.install.job).toBeNull();
@@ -232,6 +242,9 @@ describe.runIf(TEST_DB_URL)('Update now (integration)', () => {
       expect(v.install).toMatchObject({ available: false, reason: 'unreachable' });
       f.updater.down = false;
       await new Promise((r) => setTimeout(r, 3100));
+      // An updater from before POST /v1/check (it moves to the new version after the core):
+      // the update goes ahead, and that updater checks when it gets it.
+      f.updater.check = 'old';
       const r = await admin.post('/api/v1/updates/install', { version: '1.1.0' });
       expect(r.status).toBe(202);
       await installer().idle();
@@ -375,6 +388,40 @@ describe.runIf(TEST_DB_URL)('Update now for a build from a clone (integration)',
   it('refuses odd input', async () => {
     const r = await admin.post('/api/v1/updates/install', { version: 'main; reboot' });
     expect(r.status).toBe(400);
+  });
+
+  it('asks the updater before backing up: a refusal is the answer, not a failed update', async () => {
+    const D = 'd'.repeat(40);
+    f.github.compare = behind([commit(D, 'Merge pull request #22 from x/next\n\nNext')]);
+    f.updater.job = null;
+    f.updater.requests = [];
+    f.updater.checks = [];
+    const backups = async () =>
+      (await readdir(join(t.deps.config.dataDir, 'backups'))).filter((b) =>
+        b.includes('-pre-update-'),
+      );
+    const before = await backups();
+    const lastBefore = (await admin.get('/api/v1/updates')).body.install.last;
+    f.updater.check = {
+      error: 'clone_moved',
+      message: 'The clone is at ddddddd, but Colony runs aaaaaaa.',
+    };
+    const r = await admin.post('/api/v1/updates/install', { version: D });
+    expect(r.status).toBe(409);
+    expect(r.body).toMatchObject({
+      error: 'clone_moved',
+      message: 'The clone is at ddddddd, but Colony runs aaaaaaa.',
+    });
+    await t.deps.hub.installer.idle();
+    // Asked with what the update would be (never the token); nothing else happened.
+    expect(f.updater.checks).toEqual([{ kind: 'source', target: D, from: A }]);
+    expect(f.updater.requests).toEqual([]);
+    expect(await backups()).toEqual(before);
+    const v = (await admin.get('/api/v1/updates')).body.install;
+    expect(v.job).toBeNull();
+    expect(v.last).toEqual(lastBefore);
+    expect(v.available).toBe(true);
+    f.updater.check = 'ok';
   });
 
   it('notices an upgrade from outside by its commit (all clone builds say 0.0.0-dev)', async () => {

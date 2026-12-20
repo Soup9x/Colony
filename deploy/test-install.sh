@@ -5,7 +5,8 @@
 #   ./deploy/test-install.sh [port] [second-port]
 #
 # Covers: missing Docker, fresh non-interactive install, .env permissions, setup code in the
-# output, build info in the image, re-run changes nothing, port change via --port, port-in-use refusal, teardown.
+# output, build info in the image, re-run changes nothing, port change via --port, port-in-use
+# refusal, a second install in another folder refused, teardown.
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
@@ -20,7 +21,9 @@ DIR="$WORK/colony"
 pass() { printf '  \e[32m✓\e[0m %s\n' "$*"; }
 fail() { printf '  \e[31m✗\e[0m %s\n' "$*"; exit 1; }
 
+LISTENER=""
 cleanup() {
+  [ -z "$LISTENER" ] || kill "$LISTENER" 2>/dev/null || true
   [ -f "$DIR/docker-compose.yml" ] &&
     docker compose --project-directory "$DIR" -f "$DIR/docker-compose.yml" down -v >/dev/null 2>&1
   rm -rf "$WORK"
@@ -38,6 +41,18 @@ if out="$(PATH="$fakebin" "$ROOT/deploy/install.sh" --yes --dir "$DIR" 2>&1)"; t
 grep -q "Docker is not installed" <<<"$out" || fail "missing-docker message: $out"
 [ ! -e "$DIR" ] || fail "created $DIR without docker"
 pass "missing Docker: clear message, nothing changed"
+
+# 1b. Port already in use -> refused, before anything is written.
+command -v python3 >/dev/null || fail "python3 is needed (it holds a port for the busy-port check)"
+python3 -m http.server "$P1" --bind 127.0.0.1 >/dev/null 2>&1 &
+LISTENER=$!
+for _ in $(seq 1 50); do (exec 3<>"/dev/tcp/127.0.0.1/$P1") 2>/dev/null && break; sleep 0.2; done
+if out="$("$ROOT/deploy/install.sh" --yes --dir "$DIR" --port "$P1" 2>&1)"; then fail "accepted a busy port"; fi
+grep -q "already in use" <<<"$out" || fail "busy-port message: $out"
+[ ! -e "$DIR/.env" ] || fail "wrote .env although the port was busy"
+kill "$LISTENER" 2>/dev/null || true; wait "$LISTENER" 2>/dev/null || true; LISTENER=""
+rm -rf "$DIR"
+pass "busy port is refused with a clear message"
 
 # 2. Fresh, non-interactive install.
 out="$("$ROOT/deploy/install.sh" --build --yes --dir "$DIR" --port "$P1" 2>&1)" || { echo "$out"; fail "install failed"; }
@@ -83,10 +98,15 @@ out="$("$ROOT/deploy/install.sh" --yes --dir "$DIR" 2>&1)" || { echo "$out"; fai
 grep -q "$code" <<<"$out" || fail "re-run didn't show the setup code again"
 pass "re-run changes nothing and shows the setup code again"
 
-# 4. Port already in use -> refused (P1 is taken by Colony itself).
-if out="$("$ROOT/deploy/install.sh" --yes --dir "$WORK/other" --port "$P1" 2>&1)"; then fail "accepted a busy port"; fi
-grep -q "already in use" <<<"$out" || fail "busy-port message: $out"
-pass "busy port is refused with a clear message"
+# 4. A second install in another folder -> refused before anything is written: it would put
+#    new secrets on the first one's containers and volumes and lock it out of its database.
+if out="$("$ROOT/deploy/install.sh" --yes --dir "$WORK/other" --port "$P2" 2>&1)"; then fail "installed a second Colony next to the first"; fi
+grep -q "already a Colony on this machine" <<<"$out" || fail "second-install message: $out"
+grep -qF "$DIR" <<<"$out" || fail "the refusal doesn't say where the existing install is: $out"
+[ ! -e "$WORK/other" ] || fail "created $WORK/other for an install that was refused"
+[ "$before" = "$(sha256sum "$DIR/.env" "$DIR/docker-compose.yml")" ] || fail "the refusal modified the existing install"
+grep -q ready <<<"$(curl -fsS "http://127.0.0.1:$P1/readyz")" || fail "the existing Colony stopped answering"
+pass "a second install in another folder is refused, the first one untouched"
 
 # 5. Change the port on the existing install.
 out="$("$ROOT/deploy/install.sh" --yes --dir "$DIR" --port "$P2" 2>&1)" || { echo "$out"; fail "port change failed"; }

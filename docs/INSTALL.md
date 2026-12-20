@@ -15,6 +15,14 @@ or use Docker.
 
 Without questions: `... | bash -s -- --dir /opt/colony --port 9000 --yes`
 
+**One Colony per machine.** Every install is the same Compose project (`colony`: the
+containers `colony`, `colony-db`, `colony-updater` and their volumes), whatever its folder.
+If one is already there, the installer stops before changing anything when you give it
+another folder, and says where the existing install is: a second `.env` with new secrets
+would lock the first Colony out of its database. Run it with `--dir <that folder>` instead.
+To move an install, move its folder (`docker-compose.yml` and `.env`) and use `--dir` with
+the new place.
+
 **While the repo is private:** clone it and run `./deploy/install.sh --build` (builds the
 Colony image, and the Docker agent's image `ghcr.io/soup9x/colony-agent:local`, locally), or run `docker login ghcr.io` with a GitHub token that can read packages and then use
 the installer as normal.
@@ -64,7 +72,9 @@ rejected, no access, rate limit, GitHub unreachable).
 For installs that run the **published images**, Admin → Updates has **Update now** once a
 newer release is out. After you confirm:
 
-1. Colony backs up its database and data files (see [Backups](#backups)).
+1. Colony asks the updater whether it can take the update (if not, the page says why at
+   once and nothing has happened), then backs up its database and data files (see
+   [Backups](#backups)).
 2. The **updater** downloads the new version. If that fails, nothing has changed.
 3. It sets `COLONY_VERSION` in `.env` to the new version and restarts Colony on it. Colony is
    unavailable for a minute or two, longer if the database needs changes; the page reconnects
@@ -74,12 +84,17 @@ newer release is out. After you confirm:
    restores the backup from step 1 when it starts. The page says what happened and shows the
    last lines of the log.
 
+After an update that worked, the updater removes the previous version's Colony and updater
+images (after one that was rolled back: the images of the version that didn't start), so
+they don't pile up. It removes only those, by name, never anything else on the machine.
+
 ### Installs built from a clone (`install.sh --build`)
 
 Here **Update now** follows `main`: once Colony's update check finds new commits on GitHub,
 the button reads "Update now (N new commits)". After you confirm:
 
-1. Colony checks GitHub again (so you get whatever `main` is now) and backs up.
+1. Colony checks GitHub again (so you get whatever `main` is now), asks the updater whether
+   the clone is ready (see below), and backs up.
 2. The updater fetches `main` into your clone and fast-forwards it to that commit. If the
    fetch fails, nothing has changed.
 3. It builds the new Colony image from the clone (a few minutes; Colony keeps running), then
@@ -89,13 +104,28 @@ the button reads "Update now (N new commits)". After you confirm:
 5. If it doesn't, the updater tags the previous image as `:local` again, moves the clone back,
    restarts Colony on it, and the backup from step 1 is restored. The page shows what happened.
 
-The updater only ever moves the clone forward along `main`, so it refuses (and changes
-nothing) when the clone is on another branch, has uncommitted changes to tracked files, or
-isn't at the commit Colony was built from; Admin → Updates then says why, and the commands
+The updater only ever moves the clone forward along `main`, so it refuses when the clone is
+on another branch, has uncommitted changes to tracked files, or isn't at the commit Colony
+was built from (for example after a `git pull` by hand). It says so before anything
+happens: no backup is made, nothing is changed, Admin → Updates shows why, and the commands
 below still work. Untracked files in the clone are left alone. Git runs as the clone's
 owner, so file ownership doesn't change. For a private repository it uses the GitHub token
 saved for the update check (it needs "Contents: read"); the token is used for that one
 fetch and never stored by the updater.
+
+**A clone that fetches over SSH** (`git@github.com:…`) is refused the same way: the updater
+has no SSH keys. Let the clone fetch over HTTPS, and keep pushing over SSH if you like:
+
+```sh
+git -C <clone> remote set-url origin https://github.com/<owner>/<name>.git
+git -C <clone> remote set-url --push origin git@github.com:<owner>/<name>.git
+```
+
+The previous image stays as `<image>:local-previous` (what a rollback uses, and what you
+can go back to by hand). The images older than that, which no name points at any more, are
+removed after the update, as is the image of a build that was rolled back. Docker's build
+cache is shared with everything else you build on the machine, so the updater leaves it
+alone; `docker builder prune` clears it when it grows.
 
 **Turn it on:** run the upgrade once more by hand
 (`cd <clone> && git pull && ./deploy/install.sh --build --dir <install folder>`). The
@@ -134,8 +164,19 @@ request) and, for builds from a clone, the clone (`COLONY_SOURCE_DIR`).
 - While the images are **private**, the updater can't download them (the registry login lives
   in your user's Docker config, not in the container): Update now then stops at step 2 with
   nothing changed, and you upgrade by hand as below.
-- **Builds from a clone** (`install.sh --build`) don't get the updater; they upgrade with the
-  command Admin → Updates shows (`git pull` + `install.sh --build`).
+- **`docker-compose.yml` is yours**: no update replaces it (neither Update now nor the
+  commands below), so a change to it in a newer version (a new setting passed to a
+  container, a new service) doesn't arrive by itself.
+  To take the new file, in the install folder:
+
+  ```sh
+  cp docker-compose.yml docker-compose.yml.bak
+  curl -fsSL -o docker-compose.yml https://raw.githubusercontent.com/Soup9x/Colony/v<your version>/deploy/docker-compose.yml
+  docker compose up -d   # builds from a clone: cp <clone>/deploy/docker-compose.yml . instead of curl
+  ```
+
+  Put back anything you had added yourself (a backup share, for example) from the `.bak`.
+  `.env` stays as it is.
 
 ## Upgrading
 

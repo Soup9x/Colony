@@ -10,7 +10,8 @@
 # repository instead. A small server answers the update check (GitHub's compare API).
 #   1. install.sh --build from the clone (commit A); the updater runs and sees the clone
 #   2. commit B lands on main: Update now → the clone moves to B, B is built and runs
-#   3. commit C (never starts) lands; the clone has a local change → refused, nothing changed
+#   3. commit C (never starts) lands; the clone has a local change → refused at once, before
+#      any backup, nothing changed
 #   4. the change undone: Update now → C keeps stopping → back on B, clone back on B, the
 #      pre-update backup restored, all by itself
 set -euo pipefail
@@ -168,13 +169,20 @@ wait_for 180 "the updater back after refreshing itself, and C offered" offered
 [ "$(updater_mount)" = "$DIR" ] || fail "the refreshed updater doesn't have the install folder at its own path"
 [ "$(docker inspect -f '{{.RestartCount}}' colony-updater)" = 0 ] || fail "the refreshed updater keeps restarting"
 pass "the updater refreshed itself with the real install folder (also on an old install)"
-api POST /updates/install "{\"version\":\"$C\"}" >/dev/null
-wait_for 120 "the refusal recorded" last_is "$C" failed
-grep -q 'uncommitted changes' <<<"$(api GET /updates | jq -r .install.last.error)" || fail "no reason for the refusal"
+pre_update_backups() { grep -c pre-update <<<"$(docker exec colony colony backup list)" || true; }
+backups_before="$(pre_update_backups)"
+r="$(api POST /updates/install "{\"version\":\"$C\"}")"
+[ "$(jq -r .error <<<"$r")" = dirty ] || { echo "$r"; fail "a clone with local changes wasn't refused"; }
+grep -q 'uncommitted changes' <<<"$(jq -r .message <<<"$r")" || { echo "$r"; fail "no reason for the refusal"; }
+# Refused before anything began: no job, no failed update on record, no backup made for it.
+u="$(api GET /updates)"
+[ "$(jq -r '.install.job // empty' <<<"$u")" = "" ] || { echo "$u"; fail "a refused update left a job"; }
+last_is "$B" updated || { echo "$u"; fail "the refusal was recorded as an update"; }
+[ "$(pre_update_backups)" = "$backups_before" ] || fail "a backup was made for an update that was refused"
 sha_is "$B" || fail "Colony isn't on B any more"
 [ "$(git -C "$SRC" rev-parse HEAD)" = "$B" ] || fail "the clone moved"
 grep -qx mine <<<"$(tail -1 "$SRC/README.md")" || fail "the local change was lost"
-pass "a clone with local changes is refused, nothing changed"
+pass "a clone with local changes is refused before the backup, nothing changed"
 
 # ---- 4. the change undone → C never starts → automatic rollback --------------------------------
 git -C "$SRC" checkout --quiet -- README.md

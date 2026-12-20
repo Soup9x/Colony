@@ -3,7 +3,7 @@ import { mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { githubRepoOf, realGit } from './git.js';
+import { githubRepoOf, isSshUrl, realGit } from './git.js';
 
 /** A real origin and a clone of it, to run the updater's git commands against. */
 let dir: string;
@@ -82,6 +82,36 @@ describe('the updater’s git', () => {
     // ...while fetching goes where insteadOf says (how the CI test stands in for GitHub).
     await git.fetchMain(null);
     expect(await git.originMain()).toBe(sh(work, 'rev-parse', 'HEAD'));
+  });
+
+  it('knows when a fetch from origin would go over SSH', async () => {
+    const git = realGit(clone);
+    // From the test above: https, sent to a local folder by the clone's insteadOf.
+    expect(await git.sshOrigin()).toBe(false);
+    sh(clone, 'remote', 'set-url', 'origin', 'git@github.com:Soup9x/Colony.git');
+    expect(await git.sshOrigin()).toBe(true);
+    expect(await git.githubRepo()).toBe('Soup9x/Colony');
+    // An https origin that the clone's own configuration sends over SSH counts too.
+    sh(clone, 'remote', 'set-url', 'origin', 'https://example.org/colony.git');
+    sh(clone, 'config', 'url.ssh://git@example.org/.insteadOf', 'https://example.org/');
+    expect(await git.sshOrigin()).toBe(true);
+    sh(clone, 'config', '--unset', 'url.ssh://git@example.org/.insteadOf');
+    expect(await git.sshOrigin()).toBe(false);
+    // A separate address for pushing doesn't matter.
+    sh(clone, 'remote', 'set-url', '--push', 'origin', 'git@example.org:colony.git');
+    expect(await git.sshOrigin()).toBe(false);
+  });
+
+  it('tells SSH addresses from the others', () => {
+    expect(isSshUrl('git@github.com:Soup9x/Colony.git')).toBe(true);
+    expect(isSshUrl('ssh://git@github.com/Soup9x/Colony.git')).toBe(true);
+    expect(isSshUrl('myhost:colony.git')).toBe(true);
+    expect(isSshUrl('https://github.com/Soup9x/Colony.git')).toBe(false);
+    expect(isSshUrl('https://user:tok@github.com/Soup9x/Colony')).toBe(false);
+    expect(isSshUrl('file:///srv/git/colony.git')).toBe(false);
+    expect(isSshUrl('/srv/git/colony.git')).toBe(false);
+    expect(isSshUrl('./with:colon/colony.git')).toBe(false);
+    expect(isSshUrl('')).toBe(false);
   });
 
   it('reads owner/name from GitHub remotes only', () => {
