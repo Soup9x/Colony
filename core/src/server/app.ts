@@ -15,7 +15,7 @@ import type { Db } from '../db/client.js';
 import type { SecretBox } from '../secrets/secretBox.js';
 import type { SettingsStore } from '../settings/settings.js';
 import { CORE_VERSION } from '../version.js';
-import { HttpError } from './errors.js';
+import { HttpError, forbidden, unauthorized } from './errors.js';
 import { activityRoutes } from './routes/activity.js';
 import { authRoutes } from './routes/auth.js';
 import { boardRoutes } from './routes/boards.js';
@@ -224,6 +224,22 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
     },
   });
   await app.register(authPlugin, deps);
+  // The auth plugin decides access in preValidation, and Fastify reads the body before that.
+  // So a caller with no way in is refused here, before a body is read: signed out, anyone
+  // could otherwise make Colony buffer a 20 MB module zip or a 10 MB upload per request. Runs
+  // after the plugin's own onRequest hook (which finds the session or API key); everything
+  // else stays the plugin's call.
+  app.addHook('onRequest', async (req) => {
+    if (req.method === 'GET' || req.method === 'HEAD' || req.method === 'OPTIONS') return;
+    const pattern = req.routeOptions.url ?? req.url;
+    const access =
+      req.routeOptions.config?.access ?? (pattern.startsWith('/api/') ? 'user' : 'public');
+    if (access === 'public' || access === 'agent' || access === 'token') return;
+    if (!req.auth) throw unauthorized();
+    if (access === 'admin' && req.auth.state === 'ok' && req.auth.user.role !== 'admin') {
+      throw forbidden();
+    }
+  });
   await app.register(healthRoutes, deps);
   await app.register(authRoutes, { ...deps, prefix: '/api/v1/auth' });
   await app.register(setupRoutes, { ...deps, prefix: '/api/v1/setup' });

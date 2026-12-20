@@ -4,7 +4,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { createDb } from '../db/client.js';
 import { runMigrations } from '../db/migrate.js';
 import { createTestDatabase, TEST_DB_URL } from '../test/db.js';
-import { CHECK_LIMITS, CheckService, probe, type Probe } from './checks.js';
+import { CHECK_LIMITS, CheckService, ProbeQueue, probe, type Probe } from './checks.js';
 
 describe('probe', () => {
   let server: Server;
@@ -41,6 +41,55 @@ describe('probe', () => {
       connectMs: null,
       reason: 'Connection refused',
     });
+  });
+});
+
+describe('ProbeQueue', () => {
+  it('keeps the cap whoever adds, and starts the next task as soon as one ends', async () => {
+    const q = new ProbeQueue(3);
+    let active = 0;
+    let peak = 0;
+    let ran = 0;
+    const task = async () => {
+      peak = Math.max(peak, ++active);
+      await new Promise((r) => setTimeout(r, 1));
+      active--;
+      ran++;
+    };
+    await Promise.all(Array.from({ length: 40 }, (_, i) => q.add(`c${i}`, task)));
+    expect(ran).toBe(40);
+    expect(peak).toBe(3);
+    expect(q.size).toBe(0);
+  });
+
+  it('adds an id once, survives failures and forgets what is waiting', async () => {
+    const q = new ProbeQueue(1);
+    const ran: string[] = [];
+    let release!: () => void;
+    const first = q.add('a', () => new Promise<void>((r) => (release = r)));
+    const b = q.add('b', async () => void ran.push('b old'));
+    // Waiting: the newer task wins. Running: left alone.
+    expect(q.add('b', async () => void ran.push('b new'))).toBe(b);
+    expect(q.add('a', async () => void ran.push('a again'))).toBe(first);
+    const bad = q.add('c', async () => {
+      throw new Error('boom');
+    });
+    const last = q.add('d', async () => void ran.push('d'));
+    expect(q.size).toBe(4);
+    await Promise.resolve();
+    release();
+    await Promise.all([first, b, bad, last]);
+    expect(ran).toEqual(['b new', 'd']);
+
+    const hold = q.add('e', () => new Promise<void>((r) => (release = r)));
+    const dropped = q.add('f', async () => void ran.push('f'));
+    q.clear();
+    await dropped;
+    expect(q.has('f')).toBe(false);
+    await Promise.resolve();
+    release();
+    await hold;
+    expect(ran).toEqual(['b new', 'd']);
   });
 });
 

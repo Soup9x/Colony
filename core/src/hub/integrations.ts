@@ -449,13 +449,28 @@ export class IntegrationService {
       row.config as Record<string, Json>,
       await this.openSecrets(id),
     );
-    await this.status.set({
+    const changed = await this.status.set({
       subject: `integration:${id}`,
       source: 'core',
       state: result.state,
       reason: result.reason,
       ...(row.deviceId ? { parent: `device:${row.deviceId}` } : {}),
     });
+    // Once per outage, so an event alert rule can cover "an integration went down".
+    if (changed && result.state === 'down') {
+      this.bus.publish({
+        type: 'integration.down',
+        source: 'core',
+        subject: `integration:${id}`,
+        payload: {
+          id,
+          name: row.name,
+          type: row.type,
+          moduleId: row.moduleId,
+          reason: result.reason,
+        },
+      });
+    }
     if (actor) {
       await this.audit(
         actor,

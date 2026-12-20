@@ -815,31 +815,41 @@ export class BoardService {
     return { board, copied: copies.map((c) => c.id) };
   }
 
-  /** A new board with the same settings and content. */
+  /**
+   * A new board with the same settings and content, made in one transaction: a copy is whole
+   * or doesn't exist.
+   */
   async duplicate(id: number, actor: Actor): Promise<BoardDoc> {
     const src = await this.get(id);
     if (!src) throw new BoardError('not_found', `Board ${id} doesn't exist.`);
-    const created = await this.create({ name: `${src.name} (copy)`, icon: src.icon }, actor);
-    await this.update(
-      created.id,
-      {
-        options: src.options,
-        theme: src.theme,
-        background: src.background,
-        customCss: src.customCss,
-      },
-      actor,
-    );
-    const fresh = (await this.get(created.id))!;
-    return this.saveContent(
-      created.id,
-      {
-        revision: fresh.revision,
-        items: src.items.map(({ effective: _e, ...it }) => it),
-        summary: `Duplicated from ${src.name}`,
-      },
-      actor,
-    );
+    const name = `${src.name} (copy)`.slice(0, 60);
+    const slug = await this.uniqueSlug(slugify(name));
+    // What's stored on the source is copied as it is, like a restored revision.
+    const items: BoardItem[] = src.items.map(({ effective: _e, ...it }) => it);
+    const row = await this.db.transaction(async (tx) => {
+      const [{ max } = { max: 0 }] = await tx
+        .select({ max: sql<number>`coalesce(max(${boards.sortOrder}), 0)` })
+        .from(boards);
+      const [created] = await tx
+        .insert(boards)
+        .values({
+          slug,
+          name,
+          icon: src.icon,
+          sortOrder: Number(max) + 1,
+          options: src.options,
+          theme: src.theme,
+          background: src.background,
+          customCss: src.customCss,
+        })
+        .returning();
+      await this.writeItems(tx, created!.id, items);
+      await this.snapshot(created!, items, actor, `Duplicated from ${src.name}`, tx);
+      return created!;
+    });
+    await this.audit(actor, 'board.create', row.id, { name, slug, from: id });
+    await this.publish('board.created', row);
+    return this.doc(row, items);
   }
 
   /** Hosts of URLs in each module's widget options (permissions.network `"widgets"`). */

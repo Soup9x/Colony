@@ -36,6 +36,27 @@ export async function recordActivity(
   }
 }
 
+export const ACTIVITY_LIMITS = {
+  /** Entries older than this are dropped by the daily housekeeping job. */
+  retentionDays: 365,
+  /** ...and so are the oldest ones beyond this many, whatever their age. */
+  maxRows: 1_000_000,
+};
+
+/** Trim the log to its retention window and row limit. Returns how many entries went. */
+export async function pruneActivity(db: Db, now = new Date()): Promise<number> {
+  const cutoff = new Date(now.getTime() - ACTIVITY_LIMITS.retentionDays * 86_400_000);
+  const old = await db.delete(activityLog).where(lt(activityLog.time, cutoff));
+  // The newest `maxRows` stay: everything up to the id just beyond them goes.
+  const extra = await db.delete(activityLog).where(
+    sql`${activityLog.id} <= (
+      SELECT a.id FROM ${activityLog} a
+      ORDER BY a.id DESC OFFSET ${ACTIVITY_LIMITS.maxRows} LIMIT 1
+    )`,
+  );
+  return (old.rowCount ?? 0) + (extra.rowCount ?? 0);
+}
+
 export interface ActivityQuery {
   /** Free text: words must all match (action, subject, actor, details). */
   q?: string;

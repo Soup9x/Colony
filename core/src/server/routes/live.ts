@@ -8,12 +8,13 @@ import type { AppDeps } from '../app.js';
  * already checked that the upgrade comes from our own origin. A signed-in user gets every
  * board; the session is checked again every minute so signing out closes the socket.
  * Signed out (a kiosk), the socket may only follow boards that are public, and only while
- * they stay public.
+ * they stay public; such sockets are capped in total and per address (`req.ip`, which follows
+ * COLONY_TRUST_PROXY).
  */
 export const liveRoutes: FastifyPluginAsync<AppDeps> = async (app, deps) => {
   app.get('/live', { websocket: true, config: { access: 'public' } }, (socket, req) => {
     if (req.auth?.state !== 'ok') {
-      deps.hub.live.attachGuest(socket, (boardId) => deps.hub.boards.isPublic(boardId));
+      deps.hub.live.attachGuest(socket, (boardId) => deps.hub.boards.isPublic(boardId), req.ip);
       return;
     }
     const token = req.cookies[SESSION_COOKIE];

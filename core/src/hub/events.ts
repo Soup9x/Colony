@@ -29,6 +29,9 @@ export const CORE_EVENT_TYPES: Record<string, string> = {
   'integration.created': 'An integration was added.',
   'integration.updated': 'An integration was changed.',
   'integration.deleted': 'An integration was removed.',
+  'integration.down':
+    'An integration started failing its health check (payload: id, name, type, moduleId, reason).',
+  'backup.failed': 'A backup failed (payload: reason).',
   'appearance.updated': 'Themes, the global appearance or global custom CSS changed.',
   'check.updated': 'An HTTP check a module asked for went up or down.',
   'agent.enrolled': 'A new agent enrolled.',

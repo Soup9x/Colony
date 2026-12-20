@@ -86,21 +86,28 @@ export const userRoutes: FastifyPluginAsyncZod<AppDeps> = async (app, deps) => {
   app.post('/users/:id/reset-password', { ...admin, schema: { params: Id } }, async (req) => {
     const u = await viewer(req.params.id);
     const password = temporaryPassword();
-    const [updated] = await db
-      .update(users)
-      .set({
-        passwordHash: await hashPassword(password),
-        mustChangePassword: true,
-        totpSecret: null,
-        totpEnabledAt: null,
-        totpLastStep: null,
-        updatedAt: new Date(),
-      })
-      .where(eq(users.id, u.id))
-      .returning();
-    await db.delete(backupCodes).where(eq(backupCodes.userId, u.id));
-    await db.delete(passkeys).where(eq(passkeys.userId, u.id));
-    await deleteUserSessions(db, u.id);
+    const passwordHash = await hashPassword(password);
+    // All or nothing: a reset that left the old sessions or second factors would be worse
+    // than one that failed.
+    const updated = await db.transaction(async (tx) => {
+      const [changed] = await tx
+        .update(users)
+        .set({
+          passwordHash,
+          mustChangePassword: true,
+          totpSecret: null,
+          totpEnabledAt: null,
+          totpLastStep: null,
+          updatedAt: new Date(),
+        })
+        .where(eq(users.id, u.id))
+        .returning();
+      await tx.delete(backupCodes).where(eq(backupCodes.userId, u.id));
+      await tx.delete(passkeys).where(eq(passkeys.userId, u.id));
+      await deleteUserSessions(tx, u.id);
+      return changed;
+    });
+    if (!updated) throw notFound();
     await recordActivity(db, {
       actorType: 'user',
       actorId: req.auth!.user.id,
@@ -110,7 +117,7 @@ export const userRoutes: FastifyPluginAsyncZod<AppDeps> = async (app, deps) => {
       details: { username: u.username },
       ip: req.ip,
     });
-    return { user: row(updated!), password };
+    return { user: row(updated), password };
   });
 
   app.delete('/users/:id', { ...admin, schema: { params: Id } }, async (req, reply) => {

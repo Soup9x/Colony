@@ -23,6 +23,8 @@ export const CORE_EVENT_NAMES: readonly string[] = [
   'integration.created',
   'integration.updated',
   'integration.deleted',
+  'integration.down',
+  'backup.failed',
   'appearance.updated',
   'check.updated',
   'agent.enrolled',

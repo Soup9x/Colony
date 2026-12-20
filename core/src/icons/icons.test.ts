@@ -98,6 +98,19 @@ describe('icon library', () => {
     expect(si.body.toString()).toMatch(/^<svg fill="#EBAF00" role="img"/);
   });
 
+  it('fetches nothing when asked for cached icons only', async () => {
+    const icons = make();
+    await expect(icons.file('di', 'plex.svg', { cachedOnly: true })).rejects.toMatchObject({
+      code: 'not_found',
+    });
+    expect(calls).toEqual([]);
+    // Fetched by two requests at once, then served from disk.
+    const [a, b] = await Promise.all([icons.file('di', 'plex.svg'), icons.file('di', 'plex.svg')]);
+    expect(a.body.equals(b.body)).toBe(true);
+    const cached = await icons.file('di', 'plex.svg', { cachedOnly: true });
+    expect(cached.body.equals(a.body)).toBe(true);
+  });
+
   it('recognises icon references', () => {
     for (const ok of [
       'di:plex.svg',

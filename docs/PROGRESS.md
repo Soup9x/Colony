@@ -742,7 +742,7 @@ weather, search, bookmarks, notes, iframe, RSS, calendar, images, and a Homarr i
 - Metrics retention periods are fixed; making them a setting is planned for later.
 - The static file server indexes `web/dist` at startup, so a dev rebuild needs a core restart
   (never an issue in the image).
-- **Don't run `./e2e/first-run.sh` on the owner's host (mh-colony)**: it installs with the fixed
+- **Don't run `./e2e/first-run.sh` on the owner's host**: it installs with the fixed
   container names `colony`/`colony-db` and would clash with the real install there. CI runs it.
 - **Not yet run on GitHub:** the CI and release workflows pass `actionlint`, `goreleaser check`
   and a goreleaser snapshot build locally, but they first run for real when the branch is pushed.

@@ -32,8 +32,11 @@ export const iconApiRoutes: FastifyPluginAsyncZod<AppDeps> = async (app, { hub }
 
 /**
  * Icon files: `/icons/<set>/<file>`, public like uploads (kiosks show them). Cached on disk
- * after the first fetch and immutable (a file name always means the same icon). SVGs come
- * from a third party, so they get a sandbox CSP: opened directly, they can't run script.
+ * after the first fetch and immutable (a file name always means the same icon). Only a
+ * signed-in user's request fetches an icon that isn't cached yet: signed out, anyone could
+ * otherwise make Colony download and store the whole library. A kiosk's icons were cached when
+ * its board was made. SVGs come from a third party, so they get a sandbox CSP: opened
+ * directly, they can't run script.
  */
 export const iconFileRoutes: FastifyPluginAsync<AppDeps> = async (app, { hub }) => {
   app.get<{ Params: { set: string; file: string } }>(
@@ -41,7 +44,9 @@ export const iconFileRoutes: FastifyPluginAsync<AppDeps> = async (app, { hub }) 
     { config: { access: 'public' } },
     async (req, reply) => {
       try {
-        const { body, type } = await hub.icons.file(req.params.set, req.params.file);
+        const { body, type } = await hub.icons.file(req.params.set, req.params.file, {
+          cachedOnly: req.auth?.state !== 'ok',
+        });
         return reply
           .header('content-type', type)
           .header('cache-control', 'public, max-age=31536000, immutable')

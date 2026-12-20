@@ -85,4 +85,35 @@ describe('default access', () => {
     });
     expect([401, 403]).toContain(r.statusCode);
   });
+
+  it('refuses a signed-out caller before reading the body', async () => {
+    const a = await app({ ready: true });
+    const headers = { origin: 'http://localhost', host: 'localhost' };
+    // A body that can't be parsed (or is over the limit) would answer 400 or 413 if it were read.
+    const bad = await a.inject({
+      method: 'POST',
+      url: '/api/v1/devices',
+      headers: { ...headers, 'content-type': 'application/json' },
+      payload: '{not json',
+    });
+    expect(bad.statusCode).toBe(401);
+    for (const url of ['/api/v1/modules/upload', '/api/v1/uploads']) {
+      const big = await a.inject({
+        method: 'POST',
+        url,
+        headers: { ...headers, 'content-type': 'application/octet-stream' },
+        payload: Buffer.alloc(21 * 1024 * 1024),
+      });
+      expect(big.statusCode, url).toBe(401);
+      expect(big.json().error).toBe('unauthorized');
+    }
+    // Public routes still read theirs.
+    const login = await a.inject({
+      method: 'POST',
+      url: '/api/v1/auth/login',
+      headers: { ...headers, 'content-type': 'application/json' },
+      payload: '{not json',
+    });
+    expect(login.statusCode).toBe(400);
+  });
 });

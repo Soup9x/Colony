@@ -4,7 +4,7 @@ import { devices } from './devices.js';
 
 /**
  * Configured connections to services (SPEC "Integrations"): one row per "Sonarr on
- * MH-STARR". `type` is `<moduleId>.<typeId>` from a module's manifest.integrationTypes.
+ * media-01". `type` is `<moduleId>.<typeId>` from a module's manifest.integrationTypes.
  * `config` holds the non-secret fields only; secret fields (writeOnly / format password) are
  * sealed in core.secrets under owner `integration:<id>`. Health is in status_current
  * (`integration:<id>`).

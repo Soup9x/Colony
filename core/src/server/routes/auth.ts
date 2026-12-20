@@ -25,7 +25,8 @@ import {
   verifyTotp,
 } from '../../auth/totp.js';
 import { PasskeyError, PasskeyService, relyingParty } from '../../auth/passkeys.js';
-import { backupCodes, users } from '../../db/schema/index.js';
+import type { DbOrTx } from '../../db/client.js';
+import { backupCodes, passkeys, users } from '../../db/schema/index.js';
 import type { AppDeps } from '../app.js';
 import { HttpError, tooManyAttempts } from '../errors.js';
 import type { FailureLimiter } from '../../auth/rateLimit.js';
@@ -75,12 +76,16 @@ export const authRoutes: FastifyPluginAsyncZod<AppDeps> = async (app, deps) => {
   const { db } = deps;
   const passkeySvc = new PasskeyService(db);
 
-  async function issueBackupCodes(userId: string): Promise<string[]> {
+  /** New backup codes replace the old ones in one transaction: never none, never both. */
+  async function issueBackupCodes(userId: string, tx?: DbOrTx): Promise<string[]> {
     const codes = generateBackupCodes();
-    await db.delete(backupCodes).where(eq(backupCodes.userId, userId));
-    await db
-      .insert(backupCodes)
-      .values(codes.map((c) => ({ userId, codeHash: hashBackupCode(c) })));
+    const write = async (q: DbOrTx) => {
+      await q.delete(backupCodes).where(eq(backupCodes.userId, userId));
+      await q
+        .insert(backupCodes)
+        .values(codes.map((c) => ({ userId, codeHash: hashBackupCode(c) })));
+    };
+    await (tx ? write(tx) : db.transaction(write));
     return codes;
   }
 
@@ -253,16 +258,15 @@ export const authRoutes: FastifyPluginAsyncZod<AppDeps> = async (app, deps) => {
       }
       const problem = passwordProblem(req.body.newPassword, user.username);
       if (problem) throw new HttpError(400, 'weak_password', problem);
-      await db
-        .update(users)
-        .set({
-          passwordHash: await hashPassword(req.body.newPassword),
-          mustChangePassword: false,
-          updatedAt: new Date(),
-        })
-        .where(eq(users.id, user.id));
-      // Changing the password signs out every other session.
-      await deleteUserSessions(db, user.id, session.idHash);
+      const passwordHash = await hashPassword(req.body.newPassword);
+      // Changing the password signs out every other session, or doesn't happen.
+      await db.transaction(async (tx) => {
+        await tx
+          .update(users)
+          .set({ passwordHash, mustChangePassword: false, updatedAt: new Date() })
+          .where(eq(users.id, user.id));
+        await deleteUserSessions(tx, user.id, session.idHash);
+      });
       await recordActivity(db, {
         actorType: 'user',
         actorId: user.id,
@@ -315,12 +319,15 @@ export const authRoutes: FastifyPluginAsyncZod<AppDeps> = async (app, deps) => {
             'That code is not valid. Check the time on your phone.',
           );
         }
-        await db
-          .update(users)
-          .set({ totpEnabledAt: new Date(), totpLastStep: step, updatedAt: new Date() })
-          .where(eq(users.id, user.id));
-        await markMfaPassed(db, session.idHash);
-        const codes = await issueBackupCodes(user.id);
+        // Together: 2FA is never on without backup codes, or with a session left behind.
+        const codes = await db.transaction(async (tx) => {
+          await tx
+            .update(users)
+            .set({ totpEnabledAt: new Date(), totpLastStep: step, updatedAt: new Date() })
+            .where(eq(users.id, user.id));
+          await markMfaPassed(tx, session.idHash);
+          return issueBackupCodes(user.id, tx);
+        });
         await recordActivity(db, {
           actorType: 'user',
           actorId: user.id,
@@ -348,12 +355,15 @@ export const authRoutes: FastifyPluginAsyncZod<AppDeps> = async (app, deps) => {
       if (!(await verifyPassword(user.passwordHash, req.body.password))) {
         throw new HttpError(401, 'invalid_credentials', 'The password is wrong.');
       }
-      await db
-        .update(users)
-        .set({ totpSecret: null, totpEnabledAt: null, totpLastStep: null, updatedAt: new Date() })
-        .where(eq(users.id, user.id));
-      await db.delete(backupCodes).where(eq(backupCodes.userId, user.id));
-      await passkeySvc.removeAll(user.id); // they're a second factor: without 2FA, they go too
+      await db.transaction(async (tx) => {
+        await tx
+          .update(users)
+          .set({ totpSecret: null, totpEnabledAt: null, totpLastStep: null, updatedAt: new Date() })
+          .where(eq(users.id, user.id));
+        await tx.delete(backupCodes).where(eq(backupCodes.userId, user.id));
+        // Passkeys are a second factor: without 2FA, they go too.
+        await tx.delete(passkeys).where(eq(passkeys.userId, user.id));
+      });
       await recordActivity(db, {
         actorType: 'user',
         actorId: user.id,

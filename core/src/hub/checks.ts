@@ -26,8 +26,11 @@ export const CHECK_LIMITS = {
   maxIntervalSec: 3600,
   defaultIntervalSec: 60,
   timeoutMs: 8000,
-  concurrency: 8,
+  /** Probes running at once, whoever asked for them (the tick or a new check). */
+  concurrency: 16,
   tickMs: 5000,
+  /** Due checks a tick picks up; with the queue this bounds memory, not the rate. */
+  batch: 500,
   /** Checks the module hasn't asked about for this long are dropped. */
   unusedMs: 86_400_000,
   /** `used_at` is refreshed at most this often. */
@@ -177,9 +180,71 @@ function describe(err: unknown): string {
   }
 }
 
+/**
+ * Runs tasks by id, at most `concurrency` at a time; the rest wait their turn. A finished task
+ * starts the next one at once, so throughput follows how fast the probes answer and not the
+ * tick. An id that is waiting or running isn't added twice.
+ */
+export class ProbeQueue {
+  private readonly waiting = new Map<string, { task: () => Promise<void>; done: () => void }>();
+  private readonly promises = new Map<string, Promise<void>>();
+  private active = 0;
+
+  constructor(private readonly concurrency: number) {}
+
+  get size() {
+    return this.promises.size;
+  }
+
+  has(id: string): boolean {
+    return this.promises.has(id);
+  }
+
+  /** Resolves when the task has run (also when it failed, or was dropped by `clear`). */
+  add(id: string, task: () => Promise<void>): Promise<void> {
+    const known = this.promises.get(id);
+    if (known) {
+      // Still waiting: the newer task replaces it (a check whose URL just changed).
+      const w = this.waiting.get(id);
+      if (w) w.task = task;
+      return known;
+    }
+    const p = new Promise<void>((done) => this.waiting.set(id, { task, done }));
+    this.promises.set(id, p);
+    this.pump();
+    return p;
+  }
+
+  /** Forget what hasn't started. */
+  clear(): void {
+    for (const [id, w] of this.waiting) {
+      this.promises.delete(id);
+      w.done();
+    }
+    this.waiting.clear();
+  }
+
+  private pump(): void {
+    for (const [id, w] of this.waiting) {
+      if (this.active >= this.concurrency) return;
+      this.waiting.delete(id);
+      this.active++;
+      void Promise.resolve()
+        .then(() => w.task())
+        .catch(() => {})
+        .finally(() => {
+          this.active--;
+          this.promises.delete(id);
+          w.done();
+          this.pump();
+        });
+    }
+  }
+}
+
 export class CheckService {
   private timer: ReturnType<typeof setInterval> | null = null;
-  private readonly running = new Set<string>();
+  private readonly queue = new ProbeQueue(CHECK_LIMITS.concurrency);
   private readonly touched = new Map<string, number>();
 
   constructor(
@@ -239,7 +304,9 @@ export class CheckService {
         },
       })
       .returning();
-    if (!existing || existing.url !== url) void this.runOne(row!).catch(() => {});
+    // Run it soon, in the same queue as everything else: a module that creates hundreds of
+    // checks at once doesn't open hundreds of connections.
+    if (!existing || existing.url !== url) void this.enqueue(row!);
     return toResult(row!);
   }
 
@@ -282,15 +349,19 @@ export class CheckService {
   stop(): void {
     if (this.timer) clearInterval(this.timer);
     this.timer = null;
+    this.queue.clear();
   }
 
-  /** Run what's due (at most `concurrency` at a time); drop checks nobody asks about. */
+  /**
+   * Queue what's due and drop checks nobody asks about. Resolves when the checks this tick
+   * queued have run; the timer doesn't wait for that.
+   */
   async tick(now = new Date()): Promise<void> {
     await this.db
       .delete(checks)
       .where(lt(checks.usedAt, new Date(now.getTime() - CHECK_LIMITS.unusedMs)));
-    const free = CHECK_LIMITS.concurrency - this.running.size;
-    if (free <= 0) return;
+    // Still busy with an earlier batch (slow or dead hosts): don't pile more on top.
+    if (this.queue.size >= CHECK_LIMITS.batch) return;
     const due = await this.db
       .select()
       .from(checks)
@@ -298,37 +369,31 @@ export class CheckService {
         sql`${checks.checkedAt} is null or ${checks.checkedAt} + make_interval(secs => ${checks.intervalSec}) <= ${now}`,
       )
       .orderBy(sql`${checks.checkedAt} asc nulls first`)
-      .limit(free + this.running.size);
+      .limit(CHECK_LIMITS.batch);
     await Promise.all(
-      due
-        .filter((r) => !this.running.has(`${r.owner}/${r.key}`))
-        .slice(0, free)
-        .map((r) => this.runOne(r)),
+      due.filter((r) => !this.queue.has(`${r.owner}/${r.key}`)).map((r) => this.enqueue(r)),
     );
   }
 
+  private enqueue(row: Row): Promise<void> {
+    return this.queue.add(`${row.owner}/${row.key}`, () => this.runOne(row));
+  }
+
   private async runOne(row: Row): Promise<void> {
-    const id = `${row.owner}/${row.key}`;
-    if (this.running.has(id)) return;
-    this.running.add(id);
-    try {
-      const r = await this.run(row.url);
-      const [updated] = await this.db
-        .update(checks)
-        .set({ ...r, checkedAt: new Date() })
-        .where(and(eq(checks.owner, row.owner), eq(checks.key, row.key), eq(checks.url, row.url)))
-        .returning();
-      // Widgets of the module refresh when a state changes (the live hub listens).
-      if (updated && updated.state !== row.state) {
-        this.bus.publish({
-          type: 'check.updated',
-          source: 'core',
-          subject: row.owner,
-          payload: { module: row.owner.slice('module:'.length), key: row.key, state: r.state },
-        });
-      }
-    } finally {
-      this.running.delete(id);
+    const r = await this.run(row.url);
+    const [updated] = await this.db
+      .update(checks)
+      .set({ ...r, checkedAt: new Date() })
+      .where(and(eq(checks.owner, row.owner), eq(checks.key, row.key), eq(checks.url, row.url)))
+      .returning();
+    // Widgets of the module refresh when a state changes (the live hub listens).
+    if (updated && updated.state !== row.state) {
+      this.bus.publish({
+        type: 'check.updated',
+        source: 'core',
+        subject: row.owner,
+        payload: { module: row.owner.slice('module:'.length), key: row.key, state: r.state },
+      });
     }
   }
 

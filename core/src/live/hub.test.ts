@@ -229,4 +229,62 @@ describe('live hub', () => {
     hub.attach(user);
     expect(user.closed).toBeNull();
   });
+
+  it('caps guest sockets per address', () => {
+    for (let i = 0; i < LIVE_LIMITS.guestSocketsPerIp; i++)
+      hub.attachGuest(new FakeSocket(), async () => true, '10.0.0.1');
+    const extra = new FakeSocket();
+    hub.attachGuest(extra, async () => true, '10.0.0.1');
+    expect(extra.closed).toBe(1013);
+    const other = new FakeSocket();
+    hub.attachGuest(other, async () => true, '10.0.0.2');
+    expect(other.closed).toBeNull();
+  });
+
+  it('asks once per board whether a guest may see it, until the board changes', async () => {
+    let asked = 0;
+    let open = true;
+    const g = new FakeSocket();
+    hub.attachGuest(g, async () => (asked++, open));
+    g.msg('sub', T, 'widget:1:other', 'board:1');
+    g.msg('sub', 'widget:1:third');
+    await vi.advanceTimersByTimeAsync(0);
+    expect(asked).toBe(1);
+    expect(g.last(T)?.status).toBe('ok');
+
+    // Remembered only briefly.
+    await vi.advanceTimersByTimeAsync(LIVE_LIMITS.guestBoardCacheMs);
+    g.msg('sub', 'widget:1:fourth');
+    await vi.advanceTimersByTimeAsync(0);
+    expect(asked).toBe(2);
+
+    // A change to the board is never answered from memory, also for a guest not yet on it.
+    const late = new FakeSocket();
+    hub.attachGuest(late, async () => open);
+    late.msg('sub', 'board:2');
+    await vi.advanceTimersByTimeAsync(0);
+    late.msg('unsub', 'board:2');
+    open = false;
+    bus.emit({ type: 'board.updated', payload: { id: 2, revision: 2 } });
+    late.msg('sub', 'board:2');
+    await vi.advanceTimersByTimeAsync(0);
+    expect(late.last('board:2')).toMatchObject({ status: 'error', error: 'forbidden' });
+  });
+
+  it('closes a socket that sends too many messages', async () => {
+    const s = new FakeSocket();
+    hub.attach(s);
+    for (let i = 0; i < LIVE_LIMITS.messagesPerWindow; i++) s.msg('unsub', 'board:1');
+    expect(s.closed).toBeNull();
+    s.msg('unsub', 'board:1');
+    expect(s.closed).toBe(1008);
+
+    // A new window starts the count again.
+    const t = new FakeSocket();
+    hub.attach(t);
+    for (let i = 0; i < LIVE_LIMITS.messagesPerWindow; i++) t.msg('unsub', 'board:1');
+    await vi.advanceTimersByTimeAsync(LIVE_LIMITS.messageWindowMs);
+    t.msg('unsub', 'board:1');
+    expect(t.closed).toBeNull();
+  });
 });
