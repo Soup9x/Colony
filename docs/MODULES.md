@@ -253,7 +253,7 @@ params?, target? }`. Choosing a result with `actionId` runs that action with `pa
 Declare what you publish in `manifest.events` (type `noun.pastTense`, with an optional JSON
 Schema for the payload). You can subscribe to anything: core events (`device.created`,
 `status.changed`, `module.enabled`, …) or other modules'. A module never receives the events
-it published itself.
+it published itself, and it can't publish a core event type, declared or not.
 
 Agent readings are `agent.sample` events (`AgentSample`: `agentId`, `collector`, `at`, and
 `data` or `error`), delivered only for collectors in your `agentCollectors`.

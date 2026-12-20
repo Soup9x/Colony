@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { Ajv2020, type ValidateFunction } from 'ajv/dist/2020.js';
 import type { ColonyEvent, Json, Manifest } from '@colony/sdk';
+import { isCoreEvent } from '@colony/sdk/core-events';
 
 /**
  * In-process, typed event bus (ARCHITECTURE §5.5). Every type is declared: core types here,
@@ -91,6 +92,11 @@ export class EventBus {
       if (!(input.type in CORE_EVENT_TYPES))
         throw new EventError(`Undeclared core event type "${input.type}".`);
     } else {
+      if (isCoreEvent(input.type)) {
+        throw new EventError(
+          `Event type "${input.type}" belongs to the core; modules can't publish it.`,
+        );
+      }
       const id = input.source.replace(/^module:/, '');
       const m = this.manifests().find((x) => x.id === id);
       const decl = m?.events?.find((e) => e.type === input.type);
