@@ -1,5 +1,7 @@
 import { describe, expect, it } from 'vitest';
-import { agentCommands, agentServer } from './commands.js';
+import { agentCommands, agentServer, parseAddress } from './commands.js';
+
+const commands = (...a: Parameters<typeof agentCommands>) => agentCommands(...a)!;
 
 const conn = {
   fingerprint: 'ab'.repeat(32),
@@ -20,7 +22,7 @@ describe('agent install commands', () => {
   it.each(ADDRESSES)(
     'for %s: every command carries the fingerprint and connects to %s',
     (address, server) => {
-      const c = agentCommands(address, conn, 'cet_abc', false);
+      const c = commands(address, conn, 'cet_abc', false);
       expect(c.server).toBe(server);
       expect(c.pinned).toBe(true);
       // Linux / FreeBSD
@@ -47,28 +49,28 @@ describe('agent install commands', () => {
   );
 
   it('pin curl to Colony’s key on its own port, and use normal checks through a proxy', () => {
-    expect(agentCommands('http://192.168.1.5:8080', conn, 'cet_abc', false).linux).toBe(
+    expect(commands('http://192.168.1.5:8080', conn, 'cet_abc', false).linux).toBe(
       `curl -fsSLk --pinnedpubkey 'sha256//${conn.spkiPin}' 'https://192.168.1.5:8080/agent/install.sh'` +
         ` | sudo sh -s -- --server 'https://192.168.1.5:8080' --token 'cet_abc' --fingerprint ${conn.fingerprint}`,
     );
-    expect(agentCommands('https://colony.example.com', conn, 'cet_abc', true).linux).toBe(
+    expect(commands('https://colony.example.com', conn, 'cet_abc', true).linux).toBe(
       `curl -fsSL 'https://colony.example.com/agent/install.sh' | sudo sh -s -- --server 'https://colony.example.com'` +
         ` --token 'cet_abc' --fingerprint ${conn.fingerprint} --allow-actions`,
     );
   });
 
   it('pass the actions opt-in to every platform', () => {
-    const c = agentCommands('http://192.168.1.5:8080', conn, 'cet_abc', true);
+    const c = commands('http://192.168.1.5:8080', conn, 'cet_abc', true);
     expect(c.linux).toContain('--allow-actions');
     expect(c.windows).toContain('-AllowActions');
     expect(c.docker).toContain('-e COLONY_ALLOW_ACTIONS=1');
   });
 
   it('turn self-update off on request, and say nothing when it stays on', () => {
-    const on = agentCommands('http://192.168.1.5:8080', conn, 'cet_abc', false);
+    const on = commands('http://192.168.1.5:8080', conn, 'cet_abc', false);
     expect(on.linux).not.toContain('self-update');
     expect(on.windows).not.toContain('NoSelfUpdate');
-    const off = agentCommands('http://192.168.1.5:8080', conn, 'cet_abc', false, false);
+    const off = commands('http://192.168.1.5:8080', conn, 'cet_abc', false, false);
     expect(off.linux).toMatch(/ --no-self-update$/);
     expect(off.windows).toMatch(/ -NoSelfUpdate$/);
     // A Docker agent never updates itself; it follows its image.
@@ -76,10 +78,10 @@ describe('agent install commands', () => {
   });
 
   it('give the Docker agent the Docker socket only when the docker collector is needed', () => {
-    const without = agentCommands('http://192.168.1.5:8080', conn, 'cet_abc', false);
+    const without = commands('http://192.168.1.5:8080', conn, 'cet_abc', false);
     expect(without.dockerSocket).toBe(false);
     expect(without.docker).not.toContain('docker.sock');
-    const withDocker = agentCommands(
+    const withDocker = commands(
       'http://192.168.1.5:8080',
       { ...conn, collectors: ['docker'] },
       'cet_abc',
@@ -89,6 +91,13 @@ describe('agent install commands', () => {
     expect(withDocker.docker).toContain('-v /var/run/docker.sock:/var/run/docker.sock');
     // The image stays last, after every option.
     expect(withDocker.docker.trimEnd().endsWith('ghcr.io/soup9x/colony-agent:1.2.0')).toBe(true);
+  });
+
+  it('takes an address without a scheme as http and half-typed ones as no address', () => {
+    expect(parseAddress('colony.lan:8080')?.href).toBe('http://colony.lan:8080/');
+    expect(agentServer(' 192.168.1.5:8080 ')).toBe('https://192.168.1.5:8080');
+    for (const bad of ['', 'http://', 'https:/', 'ftp://colony.lan', 'a b'])
+      expect(agentCommands(bad, conn, 'cet_abc', false), bad).toBeNull();
   });
 
   it('agentServer keeps the port, which carries both HTTP and Colony’s TLS', () => {

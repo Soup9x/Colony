@@ -35,12 +35,29 @@ const q = (s: string) => `'${s.replace(/'/g, `'\\''`)}'`;
 const ps = (s: string) => `'${s.replace(/'/g, "''")}'`;
 
 /**
+ * An address as typed: "colony.lan:8080" means http. Null while it isn't an address yet (the
+ * field is typed into, so half an address is normal and must not break the page).
+ */
+export function parseAddress(address: string): URL | null {
+  const a = address.trim();
+  const bare = /^(\[[0-9a-f:.]+\]|[^\s/:[\]]+)(:\d+)?(\/\S*)?$/i;
+  try {
+    if (!a.includes('://') && !bare.test(a)) return null;
+    const url = new URL(a.includes('://') ? a : `http://${a}`);
+    return (url.protocol === 'http:' || url.protocol === 'https:') && url.hostname ? url : null;
+  } catch {
+    return null;
+  }
+}
+
+/**
  * The server an agent uses for an address Colony is reached at. Plain HTTP means Colony
  * itself on that port, which also answers TLS (with its own certificate) on the same port.
  * HTTPS is used as is (a reverse proxy, or Colony's port given as https).
  */
 export function agentServer(address: string): string {
-  const url = new URL(address);
+  const url = parseAddress(address);
+  if (!url) throw new TypeError(`Not an address: ${address}`);
   if (url.protocol === 'https:') return url.origin;
   // hostname keeps IPv6 brackets; an empty port means http's default, 80.
   return `https://${url.hostname}:${url.port || '80'}`;
@@ -53,8 +70,10 @@ export function agentCommands(
   allowActions: boolean,
   /** Off: the agent never updates itself (Docker agents never do: they follow the image). */
   selfUpdate = true,
-): AgentCommands {
-  const direct = new URL(address).protocol === 'http:';
+): AgentCommands | null {
+  const url = parseAddress(address);
+  if (!url) return null;
+  const direct = url.protocol === 'http:';
   const server = agentServer(address);
   const fp = conn.fingerprint ?? '';
   const pinned = Boolean(fp);
