@@ -203,6 +203,9 @@ textarea.colony-input.mono {
 }
 
 /* Admin → Updates */
+.updates-warning {
+  color: var(--colony-color-degraded);
+}
 .updates-status {
   display: flex;
   flex-wrap: wrap;

@@ -61,6 +61,15 @@ workflow stops at the signing check.
     (`_runningBuild`) and records any change at start, by commit for builds from a clone
     (they all say 0.0.0-dev, so upgrades by install.sh used to go unrecorded).
 
+- **Updater kept its install folder after refreshing itself** (branch `updater-install-path`):
+  on installs whose `.env` predates `COLONY_INSTALL_DIR`, the updater has the install
+  folder at `/install`; when it recreated itself after an update, `docker compose` resolved
+  its `.` mount from that in-container path, so the new updater got an empty `/install`
+  from the host and crash-looped (the update itself had worked). Now the refresh container
+  mounts the folder at its host path and passes it as `COLONY_INSTALL_DIR`, `install.sh`
+  writes `COLONY_INSTALL_DIR` on upgrades, the CI test runs Update now on such an old-style
+  install, and Admin → Updates warns when the updater stops answering during an update.
+
 - **Host stats, round two** (branch `host-stats-more`, on top of `host-stats`): FreeBSD
   reports load (`vm.loadavg`), every local disk (`getfsstat`) and network (the interface MIB,
   trusted only when `if_data` has the FreeBSD 11+ size); a ZFS pool is reported as one disk on

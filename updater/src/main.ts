@@ -29,7 +29,9 @@ async function main(mode: string) {
 
   if (mode === 'refresh') {
     log('recreating the updater container');
-    await docker.compose(['up', '-d', '--no-deps', 'updater']);
+    // Here the install folder is at its host path (startRefresh): the new updater gets it at
+    // that same path, also on installs whose .env predates COLONY_INSTALL_DIR.
+    await docker.compose(['up', '-d', '--no-deps', 'updater'], { COLONY_INSTALL_DIR: installDir });
     log('updater recreated');
     return;
   }

@@ -973,6 +973,7 @@
       "backingUp": "Backing up before the update…",
       "installing": "Installing. Colony restarts during this.",
       "away": "Colony is restarting. This page reconnects by itself.",
+      "updaterSilent": "The updater doesn’t answer ({{detail}}). It restarts itself at the end of an update, which takes a few seconds; if this stays for more than a few minutes, check the colony-updater container on the host (docker logs colony-updater).",
       "keepOpen": "You can leave this page: the update goes on without it, and the result shows here and in the activity log.",
       "result": {
         "updated": "Updated to {{version}}",

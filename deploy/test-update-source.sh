@@ -77,6 +77,15 @@ grep -qx "COLONY_SOURCE_DIR=$SRC" "$DIR/.env" || fail "COLONY_SOURCE_DIR isn't t
 [ "$(docker inspect -f '{{.State.Running}}' colony-updater 2>/dev/null)" = true ] || fail "colony-updater isn't running"
 pass "install --build starts the updater with the clone ($(($(date +%s) - start))s)"
 
+# Like an install from before COLONY_INSTALL_DIR: the updater has this folder at /install.
+# Updating must still bring the updater back with the real folder (it once got an empty one).
+grep -q "^COLONY_INSTALL_DIR=$DIR\$" "$DIR/.env" || fail "install.sh didn't set COLONY_INSTALL_DIR"
+sed -i '/^COLONY_INSTALL_DIR=/d' "$DIR/.env"
+docker compose --project-directory "$DIR" -f "$DIR/docker-compose.yml" up -d --no-deps updater >/dev/null 2>&1 ||
+  fail "couldn't recreate the updater the old way"
+updater_mount() { docker inspect -f '{{range .Mounts}}{{if eq .Source "'"$DIR"'"}}{{.Destination}}{{end}}{{end}}' colony-updater; }
+[ "$(updater_mount)" = /install ] || fail "the updater isn't set up like an old install"
+
 # GitHub's compare API, answered from the stand-in origin's history.
 mkdir -p "$WORK/feed"
 cat >"$WORK/feed/server.mjs" <<'EOF'
@@ -154,6 +163,9 @@ C="$(push "Break on purpose")"
 feed "$B"
 echo "mine" >>"$SRC/README.md"
 wait_for 180 "the updater back after refreshing itself, and C offered" offered
+[ "$(updater_mount)" = "$DIR" ] || fail "the refreshed updater doesn't have the install folder at its own path"
+[ "$(docker inspect -f '{{.RestartCount}}' colony-updater)" = 0 ] || fail "the refreshed updater keeps restarting"
+pass "the updater refreshed itself with the real install folder (also on an old install)"
 api POST /updates/install "{\"version\":\"$C\"}" >/dev/null
 wait_for 120 "the refusal recorded" last_is "$C" failed
 grep -q 'uncommitted changes' <<<"$(api GET /updates | jq -r .install.last.error)" || fail "no reason for the refusal"
