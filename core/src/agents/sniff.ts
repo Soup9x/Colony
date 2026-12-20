@@ -21,6 +21,11 @@ export function createSniffingServer(opts: {
     : null;
   tlsServer?.on('tlsClientError', (err) => opts.onTlsError?.(err));
 
+  // Node starts an HTTP server's timeout checks (headersTimeout, requestTimeout) when it
+  // starts listening. This one never listens (connections are handed to it), so without this
+  // a client that sends half a request could hold its connection open forever.
+  opts.http.emit('listening');
+
   return net.createServer({ pauseOnConnect: true }, (socket) => {
     // A client that connects and says nothing is dropped like the HTTP server would.
     socket.setTimeout(30_000, () => socket.destroy());
