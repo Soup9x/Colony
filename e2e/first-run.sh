@@ -12,6 +12,10 @@
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+# Before anything is created or a cleanup is armed: never on a machine with a real Colony.
+# shellcheck source=deploy/test-guard.sh
+. "$ROOT/deploy/test-guard.sh"
+colony_test_guard
 PORT="${1:-18080}"
 [ $# -gt 0 ] && shift # the rest goes to Playwright (e.g. a spec file)
 LIMIT=300
@@ -26,8 +30,6 @@ cleanup() {
 }
 trap cleanup EXIT
 
-grep -qx colony <<<"$(docker ps -a --format '{{.Names}}')" &&
-  { echo "A container named 'colony' already exists; stop it before running this test." >&2; exit 1; }
 
 # Test fixtures, not part of the timed path: modules packed from source.
 echo "==> Packing the official modules for the module tests"
