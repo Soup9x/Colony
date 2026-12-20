@@ -1,3 +1,4 @@
+# shellcheck shell=bash
 # Sourced by the test scripts before they install anything.
 #
 # They install into a temporary folder, but under the Compose project name every install
@@ -13,7 +14,7 @@ colony_test_guard() {
   [ -z "$found" ] && return 0
   {
     echo "This machine has a Colony install (or leftovers of one):"
-    echo "$found" | sed 's/^/  /'
+    while IFS= read -r name; do echo "  $name"; done <<<"$found"
     echo "This test would delete its data: it ends with 'docker compose down -v' for the same"
     echo "project name. Run it on a machine without Colony (CI does). If these are leftovers of"
     echo "an earlier test run, and only then, remove them first:"
