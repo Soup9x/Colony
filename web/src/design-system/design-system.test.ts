@@ -103,6 +103,26 @@ describe('design system elements', () => {
     expect(submitted).toBe(0);
   });
 
+  it('busy and disabled buttons ignore clicks on the element itself and Enter in the form', () => {
+    for (const attr of ['loading', 'disabled']) {
+      const form = mount<HTMLFormElement>(
+        `<form><colony-button type="submit" ${attr}>Go</colony-button></form>`,
+      );
+      const button = form.querySelector<HTMLElement>('colony-button')!;
+      let clicks = 0;
+      // Where page code listens (React's onClick ends up on an ancestor).
+      form.addEventListener('click', () => clicks++);
+      button.click();
+      expect(clicks, attr).toBe(0);
+      // No hidden native submit button: Enter doesn't submit.
+      expect(button.querySelector('button[data-colony-submit]'), attr).toBeNull();
+      button.removeAttribute(attr);
+      button.click();
+      expect(clicks, attr).toBe(1);
+      expect(button.querySelector('button[data-colony-submit]'), attr).not.toBeNull();
+    }
+  });
+
   it('icons fall back to a default glyph and are hidden from screen readers unless labelled', () => {
     const el = mount('<colony-icon name="does-not-exist"></colony-icon>');
     expect(shadow(el).querySelector('svg')).not.toBeNull();

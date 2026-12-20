@@ -32,6 +32,21 @@ export class ColonyButton extends ColonyElement {
   `;
   readonly #internals = this.attachInternals();
 
+  constructor() {
+    super();
+    // A disabled or busy button does nothing, wherever the click lands: the inner button
+    // ignores the pointer, so a click falls through to the host, where page code listens.
+    this.addEventListener(
+      'click',
+      (e) => {
+        if (!this.hasAttribute('disabled') && !this.hasAttribute('loading')) return;
+        e.stopImmediatePropagation();
+        e.preventDefault();
+      },
+      true,
+    );
+  }
+
   protected template() {
     const busy = this.hasAttribute('loading');
     const label = this.getAttribute('label');
@@ -61,7 +76,11 @@ export class ColonyButton extends ColonyElement {
    */
   #syncImplicitSubmit() {
     let proxy = this.querySelector<HTMLButtonElement>(':scope > button[data-colony-submit]');
-    const want = this.getAttribute('type') === 'submit' && !this.hasAttribute('disabled');
+    // Not while busy either: Enter would send the form a second time.
+    const want =
+      this.getAttribute('type') === 'submit' &&
+      !this.hasAttribute('disabled') &&
+      !this.hasAttribute('loading');
     if (want && !proxy) {
       proxy = document.createElement('button');
       proxy.type = 'submit';
