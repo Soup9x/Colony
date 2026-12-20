@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { Ajv2020, type ValidateFunction } from 'ajv/dist/2020.js';
 import type { ColonyEvent, Json, Manifest } from '@colony/sdk';
 import { isCoreEvent } from '@colony/sdk/core-events';
+import { timedRegExp } from '../modules/schemaRegExp.js';
 
 /**
  * In-process, typed event bus (ARCHITECTURE §5.5). Every type is declared: core types here,
@@ -63,7 +64,11 @@ export class EventBus {
   private seq = 0;
   /** Events published since start (core metrics: event rate). */
   published = 0;
-  private readonly ajv = new Ajv2020({ strict: false, allErrors: true });
+  private readonly ajv = new Ajv2020({
+    strict: false,
+    allErrors: true,
+    code: { regExp: timedRegExp },
+  });
   private readonly validators = new Map<string, ValidateFunction>();
 
   constructor(

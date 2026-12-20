@@ -17,6 +17,7 @@ import { recordActivity, type ActivityEntry } from '../activity/activity.js';
 import type { Db } from '../db/client.js';
 import { devices } from '../db/schema/index.js';
 import type { EventBus } from './events.js';
+import { timedRegExp } from '../modules/schemaRegExp.js';
 
 /**
  * The device inventory (ARCHITECTURE §5.10). One shared list; modules attach data by device
@@ -92,7 +93,12 @@ export interface DeviceFilter {
 type Actor = Pick<ActivityEntry, 'actorType' | 'actorId' | 'ip'>;
 
 export class DeviceService {
-  private readonly ajv = new Ajv2020({ strict: false, allErrors: true, useDefaults: true });
+  private readonly ajv = new Ajv2020({
+    strict: false,
+    allErrors: true,
+    useDefaults: true,
+    code: { regExp: timedRegExp },
+  });
   private readonly validators = new Map<string, ValidateFunction>();
 
   constructor(

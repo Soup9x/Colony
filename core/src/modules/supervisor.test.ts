@@ -180,6 +180,30 @@ describe('module supervisor', () => {
     expect(s.worker('crashy')).toBeNull();
   });
 
+  it('restarts a crashed module with its current settings, not those of its first start', async () => {
+    const { s } = supervisor();
+    const spec = await pkg(
+      'resettled',
+      `export default { widgets: {
+        settings: async (o, ctx) => ctx.sdk.settings.get(),
+        crash: () => { setTimeout(() => process.exit(4), 10); return null; },
+      } };`,
+    );
+    await s.start(spec);
+    const first = s.worker('resettled')!;
+    const ask = () =>
+      s.worker('resettled')!.call('widget', { provider: 'settings', options: {}, widgetId: 'w' });
+    expect(await ask()).toEqual({ greeting: 'hi' });
+    // What the manager does when the admin saves settings while the module runs.
+    s.updateInit('resettled', { settings: { greeting: 'good evening' } });
+    await first.call('widget', { provider: 'crash', options: {}, widgetId: 'w' });
+    await until(() => {
+      const w = s.worker('resettled');
+      return w !== null && w !== first;
+    });
+    expect(await ask()).toEqual({ greeting: 'good evening' });
+  });
+
   it('reports a module that fails to load', async () => {
     const { s } = supervisor();
     const spec = await pkg('broken', `throw new Error('boom at import');`);

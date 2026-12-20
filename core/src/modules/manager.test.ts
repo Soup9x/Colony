@@ -1,14 +1,15 @@
 import { existsSync } from 'node:fs';
 import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
-import { eq } from 'drizzle-orm';
+import { eq, sql } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import type { Manifest } from '@colony/sdk';
 import { activityLog, moduleKv, modules } from '../db/schema/index.js';
 import { TEST_DB_URL } from '../test/db.js';
 import { createManagerHarness } from '../test/modules.js';
 import { makePackage, testManifest } from '../test/packages.js';
-import { ModuleError } from './manager.js';
+import { ModuleError, upgradeOutcome } from './manager.js';
+import { schemaName } from './moduleDb.js';
 import { readPackage } from './package.js';
 
 const uid = Math.random().toString(36).slice(2, 7);
@@ -125,11 +126,17 @@ describe.runIf(TEST_DB_URL)('module lifecycle (integration)', () => {
     const v = await h.manager.install(
       pkg(id, '1.0.0', {
         manifest: { permissions: { network: ['api.example.com'], secrets: true } },
+        files: { 'migrations/001_init.sql': 'CREATE TABLE notes (body text);' },
       }),
       { source: 'upload', approve: false, actor: SYS },
     );
     expect(v.state).toBe('pending_approval');
     expect(v.run.state).toBe('stopped');
+    // Its migrations are its code too: nothing of them ran yet.
+    const table = async () =>
+      (await h.db.execute(sql`SELECT to_regclass(${`${schemaName(id)}.notes`})::text AS t`)).rows[0]
+        ?.t;
+    expect(await table()).toBeNull();
     expect(v.pendingPermissions.map((p) => p.key)).toEqual(['network:api.example.com', 'secrets']);
     await expect(h.manager.enable(id, SYS)).rejects.toMatchObject({ code: 'not_approved' });
     expect(h.manager.context(id)?.permissions).toEqual({});
@@ -138,6 +145,25 @@ describe.runIf(TEST_DB_URL)('module lifecycle (integration)', () => {
     expect(after.state).toBe('enabled');
     expect(after.permissions.map((p) => p.key)).toEqual(['network:api.example.com', 'secrets']);
     expect(await call(id, 'kv', { key: 'installed' })).toBe(true);
+    expect(await table()).toBe(`${schemaName(id)}.notes`);
+    expect(await call(id, 'sql', { sql: 'SELECT count(*)::int AS n FROM notes' })).toEqual([
+      { n: 0 },
+    ]);
+  });
+
+  it('keeps a module waiting for approval when its migrations fail', async () => {
+    const id = `permbad-${uid}`;
+    await h.manager.install(
+      pkg(id, '1.0.0', {
+        manifest: { permissions: { secrets: true } },
+        files: { 'migrations/001_init.sql': 'SELECT no_such_function();' },
+      }),
+      { source: 'upload', approve: false, actor: SYS },
+    );
+    await expect(h.manager.approve(id, SYS)).rejects.toMatchObject({ code: 'install_failed' });
+    expect(state(id).state).toBe('pending_approval');
+    expect(h.manager.context(id)?.permissions).toEqual({});
+    await h.manager.uninstall(id, { exportData: false, actor: SYS });
   });
 
   it('upgrades: migrations, settings migration, onUpgrade, and a rollback that restores data', async () => {
@@ -284,6 +310,65 @@ describe.runIf(TEST_DB_URL)('module lifecycle (integration)', () => {
     expect(done.pendingVersion).toBeNull();
     expect(h.manager.context(id)?.permissions).toEqual({ network: ['api.example.com'] });
     expect(await call(id, 'version')).toBe('1.1.0');
+  });
+
+  it("runs the upgrade's hooks with the new version's manifest and permissions", async () => {
+    const id = `newperm-${uid}`;
+    await h.manager.install(pkg(id, '1.0.0'), { source: 'upload', approve: false, actor: SYS });
+    const v2 = () =>
+      pkg(id, '2.0.0', {
+        manifest: { permissions: { secrets: true } },
+        backend: {
+          onUpgrade:
+            "await sdk.secrets.set('token', 'made-by-' + sdk.module.version); await sdk.kv.set('secret', await sdk.secrets.get('token'));",
+        },
+      });
+    // The old version may not use what only the new one asks for...
+    expect(
+      await call(id, 'call', { fn: 'secrets.set', args: ['token', 'too-early'] }),
+    ).toMatchObject({ error: 'ERR_PERMISSION' });
+    // ...and the new one gets it once the admin approves, in time for onUpgrade.
+    const done = await h.manager.upgrade(v2(), { source: 'upload', approve: true, actor: SYS });
+    expect(done.version).toBe('2.0.0');
+    expect(await call(id, 'kv', { key: 'secret' })).toBe('made-by-2.0.0');
+    expect(h.manager.context(id)?.permissions).toEqual({ secrets: true });
+  });
+
+  it('says so when the data could not be put back after a failed upgrade', async () => {
+    const id = `norestore-${uid}`;
+    await h.manager.install(
+      pkg(id, '1.0.0', { files: { 'migrations/001_init.sql': 'CREATE TABLE notes (body text);' } }),
+      { source: 'upload', approve: false, actor: SYS },
+    );
+    const restore = h.manager.moduleDb.restore.bind(h.manager.moduleDb);
+    h.manager.moduleDb.restore = () => Promise.reject(new Error('disk full'));
+    try {
+      const err = await h.manager
+        .upgrade(
+          pkg(id, '2.0.0', {
+            files: { 'migrations/001_init.sql': 'CREATE TABLE notes (body text);' },
+            backend: { onUpgrade: "throw new Error('upgrade hook exploded');" },
+          }),
+          { source: 'upload', approve: false, actor: SYS },
+        )
+        .catch((e: unknown) => e);
+      expect((err as ModuleError).code).toBe('upgrade_failed');
+      expect((err as Error).message).toMatch(/putting its data back failed \(disk full\)/);
+      expect((err as Error).message).not.toMatch(/were restored/);
+      expect(state(id).version).toBe('1.0.0');
+      // Not started on data in an unknown state; the admin restarts it.
+      expect(state(id).run.state).toBe('stopped');
+      const audit = await h.db
+        .select()
+        .from(activityLog)
+        .where(eq(activityLog.subject, `module:${id}`));
+      expect(
+        audit.find((a) => a.action === 'module.upgrade' && a.result === 'error')?.details,
+      ).toMatchObject({ dataRestored: false, restoreError: 'disk full' });
+    } finally {
+      h.manager.moduleDb.restore = restore;
+    }
+    expect((await h.manager.restart(id, SYS)).run.state).toBe('running');
   });
 
   it('explains unmet requirements, refuses downgrades and protects dependencies', async () => {
@@ -607,5 +692,52 @@ describe.runIf(TEST_DB_URL)('module lifecycle (integration)', () => {
     // A restarted worker still gets them.
     await h.manager.restart(id, SYS);
     expect(await call(id, 'settings')).toEqual({ host: 'nas2.lan', apiKey: 's3cret-key' });
+  });
+});
+
+describe('what a failed upgrade reports', () => {
+  const base = {
+    name: 'Notes',
+    from: '1.0.0',
+    snapshot: '/data/modules/notes/.snapshots/x.dump',
+    wasEnabled: true,
+    started: true,
+  };
+
+  it('says the data was restored only when it was', () => {
+    expect(upgradeOutcome({ ...base, touched: true, restoreError: null })).toBe(
+      'Version 1.0.0 and its data were restored.',
+    );
+    expect(upgradeOutcome({ ...base, touched: false, restoreError: null })).toBe(
+      'Version 1.0.0 is still installed and its data was not changed.',
+    );
+  });
+
+  it('says where the snapshot is when restoring it failed', () => {
+    const msg = upgradeOutcome({
+      ...base,
+      touched: true,
+      restoreError: 'disk full',
+      started: false,
+    });
+    expect(msg).not.toMatch(/were restored/);
+    expect(msg).toMatch(/putting its data back failed \(disk full\)/);
+    expect(msg).toMatch(/Notes was left stopped/);
+    expect(msg).toContain(base.snapshot);
+  });
+
+  it('says when the old version did not come back up', () => {
+    expect(upgradeOutcome({ ...base, touched: true, restoreError: null, started: false })).toMatch(
+      /were restored\. It didn't start again/,
+    );
+    expect(
+      upgradeOutcome({
+        ...base,
+        touched: true,
+        restoreError: null,
+        wasEnabled: false,
+        started: false,
+      }),
+    ).toBe('Version 1.0.0 and its data were restored.');
   });
 });

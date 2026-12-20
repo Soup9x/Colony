@@ -23,6 +23,7 @@ import type { WidgetType } from './contributions.js';
 import { ICON_REF } from '../icons/icons.js';
 import { Background, BoardTheme } from './appearance.js';
 import type { EventBus } from './events.js';
+import { timedRegExp } from '../modules/schemaRegExp.js';
 
 /**
  * Boards (ARCHITECTURE §7): metadata, and content (items + layouts) saved as one document
@@ -242,7 +243,11 @@ const AMBIGUOUS = 'An address needs a letter and can\'t be "default".';
 // ---- service -----------------------------------------------------------------------------
 
 export class BoardService {
-  private readonly ajv = new Ajv2020({ allErrors: false, strict: false });
+  private readonly ajv = new Ajv2020({
+    allErrors: false,
+    strict: false,
+    code: { regExp: timedRegExp },
+  });
   private readonly validators = new Map<string, ValidateFunction>();
   private optionHosts = new Map<string, string[]>();
 

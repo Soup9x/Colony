@@ -7,7 +7,7 @@ import { createDb } from '../db/client.js';
 import { runMigrations } from '../db/migrate.js';
 import { SecretBox } from '../secrets/secretBox.js';
 import { createTestDatabase, TEST_DB_URL } from '../test/db.js';
-import { MODULE_DB_LIMITS, ModuleDb, roleName } from './moduleDb.js';
+import { CappedQuery, MODULE_DB_LIMITS, ModuleDb, roleName } from './moduleDb.js';
 
 const mig = (name: string, sql: string) => ({ name, sql, sha256: name + sql.length });
 
@@ -129,8 +129,37 @@ describe.runIf(TEST_DB_URL)('module database isolation (integration)', () => {
   it('caps result size', async () => {
     await expect(
       mdb.query('alpha', 'SELECT generate_series(1, 20000) AS n', []),
-    ).rejects.toMatchObject({ code: 'ERR_TOO_LARGE' });
-  });
+    ).rejects.toMatchObject({ code: 'ERR_TOO_LARGE', message: expect.stringContaining('rows') });
+    // A result far past the cap ends early (cancelled) instead of running to the end, which
+    // would take minutes here, or to the statement timeout.
+    const rows = MODULE_DB_LIMITS.maxRows;
+    MODULE_DB_LIMITS.maxRows = 100;
+    try {
+      const started = Date.now();
+      await expect(
+        mdb.query('alpha', 'SELECT n, pg_sleep(0.001) FROM generate_series(1, 300000) AS n', []),
+      ).rejects.toMatchObject({ code: 'ERR_TOO_LARGE' });
+      expect(Date.now() - started).toBeLessThan(15_000);
+    } finally {
+      MODULE_DB_LIMITS.maxRows = rows;
+    }
+    const saved = MODULE_DB_LIMITS.maxResultBytes;
+    MODULE_DB_LIMITS.maxResultBytes = 100_000;
+    try {
+      await expect(
+        mdb.query('alpha', "SELECT repeat('x', 1000) AS v FROM generate_series(1, 500)", []),
+      ).rejects.toMatchObject({ code: 'ERR_TOO_LARGE', message: expect.stringContaining('MB') });
+    } finally {
+      MODULE_DB_LIMITS.maxResultBytes = saved;
+    }
+    // The connections are fine afterwards, and a result at the cap is still whole.
+    for (let i = 0; i < 4; i++) {
+      expect((await mdb.query('alpha', 'SELECT $1::int AS n', [i])).rows).toEqual([{ n: i }]);
+    }
+    const full = await mdb.query('alpha', 'SELECT generate_series(1, 10000) AS n', []);
+    expect(full.rows).toHaveLength(10_000);
+    expect(full.rowCount).toBe(10_000);
+  }, 30_000);
 
   it('rolls back a failed migration batch completely', async () => {
     await expect(
@@ -210,5 +239,50 @@ describe.runIf(TEST_DB_URL)('module database isolation (integration)', () => {
     expect(r.rowCount).toBe(0);
     const s = await pool.query("SELECT 1 FROM pg_namespace WHERE nspname = 'mod_gone'");
     expect(s.rowCount).toBe(0);
+  });
+});
+
+describe('a capped query', () => {
+  /** Feeds a query what the client would: the columns, then rows, then the end. */
+  const run = (rows: (string | null)[][], limits: { maxRows: number; maxBytes: number }) => {
+    let overflows = 0;
+    let result: { rows: unknown[] } | undefined;
+    const q = new CappedQuery(
+      { text: 'SELECT 1' },
+      limits,
+      () => overflows++,
+      (_err, res) => (result = res),
+    );
+    const wire = q as unknown as {
+      handleRowDescription(m: unknown): void;
+      handleReadyForQuery(c: unknown): void;
+    };
+    wire.handleRowDescription({ fields: [{ name: 'v', dataTypeID: 25, format: 'text' }] });
+    for (const fields of rows) q.handleDataRow({ fields });
+    wire.handleReadyForQuery({});
+    return { q, overflows, rows: result?.rows };
+  };
+
+  it('keeps a result within the limits as it is', () => {
+    const r = run([['a'], [null], ['c']], { maxRows: 3, maxBytes: 100 });
+    expect(r.q.overflow).toBeNull();
+    expect(r.overflows).toBe(0);
+    expect(r.rows).toEqual([{ v: 'a' }, { v: null }, { v: 'c' }]);
+  });
+
+  it('stops keeping rows past the row limit and asks for a cancel once', () => {
+    const many = Array.from({ length: 50 }, (_, i) => [String(i)]);
+    const r = run(many, { maxRows: 3, maxBytes: 1000 });
+    expect(r.q.overflow).toBe('rows');
+    expect(r.overflows).toBe(1);
+    expect(r.rows).toEqual([]);
+  });
+
+  it('stops keeping rows past the size limit', () => {
+    const wide = Array.from({ length: 10 }, () => ['x'.repeat(40)]);
+    const r = run(wide, { maxRows: 100, maxBytes: 100 });
+    expect(r.q.overflow).toBe('bytes');
+    expect(r.overflows).toBe(1);
+    expect(r.rows).toEqual([]);
   });
 });

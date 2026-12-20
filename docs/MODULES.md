@@ -117,7 +117,12 @@ asks for more. Ask for as little as you can.
   (top-level option values; an admin typed them in), for feeds and calendars (in tests, those
   of the options you pass to `core.widget()`, plus the `widgetHosts` option). Loopback (`localhost`, `127.0.0.1`) is allowed only when listed literally, and is
   flagged on the approval screen. A name that _resolves_ to a loopback or link-local address
-  is refused, so DNS can't be used to sneak past the list.
+  is refused, so DNS can't be used to sneak past the list. Redirects are followed (at most
+  five), and every hop has to be on the list again, except that a host may move a request from
+  `http` to `https` on its usual ports. Only a GET or HEAD that starts at an address from
+  `"widgets"` may be redirected to hosts that aren't on the list (feeds move to a CDN or a
+  new address), and never to a loopback or link-local address; `insecureTls` doesn't apply
+  to those hosts.
 - **secrets**: store values encrypted with `sdk.secrets`.
 - **actions**: offer actions (always admin-only, always logged).
 - **devices**: `read` the device inventory.
@@ -134,6 +139,13 @@ and gives the result to `sdk.settings.get()`. The form handles strings (`enum` b
 select), numbers, booleans, string arrays, enum arrays and nested objects, with `title`,
 `description`, `default` and `required`. Anything else gets a JSON editor. Colony validates
 the full schema (`minLength`, `pattern`, `format`, `minimum`, …) when settings are saved.
+
+Patterns in this and every other schema of a manifest (event payloads, action parameters,
+widget options, device and integration fields) run inside Colony, so they get a time limit
+(50 ms a test): a value
+whose test takes longer doesn't match, and a pattern that keeps being slow is switched off
+until Colony restarts (nothing matches it then; Colony's log says which). Keep them simple:
+avoid repetition inside repetition, such as `(a+)+`.
 
 Fields marked **`"writeOnly": true`** (or `"format": "password"`) are secrets: stored
 encrypted, never sent back to the browser, and shown as "Stored. Leave blank to keep it." Your
@@ -171,7 +183,12 @@ export default defineModule({
 | `onUninstall(sdk)`          | Before uninstall. Colony drops your schema and data afterwards.     |
 
 An upgrade that fails (a hook throws, the code doesn't load, a migration fails) is rolled
-back automatically: the old version, its settings and its data come back.
+back automatically: the old version, its settings and its data come back. During an upgrade
+`migrateSettings`, `onUpgrade` and `onEnable` already run as the new version: with its
+manifest and the permissions the admin approved for it.
+
+Nothing of a module runs before the admin has approved its permissions, and that includes
+its migrations.
 
 ### The `sdk`
 
@@ -200,6 +217,10 @@ Every call goes to the core and is checked against your manifest. Errors carry a
 `ERR_PERMISSION` (not allowed), `ERR_INVALID` (bad input, undeclared event or job),
 `ERR_RATE_LIMIT`, `ERR_LIMIT` and `ERR_TOO_LARGE` (rate, count and size limits),
 `ERR_TIMEOUT`, `ERR_HTTP`, `ERR_NO_PROVIDER` (no module provides a service you call).
+
+`sdk.db.query` runs one statement, for at most 30 seconds, and returns at most 10,000 rows
+and 64 MB: a larger result is refused (`ERR_TOO_LARGE`) and the statement cancelled, so add
+a `LIMIT` or page through it.
 
 The sandbox: no direct network, no file writes, no child processes, no database connection,
 and no environment beyond `NODE_ENV` and `TZ`. If you need something that isn't in the SDK, open an issue rather

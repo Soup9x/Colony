@@ -23,6 +23,7 @@ import type { SecretBox } from '../secrets/secretBox.js';
 import type { ContributionService } from './contributions.js';
 import type { EventBus } from './events.js';
 import type { StatusService } from './status.js';
+import { timedRegExp } from '../modules/schemaRegExp.js';
 
 export const INTEGRATION_LIMITS = {
   perModule: 200,
@@ -102,7 +103,7 @@ export function secretKeys(schema: JsonSchemaObject | undefined): string[] {
 
 export const hostsOf = integrationHosts;
 
-const ajv = new Ajv2020({ allErrors: true, strict: false });
+const ajv = new Ajv2020({ allErrors: true, strict: false, code: { regExp: timedRegExp } });
 addFormats.default(ajv);
 
 export class IntegrationService {

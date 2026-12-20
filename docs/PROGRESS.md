@@ -157,11 +157,47 @@ workflow stops at the signing check.
     a schema Colony makes empty first, so SQL inside a snapshot never runs with Colony's
     rights. Notes keep the caret while typing (the widget re-rendered its text box on every
     data push).
+  - Sixth batch (the rest of both reviews, by area; details in the commits and in
+    ARCHITECTURE, MODULES, AGENT, INSTALL and THEMING):
+    - Agents: the gateway certificate is only created when none exists (a damaged one is an
+      error, not a silent replacement); a rolled-back self-update is reported in the next
+      hello (`failedUpdate`), so the same version isn't offered straight away; a new install
+      command on an enrolled host keeps its agent and device; enrollment is one
+      transaction; the Windows credential file gets an owner-only access list (cross-compiled
+      only, never run on Windows).
+    - Modules runtime: upgrade hooks run with the new manifest and permissions; a crash
+      restart gets the current settings; the rollback message says whether the data really
+      came back (and the old version stays stopped when it didn't); `sdk.db.query` stops at
+      its row or 64 MB cap instead of buffering; schema patterns from manifests run under a
+      time limit (`core/src/modules/schemaRegExp.ts`); a widgets-permission fetch may follow
+      redirects, each hop through the address guard; migrations wait for approval.
+    - Updates and install: the updater's `POST /v1/check` runs before the backup; an SSH
+      origin is refused with the fix; Colony's own superseded images are removed;
+      `install.sh` refuses a second install next to an existing one; the release workflow
+      moves `1.2`, `1` and `latest` only when the draft release is published (never run:
+      the maintainer should read it). Refreshing `docker-compose.yml` stays manual
+      (docs/INSTALL.md).
+    - Core: a write to a closed route is refused before its body is read; the guest socket
+      has a message limit and 10 guests per address; signed-out visitors only get cached
+      icons; one probe queue for checks; devices of an uninstalled module's type can be
+      edited; board duplicate, 2FA and password writes are transactions; the activity log
+      (365 days / 1,000,000 rows, no setting yet) and module logs (50,000 lines a module)
+      are pruned and a deleted device's metrics go with it; new core events
+      `integration.down` and `backup.failed` for event rules.
+    - Web: server validation messages on forms; no false conflict after a board settings
+      change; queries retry while Colony answers `starting`; design-system text through a
+      strings registry; raw colours replaced.
+    - Official modules: linear feed parsing; calendar rules (BYSETPOS, BYMONTH, yearly,
+      WKST; unsupported parts show the first occurrence only; floating times in Colony's
+      zone); Apps 1.1.1 importer no longer reads "Draw.io" as an address.
+    - Example host names in the docs are generic now.
   - **Decided / left alone:** bundled modules still upgrade through Admin → Modules
     (ARCHITECTURE §6.1), not by themselves. A failed startup restore still stops the core
     and retries on the next start (documented in `restorePending`); a corrupt backup named
     in `pending.json` therefore crash-loops until the file is removed. Maintainer's call.
-  - **Known issues, not fixed yet:** agents built as `0.0.0-dev` never self-update and the
+  - **Known issues, not fixed yet:** modules have no way to ship translations (their
+    frontends are English); old commits carry a personal e-mail address (needs a history
+    rewrite: maintainer's call); agents built as `0.0.0-dev` never self-update and the
     signing key is still missing; the
     compose file of an install is never refreshed by Update now and old images aren't pruned;
     alert rules can't cover integrations, backups or core metrics; Update now takes its

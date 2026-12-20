@@ -100,4 +100,3 @@ The few words the components show themselves (the modal's close label, "stale", 
 table and chart texts, status names) come from a strings registry: `setStrings()` in
 `web/src/design-system/components/base.ts`. The defaults are English; the shell fills them
 from i18n (`web/src/app/designSystemStrings.ts`), so the design system never imports the app.
-

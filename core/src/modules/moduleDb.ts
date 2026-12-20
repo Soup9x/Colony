@@ -27,6 +27,8 @@ export const MODULE_DB_LIMITS = {
   statementTimeoutMs: 30_000,
   migrationTimeoutMs: 10 * 60_000,
   maxRows: 10_000,
+  /** Size of one result as Postgres sends it (text), before it is parsed. */
+  maxResultBytes: 64 * 1024 * 1024,
   connectionsPerModule: 2,
 };
 
@@ -96,6 +98,47 @@ async function giveBack(client: pg.PoolClient, schema: string, role: string) {
   for (const t of types.rows) {
     await client.query(
       `ALTER ${t.kind === 'd' ? 'DOMAIN' : 'TYPE'} ${ident(schema)}.${ident(t.name)} OWNER TO ${ident(role)}`,
+    );
+  }
+}
+
+/**
+ * A query that stops keeping rows once the result is over the limits, so a module can't make
+ * the core hold an unbounded result in memory. (node-postgres collects every row before it
+ * hands over the result; a row limit on the portal would end the query early too, but
+ * Postgres plans such queries without parallel workers.) Rows that still arrive after that
+ * are dropped as they come; `onOverflow` is called once, to cancel the statement.
+ */
+export class CappedQuery extends pg.Query {
+  overflow: 'rows' | 'bytes' | null = null;
+  private seen = 0;
+  private bytes = 0;
+
+  constructor(
+    config: pg.QueryConfig,
+    private readonly limits: { maxRows: number; maxBytes: number },
+    private readonly onOverflow: () => void,
+    callback: (err: Error | undefined, result: pg.QueryResult) => void,
+  ) {
+    super(config, callback as never);
+  }
+
+  /** Called by the client for every row, with the raw fields (text, Buffer or null). */
+  handleDataRow(msg: { fields: (string | Buffer | null)[] }): void {
+    if (this.overflow) return;
+    this.seen++;
+    for (const f of msg.fields) if (f !== null) this.bytes += f.length;
+    if (this.seen > this.limits.maxRows) this.overflow = 'rows';
+    else if (this.bytes > this.limits.maxBytes) this.overflow = 'bytes';
+    if (this.overflow) {
+      const kept = (this as unknown as { _result?: { rows?: unknown[] } })._result;
+      if (kept?.rows) kept.rows.length = 0; // the result is refused: free what was collected
+      this.onOverflow();
+      return;
+    }
+    (pg.Query.prototype as unknown as { handleDataRow(m: unknown): void }).handleDataRow.call(
+      this,
+      msg,
     );
   }
 }
@@ -184,7 +227,7 @@ export class ModuleDb {
   private async asModule<T>(
     id: string,
     timeoutMs: number,
-    fn: (c: pg.PoolClient) => Promise<T>,
+    fn: (c: pg.PoolClient, pid: number) => Promise<T>,
   ): Promise<T> {
     const client = await (await this.pool(id)).connect();
     let pid: number | undefined;
@@ -196,7 +239,7 @@ export class ModuleDb {
       timer = setTimeout(() => {
         void this.adminPool.query('SELECT pg_cancel_backend($1)', [pid]).catch(() => {});
       }, timeoutMs + 2_000);
-      const out = await fn(client);
+      const out = await fn(client, pid);
       await client.query('COMMIT');
       return out;
     } catch (err) {
@@ -215,22 +258,48 @@ export class ModuleDb {
     params: unknown[],
   ): Promise<{ rows: unknown[]; rowCount: number }> {
     try {
-      return await this.asModule(id, MODULE_DB_LIMITS.statementTimeoutMs, async (c) => {
-        // The extended protocol allows exactly one statement. node-postgres would fall back to
-        // the simple protocol (which runs `a; b`) when there are no values, so force it.
-        // (`queryMode` exists in pg 8.11+; @types/pg doesn't declare it.)
-        const r = await c.query({
-          text: sql,
-          values: params,
-          queryMode: 'extended',
-        } as pg.QueryConfig);
-        if (r.rows.length > MODULE_DB_LIMITS.maxRows) {
+      return await this.asModule(id, MODULE_DB_LIMITS.statementTimeoutMs, async (c, pid) => {
+        // Over the limits the statement is cancelled from the admin connection: the rest of
+        // the result is of no use, and Postgres would otherwise keep sending it.
+        let cancel: Promise<unknown> | undefined;
+        let q!: CappedQuery;
+        const settled = new Promise<pg.QueryResult>((resolve, reject) => {
+          // The extended protocol allows exactly one statement. node-postgres would fall back
+          // to the simple protocol (which runs `a; b`) when there are no values, so force it.
+          // (`queryMode` exists in pg 8.11+; @types/pg doesn't declare it.)
+          q = new CappedQuery(
+            { text: sql, values: params, queryMode: 'extended' } as pg.QueryConfig,
+            {
+              maxRows: MODULE_DB_LIMITS.maxRows,
+              maxBytes: MODULE_DB_LIMITS.maxResultBytes,
+            },
+            () => {
+              cancel = this.adminPool.query('SELECT pg_cancel_backend($1)', [pid]).catch(() => {});
+            },
+            (err, res) => (err ? reject(err) : resolve(res)),
+          );
+          c.query(q);
+        });
+        const r = await settled.catch((err: unknown) => {
+          if (!q.overflow) throw err;
+          return null; // cancelled by us
+        });
+        // Before the connection is used again: a cancel that lands later would hit whatever
+        // runs on it next. (One that finds the session idle does nothing.)
+        await cancel;
+        if (q.overflow === 'rows') {
           throw new RpcError(
             `Query returned more than ${MODULE_DB_LIMITS.maxRows} rows; add a LIMIT.`,
             'ERR_TOO_LARGE',
           );
         }
-        return { rows: r.rows, rowCount: r.rowCount ?? r.rows.length };
+        if (q.overflow === 'bytes') {
+          throw new RpcError(
+            `Query returned more than ${Math.round(MODULE_DB_LIMITS.maxResultBytes / 1024 / 1024)} MB; select fewer rows or columns.`,
+            'ERR_TOO_LARGE',
+          );
+        }
+        return { rows: r!.rows, rowCount: r!.rowCount ?? r!.rows.length };
       });
     } catch (err) {
       if (err instanceof RpcError) throw err;
