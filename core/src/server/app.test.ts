@@ -57,4 +57,19 @@ describe('default access', () => {
       (await a.inject({ url: '/board/home', headers: { accept: 'text/html' } })).statusCode,
     ).toBe(404);
   });
+
+  it('goes by the matched route, not by how the path was spelled', async () => {
+    const a = await app({ ready: true });
+    // The router decodes the path before matching, so each of these reaches a signed-in route.
+    for (const url of ['/%61pi/v1/boards', '/a%70i/v1/boards', '/%61pi/v1/icons/sets']) {
+      expect((await a.inject(url)).statusCode, url).toBe(401);
+    }
+    const r = await a.inject({
+      method: 'POST',
+      url: '/%61pi/v1/auth/2fa/backup-codes',
+      headers: { origin: 'http://localhost', host: 'localhost' },
+      payload: {},
+    });
+    expect([401, 403]).toContain(r.statusCode);
+  });
 });

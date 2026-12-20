@@ -141,8 +141,12 @@ const plugin: FastifyPluginAsync<AppDeps> = async (app, deps) => {
   app.addHook('preValidation', async (req) => {
     // API routes are closed unless they opt in. The web UI's static files (and the SPA
     // fallback) are public: they contain no data, only the app that asks for sign-in.
+    // The default goes by the route that matched, never by the raw URL: the router decodes the
+    // path before matching, so "/%61pi/v1/..." reaches an API route without starting with "/api/".
+    // Only the not-found handler has no pattern, and it has nothing to protect.
+    const pattern = req.routeOptions.url ?? req.url;
     const access =
-      req.routeOptions.config?.access ?? (req.url.startsWith('/api/') ? 'user' : 'public');
+      req.routeOptions.config?.access ?? (pattern.startsWith('/api/') ? 'user' : 'public');
     // Agents aren't browsers: no cookies, no Origin. Their routes check a token or credential.
     if (access === 'agent' || access === 'token') return;
     const mutating = !SAFE_METHODS.has(req.method);
