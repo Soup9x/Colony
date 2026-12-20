@@ -57,6 +57,8 @@ export class ColonyModal extends ColonyElement {
   close() {
     if (!this.hasAttribute('open')) return;
     this.removeAttribute('open');
-    this.dispatchEvent(new CustomEvent('colony-close', { bubbles: true, composed: true }));
+    // Doesn't bubble: a dialog opened from inside another one (the icon picker in a widget's
+    // settings) must not close the one around it.
+    this.dispatchEvent(new CustomEvent('colony-close'));
   }
 }
