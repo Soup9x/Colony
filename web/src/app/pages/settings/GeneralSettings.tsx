@@ -11,7 +11,11 @@ export function GeneralSettings() {
   const settings = useQuery({ queryKey: ['settings'], queryFn: () => get<Settings>('/settings') });
   const [prefs, setPrefs] = useState<Preferences | null>(null);
   useEffect(() => {
-    if (settings.data && !prefs) setPrefs(settings.data);
+    // Only the keys this card edits: the server refuses a save that carries any other setting.
+    if (settings.data && !prefs) {
+      const { timezone, timeFormat, dateFormat, temperatureUnit, dataUnit } = settings.data;
+      setPrefs({ timezone, timeFormat, dateFormat, temperatureUnit, dataUnit });
+    }
   }, [settings.data, prefs]);
   const save = useMutation({
     mutationFn: (p: Preferences) => patch<Settings>('/settings', p),
