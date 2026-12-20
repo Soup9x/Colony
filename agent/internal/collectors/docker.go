@@ -32,7 +32,17 @@ type Docker struct {
 	prevCPU  map[string]cpuSample
 	engine   *DockerEngine
 	engineAt time.Time
+
+	// Disk use per container (full id), from a slow listing with sizes (see refreshSizes).
+	sizes   map[string]containerSize
+	sizesAt time.Time
+	sizing  bool
+	// now and sizeEvery are replaceable in tests.
+	now       func() time.Time
+	sizeEvery time.Duration
 }
+
+type containerSize struct{ rw, rootFs int64 }
 
 // DockerData is one reading. Available is false on hosts without Docker (or when the agent
 // can't reach it); Reason says why.
@@ -81,6 +91,11 @@ type DockerContainer struct {
 	CPUPercent *float64 `json:"cpuPercent,omitempty"`
 	MemBytes   *uint64  `json:"memBytes,omitempty"`
 	MemLimit   *uint64  `json:"memLimit,omitempty"`
+	// DiskBytes is what the container wrote to its own layer; ImageBytes its image (shared
+	// with other containers of that image). Volumes aren't included. Measured every
+	// sizeInterval; absent until the first measurement.
+	DiskBytes  *uint64 `json:"diskBytes,omitempty"`
+	ImageBytes *uint64 `json:"imageBytes,omitempty"`
 }
 
 type cpuSample struct{ total, system uint64 }
@@ -90,6 +105,10 @@ const (
 	MaxContainers   = 500
 	dockerParallel  = 8
 	engineCacheTime = 10 * time.Minute
+	// sizeInterval: Docker measures sizes by walking each container's files, which can take
+	// minutes on a busy host, so it runs in the background this often, not every reading.
+	sizeInterval = 10 * time.Minute
+	sizeTimeout  = 5 * time.Minute
 )
 
 func (d *Docker) Name() string      { return "docker" }
@@ -234,6 +253,7 @@ func (d *Docker) Collect(ctx context.Context) (any, error) {
 	for _, c := range list {
 		out.Containers = append(out.Containers, fromAPI(c))
 	}
+	d.withSizes(list, out.Containers)
 
 	// Details for running containers (start time, health, CPU and memory), a few at a time.
 	sem := make(chan struct{}, dockerParallel)
@@ -264,6 +284,61 @@ func (d *Docker) Collect(ctx context.Context) (any, error) {
 	d.mu.Unlock()
 	slices.SortFunc(out.Containers, func(a, b DockerContainer) int { return strings.Compare(a.Name, b.Name) })
 	return out, nil
+}
+
+// withSizes adds the last measured disk use to each container, and starts a new measurement
+// in the background when the last one is older than sizeInterval.
+func (d *Docker) withSizes(list []apiContainer, cs []DockerContainer) {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	now, every := time.Now, sizeInterval
+	if d.now != nil {
+		now = d.now
+	}
+	if d.sizeEvery > 0 {
+		every = d.sizeEvery
+	}
+	if !d.sizing && now().Sub(d.sizesAt) >= every {
+		d.sizing = true
+		go d.refreshSizes()
+	}
+	for i := range cs {
+		s, ok := d.sizes[list[i].ID]
+		if !ok {
+			continue
+		}
+		rw, img := uint64(max(s.rw, 0)), uint64(max(s.rootFs-s.rw, 0))
+		cs[i].DiskBytes, cs[i].ImageBytes = &rw, &img
+	}
+}
+
+// refreshSizes lists the containers with their sizes (`size=1`: SizeRw is the container's
+// own layer, SizeRootFs that plus its image). On failure the previous sizes stay and the
+// next try waits a full interval, so a slow Docker isn't asked again and again.
+func (d *Docker) refreshSizes() {
+	ctx, cancel := context.WithTimeout(context.Background(), sizeTimeout)
+	defer cancel()
+	var list []struct {
+		ID         string `json:"Id"`
+		SizeRw     int64  `json:"SizeRw"`
+		SizeRootFs int64  `json:"SizeRootFs"`
+	}
+	err := d.do(ctx, http.MethodGet, "/containers/json?all=1&size=1", &list)
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	d.sizing = false
+	if d.now != nil {
+		d.sizesAt = d.now()
+	} else {
+		d.sizesAt = time.Now()
+	}
+	if err != nil {
+		return
+	}
+	d.sizes = make(map[string]containerSize, len(list))
+	for _, c := range list {
+		d.sizes[c.ID] = containerSize{rw: c.SizeRw, rootFs: c.SizeRootFs}
+	}
 }
 
 func fromAPI(c apiContainer) DockerContainer {

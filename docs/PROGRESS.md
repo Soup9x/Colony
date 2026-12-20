@@ -35,6 +35,16 @@ workflow stops at the signing check.
   (throwaway git repo via `url.*.insteadOf`, fake compare API): update, refusal with local
   changes, rollback of a commit that never starts. Decided: follow `main` (maintainer:
   "Ideally every update will pull the latest version published to main"), not releases.
+- **Host stats** (branch `host-stats`): a new agent collector `system` (CPU %, CPUs, load,
+  memory, swap, disks, network rates, uptime) for Linux (`/proc`), Windows (Win32 calls via
+  `golang.org/x/sys`, no WMI or PowerShell) and FreeBSD (sysctl; no network or load yet),
+  sampled every 15 s. A new optional module **Host stats** (`modules/hosts`, 1.0.0) shows it
+  Beszel-style: a Hosts page (bars per host), Hosts and Host widgets, and a System section on
+  device pages with 24-hour charts (a metric point a minute per host). Docker 1.1.0 draws
+  container CPU and memory as bars. Decisions: CPU is the busy share of all CPU time since
+  the previous reading (no reading on the first sample); the Docker agent image reports only
+  `/` and its own network namespace unless run with `--network host`; per-container disk
+  usage isn't collected (Docker's `size=true` is too slow to run every 15 s).
 
 - **Fixes after the first Update now** (branch `fixes-after-update`):
   - Module warnings about agent collectors now appear only while no connected agent has a
@@ -59,6 +69,15 @@ workflow stops at the signing check.
   mounts the folder at its host path and passes it as `COLONY_INSTALL_DIR`, `install.sh`
   writes `COLONY_INSTALL_DIR` on upgrades, the CI test runs Update now on such an old-style
   install, and Admin → Updates warns when the updater stops answering during an update.
+
+- **Host stats, round two** (branch `host-stats-more`, on top of `host-stats`): FreeBSD
+  reports load (`vm.loadavg`), every local disk (`getfsstat`) and network (the interface MIB,
+  trusted only when `if_data` has the FreeBSD 11+ size); a ZFS pool is reported as one disk on
+  Linux and FreeBSD (Proxmox datasets no longer show up one by one). The Docker collector
+  measures each container's own layer and image size in the background every 10 minutes
+  (`size=1` is slow) and the Docker module shows a Disk column. Admin → Alerts suggests
+  rules for `host.disk`, `host.mem` and `host.cpu` once those metrics have data. FreeBSD
+  code is cross-compiled and unit-tested on Linux, not run on a FreeBSD host here.
 
 - **Find icons, friendlier versions** (branch `icons-and-versions`): edit mode on a board has
   "Find icons", which fetches an icon for every app tile without one (the site's, or the icon

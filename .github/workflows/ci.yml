@@ -113,6 +113,9 @@ jobs:
         with:
           go-version-file: agent/go.mod
           cache-dependency-path: agent/go.sum
+      - name: Collector tests on Windows (CPU, memory, drives, network from Win32)
+        working-directory: agent
+        run: go test ./internal/collectors/ -run 'TestSystem|TestParseIfTable' -v
       - name: Build the agent
         working-directory: agent
         run: go build -o ${{ runner.temp }}\colony-agent.exe ./cmd/colony-agent

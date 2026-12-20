@@ -1,5 +1,14 @@
 # Changelog
 
+## 1.1.0
+
+- CPU and memory are bars (like Beszel), amber from 80% and red from 95%; hover for the
+  exact figures. CPU is of one core; memory is of the container's limit (the host's memory
+  unless one is set).
+- A Disk column: what each container wrote to its own layer (volumes not included), as a
+  bar against the host's biggest container; hover for its image's size. Needs an agent with
+  this release; measured every 10 minutes.
+
 ## 1.0.0
 
 - Containers on every host with an agent, grouped by host: state, health, image, uptime, CPU,
