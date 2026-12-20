@@ -52,6 +52,13 @@ const CSS = `
   td.acts colony-button + colony-button { margin-inline-start: var(--colony-space-1); }
   .ctitle { font-weight: var(--colony-weight-medium); }
   .scroll { overflow-x: auto; }
+  td.meter { min-width: 12ch; width: 18%; }
+  .mini { display: flex; align-items: center; gap: var(--colony-space-2); }
+  .mini .track { flex: 1; height: 6px; min-width: 3ch; border-radius: var(--colony-radius-pill);
+    background: var(--colony-color-surface-raised); overflow: hidden; }
+  .mini .fill { height: 100%; border-radius: inherit; background: var(--c, var(--colony-color-accent));
+    transition: width var(--colony-motion-slow) var(--colony-ease); }
+  .mini .v { min-width: 6ch; text-align: end; font-size: var(--colony-text-xs); color: var(--colony-color-text-muted); white-space: nowrap; }
   @media (max-width: 720px) { .wide { display: none; } }
 `;
 
@@ -80,9 +87,54 @@ function uptime(c: ContainerView, f: Format | undefined) {
   return c.status;
 }
 
-const cpu = (c: ContainerView) => (c.cpuPercent === undefined ? '' : `${c.cpuPercent.toFixed(1)}%`);
-const mem = (c: ContainerView, f: Format | undefined) =>
-  c.memBytes === undefined || !f ? '' : f.bytes(c.memBytes);
+/**
+ * A slim bar and its value (like Beszel). CPU is of one core (Docker's own figure, so 150%
+ * is one and a half cores; the bar is full from one core up); memory is of the container's
+ * limit, which is the host's memory unless one is set.
+ */
+function miniBar(percent: number | undefined, text: string, title: string, levels = true) {
+  const wrap = el('div', 'mini');
+  if (percent === undefined) return wrap;
+  const p = Math.max(0, Math.min(100, percent));
+  const track = el('div', 'track');
+  const fill = el('div', 'fill');
+  fill.style.width = `${p}%`;
+  fill.style.setProperty(
+    '--c',
+    !levels
+      ? 'var(--colony-color-accent)'
+      : p >= 95
+        ? 'var(--colony-color-down)'
+        : p >= 80
+          ? 'var(--colony-color-degraded)'
+          : 'var(--colony-color-accent)',
+  );
+  track.append(fill);
+  wrap.title = title;
+  wrap.setAttribute('role', 'meter');
+  wrap.setAttribute('aria-label', title);
+  wrap.setAttribute('aria-valuenow', String(Math.round(p)));
+  wrap.setAttribute('aria-valuemin', '0');
+  wrap.setAttribute('aria-valuemax', '100');
+  wrap.append(track, el('span', 'v', text));
+  return wrap;
+}
+
+const cpu = (c: ContainerView) =>
+  miniBar(
+    c.cpuPercent,
+    c.cpuPercent === undefined ? '' : `${c.cpuPercent.toFixed(1)}%`,
+    c.cpuPercent === undefined ? '' : `CPU ${c.cpuPercent.toFixed(1)}% of one core`,
+  );
+const mem = (c: ContainerView, f: Format | undefined) => {
+  if (c.memBytes === undefined || !f) return miniBar(undefined, '', '');
+  const of = c.memLimit ? (c.memBytes / c.memLimit) * 100 : undefined;
+  return miniBar(
+    of ?? 0,
+    f.bytes(c.memBytes),
+    `Memory ${f.bytes(c.memBytes)}${c.memLimit ? ` of ${f.bytes(c.memLimit)}` : ''}`,
+  );
+};
 
 function ports(c: ContainerView) {
   return (c.ports ?? [])
@@ -101,6 +153,28 @@ function actionsFor(c: ContainerView): ('start' | 'stop' | 'restart')[] {
 
 const LABEL = { start: 'Start', stop: 'Stop', restart: 'Restart' } as const;
 
+function cellOf(node: Node, cls: string) {
+  const td = el('td', cls);
+  td.append(node);
+  return td;
+}
+
+/**
+ * Disk: what the container wrote to its own layer, as a bar against the host's biggest
+ * container (so the ones filling the disk stand out); the image and volumes aren't in it.
+ */
+const disk = (c: ContainerView, biggest: number, f: Format | undefined) => {
+  if (c.diskBytes === undefined || !f) return miniBar(undefined, '', '');
+  return miniBar(
+    biggest > 0 ? (c.diskBytes / biggest) * 100 : 0,
+    f.bytes(c.diskBytes),
+    `Disk: ${f.bytes(c.diskBytes)} written by the container` +
+      (c.imageBytes !== undefined ? `, plus its image (${f.bytes(c.imageBytes)}, shared)` : '') +
+      '. Volumes not included. Measured every 10 minutes.',
+    false,
+  );
+};
+
 /** A host's containers as a table, with action buttons when allowed. */
 function containerTable(
   host: HostView,
@@ -110,6 +184,8 @@ function containerTable(
 ) {
   if (!list.length) return el('p', 'empty', 'No containers match.');
   const canAct = Boolean(ctx?.runAction) && !ctx?.readOnly && host.canAct;
+  const sized = list.some((c) => c.diskBytes !== undefined);
+  const biggest = Math.max(0, ...list.map((c) => c.diskBytes ?? 0));
   const table = el('table');
   const head = el('tr');
   for (const [label, cls] of [
@@ -117,8 +193,9 @@ function containerTable(
     ['Container', ''],
     ['Image', 'wide'],
     ['Status', ''],
-    ['CPU', 'end'],
-    ['Memory', 'end'],
+    ['CPU', ''],
+    ['Memory', ''],
+    ...(sized ? [['Disk', 'wide']] : []),
     ['Ports', 'wide'],
     ...(canAct ? [['', '']] : []),
   ] as [string, string][]) {
@@ -144,8 +221,9 @@ function containerTable(
       name,
       image,
       el('td', 'muted', uptime(c, ctx?.format)),
-      el('td', 'end', cpu(c)),
-      el('td', 'end', mem(c, ctx?.format)),
+      cellOf(cpu(c), 'meter'),
+      cellOf(mem(c, ctx?.format), 'meter'),
+      ...(sized ? [cellOf(disk(c, biggest, ctx?.format), 'meter wide')] : []),
       el('td', 'wide muted', ports(c)),
     );
     if (canAct) {

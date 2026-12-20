@@ -23,6 +23,9 @@ export interface Container {
   cpuPercent?: number;
   memBytes?: number;
   memLimit?: number;
+  /** Written to the container's own layer, and its image's size (measured every 10 min). */
+  diskBytes?: number;
+  imageBytes?: number;
 }
 
 /** One reading of the collector (sample.data). */
@@ -116,6 +119,8 @@ export function parseReading(data: unknown): Reading | null {
       ...opt('cpuPercent', num(c.cpuPercent)),
       ...opt('memBytes', num(c.memBytes)),
       ...opt('memLimit', num(c.memLimit)),
+      ...opt('diskBytes', num(c.diskBytes)),
+      ...opt('imageBytes', num(c.imageBytes)),
     });
   }
   const e = d.engine && typeof d.engine === 'object' ? (d.engine as Record<string, unknown>) : null;

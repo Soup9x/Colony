@@ -1,7 +1,7 @@
 import { useTranslation } from 'react-i18next';
 import { Link } from 'react-router';
 import { ErrorNote } from '../../components/ErrorNote.js';
-import { useUpdates, useVersion } from '../../updates.js';
+import { isDevVersion, useUpdates, useVersion, versionLabel } from '../../updates.js';
 import { useFormat } from '../../useFormat.js';
 
 /** Admin → About: what this Colony was built from, and where. */
@@ -15,7 +15,17 @@ export function AboutPage() {
   const b = updates.data?.build;
   const rows: [string, React.ReactNode][] = v
     ? [
-        [t('about.version'), v.version],
+        [
+          t('about.version'),
+          isDevVersion(v.version) ? (
+            <>
+              {versionLabel(v, t, (d) => fmt.date(d))}{' '}
+              <small className="colony-muted">({v.version})</small>
+            </>
+          ) : (
+            v.version
+          ),
+        ],
         [t('about.installType'), t(`about.installTypes.${v.installType}`)],
         [
           t('about.commit'),

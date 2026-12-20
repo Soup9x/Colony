@@ -10,6 +10,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 )
 
 // fakeEngine serves a few Engine API routes on a Unix socket.
@@ -19,6 +20,7 @@ type fakeEngine struct {
 	system  uint64
 	running map[string]bool
 	posts   []string
+	sized   int // listings with size=1
 }
 
 func (f *fakeEngine) handler() http.Handler {
@@ -41,6 +43,14 @@ func (f *fakeEngine) handler() http.Handler {
 		}
 		ws, wst := state("aaaaaaaaaaaaaaaa")
 		ds, dst := state("bbbbbbbbbbbbbbbb")
+		if r.URL.Query().Get("size") == "1" {
+			f.sized++
+			_ = json.NewEncoder(w).Encode([]map[string]any{
+				{"Id": "aaaaaaaaaaaaaaaa", "SizeRw": 5 << 20, "SizeRootFs": 200 << 20},
+				{"Id": "bbbbbbbbbbbbbbbb", "SizeRw": 1 << 30, "SizeRootFs": (1 << 30) + (400 << 20)},
+			})
+			return
+		}
 		_ = json.NewEncoder(w).Encode([]map[string]any{
 			{"Id": "aaaaaaaaaaaaaaaa", "Names": []string{"/web"}, "Image": "nginx:1.27", "State": ws, "Status": wst, "Created": 1700000000,
 				"Ports":  []map[string]any{{"IP": "0.0.0.0", "PrivatePort": 80, "PublicPort": 8080, "Type": "tcp"}, {"IP": "::", "PrivatePort": 80, "PublicPort": 8080, "Type": "tcp"}},
@@ -214,4 +224,61 @@ func TestDockerActions(t *testing.T) {
 	if len(f.posts) != 4 { // the three above and "nope"
 		t.Fatalf("nothing else reached Docker: %q", f.posts)
 	}
+}
+
+func TestDockerSizes(t *testing.T) {
+	f, sock := startEngine(t)
+	now := time.Unix(1_800_000_000, 0)
+	d := &Docker{Socket: sock, now: func() time.Time { return now }}
+	ctx := context.Background()
+
+	// The first reading starts a measurement in the background and has no sizes yet.
+	first, err := d.Collect(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if c := first.(DockerData).Containers[0]; c.DiskBytes != nil {
+		t.Fatalf("sizes before any measurement: %v", *c.DiskBytes)
+	}
+	waitFor(t, func() bool {
+		d.mu.Lock()
+		defer d.mu.Unlock()
+		return !d.sizing && d.sizes != nil
+	})
+
+	second, _ := d.Collect(ctx)
+	db, web := second.(DockerData).Containers[0], second.(DockerData).Containers[1]
+	if db.DiskBytes == nil || *db.DiskBytes != 1<<30 || *db.ImageBytes != 400<<20 {
+		t.Fatalf("db sizes: %v %v", db.DiskBytes, db.ImageBytes)
+	}
+	if web.DiskBytes == nil || *web.DiskBytes != 5<<20 || *web.ImageBytes != 195<<20 {
+		t.Fatalf("web sizes: %v %v", web.DiskBytes, web.ImageBytes)
+	}
+
+	// Not measured again until the interval has passed.
+	_, _ = d.Collect(ctx)
+	f.mu.Lock()
+	n := f.sized
+	f.mu.Unlock()
+	if n != 1 {
+		t.Fatalf("measured %d times within the interval", n)
+	}
+	now = now.Add(sizeInterval)
+	_, _ = d.Collect(ctx)
+	waitFor(t, func() bool {
+		f.mu.Lock()
+		defer f.mu.Unlock()
+		return f.sized == 2
+	})
+}
+
+func waitFor(t *testing.T, ok func() bool) {
+	t.Helper()
+	for range 200 {
+		if ok() {
+			return
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	t.Fatal("timed out")
 }

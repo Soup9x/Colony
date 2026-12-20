@@ -18,6 +18,7 @@ import {
   type Device,
   type DeviceSection,
 } from '../../devices/data.js';
+import { agentVersion } from '../../updates.js';
 import { useFormat } from '../../useFormat.js';
 import { AddAgentDialog, AgentState } from '../admin/AgentsPage.js';
 import { DeviceDialog, typeIcon } from './DevicesPage.js';
@@ -204,7 +205,7 @@ function AgentDetails({ agent }: { agent: Agent }) {
       `${agent.osName ?? agent.os ?? '—'}${agent.arch ? ` · ${agent.arch}` : ''}`,
     ],
     [t('agents.uptime'), agent.uptimeSec != null ? fmt.duration(agent.uptimeSec * 1000) : '—'],
-    [t('agents.version'), agent.version ?? '—'],
+    [t('agents.version'), agentVersion(agent.version, t)],
     [
       t('agents.runsAs'),
       agent.container

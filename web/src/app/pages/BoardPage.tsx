@@ -27,6 +27,7 @@ import { BoardBackground } from '../board/BoardBackground.js';
 import { BoardClock, useBoardTab } from '../board/BoardChrome.js';
 import { BoardOptionsForm } from '../board/BoardOptionsForm.js';
 import { newId, type Command } from '../board/editor.js';
+import { fillSiteIcons } from '../board/moduleContext.js';
 import { useBoardEditor, type SaveStatus } from '../board/useBoardEditor.js';
 import { ErrorNote } from '../components/ErrorNote.js';
 import { Field } from '../components/Field.js';
@@ -59,6 +60,26 @@ function BoardView({ board, queryKey }: { board: BoardDoc; queryKey: unknown[] }
   const [editBp, setEditBp] = useState<Breakpoint | null>(null);
   const editor = useBoardEditor(board, queryKey);
   const { state, dispatch } = editor;
+  // Edit mode's "Find icons": the site's (or library) icon for every app tile without one.
+  const [iconNote, setIconNote] = useState<string | null>(null);
+  const findIcons = useMutation({
+    mutationFn: () => fillSiteIcons(state.doc.items),
+    onSuccess: (r) => {
+      for (const it of r.items) {
+        const before = state.doc.items.find((x) => x.id === it.id);
+        if (before && JSON.stringify(before.options) !== JSON.stringify(it.options))
+          dispatch({ type: 'update', id: it.id, patch: { options: it.options } });
+      }
+      setIconNote(
+        r.filled + r.missing === 0
+          ? t('board.icons.none')
+          : r.missing === 0
+            ? t('board.icons.resultAll', { count: r.filled })
+            : t('board.icons.result', { filled: r.filled, total: r.filled + r.missing }),
+      );
+    },
+    onError: () => setIconNote(t('board.icons.failed')),
+  });
   const boards = useQuery({
     queryKey: ['boards'],
     queryFn: () => get<{ items: BoardSummary[] }>('/boards'),
@@ -229,6 +250,19 @@ function BoardView({ board, queryKey }: { board: BoardDoc; queryKey: unknown[] }
               <colony-button
                 variant="ghost"
                 size="sm"
+                title={t('board.icons.findHint')}
+                disabled={findIcons.isPending || undefined}
+                onClick={() => {
+                  setIconNote(null);
+                  findIcons.mutate();
+                }}
+              >
+                <colony-icon name="search" size={14}></colony-icon>
+                {findIcons.isPending ? t('board.icons.finding') : t('board.icons.find')}
+              </colony-button>
+              <colony-button
+                variant="ghost"
+                size="sm"
                 label={t('board.history.open')}
                 title={t('board.history.open')}
                 onClick={() => setDialog({ kind: 'history' })}
@@ -287,6 +321,11 @@ function BoardView({ board, queryKey }: { board: BoardDoc; queryKey: unknown[] }
         />
       ) : null}
       {editing ? <p className="board-hint colony-muted">{t('board.editHint')}</p> : null}
+      {editing && iconNote ? (
+        <p className="board-hint" role="status">
+          {iconNote}
+        </p>
+      ) : null}
 
       <div className="board-area">
         <BoardGrid

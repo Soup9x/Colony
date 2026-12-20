@@ -35,6 +35,16 @@ workflow stops at the signing check.
   (throwaway git repo via `url.*.insteadOf`, fake compare API): update, refusal with local
   changes, rollback of a commit that never starts. Decided: follow `main` (maintainer:
   "Ideally every update will pull the latest version published to main"), not releases.
+- **Host stats** (branch `host-stats`): a new agent collector `system` (CPU %, CPUs, load,
+  memory, swap, disks, network rates, uptime) for Linux (`/proc`), Windows (Win32 calls via
+  `golang.org/x/sys`, no WMI or PowerShell) and FreeBSD (sysctl; no network or load yet),
+  sampled every 15 s. A new optional module **Host stats** (`modules/hosts`, 1.0.0) shows it
+  Beszel-style: a Hosts page (bars per host), Hosts and Host widgets, and a System section on
+  device pages with 24-hour charts (a metric point a minute per host). Docker 1.1.0 draws
+  container CPU and memory as bars. Decisions: CPU is the busy share of all CPU time since
+  the previous reading (no reading on the first sample); the Docker agent image reports only
+  `/` and its own network namespace unless run with `--network host`; per-container disk
+  usage isn't collected (Docker's `size=true` is too slow to run every 15 s).
 
 - **Fixes after the first Update now** (branch `fixes-after-update`):
   - Module warnings about agent collectors now appear only while no connected agent has a
@@ -60,6 +70,23 @@ workflow stops at the signing check.
   writes `COLONY_INSTALL_DIR` on upgrades, the CI test runs Update now on such an old-style
   install, and Admin → Updates warns when the updater stops answering during an update.
 
+- **Host stats, round two** (branch `host-stats-more`, on top of `host-stats`): FreeBSD
+  reports load (`vm.loadavg`), every local disk (`getfsstat`) and network (the interface MIB,
+  trusted only when `if_data` has the FreeBSD 11+ size); a ZFS pool is reported as one disk on
+  Linux and FreeBSD (Proxmox datasets no longer show up one by one). The Docker collector
+  measures each container's own layer and image size in the background every 10 minutes
+  (`size=1` is slow) and the Docker module shows a Disk column. Admin → Alerts suggests
+  rules for `host.disk`, `host.mem` and `host.cpu` once those metrics have data. FreeBSD
+  code is cross-compiled and unit-tested on Linux, not run on a FreeBSD host here.
+
+- **Find icons, friendlier versions** (branch `icons-and-versions`): edit mode on a board has
+  "Find icons", which fetches an icon for every app tile without one (the site's, or the icon
+  library's by the app's name when the site can't be read, e.g. behind Cloudflare Access),
+  so tiles added before icons were fetched automatically get them in one click. Builds from
+  a clone show "build of <commit date>" (footer, About) and agents built from a clone show
+  "Built from a clone" instead of `0.0.0-dev`; the semver underneath is unchanged because
+  module compatibility and agent updates compare it.
+
 - **Fixes from the full review** (branch `claude/eager-archimedes-mq7blr`, 2026-12-20). A
   review of `main` at a779b0f found these; fixed so far:
   - **Security: default access went by the raw URL.** Routes without an explicit `access`
@@ -81,7 +108,8 @@ workflow stops at the signing check.
   - Scheduler time zone was UTC after every restart (only set on a settings change); a zone
     change reschedules backups. Core housekeeping and module cron jobs created earlier keep
     their zone until the next restart.
-  - Docker module 1.0.1: its last fix (ceeaae1) had no version bump, so nobody was offered it.
+  - Docker module: its fix from ceeaae1 had no version bump, so nobody was offered it; it now
+    ships in 1.1.0 (main bumped the version while this branch was open; the changelog lists it).
   - SDK runtime returns `undefined` (as typed, and as the fake core does) for a missing kv
     value, secret or device; the core answers `null` over IPC (RiskWatch's cache check).
   - Restoring the oldest manual backup no longer prunes it while making the safety backup.

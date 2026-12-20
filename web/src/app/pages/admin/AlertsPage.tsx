@@ -32,6 +32,19 @@ type Rule = {
     }
 );
 
+/** A rule not saved yet: a suggestion the form starts from. */
+type Draft = Rule extends infer R ? (R extends Rule ? Omit<R, 'id'> : never) : never;
+
+/**
+ * Rules worth having once hosts report their stats (the Host stats module's metrics): offered
+ * when the metric has data and no rule watches it yet. They open the form, to pick channels.
+ */
+const SUGGESTED: { id: string; key: string; threshold: number; forMin: number }[] = [
+  { id: 'disk', key: 'host.disk', threshold: 90, forMin: 5 },
+  { id: 'mem', key: 'host.mem', threshold: 90, forMin: 10 },
+  { id: 'cpu', key: 'host.cpu', threshold: 90, forMin: 15 },
+];
+
 interface Alert {
   ruleId: number;
   rule: string;
@@ -76,7 +89,20 @@ export function AlertsPage() {
     queryKey: ['devices'],
     queryFn: () => get<{ items: DeviceLite[] }>('/devices'),
   });
-  const [editing, setEditing] = useState<Rule | 'new' | null>(null);
+  const [editing, setEditing] = useState<Rule | Draft | 'new' | null>(null);
+  const options = useQuery({
+    queryKey: ['alert-rule-options'],
+    queryFn: () =>
+      get<{ metricKeys: string[]; eventTypes: { type: string; source: string }[] }>(
+        '/alert-rules/options',
+      ),
+  });
+  const watched = new Set(
+    (rules.data?.items ?? []).flatMap((r) => (r.kind === 'metric' ? [r.condition.key] : [])),
+  );
+  const suggestions = SUGGESTED.filter(
+    (s) => options.data?.metricKeys.includes(s.key) && !watched.has(s.key),
+  );
   const refresh = () => {
     void qc.invalidateQueries({ queryKey: ['alert-rules'] });
     void qc.invalidateQueries({ queryKey: ['alerts'] });
@@ -156,6 +182,31 @@ export function AlertsPage() {
         </colony-button>
       </div>
       <p className="colony-muted">{t('alerts.intro')}</p>
+      {rules.data && suggestions.length ? (
+        <div className="colony-row alert-suggestions" data-suggestions>
+          <span className="colony-muted">{t('alerts.suggested.title')}</span>
+          {suggestions.map((s) => (
+            <colony-button
+              key={s.id}
+              size="sm"
+              onClick={() =>
+                setEditing({
+                  name: t(`alerts.suggested.${s.id}`),
+                  enabled: true,
+                  scope: { kind: 'all' },
+                  severity: 'warning',
+                  channelIds: [],
+                  kind: 'metric',
+                  condition: { key: s.key, op: 'above', threshold: s.threshold, forMin: s.forMin },
+                })
+              }
+            >
+              <colony-icon name="plus" size={14}></colony-icon>
+              {t(`alerts.suggested.${s.id}`)}
+            </colony-button>
+          ))}
+        </div>
+      ) : null}
       <ErrorNote error={rules.error ?? remove.error} />
       {rules.data?.items.length ? (
         <div className="table-wrap">
@@ -212,6 +263,7 @@ export function AlertsPage() {
       {editing ? (
         <RuleDialog
           rule={editing === 'new' ? null : editing}
+          key={editing === 'new' ? 'new' : 'id' in editing ? editing.id : editing.name}
           devices={devices.data?.items ?? []}
           onClose={() => setEditing(null)}
           onSaved={() => {
@@ -230,7 +282,8 @@ function RuleDialog({
   onClose,
   onSaved,
 }: {
-  rule: Rule | null;
+  /** A saved rule to edit, a draft to start from (a suggestion), or null for a blank form. */
+  rule: Rule | Draft | null;
   devices: DeviceLite[];
   onClose: () => void;
   onSaved: () => void;
@@ -298,7 +351,9 @@ function RuleDialog({
                 ),
               };
       const body = { name: name.trim(), enabled, kind, condition, scope, severity, channelIds };
-      return rule ? put(`/alert-rules/${rule.id}`, body) : post('/alert-rules', body);
+      return rule && 'id' in rule
+        ? put(`/alert-rules/${rule.id}`, body)
+        : post('/alert-rules', body);
     },
     onSuccess: onSaved,
   });
@@ -328,7 +383,9 @@ function RuleDialog({
   return (
     <colony-modal
       open
-      heading={rule ? t('alerts.editTitle', { name: rule.name }) : t('alerts.addTitle')}
+      heading={
+        rule && 'id' in rule ? t('alerts.editTitle', { name: rule.name }) : t('alerts.addTitle')
+      }
       oncolony-close={onClose}
     >
       <form

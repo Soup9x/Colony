@@ -11,7 +11,14 @@ test('the footer, Admin → About and Admin → Updates show what this Colony wa
   await page.goto('/');
   const version = await (await page.request.get('/api/v1/version')).json();
   const footer = page.locator('footer.app-footer');
-  await expect(footer).toContainText(`Colony ${version.version}`);
+  // A release shows its number; a build from a clone (0.0.0-dev) the date of its commit.
+  await expect(footer).toContainText(
+    !String(version.version).endsWith('-dev')
+      ? `Colony ${version.version}`
+      : version.commitDate
+        ? 'Colony build of'
+        : 'Colony development build',
+  );
   if (version.sha) {
     const link = footer.getByRole('link', { name: version.shortSha });
     await expect(link).toHaveAttribute(
