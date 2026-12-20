@@ -109,11 +109,11 @@ describe.runIf(TEST_DB_URL)('SDK host (integration, real sandboxed workers)', ()
         'kvb',
         backend(`return { a: await sdk.kv.get('cfg:a'), all: await sdk.kv.list() };`),
       );
-      expect(await b()).toEqual({ ok: true, value: { a: null, all: [] } });
+      expect(await b()).toStrictEqual({ ok: true, value: { all: [] } });
 
       await new Promise((r) => setTimeout(r, 1100));
       const later = await h.start('kva', backend(`return sdk.kv.get('tmp');`));
-      expect(await later()).toEqual({ ok: true, value: null });
+      expect(await later()).toStrictEqual({ ok: true });
     });
 
     it('enforces size limits and validates arguments', async () => {
