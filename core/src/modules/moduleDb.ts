@@ -240,7 +240,11 @@ export class ModuleDb {
   }
 
   async appliedMigrations(id: string): Promise<Map<string, string>> {
-    const r = await this.adminPool.query<{ name: string; sha256: string }>(
+    // As the module's own role, never the admin one: the module owns this table and could
+    // replace it with a view whose functions would then run with the core's privileges.
+    const r = await (
+      await this.pool(id)
+    ).query<{ name: string; sha256: string }>(
       `SELECT name, sha256 FROM ${ident(schemaName(id))}._colony_migrations ORDER BY name`,
     );
     return new Map(r.rows.map((x) => [x.name, x.sha256]));
