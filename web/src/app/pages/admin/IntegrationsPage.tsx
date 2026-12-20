@@ -33,6 +33,9 @@ export function IntegrationsPage() {
   const list = useQuery({
     queryKey: ['integrations'],
     queryFn: () => get<{ items: Integration[] }>('/integrations'),
+    // Health is checked in the background (right after a save, then on a timer): without this
+    // the page keeps showing the state from before the check.
+    refetchInterval: 10_000,
   });
   const types = useQuery({
     queryKey: ['integration-types'],
