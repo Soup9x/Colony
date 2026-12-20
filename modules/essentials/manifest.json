@@ -1,7 +1,7 @@
 {
   "id": "essentials",
   "name": "Essentials",
-  "version": "1.1.0",
+  "version": "1.1.1",
   "description": "Everyday widgets: clock, weather, search, bookmarks, notes, iframe, RSS, calendar, image and spacer.",
   "author": "Colony",
   "license": "MIT",

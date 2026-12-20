@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.1.1
+
+- Calendar: feeds with many long-running repeating events load in a moment instead of
+  taking a minute or timing out, and a malformed line can't stall the parser.
+
 ## 1.1.0
 
 - Weather: search for the place by city or ZIP/postal code and pick it; the widget shows its

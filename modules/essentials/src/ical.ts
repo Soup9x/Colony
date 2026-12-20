@@ -53,7 +53,9 @@ function unfold(ics: string): string[] {
 
 function parseLine(line: string): Prop | null {
   // NAME;PARAM=a;PARAM="b:c":value
-  const m = /^([A-Za-z0-9-]+)((?:;[^:;]+=(?:"[^"]*"|[^:;]*))*):(.*)$/.exec(line);
+  // Each part can match in one way only (names have no "=", bare values no quote), so a
+  // long malformed line can't make the match backtrack for seconds.
+  const m = /^([A-Za-z0-9-]+)((?:;[^:;=]+=(?:"[^"]*"|[^":;]*))*):(.*)$/.exec(line);
   if (!m) return null;
   const params: Record<string, string> = {};
   for (const p of (m[2] ?? '').matchAll(/;([^=;]+)=("([^"]*)"|[^;]*)/g)) {
@@ -65,19 +67,37 @@ function parseLine(line: string): Prop | null {
 const unescape = (s: string) =>
   s.replace(/\\([\\;,nN])/g, (_, c: string) => (c === 'n' || c === 'N' ? '\n' : c));
 
+/** One formatter per zone: making one costs far more than using it, and recurrences ask a lot. */
+const formatters = new Map<string, Intl.DateTimeFormat | null>();
+function formatterFor(zone: string): Intl.DateTimeFormat | null {
+  let f = formatters.get(zone);
+  if (f === undefined) {
+    try {
+      f = new Intl.DateTimeFormat('en-US', {
+        timeZone: zone,
+        hourCycle: 'h23',
+        year: 'numeric',
+        month: '2-digit',
+        day: '2-digit',
+        hour: '2-digit',
+        minute: '2-digit',
+        second: '2-digit',
+      });
+    } catch {
+      f = null; // unknown zone
+    }
+    if (formatters.size > 200) formatters.clear();
+    formatters.set(zone, f);
+  }
+  return f;
+}
+
 /** UTC offset (ms) of `zone` at instant `ms`. */
 function offsetOf(zone: string, ms: number): number {
   try {
-    const parts = new Intl.DateTimeFormat('en-US', {
-      timeZone: zone,
-      hourCycle: 'h23',
-      year: 'numeric',
-      month: '2-digit',
-      day: '2-digit',
-      hour: '2-digit',
-      minute: '2-digit',
-      second: '2-digit',
-    }).formatToParts(new Date(ms));
+    const f = formatterFor(zone);
+    if (!f) return 0; // unknown zone: treat as UTC
+    const parts = f.formatToParts(new Date(ms));
     const n = (t: string) => Number(parts.find((p) => p.type === t)?.value);
     const wall = Date.UTC(n('year'), n('month') - 1, n('day'), n('hour'), n('minute'), n('second'));
     return wall - Math.floor(ms / 1000) * 1000;
@@ -259,7 +279,16 @@ function expand(ev: VEvent, from: number, until: number): number[] {
   const y0 = base.getUTCFullYear();
   const m0 = base.getUTCMonth();
   const d0 = base.getUTCDate();
-  for (let i = 0; i < 50_000; i++) {
+  // Without COUNT the occurrences before the window don't matter, so start a little before
+  // it instead of walking every week since a ten-year-old event began. (With COUNT they do:
+  // each one uses up the count.)
+  let first = 0;
+  if (count === Infinity) {
+    const gap = from - ev.durationMs - ev.start.ms;
+    const per = { DAILY: DAY, WEEKLY: 7 * DAY, MONTHLY: 31 * DAY, YEARLY: 366 * DAY }[freq ?? ''];
+    if (per && gap > 0) first = Math.max(0, Math.floor(gap / (per * interval)) - 2);
+  }
+  for (let i = first; i < first + 50_000; i++) {
     let cont = true;
     if (freq === 'DAILY') {
       cont = push(toInstant(y0, m0, d0 + i * interval));

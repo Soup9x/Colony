@@ -99,6 +99,27 @@ describe('iCalendar', () => {
     ]);
   });
 
+  it('stays fast with many long-running recurrences and with malformed lines', () => {
+    const many = Array.from(
+      { length: 300 },
+      (_, i) =>
+        `UID:w${i}\nDTSTART;TZID=Europe/Oslo:20100104T${String(8 + (i % 10)).padStart(2, '0')}0000\nDURATION:PT1H\nRRULE:FREQ=WEEKLY;BYDAY=MO,TH\nSUMMARY:Old ${i}`,
+    );
+    // Thousands of parameter-like parts and no value: nothing to read, and no long wait.
+    const junk = `X-JUNK${';a="b"'.repeat(5000)}`;
+    const t0 = performance.now();
+    const ev = parseCalendar(
+      cal(...many, junk),
+      D('2026-01-05T00:00:00Z'),
+      D('2026-01-12T00:00:00Z'),
+      1000,
+    );
+    expect(performance.now() - t0).toBeLessThan(5000);
+    // Monday the 5th and Thursday the 8th, for each of the 300.
+    expect(ev).toHaveLength(600);
+    expect(ev[0]).toMatchObject({ title: 'Old 0', start: '2026-01-05T07:00:00.000Z' });
+  });
+
   it('expands weekly, monthly and yearly rules with EXDATE, COUNT and moved occurrences', () => {
     const ics = cal(
       // Every Mon and Wed at 18:00 Oslo time, from a year back; one cancelled, one moved.
