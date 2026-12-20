@@ -80,6 +80,9 @@ export class Hub {
   agentBuilds: AgentBuilds | null = null;
   private started = false;
 
+  /** Colony's time zone, for cron schedules. */
+  private timezone = 'UTC';
+
   constructor(
     private readonly deps: {
       config: Config;
@@ -91,9 +94,8 @@ export class Hub {
     },
   ) {
     const { config, db, log } = deps;
-    let timezone = 'UTC';
-    deps.settings.onChange((s) => (timezone = s.timezone));
-    this.scheduler = new Scheduler(() => timezone);
+    deps.settings.onChange((s) => (this.timezone = s.timezone));
+    this.scheduler = new Scheduler(() => this.timezone);
     // Late-bound: the bus needs installed manifests, the manager needs the bus.
     const manifests = () => this.modules.list().map((m) => m.manifest);
     this.bus = new EventBus(manifests, (err, e) =>
@@ -323,6 +325,8 @@ export class Hub {
 
   async start(): Promise<void> {
     const { db, log } = this.deps;
+    // Before anything is scheduled: cron jobs take the zone when they are created.
+    this.timezone = (await this.deps.settings.get()).timezone;
     await this.jobs.start();
     this.agentBuilds = await loadBuilds(this.deps.config.agentDir);
     await this.agents.init();

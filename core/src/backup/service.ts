@@ -123,7 +123,8 @@ export class BackupService {
   }
 
   private schedule(s: AllSettings) {
-    const key = `${s.backupSchedule}|${s.backupHour}`;
+    // The zone is part of it: the hour is in Colony's time zone, fixed when the cron job is made.
+    const key = `${s.backupSchedule}|${s.backupHour}|${s.timezone}`;
     if (key === this.scheduled) return;
     this.scheduled = key;
     if (this.scheduleId) this.d.scheduler.cancel(this.scheduleId);

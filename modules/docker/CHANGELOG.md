@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.0.1
+
+- A container you stop, start or restart shows its new state at once, without waiting for the
+  next sample.
+- The containers summary widget has more sizes.
+
 ## 1.0.0
 
 - Containers on every host with an agent, grouped by host: state, health, image, uptime, CPU,
