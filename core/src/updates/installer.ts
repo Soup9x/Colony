@@ -42,6 +42,8 @@ export interface HistoryEntry {
   backup: string | null;
 }
 /** How long to wait for the updater to report the end of a job after a start. */
+/** How long the updater gets to accept an update (it validates before answering). */
+const START_TIMEOUT_MS = 60_000;
 const RESUME_LIMIT_MS = 30 * 60_000;
 
 /** The updater's job, as GET /v1/status returns it (updater/src/updater.ts). */
@@ -183,7 +185,12 @@ export class UpdateInstaller {
 
   // ---- the updater's API ------------------------------------------------------------------
 
-  private async call<T>(method: 'GET' | 'POST', path: string, body?: unknown): Promise<T> {
+  private async call<T>(
+    method: 'GET' | 'POST',
+    path: string,
+    body?: unknown,
+    timeoutMs = 5000,
+  ): Promise<T> {
     const f = this.d.fetch ?? fetch;
     const res = await f(`${this.d.updaterUrl}${path}`, {
       method,
@@ -192,7 +199,7 @@ export class UpdateInstaller {
         ...(body ? { 'content-type': 'application/json' } : {}),
       },
       ...(body ? { body: JSON.stringify(body) } : {}),
-      signal: AbortSignal.timeout(5000),
+      signal: AbortSignal.timeout(timeoutMs),
     });
     const json = (await res.json().catch(() => ({}))) as T & { error?: string; message?: string };
     if (!res.ok) {
@@ -473,19 +480,33 @@ export class UpdateInstaller {
       });
       job.state = 'installing';
       await this.write(JOB_KEY, job);
-      const r = await this.call<{ job: UpdaterJob }>('POST', '/v1/update', {
-        ...(job.kind === 'source'
-          ? { kind: 'source', token: (await this.d.updates.githubToken()) ?? undefined }
-          : {}),
-        target: job.target,
-        from: job.from,
-        backup: backup.id,
-      });
+      // The updater checks the request before it answers (the running container, the clone and
+      // its remote), which takes longer than a status call.
+      const r = await this.call<{ job: UpdaterJob }>(
+        'POST',
+        '/v1/update',
+        {
+          ...(job.kind === 'source'
+            ? { kind: 'source', token: (await this.d.updates.githubToken()) ?? undefined }
+            : {}),
+          target: job.target,
+          from: job.from,
+          backup: backup.id,
+        },
+        START_TIMEOUT_MS,
+      );
       this.d.log.info(
         { target: job.target, backup: backup.id, updaterJob: r.job.id },
         'update handed to the updater',
       );
     } catch (err) {
+      // No answer isn't a refusal: the updater may have started. Calling that a failure would
+      // leave an update running that the page says never began.
+      if (job.backup && !(err instanceof InstallError) && (await this.taken(job))) {
+        this.d.log.warn({ target: job.target }, 'the updater started without answering in time');
+        await this.follow(job);
+        return;
+      }
       const message = err instanceof Error ? err.message : String(err);
       await this.finish(job, {
         result: 'failed',
@@ -499,6 +520,19 @@ export class UpdateInstaller {
     }
     // Follow the updater until this container is replaced (or the job ends without that).
     await this.follow(job);
+  }
+
+  /** Whether the updater is working on (or has finished) this job. */
+  private async taken(job: InstallJob): Promise<boolean> {
+    const status = await this.updaterStatus(0);
+    if (!status || status instanceof Error) return false;
+    const uj = status.job;
+    return Boolean(
+      uj &&
+      uj.target === job.target &&
+      uj.from === job.from &&
+      Date.parse(uj.startedAt) >= Date.parse(job.startedAt) - 60_000,
+    );
   }
 
   /** On start: finish the job the previous container (or this version's predecessor) left. */
