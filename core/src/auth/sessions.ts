@@ -1,6 +1,6 @@
 import { createHash, randomBytes } from 'node:crypto';
 import { and, eq, gt, lt } from 'drizzle-orm';
-import type { Db } from '../db/client.js';
+import type { Db, DbOrTx } from '../db/client.js';
 import { sessions, users } from '../db/schema/index.js';
 
 export const SESSION_COOKIE = 'colony_sid';
@@ -59,17 +59,17 @@ export async function loadSession(
   return row;
 }
 
-export async function markMfaPassed(db: Db, idHash: string): Promise<void> {
+export async function markMfaPassed(db: DbOrTx, idHash: string): Promise<void> {
   await db.update(sessions).set({ mfaPassed: true }).where(eq(sessions.idHash, idHash));
 }
 
-export async function deleteSession(db: Db, idHash: string): Promise<void> {
+export async function deleteSession(db: DbOrTx, idHash: string): Promise<void> {
   await db.delete(sessions).where(eq(sessions.idHash, idHash));
 }
 
 /** Sign a user out everywhere (password change, reset-admin), optionally keeping one session. */
 export async function deleteUserSessions(
-  db: Db,
+  db: DbOrTx,
   userId: string,
   keepIdHash?: string,
 ): Promise<void> {

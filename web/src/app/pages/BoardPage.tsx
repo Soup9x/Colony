@@ -26,7 +26,7 @@ import { IconField, IconImg } from '../icons/IconPicker.js';
 import { BoardBackground } from '../board/BoardBackground.js';
 import { BoardClock, useBoardTab } from '../board/BoardChrome.js';
 import { BoardOptionsForm } from '../board/BoardOptionsForm.js';
-import { newId } from '../board/editor.js';
+import { newId, type Command } from '../board/editor.js';
 import { fillSiteIcons } from '../board/moduleContext.js';
 import { useBoardEditor, type SaveStatus } from '../board/useBoardEditor.js';
 import { ErrorNote } from '../components/ErrorNote.js';
@@ -37,6 +37,8 @@ import './dashboard.css';
 const COLLAPSED_KEY = (id: number) => `colony.board.${id}.collapsed`;
 
 /** `/` shows the default board, `/b/:slug` a named one. */
+type NewItem = Extract<Command, { type: 'add' }>['item'];
+
 export function BoardPage() {
   const { slug } = useParams();
   const ref = slug ?? 'default';
@@ -95,6 +97,8 @@ function BoardView({ board, queryKey }: { board: BoardDoc; queryKey: unknown[] }
     | { kind: 'add' }
     | { kind: 'copy'; item: BoardItem }
     | { kind: 'item'; item: BoardItem }
+    /** A picked widget that can't be saved until its settings are filled in. */
+    | { kind: 'configure'; item: NewItem }
     | { kind: 'board' }
     | { kind: 'new' }
     | { kind: 'history' }
@@ -360,17 +364,32 @@ function BoardView({ board, queryKey }: { board: BoardDoc; queryKey: unknown[] }
               collapsed: false,
               size,
             };
-            dispatch({
-              type: 'add',
-              item: w
-                ? { ...base, kind: 'widget', widget: w.key, title: null }
-                : {
-                    ...base,
-                    kind: 'section',
-                    widget: null,
-                    title: t('board.section.defaultTitle'),
-                  },
-            });
+            const item: NewItem = w
+              ? { ...base, kind: 'widget', widget: w.key, title: null }
+              : {
+                  ...base,
+                  kind: 'section',
+                  widget: null,
+                  title: t('board.section.defaultTitle'),
+                };
+            // The server refuses a board with a widget that lacks a required setting, so such
+            // a widget joins the board only once its settings are filled in.
+            if (w?.optionsSchema?.required?.length) {
+              setDialog({ kind: 'configure', item });
+              return;
+            }
+            dispatch({ type: 'add', item });
+            setDialog(null);
+          }}
+        />
+      ) : null}
+      {dialog?.kind === 'configure' ? (
+        <ItemSettingsDialog
+          item={{ ...dialog.item, layout: { lg: { x: 0, y: 0, ...dialog.item.size } } }}
+          type={dialog.item.widget ? widgets.get(dialog.item.widget) : undefined}
+          onClose={() => setDialog(null)}
+          onSave={(patch) => {
+            dispatch({ type: 'add', item: { ...dialog.item, ...patch } });
             setDialog(null);
           }}
         />
@@ -396,7 +415,12 @@ function BoardView({ board, queryKey }: { board: BoardDoc; queryKey: unknown[] }
         />
       ) : null}
       {dialog?.kind === 'board' ? (
-        <BoardSettingsDialog board={board} queryKey={queryKey} onClose={() => setDialog(null)} />
+        <BoardSettingsDialog
+          board={board}
+          flush={editor.flush}
+          adopt={editor.adopt}
+          onClose={() => setDialog(null)}
+        />
       ) : null}
       {dialog?.kind === 'new' ? <NewBoardDialog onClose={() => setDialog(null)} /> : null}
       {dialog?.kind === 'history' ? (
@@ -616,11 +640,15 @@ function CopyDialog({
 
 function BoardSettingsDialog({
   board,
-  queryKey,
+  flush,
+  adopt,
   onClose,
 }: {
   board: BoardDoc;
-  queryKey: unknown[];
+  /** Save pending content edits first: a settings change bumps the board's revision. */
+  flush: () => Promise<void>;
+  /** Hand the changed board back to the editor (its new revision is our own doing). */
+  adopt: (doc: BoardDoc) => void;
   onClose: () => void;
 }) {
   const { t } = useTranslation();
@@ -634,9 +662,12 @@ function BoardSettingsDialog({
     void qc.invalidateQueries({ queryKey: ['board'] });
   };
   const save = useMutation({
-    mutationFn: (body: Record<string, unknown>) => patch<BoardDoc>(`/boards/${board.id}`, body),
+    mutationFn: async (body: Record<string, unknown>) => {
+      await flush();
+      return patch<BoardDoc>(`/boards/${board.id}`, body);
+    },
     onSuccess: (doc) => {
-      qc.setQueryData(queryKey, doc);
+      adopt(doc);
       refresh();
     },
   });

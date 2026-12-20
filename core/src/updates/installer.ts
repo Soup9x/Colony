@@ -9,8 +9,9 @@ import type { Release } from './github.js';
 import type { UpdateService } from './service.js';
 
 /**
- * "Update now" (docs/PLAN.md Phase 6). The core backs up, then hands the upgrade to the
- * colony-updater sidecar, which replaces this container. The core never touches Docker.
+ * "Update now" (docs/PLAN.md Phase 6). The core asks the colony-updater sidecar whether it
+ * would take the update, backs up, then hands the upgrade to it, and the updater replaces
+ * this container. The core never touches Docker.
  *
  * Two kinds of install: published images (`release`: a version to a newer version) and
  * builds from a clone (`local`: the running commit to the newest commit on main, which the
@@ -42,6 +43,10 @@ export interface HistoryEntry {
   backup: string | null;
 }
 /** How long to wait for the updater to report the end of a job after a start. */
+/** How long the updater gets to accept an update (it validates before answering). */
+const START_TIMEOUT_MS = 60_000;
+/** The same checks without starting anything (POST /v1/check). */
+const CHECK_TIMEOUT_MS = 30_000;
 const RESUME_LIMIT_MS = 30 * 60_000;
 
 /** The updater's job, as GET /v1/status returns it (updater/src/updater.ts). */
@@ -183,7 +188,12 @@ export class UpdateInstaller {
 
   // ---- the updater's API ------------------------------------------------------------------
 
-  private async call<T>(method: 'GET' | 'POST', path: string, body?: unknown): Promise<T> {
+  private async call<T>(
+    method: 'GET' | 'POST',
+    path: string,
+    body?: unknown,
+    timeoutMs = 5000,
+  ): Promise<T> {
     const f = this.d.fetch ?? fetch;
     const res = await f(`${this.d.updaterUrl}${path}`, {
       method,
@@ -192,7 +202,7 @@ export class UpdateInstaller {
         ...(body ? { 'content-type': 'application/json' } : {}),
       },
       ...(body ? { body: JSON.stringify(body) } : {}),
-      signal: AbortSignal.timeout(5000),
+      signal: AbortSignal.timeout(timeoutMs),
     });
     const json = (await res.json().catch(() => ({}))) as T & { error?: string; message?: string };
     if (!res.ok) {
@@ -426,12 +436,17 @@ export class UpdateInstaller {
         `${target} isn't the version the last check found (${r.latestVersion ?? 'none'}). Check again.`,
       );
     }
+    const from = source ? this.d.build.sha! : this.d.build.version;
+    // Whatever main is now (it may have moved on since the page was loaded).
+    const to = source ? r.latest!.sha : target;
+    // Before the backup: a refusal (the clone moved or has changes, another version runs)
+    // is an answer to this request, not a failed update with a backup made for nothing.
+    await this.preflight(source ? 'source' : 'release', from, to);
     const job: InstallJob = {
       id: randomBytes(6).toString('hex'),
       kind: source ? 'source' : 'release',
-      from: source ? this.d.build.sha! : this.d.build.version,
-      // Whatever main is now (it may have moved on since the page was loaded).
-      target: source ? r.latest!.sha : target,
+      from,
+      target: to,
       state: 'backing-up',
       startedAt: new Date(this.now()).toISOString(),
       actorId,
@@ -454,6 +469,34 @@ export class UpdateInstaller {
     return job;
   }
 
+  /**
+   * Asks the updater whether it would take this update (it checks the running container,
+   * `.env`, and for a build from a clone the clone and its remote). Throws its refusal.
+   */
+  private async preflight(kind: 'release' | 'source', from: string, target: string) {
+    try {
+      await this.call(
+        'POST',
+        '/v1/check',
+        { ...(kind === 'source' ? { kind } : {}), target, from },
+        CHECK_TIMEOUT_MS,
+      );
+    } catch (err) {
+      if (err instanceof InstallError) {
+        // An updater from before this check (it moves to the new version after the core
+        // does): it still checks when it gets the update, as it always did.
+        if (err.code === 'not_found') return;
+        throw err;
+      }
+      this.#status = null;
+      throw new InstallError(
+        'unreachable',
+        409,
+        `The updater didn't answer: ${err instanceof Error ? err.message : String(err)}`,
+      );
+    }
+  }
+
   private async run(job: InstallJob): Promise<void> {
     try {
       const backup = await createBackup({
@@ -473,19 +516,33 @@ export class UpdateInstaller {
       });
       job.state = 'installing';
       await this.write(JOB_KEY, job);
-      const r = await this.call<{ job: UpdaterJob }>('POST', '/v1/update', {
-        ...(job.kind === 'source'
-          ? { kind: 'source', token: (await this.d.updates.githubToken()) ?? undefined }
-          : {}),
-        target: job.target,
-        from: job.from,
-        backup: backup.id,
-      });
+      // The updater checks the request before it answers (the running container, the clone and
+      // its remote), which takes longer than a status call.
+      const r = await this.call<{ job: UpdaterJob }>(
+        'POST',
+        '/v1/update',
+        {
+          ...(job.kind === 'source'
+            ? { kind: 'source', token: (await this.d.updates.githubToken()) ?? undefined }
+            : {}),
+          target: job.target,
+          from: job.from,
+          backup: backup.id,
+        },
+        START_TIMEOUT_MS,
+      );
       this.d.log.info(
         { target: job.target, backup: backup.id, updaterJob: r.job.id },
         'update handed to the updater',
       );
     } catch (err) {
+      // No answer isn't a refusal: the updater may have started. Calling that a failure would
+      // leave an update running that the page says never began.
+      if (job.backup && !(err instanceof InstallError) && (await this.taken(job))) {
+        this.d.log.warn({ target: job.target }, 'the updater started without answering in time');
+        await this.follow(job);
+        return;
+      }
       const message = err instanceof Error ? err.message : String(err);
       await this.finish(job, {
         result: 'failed',
@@ -499,6 +556,19 @@ export class UpdateInstaller {
     }
     // Follow the updater until this container is replaced (or the job ends without that).
     await this.follow(job);
+  }
+
+  /** Whether the updater is working on (or has finished) this job. */
+  private async taken(job: InstallJob): Promise<boolean> {
+    const status = await this.updaterStatus(0);
+    if (!status || status instanceof Error) return false;
+    const uj = status.job;
+    return Boolean(
+      uj &&
+      uj.target === job.target &&
+      uj.from === job.from &&
+      Date.parse(uj.startedAt) >= Date.parse(job.startedAt) - 60_000,
+    );
   }
 
   /** On start: finish the job the previous container (or this version's predecessor) left. */

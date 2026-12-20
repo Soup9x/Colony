@@ -13,6 +13,9 @@
 #   4. pulls (or builds) the images and starts the stack, then waits until healthy. A
 #      version alias such as "1" is pinned to the exact version it pulled (e.g. 1.4.2).
 #   5. prints the URL and the one-time setup code
+# One Colony per machine: every install is the Compose project "colony", with the same
+# containers and volumes. If one is already there under another folder, this stops before
+# changing anything (a second .env would lock the first out of its database).
 # Re-running it on an existing install changes nothing unless you pick an option, except:
 #   ./deploy/install.sh --build --dir DIR    on an existing local-build install upgrades it:
 #   rebuilds the images from this clone and restarts. The data volumes stay; .env and
@@ -143,6 +146,45 @@ upgrade_hint() {
 }
 
 compose() { docker compose --project-directory "$DIR" -f "$DIR/docker-compose.yml" "$@"; }
+
+# Every install is the Compose project "colony" (docker-compose.yml names it), whatever its
+# folder. These list what is left of one on this machine: containers, running or not, and
+# volumes (the database keeps the password it was created with).
+PROJECT_LABEL=com.docker.compose.project=colony
+project_containers() { docker ps -a --filter "label=$PROJECT_LABEL" --format '{{.Names}}' 2>/dev/null || true; }
+project_volumes() { docker volume ls -q --filter "label=$PROJECT_LABEL" 2>/dev/null || true; }
+# The folder those containers were started from, if any are left.
+project_dir() {
+  { docker ps -a --filter "label=$PROJECT_LABEL" \
+    --format '{{.Label "com.docker.compose.project.working_dir"}}' 2>/dev/null || true; } |
+    grep -v '^$' | sort -u | head -1 || true
+}
+
+# A fresh install writes a new .env with new secrets. With another install's containers or
+# volumes still there, Compose would recreate that install's containers with those secrets
+# on its old database volume, which keeps its old password: Colony could no longer get in.
+refuse_second_install() {
+  local containers volumes where
+  containers="$(project_containers)"
+  volumes="$(project_volumes)"
+  [ -n "$containers$volumes" ] || return 0
+  where="$(project_dir)"
+  {
+    printf '%s\n' "${R}✗ There is already a Colony on this machine${where:+, installed in $where}.${N}"
+    echo "  Installing into $DIR would start a second one with new secrets on the same containers"
+    echo "  and data volumes, and the existing Colony could no longer open its database."
+    echo "  Nothing was changed. Found:"
+    [ -z "$containers" ] || echo "    containers: $(echo "$containers" | tr '\n' ' ')"
+    [ -z "$volumes" ] || echo "    volumes:    $(echo "$volumes" | tr '\n' ' ')"
+    echo "  - To use or upgrade that install, run the installer with its folder:"
+    echo "      --dir ${where:-<its folder>}"
+    echo "  - To move it: move its folder (docker-compose.yml and .env) to the new place, then"
+    echo "    run the installer with --dir on the new folder."
+    echo "  - To start again from nothing (this DELETES its database and data): remove those"
+    echo "    containers and volumes first (docker rm -f ..., docker volume rm ...)."
+  } >&2
+  exit 1
+}
 env_value() { { grep -E "^$1=" "$DIR/.env" || true; } | tail -1 | cut -d= -f2-; }
 
 # COLONY_VERSION=1 follows the latest 1.x; pin it to the exact version just pulled, so an
@@ -201,6 +243,7 @@ show_result() {
 
 # Build args describing the clone's commit (empty when git isn't there or it isn't a clone).
 build_info=()
+origin_ssh=0 # the clone fetches over SSH: the updater (no SSH keys) can't
 collect_build_info() {
   local src="$1" sha="" branch="" date="" repo="" dirty=0 url
   if command -v git >/dev/null 2>&1 && sha="$(git -C "$src" rev-parse HEAD 2>/dev/null)"; then
@@ -210,6 +253,10 @@ collect_build_info() {
     # owner/name of a GitHub remote; nothing else (a URL may carry credentials).
     # As configured: a url.*.insteadOf mirror still counts as the GitHub repository.
     url="$(git -C "$src" config --get remote.origin.url 2>/dev/null || true)"
+    case "$url" in
+      "" | /* | ./* | ../* | *://*) case "$url" in ssh://* | git+ssh://*) origin_ssh=1 ;; esac ;;
+      *:*) origin_ssh=1 ;; # git@host:path
+    esac
     repo="$(printf '%s\n' "$url" | sed -nE 's#^(https://([^/@]+@)?github\.com/|git@github\.com:|ssh://git@github\.com/)([A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+)$#\3#p' | sed 's/\.git$//')"
   fi
   build_info=(
@@ -244,6 +291,11 @@ start_stack() {
     docker build -f "$(dirname "$SCRIPT_DIR")/agent/Dockerfile" \
       -t ghcr.io/soup9x/colony-agent:local "$(dirname "$SCRIPT_DIR")"
     compose pull db
+    [ "$origin_ssh" -eq 0 ] || warn "This clone's origin is an SSH address. \"Update now\" in Admin -> Updates can't fetch
+  over SSH (the updater has no SSH keys) and will say so; to use it, let the clone fetch over
+  HTTPS: git -C $src remote set-url origin https://github.com/<owner>/<name>.git
+  (git remote set-url --push origin <the SSH address> keeps pushing over SSH).
+  Upgrading with git pull and install.sh --build works either way."
   else
     info "Pulling images..."
     compose pull || die "Couldn't pull the images. While the repository is private, either run
@@ -355,6 +407,7 @@ if [ -f "$DIR/docker-compose.yml" ]; then
 fi
 
 # ---- 3. fresh install ------------------------------------------------------------------------
+refuse_second_install
 mkdir -p "$DIR" 2>/dev/null ||
   die "Can't create $DIR. Run with sudo, or choose another folder with --dir."
 [ -w "$DIR" ] || die "Can't write to $DIR. Run with sudo, or choose another folder with --dir."

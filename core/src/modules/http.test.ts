@@ -1,0 +1,132 @@
+import { once } from 'node:events';
+import http from 'node:http';
+import type { AddressInfo } from 'node:net';
+import { networkInterfaces } from 'node:os';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { moduleFetch, type Resolver } from './http.js';
+
+/** The guard refuses loopback, so the test server listens on this machine's LAN address. */
+const lan = Object.values(networkInterfaces())
+  .flat()
+  .find((a) => a && a.family === 'IPv4' && !a.internal)?.address;
+
+describe.skipIf(!lan)('sdk.http.fetch redirects', () => {
+  const seen: { host: string; url: string; method: string; auth: string | undefined }[] = [];
+  const server = http.createServer((req, res) => {
+    seen.push({
+      host: req.headers.host ?? '',
+      url: req.url ?? '',
+      method: req.method ?? '',
+      auth: req.headers.authorization,
+    });
+    const to = new URL(req.url ?? '/', 'http://x').searchParams.get('to');
+    if (to) return res.writeHead(req.url?.startsWith('/307') ? 307 : 302, { location: to }).end();
+    res.writeHead(200, { 'content-type': 'text/plain' }).end(`hello from ${req.headers.host}`);
+  });
+  let port = 0;
+  /** Every `*.test` name is this machine; `inside.test` is the loopback interface. */
+  const resolver: Resolver = (hostname, cb) =>
+    cb(null, [{ address: hostname === 'inside.test' ? '127.0.0.1' : lan!, family: 4 }]);
+  const at = (host: string, path = '/') => `http://${host}:${port}${path}`;
+  const via = (host: string, to: string, kind = '') =>
+    at(host, `/${kind}?to=${encodeURIComponent(to)}`);
+
+  beforeAll(async () => {
+    server.listen(0, lan);
+    await once(server, 'listening');
+    port = (server.address() as AddressInfo).port;
+  });
+  afterAll(() => {
+    server.close();
+  });
+
+  it('follows a redirect between allowed hosts, without the credentials for the first', async () => {
+    seen.length = 0;
+    const r = await moduleFetch(
+      { url: via('a.test', at('b.test', '/feed')), headers: { authorization: 'Bearer x' } },
+      [`a.test:${port}`, `b.test:${port}`],
+      resolver,
+    );
+    expect(r.body).toBe(`hello from b.test:${port}`);
+    expect(seen.map((s) => s.auth)).toEqual(['Bearer x', undefined]);
+  });
+
+  it('refuses a redirect to a host a fixed allowlist does not name', async () => {
+    await expect(
+      moduleFetch({ url: via('a.test', at('elsewhere.test')) }, [`a.test:${port}`], resolver),
+    ).rejects.toMatchObject({
+      code: 'ERR_PERMISSION',
+      message: expect.stringContaining(`elsewhere.test:${port} (redirected from a.test:${port})`),
+    });
+  });
+
+  it('follows a feed the admin entered in a widget wherever it redirects', async () => {
+    const allow = [`feed.test:${port}`, 'api.example.com'];
+    const opts = { openRedirectsFrom: [`feed.test:${port}`] };
+    const r = await moduleFetch(
+      { url: via('feed.test', via('cdn.test', at('other.test', '/feed.xml'))) },
+      allow,
+      resolver,
+      opts,
+    );
+    expect(r.status).toBe(200);
+    expect(r.body).toBe(`hello from other.test:${port}`);
+
+    // ...but not to this machine itself, by name or by address,
+    for (const target of [at('inside.test'), at('127.0.0.1'), at('[::1]'), at('169.254.169.254')])
+      await expect(
+        moduleFetch({ url: via('feed.test', target) }, allow, resolver, opts),
+      ).rejects.toMatchObject({ code: 'ERR_PERMISSION' });
+    // not for requests that send something,
+    await expect(
+      moduleFetch(
+        { url: via('feed.test', at('other.test'), '307'), method: 'POST', body: 'x' },
+        allow,
+        resolver,
+        opts,
+      ),
+    ).rejects.toMatchObject({ code: 'ERR_PERMISSION' });
+    // and not when the request started at one of the module's fixed hosts.
+    await expect(
+      moduleFetch(
+        { url: via('fixed.test', at('other.test')) },
+        [...allow, `fixed.test:${port}`],
+        resolver,
+        opts,
+      ),
+    ).rejects.toMatchObject({ code: 'ERR_PERMISSION' });
+    // The first address is never outside the allowlist.
+    await expect(
+      moduleFetch({ url: at('other.test') }, allow, resolver, opts),
+    ).rejects.toMatchObject({ code: 'ERR_PERMISSION' });
+  });
+
+  it('lets a host move a request from http to https, whatever port the allowlist names', async () => {
+    const plain = http.createServer((req, res) =>
+      res
+        .writeHead(301, {
+          location:
+            req.url === '/away' ? 'https://b.test/feed' : `https://${req.headers.host}/feed`,
+        })
+        .end(),
+    );
+    // Port 80 needs privileges this test may not have; then there is nothing to check.
+    const listening = await new Promise<boolean>((resolve) => {
+      plain.once('error', () => resolve(false));
+      plain.listen(80, lan, () => resolve(true));
+    });
+    if (!listening) return;
+    try {
+      // Nothing listens on 443 here: getting as far as connecting is the point.
+      await expect(
+        moduleFetch({ url: 'http://feed.test/' }, ['feed.test:80'], resolver),
+      ).rejects.toMatchObject({ code: 'ERR_HTTP' });
+      // Another host is still another host.
+      await expect(
+        moduleFetch({ url: 'http://feed.test/away' }, ['feed.test:80'], resolver),
+      ).rejects.toMatchObject({ code: 'ERR_PERMISSION' });
+    } finally {
+      plain.close();
+    }
+  });
+});

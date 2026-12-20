@@ -10,6 +10,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -88,6 +89,17 @@ func TestRollbackWithoutConfirm(t *testing.T) {
 	if _, err := os.Stat(markerPath(exe)); !os.IsNotExist(err) {
 		t.Fatal("marker left behind")
 	}
+	// The rollback leaves a note for Colony, which the next update clears.
+	v, why, ok := failedAt(exe)
+	if !ok || v != "2.0.0" || !strings.Contains(why, "didn't reconnect") {
+		t.Fatalf("rollback note = %q, %q, %v", v, why, ok)
+	}
+	if err := u.Apply(context.Background(), srv.Client(), srv.URL, signed(t, protocol.UpdateOffer{Version: "2.0.1", URL: "/agent/download/x/y", SHA256: sum})); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, ok := failedAt(exe); ok {
+		t.Fatal("the rollback note outlived the next update")
+	}
 }
 
 func TestConfirmKeepsUpdate(t *testing.T) {
@@ -125,5 +137,8 @@ func TestCrashLoopRollsBack(t *testing.T) {
 	}
 	if restarts != 1 || read(t, exe) != "old" {
 		t.Fatalf("restarts=%d binary=%q; want rollback on start %d", restarts, read(t, exe), maxStarts+1)
+	}
+	if v, why, ok := failedAt(exe); !ok || v != "2.0.0" || !strings.Contains(why, "failing to start") {
+		t.Fatalf("rollback note = %q, %q, %v", v, why, ok)
 	}
 }

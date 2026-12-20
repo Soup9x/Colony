@@ -1,4 +1,4 @@
-import { ColonyElement, esc } from './base.js';
+import { ColonyElement, esc, strings } from './base.js';
 
 /**
  * <colony-modal heading="Restart sonarr?" open>
@@ -12,7 +12,7 @@ export class ColonyModal extends ColonyElement {
     dialog { border: var(--colony-card-border); border-radius: var(--colony-radius-lg); padding: 0;
       background: var(--colony-color-surface); color: var(--colony-color-text);
       width: min(var(--w, 480px), calc(100vw - 2 * var(--colony-space-4))); max-height: calc(100vh - 2 * var(--colony-space-6));
-      box-shadow: 0 20px 50px rgb(0 0 0 / 0.35); }
+      box-shadow: 0 20px 50px color-mix(in srgb, var(--colony-overlay) 60%, transparent); }
     dialog[open] { animation: in var(--colony-motion-normal) var(--colony-ease); }
     dialog::backdrop { background: var(--colony-overlay); }
     @keyframes in { from { opacity: 0; transform: translateY(6px) scale(0.98); } }
@@ -30,7 +30,7 @@ export class ColonyModal extends ColonyElement {
     if (width) this.style.setProperty('--w', width);
     return `<dialog part="dialog" aria-labelledby="h">
       <header><h2 id="h">${esc(this.getAttribute('heading') ?? '')}</h2>
-        <button class="close" type="button" aria-label="Close">×</button></header>
+        <button class="close" type="button" aria-label="${esc(strings().close)}">×</button></header>
       <div class="body" part="body"><slot></slot></div>
       <footer part="footer"><slot name="footer"></slot></footer>
     </dialog>`;
@@ -57,6 +57,8 @@ export class ColonyModal extends ColonyElement {
   close() {
     if (!this.hasAttribute('open')) return;
     this.removeAttribute('open');
-    this.dispatchEvent(new CustomEvent('colony-close', { bubbles: true, composed: true }));
+    // Doesn't bubble: a dialog opened from inside another one (the icon picker in a widget's
+    // settings) must not close the one around it.
+    this.dispatchEvent(new CustomEvent('colony-close'));
   }
 }

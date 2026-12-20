@@ -31,6 +31,8 @@ export interface Git {
   commitDate(sha: string): Promise<string>;
   /** `owner/name` when origin is a GitHub repository, else ''. */
   githubRepo(): Promise<string>;
+  /** Whether a fetch from origin would go over SSH (which the updater has no keys for). */
+  sshOrigin(): Promise<boolean>;
 }
 
 export const SHA = /^[0-9a-f]{40}$/;
@@ -47,6 +49,15 @@ export function githubRepoOf(url: string): string {
       url.trim(),
     );
   return m?.[1] ?? '';
+}
+
+/** Whether git would reach this remote over SSH: `ssh://…`, or scp-like `[user@]host:path`. */
+export function isSshUrl(url: string): boolean {
+  const u = url.trim();
+  if (/^(?:git\+)?ssh:\/\//i.test(u)) return true;
+  if (/^[a-z][a-z0-9+.-]*:\/\//i.test(u)) return false; // https://, file://, git://
+  // As git reads it: a colon before any slash means host:path.
+  return /^[^/:]+:/.test(u);
 }
 
 /**
@@ -129,5 +140,7 @@ export function realGit(dir: string): Git {
     // The URL as configured (not after url.*.insteadOf), like install.sh reads it.
     githubRepo: async () =>
       githubRepoOf(await run(['config', '--get', 'remote.origin.url']).catch(() => '')),
+    // The address a fetch really uses: after the clone's own url.*.insteadOf rules.
+    sshOrigin: async () => isSshUrl(await run(['remote', 'get-url', 'origin']).catch(() => '')),
   };
 }

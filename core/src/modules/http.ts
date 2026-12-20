@@ -150,10 +150,38 @@ export async function guardedGet(
   }
 }
 
+/**
+ * http → https on the same host, both on their usual ports: the server moving a request to
+ * TLS. The allowlist names the host (with the port of the address the admin gave, for
+ * integrations and widgets), so this stays within what was approved.
+ */
+function isTlsUpgrade(from: URL, to: URL): boolean {
+  return (
+    from.protocol === 'http:' &&
+    to.protocol === 'https:' &&
+    from.hostname === to.hostname &&
+    from.port === '' &&
+    to.port === ''
+  );
+}
+
+export interface ModuleFetchOptions {
+  /**
+   * Hosts the admin entered themselves in this module's widgets (`"widgets"` in
+   * permissions.network). A GET or HEAD that starts at one of them may be redirected to
+   * hosts outside the allowlist, as feeds and calendars often are (a CDN, a new address).
+   * Every hop still passes the address guard, and a hop outside the allowlist never reaches
+   * loopback or link-local addresses. Fixed hosts from the manifest and integrations get no
+   * such leeway.
+   */
+  openRedirectsFrom?: string[];
+}
+
 export async function moduleFetch(
   req: ModuleHttpRequest,
   allow: string[],
   resolver: Resolver = systemResolver,
+  opts: ModuleFetchOptions = {},
 ): Promise<ModuleHttpResponse> {
   const timeoutMs = Math.min(
     Math.max(req.timeoutMs ?? HTTP_LIMITS.defaultTimeoutMs, 100),
@@ -176,6 +204,9 @@ export async function moduleFetch(
     if (!HOP_BY_HOP.has(k.toLowerCase())) headers[k.toLowerCase()] = String(v);
   }
   headers['user-agent'] ??= 'Colony';
+  const openRedirects =
+    (method === 'GET' || method === 'HEAD') && hostAllowed(url, opts.openRedirectsFrom ?? []);
+  let previous: URL | null = null;
 
   for (let hop = 0; ; hop++) {
     if (url.protocol !== 'http:' && url.protocol !== 'https:') {
@@ -184,9 +215,11 @@ export async function moduleFetch(
         'ERR_INVALID',
       );
     }
-    if (!hostAllowed(url, allow)) {
+    // A redirect may leave the allowlist only as described above; the first URL never does.
+    const listed = hostAllowed(url, allow) || (previous !== null && isTlsUpgrade(previous, url));
+    if (!listed && !(previous !== null && openRedirects)) {
       throw deny(
-        `This module may not connect to ${url.host}. Allowed hosts: ${allow.length ? allow.join(', ') : 'none'}.`,
+        `This module may not connect to ${url.host}${previous ? ` (redirected from ${previous.host})` : ''}. Allowed hosts: ${allow.length ? allow.join(', ') : 'none'}.`,
       );
     }
     const raw = await requestOnce(
@@ -195,8 +228,10 @@ export async function moduleFetch(
       headers,
       body,
       deadline,
-      req.insecureTls === true,
-      allow,
+      // Outside the allowlist no entry speaks for the target: not a literal loopback one, and
+      // not the module's wish to skip the certificate check.
+      req.insecureTls === true && listed,
+      listed ? allow : [],
       resolver,
       HTTP_LIMITS.maxResponseBytes,
     );
@@ -212,6 +247,7 @@ export async function moduleFetch(
         method = 'GET';
         body = undefined;
       }
+      previous = url;
       url = next;
       continue;
     }

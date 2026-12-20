@@ -8,7 +8,9 @@ import { RequestError, type Updater } from './updater.js';
  *
  *   GET  /healthz     → ok (for the container health check)
  *   GET  /v1/status   → { version, busy, job }
- *   POST /v1/update   { target, from, backup } → 202 { job }
+ *   POST /v1/check    { kind?, target, from } → 200 { ok } when /v1/update would take it
+ *                     (bar the backup); else the same refusal. Changes nothing.
+ *   POST /v1/update   { kind?, target, from, backup, token? } → 202 { job }
  */
 export function createApi(opts: { updater: Updater; token: string; version: string }): Server {
   const want = digest(opts.token);
@@ -38,6 +40,10 @@ export function createApi(opts: { updater: Updater; token: string; version: stri
     if (req.method === 'GET' && path === '/v1/status') {
       const u = opts.updater;
       return send(res, 200, { version: opts.version, busy: u.busy, job: u.job });
+    }
+    if (req.method === 'POST' && path === '/v1/check') {
+      await opts.updater.check((await readJson(req)) as never);
+      return send(res, 200, { ok: true });
     }
     if (req.method === 'POST' && path === '/v1/update') {
       const body = await readJson(req);

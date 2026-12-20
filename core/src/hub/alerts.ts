@@ -118,6 +118,8 @@ export class AlertService {
   private rules: RuleView[] = [];
   private evaluating = false;
   private unsubscribe: (() => void) | null = null;
+  /** `<ruleId>:<subject>` of firing alerts whose notification the cooldown or rate limit held. */
+  private readonly owed = new Set<string>();
 
   constructor(
     private readonly db: Db,
@@ -364,8 +366,39 @@ export class AlertService {
         else await this.touch(rule.id, subject, o);
       } else {
         await this.touch(rule.id, subject, o);
+        if (this.owed.has(`${rule.id}:${subject}`)) await this.notifyLate(rule, s, o);
       }
     }
+  }
+
+  /**
+   * A firing alert whose notification was held by the cooldown or the rate limit (it flapped,
+   * or many fired at once) and is still firing: send it now. Without this, an alert that
+   * resolves and fires again within the cooldown stays silent however long it then lasts.
+   */
+  private async notifyLate(rule: RuleView, s: StateRow, o: Observation) {
+    const key = `${rule.id}:${s.subject}`;
+    if (await this.downParent(s.subject)) return;
+    const subjectName = (await this.subjectNames([s.subject])).get(s.subject) ?? s.subject;
+    const msg = describe(rule, subjectName, o);
+    const r = await this.notify.send(
+      'core:alerts',
+      {
+        title: msg.title,
+        body: msg.body,
+        severity: rule.severity,
+        subject: s.subject,
+        dedupKey: `alert:${rule.id}:${s.subject}`,
+      },
+      { channelIds: rule.channelIds },
+    );
+    if (r === 'deduplicated' || r === 'rate_limited') return;
+    this.owed.delete(key);
+    if (r !== 'sent') return;
+    await this.db
+      .update(alertStates)
+      .set({ notified: true })
+      .where(and(eq(alertStates.ruleId, rule.id), eq(alertStates.subject, s.subject)));
   }
 
   private touch(ruleId: number, subject: string, o: Observation) {
@@ -376,6 +409,7 @@ export class AlertService {
   }
 
   private drop(ruleId: number, subject: string) {
+    this.owed.delete(`${ruleId}:${subject}`);
     return this.db
       .delete(alertStates)
       .where(and(eq(alertStates.ruleId, ruleId), eq(alertStates.subject, subject)));
@@ -418,6 +452,7 @@ export class AlertService {
         { channelIds: rule.channelIds },
       );
       notified = r === 'sent';
+      if (r === 'deduplicated' || r === 'rate_limited') this.owed.add(`${rule.id}:${s.subject}`);
     }
     const firedAt = new Date(this.now());
     await this.db
@@ -592,11 +627,22 @@ function view(r: Row): RuleView {
   } as RuleView;
 }
 
-function payloadMatches(match: Record<string, string | number | boolean>, payload: Json): boolean {
+/**
+ * Compared as text: the rule editor is a text box, so its `exitCode=1` is the string "1"
+ * while the event carries the number.
+ */
+export function payloadMatches(
+  match: Record<string, string | number | boolean>,
+  payload: Json,
+): boolean {
   const entries = Object.entries(match);
   if (!entries.length) return true;
   if (!payload || typeof payload !== 'object' || Array.isArray(payload)) return false;
-  return entries.every(([k, v]) => (payload as Record<string, Json>)[k] === v);
+  return entries.every(([k, v]) => {
+    const got = (payload as Record<string, Json>)[k];
+    if (got === null || got === undefined || typeof got === 'object') return false;
+    return String(got) === String(v);
+  });
 }
 
 function describe(

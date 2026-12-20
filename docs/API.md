@@ -25,8 +25,9 @@ A key acts as the admin who made it, limited to its scopes:
 | `actions` | `POST /api/v1/actions/<key>/run`: run actions on hosts, containers, modules |
 
 Some things always need you, signed in, whatever a key's scopes: users and sign-in, API keys
-and webhooks, Colony's settings, installing modules or updates, restoring backups, agent
-enrollment tokens, and configuration import/export. Keys can't open the live WebSocket.
+and webhooks, Colony's settings (including backup, update-check and heartbeat settings),
+installing modules or updates, restoring or deleting backups, agent enrollment tokens, and
+configuration import/export. Keys can't open the live WebSocket.
 
 Keys can expire (30, 90 or 365 days, or never) and can be revoked at any time. Every change
 made with a key is in **Admin → Activity** (`api.request`), with the key's name. Wrong keys

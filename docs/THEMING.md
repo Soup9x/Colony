@@ -93,3 +93,10 @@ Example: a quieter board for a wall display.
   display: none;
 }
 ```
+
+## Text inside design-system components
+
+The few words the components show themselves (the modal's close label, "stale", the empty
+table and chart texts, status names) come from a strings registry: `setStrings()` in
+`web/src/design-system/components/base.ts`. The defaults are English; the shell fills them
+from i18n (`web/src/app/designSystemStrings.ts`), so the design system never imports the app.

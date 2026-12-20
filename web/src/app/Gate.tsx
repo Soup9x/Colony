@@ -1,7 +1,9 @@
+import { useTranslation } from 'react-i18next';
 import { Navigate, Outlet, useLocation } from 'react-router';
 import { useMe, useSetupStatus } from './auth.js';
 import { AppearanceBridge } from './components/AppearanceBridge.js';
 import { FullPageMessage } from './components/FullPageMessage.js';
+import { isStarting } from './queryClient.js';
 
 /**
  * Decides where a visitor belongs before any page renders:
@@ -22,11 +24,17 @@ export function Gate() {
 }
 
 function Route() {
+  const { t } = useTranslation();
   const setup = useSetupStatus();
   const me = useMe();
   const { pathname } = useLocation();
 
-  if (setup.isPending || me.isPending) return <FullPageMessage loading />;
+  if (setup.isPending || me.isPending) {
+    // After a restart or an update the API says "starting" for a while: the queries keep
+    // asking (queryClient.ts); say what the wait is for.
+    const starting = isStarting(setup.failureReason) || isStarting(me.failureReason);
+    return <FullPageMessage loading message={starting ? t('errors.starting') : undefined} />;
+  }
   if (setup.isError || me.isError) return <FullPageMessage error={setup.error ?? me.error} />;
 
   const go = (to: string) => (pathname.startsWith(to) ? <Outlet /> : <Navigate to={to} replace />);

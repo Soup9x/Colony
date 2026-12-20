@@ -20,6 +20,7 @@ import {
 } from '../ipc.ts';
 import type {
   ColonyEvent,
+  Device,
   HandlerContext,
   HttpResponse,
   Json,
@@ -102,7 +103,9 @@ function makeSdk(i: WorkerInit): Sdk {
       onChange: (fn) => void settingsListeners.push(fn),
     },
     kv: {
-      get: (key) => call('kv.get', { key }),
+      // The core answers null for "nothing there" (JSON has no undefined); the SDK's types say
+      // undefined, as the fake core gives.
+      get: async <T>(key: string) => (await call<T | null>('kv.get', { key })) ?? undefined,
       set: async (key, value, opts) =>
         void (await call('kv.set', { key, value, ttlSec: opts?.ttlSec })),
       delete: async (key) => void (await call('kv.delete', { key })),
@@ -110,7 +113,7 @@ function makeSdk(i: WorkerInit): Sdk {
     },
     db: { query: (sql, params) => call('db.query', { sql, params: params ?? [] }, 30_000) },
     secrets: {
-      get: (name) => call('secrets.get', { name }),
+      get: async (name) => (await call<string | null>('secrets.get', { name })) ?? undefined,
       set: async (name, value) => void (await call('secrets.set', { name, value })),
       delete: async (name) => void (await call('secrets.delete', { name })),
     },
@@ -164,7 +167,7 @@ function makeSdk(i: WorkerInit): Sdk {
     },
     devices: {
       list: (filter) => call('devices.list', { filter }),
-      get: (id) => call('devices.get', { id }),
+      get: async (id) => (await call<Device | null>('devices.get', { id })) ?? undefined,
     },
     metrics: {
       write: async (samples) => void (await call('metrics.write', { samples })),

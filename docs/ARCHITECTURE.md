@@ -222,7 +222,10 @@ tags jsonb)`. Continuous aggregates `samples_5m` and `samples_1h` (avg/min/max/l
   read everything a board needs but can't write: every write route outside their own account
   (`/auth/*`) is admin-only, which a test checks across the whole route table (`buildApp`
   records each route's access level). Access is checked in `preValidation`, so a caller
-  without access never gets validation errors about their input.
+  without access never gets validation errors about their input. Fastify reads the body
+  before that hook, so `buildApp` adds an `onRequest` check first: a write from a signed-out
+  caller (or from a viewer to an admin route) is refused before its body is read, and nobody
+  without access can make Colony buffer a module zip or an upload.
 - Kiosk boards: a per-board `public` flag. `GET /api/v1/kiosk/:slug` serves a public board
   signed out, with the widget types it uses and the display settings (time zone, units);
   anything else is 404 so private slugs can't be probed. Module `frontend.js` is served
@@ -249,7 +252,7 @@ The subject key is `<kind>:<id>` (`device:12`, `module:docker`, `integration:7`,
 `widget:abc`, `agent:3`, `backup`, `core`). `status.set()` writes `status_current`. A state
 _transition_ appends to the activity log and emits `status.changed`. Rollups are computed in
 the core: a device's status is the worst of its own state and anything linked to it; a board's
-is the worst of its items; global is the count of non-`up` subjects ("MH-STARR: 1 problem").
+is the worst of its items; global is the count of non-`up` subjects ("media-01: 1 problem").
 `unknown` never counts as a problem, `stale` is a freshness flag rather than a state, and
 the UI renders all of these through one `<colony-status>` component.
 
@@ -288,9 +291,12 @@ can't run actions.
 ### 5.8 Live hub (WebSocket)
 
 `/api/v1/live`, authenticated by the session cookie. Without one the socket is a guest (a
-kiosk): it may subscribe only to topics of boards that are public, checked on every
-subscription and again whenever the board changes (it gets `forbidden` on `board:<id>` and
-loses the topics when the board goes private), and at most 50 guests are served at once.
+kiosk): it may subscribe only to topics of boards that are public, checked on subscription
+(the answer is remembered per socket for 5 s) and again whenever the board changes (it gets
+`forbidden` on `board:<id>` and loses the topics when the board goes private). At most 50
+guests are served at once, 10 per address (`req.ip`, so set `COLONY_TRUST_PROXY` behind a
+reverse proxy). Any socket that sends more than 600 messages in
+10 s is closed (1008).
 The upgrade must come from our own origin (browsers send cookies on cross-site sockets and
 there's no CSRF header), and the session is checked again every minute: signing out or
 expiring closes the socket with `4401`. One socket per browser tab; no per-widget polling.
@@ -318,7 +324,10 @@ staleAfterSec?, error? }`.
 `activity_log(id, time, actor_type, actor_id, action, subject, result, details jsonb)`.
 Written by a single helper, so every route that changes something produces exactly one entry.
 Full-text search via a `tsvector` column. Device timelines filter by subject. A retention job
-runs daily.
+runs daily (`pruneActivity`): entries older than 365 days go, and the oldest beyond a million
+rows. The same job trims finished jobs, the actions log, notifications and module logs
+(7 days, and at most 50 000 lines per module). A deleted device's metric samples are deleted
+with it.
 
 ### 5.10 Devices
 
@@ -343,10 +352,15 @@ jsonb, device_id → devices on delete set null)`; at most 200 per module.
   are sealed in `core.secrets` (owner `integration:<id>`, AAD binds owner and name), never kept
   in `config` and never returned: the API reports `secrets: { field: true }`. On save the
   same rules as module settings apply (string sets, `null` or `''` clears, absent keeps; the
-  plain fields are replaced as a whole); Ajv validates the merged result.
+  plain fields are replaced as a whole); Ajv validates the merged result. A stored secret is
+  only used for the hosts it was saved for: a save or draft test whose settings name a new
+  `hostname:port` must send the secrets again (`integration_secret_required`), so repointing
+  an integration can't hand its key to another server.
 - **Health.** "Test connection" calls the module's `integrations.<type>.test(config, secrets,
 ctx)` (30 s). Saved integrations are rechecked every 5 minutes (4 at a time); the result is
-  the status subject `integration:<id>` (parent `device:<id>` when linked). Testing unsaved
+  the status subject `integration:<id>` (parent `device:<id>` when linked). Going down also
+  publishes `integration.down` {id, name, type, moduleId, reason}, once per outage, for event
+  alert rules. Testing unsaved
   settings (`POST /integrations/test`, optionally with the `id` whose stored secrets fill in
   omitted ones) stores nothing.
 - **Network.** `"integration"` in a module's `permissions.network` expands to `hostname:port`
@@ -419,7 +433,9 @@ recovery?})`: a per-source rate limit (modules 20/min, the core's own sources 30
   optional copy folder, only under `/backups`, `/mnt` or `/media` (written as `.tmp-<id>`,
   then renamed; same retention). The last result is in `core.meta` (`backup.last`) and the
   `backup` status subject: down after a failure (including a failed copy), degraded when
-  a scheduled backup is overdue, unknown when the schedule is off.
+  a scheduled backup is overdue, unknown when the schedule is off. When it goes down the hub
+  also publishes `backup.failed` {reason}, so an event alert rule can cover failed backups
+  (once per run of failures: a second failure in a row changes no state).
 - Restore from the UI (`POST /backups/:id/restore`): the admin's password (failures share
   the login limiter), a `manual` safety backup labelled "Before restoring <id>", the restore
   request, then SIGTERM after the answer; Docker's restart policy starts the core, which
@@ -642,7 +658,9 @@ stores state, HTTP status, time to headers and TCP connect time in `core.checks`
 answer below 500; TLS isn't verified (self-signed homelab apps; nothing is read). The module
 gets only those results, never the response, so the permission can't be used to read from
 hosts outside its `network` list. A state change publishes `check.updated`, which refreshes
-the module's widgets; checks not asked about for a day are dropped.
+the module's widgets; checks not asked about for a day are dropped. All probes, the due ones
+a 5 s tick picks up and the first run of a new check alike, go through one queue that runs
+16 at a time and starts the next as soon as one ends.
 
 The permission model doesn't cover everything, so before importing any module code the worker
 runtime also **locks down `process`**: `kill`, `_kill`, `_debugProcess`, `dlopen`, the
@@ -845,7 +863,8 @@ Light`; admins save named themes. Stored in `core.settings` (`appearance`: mode
   on first use and kept at `<data>/icons/<set>/files/`, so search and boards work offline
   after that. Only files named in the index are fetched (no open proxy). Served from
   `/icons/<set>/<file>` publicly (kiosks), immutable, `nosniff`, sandbox CSP (SVG is
-  third-party). An icon reference is `<set>:<file>` (`di:plex.svg`), an upload
+  third-party). Only a signed-in request fetches an icon that isn't cached yet; signed out,
+  the route serves what is on disk and answers 404 for the rest. An icon reference is `<set>:<file>` (`di:plex.svg`), an upload
   (`/uploads/<sha256>.<ext>`) or an http(s) URL; boards and items accept only those.
   The picker searches all sets (60 best matches: exact, prefix, then substring) and also
   uploads or takes a URL.

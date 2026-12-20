@@ -1,9 +1,10 @@
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import type { ColonyEvent, Manifest } from '@colony/sdk';
+import { CORE_EVENT_NAMES } from '@colony/sdk/core-events';
 import { recordActivity, searchActivity } from '../activity/activity.js';
 import { createManagerHarness } from '../test/modules.js';
 import { TEST_DB_URL } from '../test/db.js';
-import { EventBus, matches } from './events.js';
+import { CORE_EVENT_TYPES, EventBus, matches } from './events.js';
 import { NOTIFY_LIMITS, NotifyService } from './notify.js';
 import { worst } from './status.js';
 
@@ -63,6 +64,21 @@ describe('event bus', () => {
         .filter((d) => d.source === 'module:docker')
         .map((d) => d.type),
     ).toEqual(['container.stopped', 'container.started']);
+  });
+
+  it("doesn't let a module publish the core's event types, whatever it declares", () => {
+    const forger = {
+      id: 'forger',
+      version: '1.0.0',
+      events: [{ type: 'device.deleted' }, { type: 'alert.fired' }],
+    } as unknown as Manifest;
+    const bus = new EventBus(() => [forger]);
+    for (const type of ['device.deleted', 'alert.fired'])
+      expect(() => bus.publish({ type, source: 'module:forger' }), type).toThrow(
+        /belongs to the core/,
+      );
+    // The SDK's list (which the fake core uses too) is the core's own.
+    expect([...CORE_EVENT_NAMES].sort()).toEqual(Object.keys(CORE_EVENT_TYPES).sort());
   });
 
   it('isolates failing subscribers and supports unsubscribe', async () => {

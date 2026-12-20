@@ -8,6 +8,7 @@ import { actionsLog } from '../db/schema/index.js';
 import type { ModuleManager } from '../modules/manager.js';
 import type { DeviceService } from './devices.js';
 import type { EventBus } from './events.js';
+import { timedRegExp } from '../modules/schemaRegExp.js';
 
 /**
  * Actions (ARCHITECTURE §5.6). Modules declare them in manifest.actions and implement them in
@@ -55,7 +56,12 @@ export const ACTION_LIMITS = {
 };
 
 export class ActionService {
-  private readonly ajv = new Ajv2020({ strict: false, allErrors: true, useDefaults: true });
+  private readonly ajv = new Ajv2020({
+    strict: false,
+    allErrors: true,
+    useDefaults: true,
+    code: { regExp: timedRegExp },
+  });
   private readonly validators = new Map<string, ValidateFunction>();
   /** How a target reads in the confirmation ("web on nas"); set by the hub. */
   describeTarget: (target: string) => Promise<string | null> = async () => null;

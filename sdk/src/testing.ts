@@ -10,6 +10,7 @@
  *   expect(await core.widget('summary')).toEqual(...);
  */
 import { createFormat, DEFAULT_FORMAT_PREFS, type FormatPrefs } from './format.ts';
+import { isCoreEvent } from './coreEvents.ts';
 import type { Manifest } from './manifest.ts';
 import type {
   ActionContext,
@@ -246,6 +247,9 @@ export function createFakeCore(def: ModuleDefinition, opts: FakeCoreOptions = {}
       async publish(type, payload, o) {
         if (!(manifest.events ?? []).some((e) => e.type === type)) {
           throw invalid(`Event type "${type}" is not declared in ${id}'s manifest.events.`);
+        }
+        if (isCoreEvent(type)) {
+          throw invalid(`Event type "${type}" belongs to the core; modules can't publish it.`);
         }
         state.published.push({
           id: `evt-${++seq}`,

@@ -115,7 +115,7 @@ export function DesignPage() {
             description="dns"
             icon="/favicon.svg"
           ></colony-tile>
-          <colony-card heading="MH-STARR" status="up">
+          <colony-card heading="media-01" status="up">
             <colony-stat
               label="Containers"
               value={24}
@@ -187,7 +187,7 @@ export function DesignPage() {
         <form className="colony-stack design-form" onSubmit={(e) => e.preventDefault()}>
           <div className="colony-field">
             <label htmlFor="d-name">Name</label>
-            <input id="d-name" className="colony-input" placeholder="MH-STARR" />
+            <input id="d-name" className="colony-input" placeholder="media-01" />
             <span className="colony-hint">Shown on device cards.</span>
           </div>
           <div className="colony-field">

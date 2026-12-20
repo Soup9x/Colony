@@ -8,6 +8,9 @@
 - A Disk column: what each container wrote to its own layer (volumes not included), as a
   bar against the host's biggest container; hover for its image's size. Needs an agent with
   this release; measured every 10 minutes.
+- A container you stop, start or restart shows its new state at once, without waiting for the
+  next sample.
+- The containers summary widget has more sizes.
 
 ## 1.0.0
 

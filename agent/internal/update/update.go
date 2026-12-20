@@ -3,7 +3,8 @@
 // the SHA-256 and the signature, swap the file (rename-in-place also works on Windows),
 // then exit so the service manager starts the new binary. A marker file next to the binary
 // records the pending update. If the new build doesn't reconnect to Colony within the grace
-// period, or keeps crashing on start, the old binary is put back.
+// period, or keeps crashing on start, the old binary is put back, and a note next to the
+// binary tells Colony at the next connection, so it doesn't offer the same build again at once.
 package update
 
 import (
@@ -66,6 +67,15 @@ func executable(override string) (string, error) {
 }
 
 func markerPath(exe string) string { return exe + ".update" }
+
+// failedPath is the note a rollback leaves for the next connection to Colony.
+func failedPath(exe string) string { return exe + ".rolledback" }
+
+type failed struct {
+	Version string    `json:"version"`
+	Error   string    `json:"error"`
+	At      time.Time `json:"at"`
+}
 
 // Apply implements agent.Updater.
 func (u *Updater) Apply(ctx context.Context, client *http.Client, server string, offer protocol.UpdateOffer) error {
@@ -146,6 +156,8 @@ func swap(exe, next string, m marker) error {
 		_ = os.Rename(old, exe)
 		return fmt.Errorf("couldn't put the new binary in place: %w", err)
 	}
+	// A note about an earlier rollback is out of date now.
+	_ = os.Remove(failedPath(exe))
 	b, _ := json.Marshal(m)
 	if err := os.WriteFile(markerPath(exe), b, 0o600); err != nil {
 		// Without a marker there's no automatic rollback; undo instead.
@@ -157,23 +169,57 @@ func swap(exe, next string, m marker) error {
 	return nil
 }
 
-// Rollback puts exe.old back in place and removes the marker.
-func rollback(exe string) error {
+// rollback puts exe.old back in place, removes the marker and leaves a note with the version
+// that failed and why, for Colony.
+func rollback(exe string, m marker, why string) error {
 	old := exe + ".old"
 	if _, err := os.Stat(old); err != nil {
 		_ = os.Remove(markerPath(exe))
 		return fmt.Errorf("no previous binary to roll back to: %w", err)
 	}
-	failed := exe + ".failed"
-	_ = os.Remove(failed)
-	if err := os.Rename(exe, failed); err != nil {
+	bad := exe + ".failed"
+	_ = os.Remove(bad)
+	if err := os.Rename(exe, bad); err != nil {
 		return err
 	}
 	if err := os.Rename(old, exe); err != nil {
-		_ = os.Rename(failed, exe)
+		_ = os.Rename(bad, exe)
 		return err
 	}
+	// Best effort: without the note Colony just isn't told.
+	b, _ := json.Marshal(failed{Version: m.To, Error: fmt.Sprintf("rolled back to %s: %s", m.From, why), At: time.Now().UTC()})
+	_ = os.WriteFile(failedPath(exe), b, 0o600)
 	return os.Remove(markerPath(exe))
+}
+
+// Failed returns the version of an update that was rolled back and why, until ClearFailed.
+// The agent sends it in its hello.
+func Failed() (version, reason string, ok bool) {
+	exe, err := executable("")
+	if err != nil {
+		return "", "", false
+	}
+	return failedAt(exe)
+}
+
+func failedAt(exe string) (version, reason string, ok bool) {
+	b, err := os.ReadFile(failedPath(exe))
+	if err != nil {
+		return "", "", false
+	}
+	var f failed
+	if json.Unmarshal(b, &f) != nil || f.Version == "" {
+		_ = os.Remove(failedPath(exe))
+		return "", "", false
+	}
+	return f.Version, f.Error, true
+}
+
+// ClearFailed is called once Colony has answered a hello: it knows about the rollback now.
+func ClearFailed() {
+	if exe, err := executable(""); err == nil {
+		_ = os.Remove(failedPath(exe))
+	}
 }
 
 var (
@@ -214,7 +260,7 @@ func watchAt(log *slog.Logger, exe string, grace time.Duration, restart func()) 
 	m.Starts++
 	if m.Starts > maxStarts {
 		log.Error("the new version keeps failing to start; rolling back", "from", m.To, "to", m.From)
-		if err := rollback(exe); err != nil {
+		if err := rollback(exe, m, "the new version kept failing to start"); err != nil {
 			log.Error("rollback failed", "err", err)
 			return
 		}
@@ -237,7 +283,7 @@ func watchAt(log *slog.Logger, exe string, grace time.Duration, restart func()) 
 			return
 		}
 		log.Error("the new version didn't reconnect to Colony in time; rolling back", "from", m.To, "to", m.From)
-		if err := rollback(exe); err != nil {
+		if err := rollback(exe, m, fmt.Sprintf("the new version didn't reconnect to Colony within %s", grace)); err != nil {
 			log.Error("rollback failed", "err", err)
 			return
 		}

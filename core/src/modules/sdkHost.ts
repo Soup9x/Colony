@@ -306,7 +306,9 @@ export class SdkHost {
         }
         this.inFlight.set(ctx.id, n + 1);
         try {
-          return await moduleFetch(p, allow, this.deps.resolver);
+          return await moduleFetch(p, allow, this.deps.resolver, {
+            openRedirectsFrom: ctx.permissions.network?.includes('widgets') ? ctx.widgetHosts : [],
+          });
         } finally {
           this.inFlight.set(ctx.id, (this.inFlight.get(ctx.id) ?? 1) - 1);
         }

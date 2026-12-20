@@ -18,8 +18,10 @@ The everyday widgets for a Colony board.
 Notes Markdown: headings, **bold**, _italic_, ~~strike~~, `code`, code blocks, lists and
 `- [ ]` task lists, quotes, links. Nothing else is interpreted, so notes can't add markup.
 
-Calendars: recurring events (daily, weekly, monthly incl. "2nd Tuesday", yearly), exceptions
-and moved occurrences are understood. Use the `https://` form of `webcal://` links.
+Calendars: recurring events (daily, weekly, monthly incl. "2nd Tuesday" and "last Friday",
+yearly), exceptions and moved occurrences are understood; a rule with a part Colony can't
+follow (by week number, by hour, …) shows its first occurrence only. Times without a time
+zone are read in Colony's time zone. Use the `https://` form of `webcal://` links.
 
 Permissions it asks for:
 

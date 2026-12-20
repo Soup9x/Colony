@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { checkLayout } from '@colony/sdk/board';
 import type { BoardItem } from '../api.js';
 import {
   canMove,
@@ -53,6 +54,41 @@ describe('board editor', () => {
     expect(pos(run(undone, { type: 'redo' }), 'a').lg.x).toBe(6);
     // A new change after undo drops the redo branch.
     expect(run(undone, { type: 'remove', id: 'b' }).future).toEqual([]);
+  });
+
+  it('keeps a section’s contents inside it when the section is narrowed', () => {
+    const s0 = start([
+      section('s', [0, 0, 12, 4]),
+      item('a', [0, 0, 6, 2], { parentId: 's' }),
+      item('b', [6, 0, 6, 2], { parentId: 's' }),
+    ]);
+    const s1 = run(s0, {
+      type: 'layout',
+      container: null,
+      bp: 'lg',
+      positions: [{ i: 's', x: 0, y: 0, w: 6, h: 4 }],
+    });
+    expect(pos(s1, 'b').lg).toMatchObject({ x: 0, w: 6 });
+    // What the core checks on save.
+    expect(checkLayout(s1.doc.items, { columns: 12 })).toEqual([]);
+  });
+
+  it('fits a moved item’s other layouts to its new section', () => {
+    const wide = item('a', [0, 0, 12, 2]);
+    wide.layout.md = { x: 2, y: 0, w: 6, h: 2 };
+    const s0 = initialState(
+      { items: [section('s', [0, 4, 4, 4]), wide], customLayouts: ['md'] },
+      12,
+    );
+    const s1 = run(s0, {
+      type: 'transfer',
+      id: 'a',
+      to: 's',
+      bp: 'lg',
+      source: [],
+      target: [{ i: 'a', x: 0, y: 0, w: 4, h: 2 }],
+    });
+    expect(checkLayout(s1.doc.items, { columns: 12 })).toEqual([]);
   });
 
   it("doesn't add history for changes that change nothing", () => {

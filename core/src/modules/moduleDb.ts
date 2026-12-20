@@ -1,6 +1,6 @@
 import { execFile } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
-import { mkdir } from 'node:fs/promises';
+import { mkdir, rm, writeFile } from 'node:fs/promises';
 import { dirname } from 'node:path';
 import { promisify } from 'node:util';
 import { and, eq } from 'drizzle-orm';
@@ -27,6 +27,8 @@ export const MODULE_DB_LIMITS = {
   statementTimeoutMs: 30_000,
   migrationTimeoutMs: 10 * 60_000,
   maxRows: 10_000,
+  /** Size of one result as Postgres sends it (text), before it is parsed. */
+  maxResultBytes: 64 * 1024 * 1024,
   connectionsPerModule: 2,
 };
 
@@ -45,7 +47,7 @@ export class ModuleDbError extends Error {}
 
 /**
  * Make the module's role own everything in its schema again. A restored backup
- * (`pg_restore --no-owner`, also after an update rollback) leaves the module's tables owned by
+ * (a full backup restored with `pg_restore --no-owner`) leaves the module's tables owned by
  * Colony's own role, and the module would lose access to its data.
  */
 async function giveBack(client: pg.PoolClient, schema: string, role: string) {
@@ -100,6 +102,47 @@ async function giveBack(client: pg.PoolClient, schema: string, role: string) {
   }
 }
 
+/**
+ * A query that stops keeping rows once the result is over the limits, so a module can't make
+ * the core hold an unbounded result in memory. (node-postgres collects every row before it
+ * hands over the result; a row limit on the portal would end the query early too, but
+ * Postgres plans such queries without parallel workers.) Rows that still arrive after that
+ * are dropped as they come; `onOverflow` is called once, to cancel the statement.
+ */
+export class CappedQuery extends pg.Query {
+  overflow: 'rows' | 'bytes' | null = null;
+  private seen = 0;
+  private bytes = 0;
+
+  constructor(
+    config: pg.QueryConfig,
+    private readonly limits: { maxRows: number; maxBytes: number },
+    private readonly onOverflow: () => void,
+    callback: (err: Error | undefined, result: pg.QueryResult) => void,
+  ) {
+    super(config, callback as never);
+  }
+
+  /** Called by the client for every row, with the raw fields (text, Buffer or null). */
+  handleDataRow(msg: { fields: (string | Buffer | null)[] }): void {
+    if (this.overflow) return;
+    this.seen++;
+    for (const f of msg.fields) if (f !== null) this.bytes += f.length;
+    if (this.seen > this.limits.maxRows) this.overflow = 'rows';
+    else if (this.bytes > this.limits.maxBytes) this.overflow = 'bytes';
+    if (this.overflow) {
+      const kept = (this as unknown as { _result?: { rows?: unknown[] } })._result;
+      if (kept?.rows) kept.rows.length = 0; // the result is refused: free what was collected
+      this.onOverflow();
+      return;
+    }
+    (pg.Query.prototype as unknown as { handleDataRow(m: unknown): void }).handleDataRow.call(
+      this,
+      msg,
+    );
+  }
+}
+
 export class ModuleDb {
   private readonly pools = new Map<string, pg.Pool>();
 
@@ -150,9 +193,8 @@ export class ModuleDb {
     await this.closePool(id); // old connections used the old password
   }
 
-  private async pool(id: string): Promise<pg.Pool> {
-    const existing = this.pools.get(id);
-    if (existing) return existing;
+  /** The connection string that logs in as the module's own role. */
+  private async moduleUrl(id: string): Promise<string> {
     const [row] = await this.db
       .select({ value: secrets.value })
       .from(secrets)
@@ -161,8 +203,14 @@ export class ModuleDb {
     const url = new URL(this.adminUrl);
     url.username = roleName(id);
     url.password = this.secretBox.open(row.value, `${PASSWORD_OWNER}:${id}`);
+    return url.toString();
+  }
+
+  private async pool(id: string): Promise<pg.Pool> {
+    const existing = this.pools.get(id);
+    if (existing) return existing;
     const pool = new pg.Pool({
-      connectionString: url.toString(),
+      connectionString: await this.moduleUrl(id),
       max: MODULE_DB_LIMITS.connectionsPerModule,
       idleTimeoutMillis: 30_000,
     });
@@ -179,7 +227,7 @@ export class ModuleDb {
   private async asModule<T>(
     id: string,
     timeoutMs: number,
-    fn: (c: pg.PoolClient) => Promise<T>,
+    fn: (c: pg.PoolClient, pid: number) => Promise<T>,
   ): Promise<T> {
     const client = await (await this.pool(id)).connect();
     let pid: number | undefined;
@@ -191,7 +239,7 @@ export class ModuleDb {
       timer = setTimeout(() => {
         void this.adminPool.query('SELECT pg_cancel_backend($1)', [pid]).catch(() => {});
       }, timeoutMs + 2_000);
-      const out = await fn(client);
+      const out = await fn(client, pid);
       await client.query('COMMIT');
       return out;
     } catch (err) {
@@ -210,22 +258,48 @@ export class ModuleDb {
     params: unknown[],
   ): Promise<{ rows: unknown[]; rowCount: number }> {
     try {
-      return await this.asModule(id, MODULE_DB_LIMITS.statementTimeoutMs, async (c) => {
-        // The extended protocol allows exactly one statement. node-postgres would fall back to
-        // the simple protocol (which runs `a; b`) when there are no values, so force it.
-        // (`queryMode` exists in pg 8.11+; @types/pg doesn't declare it.)
-        const r = await c.query({
-          text: sql,
-          values: params,
-          queryMode: 'extended',
-        } as pg.QueryConfig);
-        if (r.rows.length > MODULE_DB_LIMITS.maxRows) {
+      return await this.asModule(id, MODULE_DB_LIMITS.statementTimeoutMs, async (c, pid) => {
+        // Over the limits the statement is cancelled from the admin connection: the rest of
+        // the result is of no use, and Postgres would otherwise keep sending it.
+        let cancel: Promise<unknown> | undefined;
+        let q!: CappedQuery;
+        const settled = new Promise<pg.QueryResult>((resolve, reject) => {
+          // The extended protocol allows exactly one statement. node-postgres would fall back
+          // to the simple protocol (which runs `a; b`) when there are no values, so force it.
+          // (`queryMode` exists in pg 8.11+; @types/pg doesn't declare it.)
+          q = new CappedQuery(
+            { text: sql, values: params, queryMode: 'extended' } as pg.QueryConfig,
+            {
+              maxRows: MODULE_DB_LIMITS.maxRows,
+              maxBytes: MODULE_DB_LIMITS.maxResultBytes,
+            },
+            () => {
+              cancel = this.adminPool.query('SELECT pg_cancel_backend($1)', [pid]).catch(() => {});
+            },
+            (err, res) => (err ? reject(err) : resolve(res)),
+          );
+          c.query(q);
+        });
+        const r = await settled.catch((err: unknown) => {
+          if (!q.overflow) throw err;
+          return null; // cancelled by us
+        });
+        // Before the connection is used again: a cancel that lands later would hit whatever
+        // runs on it next. (One that finds the session idle does nothing.)
+        await cancel;
+        if (q.overflow === 'rows') {
           throw new RpcError(
             `Query returned more than ${MODULE_DB_LIMITS.maxRows} rows; add a LIMIT.`,
             'ERR_TOO_LARGE',
           );
         }
-        return { rows: r.rows, rowCount: r.rowCount ?? r.rows.length };
+        if (q.overflow === 'bytes') {
+          throw new RpcError(
+            `Query returned more than ${Math.round(MODULE_DB_LIMITS.maxResultBytes / 1024 / 1024)} MB; select fewer rows or columns.`,
+            'ERR_TOO_LARGE',
+          );
+        }
+        return { rows: r!.rows, rowCount: r!.rowCount ?? r!.rows.length };
       });
     } catch (err) {
       if (err instanceof RpcError) throw err;
@@ -240,7 +314,11 @@ export class ModuleDb {
   }
 
   async appliedMigrations(id: string): Promise<Map<string, string>> {
-    const r = await this.adminPool.query<{ name: string; sha256: string }>(
+    // As the module's own role, never the admin one: the module owns this table and could
+    // replace it with a view whose functions would then run with the core's privileges.
+    const r = await (
+      await this.pool(id)
+    ).query<{ name: string; sha256: string }>(
       `SELECT name, sha256 FROM ${ident(schemaName(id))}._colony_migrations ORDER BY name`,
     );
     return new Map(r.rows.map((x) => [x.name, x.sha256]));
@@ -290,18 +368,48 @@ export class ModuleDb {
     });
   }
 
-  /** Replace the module's schema with a snapshot (data and migration bookkeeping). */
+  /**
+   * Replace the module's schema with a snapshot (data and migration bookkeeping).
+   *
+   * The snapshot holds what the module made: defaults, index expressions and triggers that
+   * call its own functions run while the data loads. So it is loaded as the module's role,
+   * never as Colony's (`--role` wouldn't do: that is `SET ROLE`, which SQL can undo). Only
+   * the empty schema is made by Colony, since the module may not create one.
+   */
   async restore(id: string, file: string): Promise<void> {
+    const schema = schemaName(id);
+    const role = roleName(id);
+    const moduleUrl = await this.moduleUrl(id);
     await this.closePool(id);
-    await this.adminPool.query(`DROP SCHEMA IF EXISTS ${ident(schemaName(id))} CASCADE`);
-    await run(
-      'pg_restore',
-      ['--exit-on-error', `--dbname=${new URL(this.adminUrl).pathname.slice(1)}`, file],
-      {
-        env: pgEnv(this.adminUrl),
-        maxBuffer: 16 * 1024 * 1024,
-      },
+    const { stdout } = await run('pg_restore', ['--list', file], { maxBuffer: 16 * 1024 * 1024 });
+    const list = `${file}.list`;
+    await writeFile(
+      list,
+      stdout
+        .split('\n')
+        .filter((line) => !/^\d+; \d+ \d+ SCHEMA - /.test(line))
+        .join('\n'),
+      { mode: 0o600 },
     );
+    try {
+      await this.adminPool.query(`DROP SCHEMA IF EXISTS ${ident(schema)} CASCADE`);
+      await this.adminPool.query(`CREATE SCHEMA ${ident(schema)} AUTHORIZATION ${ident(role)}`);
+      await this.adminPool.query(`REVOKE ALL ON SCHEMA ${ident(schema)} FROM PUBLIC`);
+      await run(
+        'pg_restore',
+        [
+          '--exit-on-error',
+          '--no-owner',
+          '--no-acl',
+          `--use-list=${list}`,
+          `--dbname=${new URL(moduleUrl).pathname.slice(1)}`,
+          file,
+        ],
+        { env: pgEnv(moduleUrl), maxBuffer: 16 * 1024 * 1024 },
+      );
+    } finally {
+      await rm(list, { force: true });
+    }
   }
 
   /** Drop schema, role and stored password. */

@@ -1,5 +1,5 @@
 import { createHash, randomBytes, timingSafeEqual } from 'node:crypto';
-import { and, eq, gt, isNull, lt } from 'drizzle-orm';
+import { and, eq, gt, isNull, lt, ne } from 'drizzle-orm';
 import semver from 'semver';
 import { z } from 'zod';
 import type { Manifest } from '@colony/sdk';
@@ -63,6 +63,10 @@ export const EnrollInput = z.object({
   version: z.string().max(64).default(''),
   allowActions: z.boolean().default(false),
   container: z.boolean().default(false),
+  // What a host that is already enrolled has saved. With a valid token and this credential
+  // still good, the existing agent is kept instead of adding a second one.
+  agentId: z.string().max(64).optional(),
+  credential: z.string().max(200).optional(),
 });
 
 const CollectorInfo = z.object({
@@ -85,6 +89,11 @@ const Hello = z.object({
   selfUpdate: z.boolean().default(true),
   domainController: z.boolean().default(false),
   collectors: z.array(CollectorInfo).max(50),
+  // Sent after the agent rolled a self-update back (it can't report that any earlier: the
+  // failed build never connected).
+  failedUpdate: z
+    .object({ version: z.string().max(64), error: z.string().max(2000).optional() })
+    .optional(),
 });
 type Hello = z.infer<typeof Hello>;
 const Sample = z.object({
@@ -200,10 +209,14 @@ export class AgentService {
     return { token: value, expiresAt: expiresAt.toISOString() };
   }
 
-  /** Trade a one-time token for a new agent and its credential. */
+  /**
+   * Trade a one-time token for an agent and its credential. A host that is already enrolled
+   * sends its credential along: if it is still good, that agent is kept (same id, same
+   * credential, same device), so running an install command again doesn't add a duplicate.
+   * The token is needed either way. Everything is one transaction: a failure leaves the token
+   * unused and no half-made agent.
+   */
   async enroll(input: z.infer<typeof EnrollInput>, ip: string | null) {
-    const credential = token(32);
-    const id = `ag_${randomBytes(8).toString('hex')}`;
     const hostname = input.hostname || 'agent';
     const result = await this.deps.db.transaction(async (tx) => {
       const [t] = await tx
@@ -218,19 +231,71 @@ export class AgentService {
         )
         .returning();
       if (!t) return null;
-      await tx.insert(agents).values({
-        id,
-        name: hostname,
-        credentialHash: sha256(credential),
+
+      let kept: AgentRow | null = null;
+      if (input.agentId && input.credential) {
+        const [row] = await tx.select().from(agents).where(eq(agents.id, input.agentId));
+        if (row && !row.revokedAt && sameHash(sha256(input.credential), row.credentialHash)) {
+          kept = row;
+        }
+      }
+      const id = kept?.id ?? `ag_${randomBytes(8).toString('hex')}`;
+      const credential = kept ? input.credential! : token(32);
+      const facts = {
         hostname: input.hostname || null,
         os: input.os || null,
         arch: input.arch || null,
         version: input.version || null,
         container: input.container,
         allowActions: input.allowActions,
-      });
+      };
+      if (kept) await tx.update(agents).set(facts).where(eq(agents.id, id));
+      else {
+        await tx
+          .insert(agents)
+          .values({ id, name: hostname, credentialHash: sha256(credential), ...facts });
+      }
       await tx.update(agentTokens).set({ agentId: id }).where(eq(agentTokens.id, t.id));
-      return t;
+
+      // The device: the one the token names, else the one a kept agent already has, else a
+      // new one named after the host.
+      let deviceId = t.deviceId;
+      let created: { id: number; name: string } | null = null;
+      let relinked = false;
+      if (deviceId != null) {
+        const [cur] = await tx
+          .select({ agentId: devices.agentId })
+          .from(devices)
+          .where(eq(devices.id, deviceId));
+        relinked = cur?.agentId !== id;
+        await tx
+          .update(devices)
+          .set({ agentId: null })
+          .where(and(eq(devices.agentId, id), ne(devices.id, deviceId)));
+        await tx
+          .update(devices)
+          .set({ agentId: id, updatedAt: new Date() })
+          .where(eq(devices.id, deviceId));
+      } else {
+        const [linked] = kept
+          ? await tx.select({ id: devices.id }).from(devices).where(eq(devices.agentId, id))
+          : [];
+        if (linked) deviceId = linked.id;
+        else {
+          const [row] = await tx
+            .insert(devices)
+            .values({
+              name: hostname.slice(0, 100),
+              address: ip && !isLoopback(ip) ? ip : null,
+              typeId: input.os === 'windows' ? 'core.desktop' : 'core.server',
+              agentId: id,
+            })
+            .returning({ id: devices.id, name: devices.name });
+          created = row!;
+          deviceId = row!.id;
+        }
+      }
+      return { id, credential, deviceId, created, relinked, kept: Boolean(kept) };
     });
     if (!result) {
       throw new AgentError(
@@ -238,55 +303,50 @@ export class AgentService {
         'That enrollment token is invalid, used or expired. Create a new one in Colony.',
       );
     }
-    const deviceId = await this.linkDevice(id, hostname, result.deviceId, ip, input.os);
-    await recordActivity(this.deps.db, {
-      actorType: 'agent',
-      actorId: id,
-      action: 'agent.enroll',
-      subject: `agent:${id}`,
-      result: 'ok',
-      details: { hostname, os: input.os, deviceId, allowActions: input.allowActions },
-      ip,
-    });
-    this.publish('agent.enrolled', id, { deviceId });
-    return { agentId: id, credential };
-  }
-
-  /** Link to the device the token named, else to a new device named after the host. */
-  private async linkDevice(
-    agentId: string,
-    hostname: string,
-    deviceId: number | null,
-    ip: string | null,
-    os: string,
-  ): Promise<number> {
-    const actor: Actor = { actorType: 'agent', actorId: agentId, ip };
-    if (deviceId != null) {
-      await this.deps.db.update(devices).set({ agentId: null }).where(eq(devices.agentId, agentId));
-      await this.deps.db
-        .update(devices)
-        .set({ agentId, updatedAt: new Date() })
-        .where(eq(devices.id, deviceId));
+    const { id, deviceId } = result;
+    // Committed: now the log and the events.
+    if (result.created) {
+      await recordActivity(this.deps.db, {
+        actorType: 'agent',
+        actorId: id,
+        ip,
+        action: 'device.create',
+        subject: `device:${deviceId}`,
+        result: 'ok',
+        details: { name: result.created.name },
+      });
+      this.deps.bus.publish({
+        type: 'device.created',
+        source: 'core',
+        subject: `device:${deviceId}`,
+        payload: { id: deviceId, name: result.created.name },
+      });
+    } else if (result.relinked) {
       this.deps.bus.publish({
         type: 'device.updated',
         source: 'core',
         subject: `device:${deviceId}`,
         payload: { id: deviceId, changed: ['agentId'] },
       });
-      return deviceId;
     }
-    const address = ip && !isLoopback(ip) ? ip : null;
-    const row = await this.deps.devices.create(
-      {
-        name: hostname.slice(0, 100),
-        address,
-        typeId: os === 'windows' ? 'core.desktop' : 'core.server',
-        tags: [],
+    await recordActivity(this.deps.db, {
+      actorType: 'agent',
+      actorId: id,
+      action: 'agent.enroll',
+      subject: `agent:${id}`,
+      result: 'ok',
+      details: {
+        hostname,
+        os: input.os,
+        deviceId,
+        allowActions: input.allowActions,
+        ...(result.kept ? { again: true } : {}),
       },
-      actor,
-    );
-    await this.deps.db.update(devices).set({ agentId }).where(eq(devices.id, row.id));
-    return row.id;
+      ip,
+    });
+    if (result.kept) this.publish('agent.updated', id);
+    else this.publish('agent.enrolled', id, { deviceId });
+    return { agentId: id, credential: result.credential };
   }
 
   /** The agent for an `Authorization: Bearer <id>.<secret>` header, if valid and not revoked. */
@@ -295,9 +355,7 @@ export class AgentService {
     if (!m) return null;
     const [row] = await this.deps.db.select().from(agents).where(eq(agents.id, m[1]!));
     if (!row || row.revokedAt) return null;
-    const a = Buffer.from(sha256(m[2]!));
-    const b = Buffer.from(row.credentialHash);
-    return a.length === b.length && timingSafeEqual(a, b) ? row : null;
+    return sameHash(sha256(m[2]!), row.credentialHash) ? row : null;
   }
 
   /** Collectors of the compatible agents connected now (for module requirement warnings). */
@@ -380,9 +438,20 @@ export class AgentService {
     s.hello = h;
     s.compatible = h.protocol >= AGENT_PROTOCOL.min && h.protocol <= AGENT_PROTOCOL.max;
     const now = new Date(this.now());
+    // The agent put the old build back after a self-update: recorded as a failed update, so
+    // the same version isn't offered again below (which would loop: update, roll back, ...).
+    const failed = h.failedUpdate
+      ? {
+          version: h.failedUpdate.version,
+          state: 'failed',
+          at: now.toISOString(),
+          error: h.failedUpdate.error ?? 'The agent rolled the update back.',
+        }
+      : null;
     const [row] = await this.deps.db
       .update(agents)
       .set({
+        ...(failed ? { update: failed } : {}),
         hostname: h.hostname,
         os: h.os,
         arch: h.arch,
@@ -414,6 +483,20 @@ export class AgentService {
     }
     this.deps.log.info({ agent: s.agentId, version: h.version, ip }, 'agent connected');
     this.publish('agent.connected', s.agentId);
+    if (failed) {
+      this.deps.log.warn(
+        { agent: s.agentId, version: failed.version, error: failed.error },
+        'agent rolled an update back',
+      );
+      await recordActivity(this.deps.db, {
+        actorType: 'agent',
+        actorId: s.agentId,
+        action: 'agent.update',
+        subject: `agent:${s.agentId}`,
+        result: 'error',
+        details: { version: failed.version, error: failed.error },
+      });
+    }
     if (await this.deps.autoUpdate()) await this.maybeOffer(s, row!, false);
   }
 
@@ -787,6 +870,12 @@ export class AgentService {
       payload: { id, ...extra } as never,
     });
   }
+}
+
+function sameHash(x: string, y: string) {
+  const a = Buffer.from(x);
+  const b = Buffer.from(y);
+  return a.length === b.length && timingSafeEqual(a, b);
 }
 
 function isLoopback(ip: string) {

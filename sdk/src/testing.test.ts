@@ -19,7 +19,7 @@ describe('fake core enforces the manifest like the real core', () => {
       manifest: {
         id: 'x',
         permissions: { network: ['*.example.com', 'nas.lan:8443'] },
-        events: [{ type: 'x.happened' }],
+        events: [{ type: 'x.happened' }, { type: 'device.deleted' }],
         jobs: [{ id: 'sync', name: 'Sync' }],
         consumes: ['other@1'],
       },
@@ -38,6 +38,8 @@ describe('fake core enforces the manifest like the real core', () => {
     });
     await sdk.events.publish('x.happened', { n: 1 });
     await expect(sdk.events.publish('x.other')).rejects.toMatchObject({ code: 'ERR_INVALID' });
+    // The core's own event types can't be published, even when declared.
+    await expect(sdk.events.publish('device.deleted')).rejects.toThrow(/belongs to the core/);
     expect(await sdk.jobs.enqueue('sync')).toMatch(/^job-/);
     await expect(sdk.jobs.enqueue('nope')).rejects.toMatchObject({ code: 'ERR_INVALID' });
     expect(await sdk.services.call('other@1', 'get')).toEqual({ ref: 'other@1', method: 'get' });

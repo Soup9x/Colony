@@ -23,6 +23,7 @@ import type { SecretBox } from '../secrets/secretBox.js';
 import type { ContributionService } from './contributions.js';
 import type { EventBus } from './events.js';
 import type { StatusService } from './status.js';
+import { timedRegExp } from '../modules/schemaRegExp.js';
 
 export const INTEGRATION_LIMITS = {
   perModule: 200,
@@ -32,7 +33,7 @@ export const INTEGRATION_LIMITS = {
 
 export class IntegrationError extends Error {
   constructor(
-    readonly code: 'not_found' | 'invalid' | 'unavailable',
+    readonly code: 'not_found' | 'invalid' | 'unavailable' | 'secret_required',
     message: string,
     readonly details?: unknown,
   ) {
@@ -102,7 +103,7 @@ export function secretKeys(schema: JsonSchemaObject | undefined): string[] {
 
 export const hostsOf = integrationHosts;
 
-const ajv = new Ajv2020({ allErrors: true, strict: false });
+const ajv = new Ajv2020({ allErrors: true, strict: false, code: { regExp: timedRegExp } });
 addFormats.default(ajv);
 
 export class IntegrationService {
@@ -265,6 +266,29 @@ export class IntegrationService {
     return { config, secretChanges };
   }
 
+  /**
+   * A stored secret goes only to the hosts it was saved for. Settings that point somewhere
+   * new must bring the secret with them: otherwise changing the address (which a write-scope
+   * API key can do) would hand the stored key or password to whoever runs the new address.
+   */
+  private requireSecretsFor(
+    before: Record<string, unknown>,
+    after: Record<string, unknown>,
+    stored: Record<string, string>,
+    secretChanges: Record<string, string | null>,
+  ) {
+    const had = new Set(integrationHosts(before));
+    const added = integrationHosts(after).filter((h) => !had.has(h));
+    if (!added.length) return;
+    const missing = Object.keys(stored).filter((k) => !(k in secretChanges));
+    if (!missing.length) return;
+    throw new IntegrationError(
+      'secret_required',
+      `The address changed (${added.join(', ')}): enter ${missing.join(', ')} again.`,
+      { fields: missing },
+    );
+  }
+
   private async checkDevice(deviceId: number | null | undefined) {
     if (deviceId == null) return;
     const [d] = await this.db
@@ -321,11 +345,9 @@ export class IntegrationService {
     let config = cur.config as Record<string, Json>;
     let secretChanges: Record<string, string | null> = {};
     if (patch.config) {
-      ({ config, secretChanges } = this.prepare(
-        t.schema,
-        patch.config,
-        await this.openSecrets(id),
-      ));
+      const stored = await this.openSecrets(id);
+      ({ config, secretChanges } = this.prepare(t.schema, patch.config, stored));
+      this.requireSecretsFor(cur.config as Record<string, Json>, config, stored, secretChanges);
     }
     const row = await this.db.transaction(async (tx) => {
       const [r] = await tx
@@ -428,13 +450,28 @@ export class IntegrationService {
       row.config as Record<string, Json>,
       await this.openSecrets(id),
     );
-    await this.status.set({
+    const changed = await this.status.set({
       subject: `integration:${id}`,
       source: 'core',
       state: result.state,
       reason: result.reason,
       ...(row.deviceId ? { parent: `device:${row.deviceId}` } : {}),
     });
+    // Once per outage, so an event alert rule can cover "an integration went down".
+    if (changed && result.state === 'down') {
+      this.bus.publish({
+        type: 'integration.down',
+        source: 'core',
+        subject: `integration:${id}`,
+        payload: {
+          id,
+          name: row.name,
+          type: row.type,
+          moduleId: row.moduleId,
+          reason: result.reason,
+        },
+      });
+    }
     if (actor) {
       await this.audit(
         actor,
@@ -451,14 +488,17 @@ export class IntegrationService {
   async testDraft(input: z.infer<typeof IntegrationDraft>) {
     const t = this.requireType(input.type);
     let stored: Record<string, string> = {};
+    let saved: Record<string, unknown> = {};
     if (input.id !== undefined) {
       const [row] = await this.db.select().from(integrations).where(eq(integrations.id, input.id));
       if (!row || row.type !== t.key) {
         throw new IntegrationError('not_found', `There's no ${t.name} integration ${input.id}.`);
       }
       stored = await this.openSecrets(input.id);
+      saved = row.config as Record<string, Json>;
     }
     const { config, secretChanges } = this.prepare(t.schema, input.config, stored);
+    this.requireSecretsFor(saved, config, stored, secretChanges);
     const secretValues = { ...stored };
     for (const [k, v] of Object.entries(secretChanges)) {
       if (v === null) delete secretValues[k];

@@ -83,12 +83,11 @@ export default defineModule({
       const now = Date.now();
       // From the start of today (UTC; close enough to keep today's earlier events).
       const from = now - (now % 86_400_000);
-      const events = parseCalendar(
-        r.body,
-        from,
-        now + days * 86_400_000,
-        Math.min(200, Number(o.max) || 50),
-      );
+      const events = parseCalendar(r.body, from, now + days * 86_400_000, {
+        max: Math.min(200, Number(o.max) || 50),
+        // Times that name no zone are wall-clock times: read them in Colony's zone.
+        zone: sdk.format.prefs?.timezone ?? null,
+      });
       const name = /^X-WR-CALNAME:(.*)$/m.exec(r.body)?.[1]?.trim() || null;
       return { name, events } satisfies CalendarData as unknown as Json;
     },

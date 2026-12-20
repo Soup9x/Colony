@@ -1,6 +1,6 @@
 import uPlot from 'uplot';
 import uplotCss from 'uplot/dist/uPlot.min.css?inline';
-import { BASE_CSS } from './base.js';
+import { BASE_CSS, esc, strings, trackStrings, untrackStrings } from './base.js';
 
 export type ChartSeries = {
   label: string;
@@ -43,10 +43,12 @@ export class ColonyChart extends HTMLElement {
     </style><div class="wrap"></div>`;
     this.#resize = new ResizeObserver(() => this.#plot?.setSize(this.#size()));
     this.#resize.observe(this);
+    trackStrings(this);
     this.#build();
   }
 
   disconnectedCallback() {
+    untrackStrings(this);
     this.#resize?.disconnect();
     this.#plot?.destroy();
     this.#plot = null;
@@ -54,6 +56,10 @@ export class ColonyChart extends HTMLElement {
 
   attributeChangedCallback() {
     this.#plot?.setSize(this.#size());
+  }
+
+  refreshStrings() {
+    if (this.#data.series.length === 0) this.#build();
   }
 
   /** Call after a theme change to pick up new token colors. */
@@ -69,7 +75,9 @@ export class ColonyChart extends HTMLElement {
   }
 
   #token(name: string) {
-    return getComputedStyle(this).getPropertyValue(name).trim() || '#888';
+    // Without the token (not styled yet), the element's own text color.
+    const style = getComputedStyle(this);
+    return style.getPropertyValue(name).trim() || style.color;
   }
 
   #build() {
@@ -80,7 +88,7 @@ export class ColonyChart extends HTMLElement {
     wrap.innerHTML = '';
     if (this.#data.series.length === 0) {
       this.style.setProperty('--h', `${this.#size().height}px`);
-      wrap.innerHTML = '<div class="empty">No data yet</div>';
+      wrap.innerHTML = `<div class="empty">${esc(strings().noData)}</div>`;
       return;
     }
     const grid = this.#token('--colony-color-border');

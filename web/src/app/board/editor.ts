@@ -200,6 +200,38 @@ function copyLayout(doc: EditorDoc, columns: number, from: Breakpoint, to: Break
 const overlaps = (a: Pos, b: Pos) =>
   a.x < b.x + b.w && b.x < a.x + a.w && a.y < b.y + b.h && b.y < a.y + a.h;
 
+/**
+ * Keep every stored position inside its container, at every breakpoint: the core refuses a
+ * board where one isn't (checkLayout), and a command only places what it moved. Narrowing a
+ * section, or moving an item into one while another breakpoint has its own layout, leaves
+ * positions that were right for the old width.
+ */
+export function fit(doc: EditorDoc, columns: number): EditorDoc {
+  const cols = boardColumns(columns);
+  const byId = new Map(doc.items.map((it) => [it.id, it]));
+  const done = new Map<string, BoardItem>();
+  const fitted = (it: BoardItem, seen = new Set<string>()): BoardItem => {
+    const have = done.get(it.id);
+    if (have) return have;
+    const up = it.parentId !== null && !seen.has(it.id) ? byId.get(it.parentId) : undefined;
+    const parent = up && fitted(up, new Set(seen).add(it.id));
+    let layout = it.layout;
+    for (const bp of ['lg', 'md', 'sm'] as const) {
+      const p = layout[bp];
+      if (!p) continue;
+      const width = Math.max(1, parent ? (parent.layout[bp] ?? parent.layout.lg).w : cols[bp]);
+      if (p.x + p.w <= width) continue;
+      const w = Math.min(p.w, width);
+      layout = { ...layout, [bp]: { ...p, w, x: Math.min(p.x, width - w) } };
+    }
+    const out = layout === it.layout ? it : { ...it, layout };
+    done.set(it.id, out);
+    return out;
+  };
+  const items = doc.items.map((it) => fitted(it));
+  return items.every((it, i) => it === doc.items[i]) ? doc : { ...doc, items };
+}
+
 function apply(s: EditorState, cmd: Command): EditorDoc | null {
   const { doc, columns } = s;
   const items = doc.items;
@@ -307,7 +339,8 @@ export function reduce(s: EditorState, cmd: Command): EditorState {
       return { ...s, doc: next, past: [...s.past, s.doc], future: rest, dirty: true };
     }
     default: {
-      const doc = apply(s, cmd);
+      const changed = apply(s, cmd);
+      const doc = changed && fit(changed, s.columns);
       // Nothing changed (e.g. a click that didn't move anything): no history entry.
       if (!doc || same(doc, s.doc)) return s;
       return {

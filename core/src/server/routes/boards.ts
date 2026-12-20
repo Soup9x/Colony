@@ -1,6 +1,6 @@
 import type { FastifyPluginAsyncZod } from '@fastify/type-provider-zod';
 import { z } from 'zod';
-import { BoardCreate, BoardError, BoardPatch } from '../../hub/boards.js';
+import { BoardCreate, BoardError, BoardPatch, publicOptions } from '../../hub/boards.js';
 import type { AppDeps } from '../app.js';
 import { HttpError } from '../errors.js';
 
@@ -41,10 +41,12 @@ export const boardRoutes: FastifyPluginAsyncZod<AppDeps> = async (app, { hub, se
       const key =
         ref === 'default'
           ? ((await boards.defaultBoard())?.id ?? -1)
-          : /^\d+$/.test(ref)
+          : /^\d{1,9}$/.test(ref)
             ? Number(ref)
             : ref;
-      const doc = await boards.get(key);
+      // A board made before all-digit addresses were refused is still found by its address.
+      const doc =
+        (await boards.get(key)) ?? (typeof key === 'number' ? await boards.get(ref) : null);
       if (!doc) throw new HttpError(404, 'board_not_found', `There's no board "${ref}".`);
       return doc;
     },
@@ -72,8 +74,17 @@ export const boardRoutes: FastifyPluginAsyncZod<AppDeps> = async (app, { hub, se
       }
       const used = new Set(doc.items.flatMap((i) => (i.widget ? [i.widget] : [])));
       const s = await settings.get();
+      const widgets = hub.contributions.widgets().filter((w) => used.has(w.key));
+      const schemas = new Map(widgets.map((w) => [w.key, w.optionsSchema]));
       return {
-        board: doc,
+        board: {
+          ...doc,
+          items: doc.items.map((i) =>
+            i.widget && i.options
+              ? { ...i, options: publicOptions(i.options, schemas.get(i.widget)) }
+              : i,
+          ),
+        },
         // How widgets show times and units (GET /settings needs a sign-in).
         format: {
           timezone: s.timezone,
@@ -82,7 +93,7 @@ export const boardRoutes: FastifyPluginAsyncZod<AppDeps> = async (app, { hub, se
           temperatureUnit: s.temperatureUnit,
           dataUnit: s.dataUnit,
         },
-        widgets: hub.contributions.widgets().filter((w) => used.has(w.key)),
+        widgets,
       };
     },
   );

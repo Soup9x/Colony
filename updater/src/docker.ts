@@ -37,6 +37,14 @@ export interface Docker {
   build(opts: BuildOptions): Promise<void>;
   /** `docker tag`: an image id or name gets another name. */
   tag(source: string, name: string): Promise<void>;
+  /** The id (sha256:…) of the image a name points at, or null when there is none. */
+  imageId(name: string): Promise<string | null>;
+  /**
+   * `docker image rm`, never forced: a name, or an id that no name points at (one that still
+   * has a name is left alone). True when the image is gone or was left on purpose, false when
+   * Docker wouldn't remove it yet (a container still uses it).
+   */
+  removeImage(image: string): Promise<boolean>;
 }
 
 export interface BuildOptions {
@@ -84,6 +92,9 @@ async function docker(args: string[], env: Record<string, string> = {}): Promise
     throw new CommandError(`docker ${args.slice(0, 3).join(' ')} failed`, tail(output, 40));
   }
 }
+
+const noSuchImage = (err: unknown) =>
+  err instanceof CommandError && /no such image/i.test(err.output);
 
 export const tail = (s: string, lines: number) => s.split('\n').slice(-lines).join('\n');
 
@@ -192,6 +203,37 @@ export function realDocker(installDir: string): Docker {
         throw new Error(`bad image name: ${source} → ${name}`);
       }
       await docker(['tag', source, name]);
+    },
+    imageId: async (name) => {
+      if (!IMAGE.test(name)) throw new Error(`bad image name: ${name}`);
+      try {
+        const id = (await docker(['image', 'inspect', '--format', '{{.Id}}', name])).trim();
+        return IMAGE_ID.test(id) ? id : null;
+      } catch {
+        return null;
+      }
+    },
+    removeImage: async (image) => {
+      if (IMAGE_ID.test(image)) {
+        // By id only what has no name left: `rm <id>` would also take an image's last name.
+        let names: string;
+        try {
+          names = (
+            await docker(['image', 'inspect', '--format', '{{len .RepoTags}}', image])
+          ).trim();
+        } catch (err) {
+          return noSuchImage(err);
+        }
+        if (names !== '0') return true;
+      } else if (!IMAGE.test(image)) {
+        throw new Error(`bad image name: ${image}`);
+      }
+      try {
+        await docker(['image', 'rm', image]);
+        return true;
+      } catch (err) {
+        return noSuchImage(err);
+      }
     },
   };
 }

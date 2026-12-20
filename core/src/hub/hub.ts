@@ -3,7 +3,8 @@ import { join } from 'node:path';
 import type pg from 'pg';
 import { purgeExpiredSessions } from '../auth/sessions.js';
 import type { Config } from '../config.js';
-import { lt } from 'drizzle-orm';
+import { lt, sql } from 'drizzle-orm';
+import { pruneActivity } from '../activity/activity.js';
 import type { Db } from '../db/client.js';
 import { moduleLogs } from '../db/schema/index.js';
 import { ModuleManager } from '../modules/manager.js';
@@ -80,6 +81,9 @@ export class Hub {
   agentBuilds: AgentBuilds | null = null;
   private started = false;
 
+  /** Colony's time zone, for cron schedules. */
+  private timezone = 'UTC';
+
   constructor(
     private readonly deps: {
       config: Config;
@@ -91,18 +95,34 @@ export class Hub {
     },
   ) {
     const { config, db, log } = deps;
-    let timezone = 'UTC';
-    deps.settings.onChange((s) => (timezone = s.timezone));
-    this.scheduler = new Scheduler(() => timezone);
+    deps.settings.onChange((s) => (this.timezone = s.timezone));
+    this.scheduler = new Scheduler(() => this.timezone);
     // Late-bound: the bus needs installed manifests, the manager needs the bus.
     const manifests = () => this.modules.list().map((m) => m.manifest);
     this.bus = new EventBus(manifests, (err, e) =>
       log.warn({ err, event: e.type }, 'event subscriber failed'),
     );
     this.status = new StatusService(db, this.bus);
+    // The backup service reports failures as the `backup` subject going down. Said again as an
+    // event of its own, so an event alert rule can cover "a backup failed".
+    this.bus.subscribe('status.changed', (e) => {
+      const p = e.payload as { to?: unknown; reason?: unknown } | null;
+      if (e.subject !== 'backup' || p?.to !== 'down') return;
+      this.bus.publish({
+        type: 'backup.failed',
+        source: 'core',
+        subject: 'backup',
+        payload: { reason: typeof p.reason === 'string' ? p.reason : null },
+      });
+    });
     this.jobs = new JobService(config.databaseUrl, db, this.bus, log);
     this.devices = new DeviceService(db, this.bus, manifests);
     this.metrics = new MetricsService(db, (ids) => this.devices.existing(ids));
+    // A deleted device's samples go with it; ids are never reused, so nothing would show them.
+    this.bus.subscribe('device.deleted', async (e) => {
+      const id = Number((e.payload as { id?: unknown } | null)?.id);
+      if (Number.isInteger(id)) await this.metrics.deleteDevice(id);
+    });
     this.checks = new CheckService(db, this.bus);
     this.notify = new NotifyService(db, {
       secretBox: deps.secretBox,
@@ -323,6 +343,8 @@ export class Hub {
 
   async start(): Promise<void> {
     const { db, log } = this.deps;
+    // Before anything is scheduled: cron jobs take the zone when they are created.
+    this.timezone = (await this.deps.settings.get()).timezone;
     await this.jobs.start();
     this.agentBuilds = await loadBuilds(this.deps.config.agentDir);
     await this.agents.init();
@@ -372,14 +394,14 @@ export class Hub {
       .catch((err: unknown) => log.warn({ err }, 'update follow-up failed'));
     this.scheduler.cron(
       '17 3 * * *',
-      housekeeping('jobs', async () => {
-        await this.jobs.prune();
-        await this.actions.prune();
-        await this.notify.prune();
-        await db
-          .delete(moduleLogs)
-          .where(lt(moduleLogs.time, new Date(Date.now() - 7 * 86_400_000)));
-      }),
+      async () => {
+        // Each on its own: one that fails doesn't keep the others from running.
+        await housekeeping('jobs', () => this.jobs.prune())();
+        await housekeeping('actions', () => this.actions.prune())();
+        await housekeeping('notifications', () => this.notify.prune())();
+        await housekeeping('module-logs', () => pruneModuleLogs(db))();
+        await housekeeping('activity', () => pruneActivity(db))();
+      },
       {
         owner: 'core',
         name: 'prune-jobs',
@@ -403,6 +425,30 @@ export class Hub {
     this.scheduler.cancelAll('core');
     await this.modules.shutdown();
     await this.jobs.stop();
+  }
+}
+
+export const MODULE_LOG_LIMITS = {
+  retentionDays: 7,
+  /** Lines kept per module, whatever their age (a module that logs in a loop). */
+  perModule: 50_000,
+};
+
+/** Drop module log lines past their retention, and the oldest beyond each module's limit. */
+export async function pruneModuleLogs(db: Db, now = new Date()): Promise<void> {
+  await db
+    .delete(moduleLogs)
+    .where(
+      lt(moduleLogs.time, new Date(now.getTime() - MODULE_LOG_LIMITS.retentionDays * 86_400_000)),
+    );
+  const ids = await db.selectDistinct({ id: moduleLogs.moduleId }).from(moduleLogs);
+  for (const { id } of ids) {
+    await db.delete(moduleLogs).where(
+      sql`${moduleLogs.moduleId} = ${id} AND ${moduleLogs.id} <= (
+        SELECT l.id FROM ${moduleLogs} l WHERE l.module_id = ${id}
+        ORDER BY l.id DESC OFFSET ${MODULE_LOG_LIMITS.perModule} LIMIT 1
+      )`,
+    );
   }
 }
 

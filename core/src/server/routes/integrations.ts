@@ -10,7 +10,7 @@ import type { AppDeps } from '../app.js';
 import { HttpError } from '../errors.js';
 
 const Id = z.object({ id: z.coerce.number().int().positive() });
-const STATUS = { not_found: 404, invalid: 400, unavailable: 409 } as const;
+const STATUS = { not_found: 404, invalid: 400, unavailable: 409, secret_required: 400 } as const;
 
 function mapError(err: unknown): never {
   if (err instanceof IntegrationError) {

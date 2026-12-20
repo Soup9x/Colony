@@ -13,6 +13,10 @@
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+# Before anything is created or a cleanup is armed: never on a machine with a real Colony.
+# shellcheck source=deploy/test-guard.sh
+. "$ROOT/deploy/test-guard.sh"
+colony_test_guard
 PORT="${1:-18090}"
 REG=localhost:5555
 WORK="$(mktemp -d)"
@@ -37,8 +41,6 @@ cleanup() {
 }
 trap cleanup EXIT
 
-grep -qxE 'colony|colony-updater' <<<"$(docker ps -a --format '{{.Names}}')" &&
-  { echo "A Colony container already exists; this test only runs on a machine without one." >&2; exit 1; }
 command -v jq >/dev/null || { echo "jq is needed" >&2; exit 1; }
 
 echo "Update test (port $PORT)"
