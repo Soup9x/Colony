@@ -3,9 +3,11 @@
 CPU, memory, disks and network of every host with a Colony agent, at a glance (like
 Beszel), and their history on each device's page.
 
-- **Hosts page** (top bar → Hosts): one row per host with CPU, memory and disk bars,
-  network rates, load and uptime. Click a host for its device page.
-- **Widgets:** _Hosts_ (the same table on a dashboard) and _Host_ (one host's meters).
+- **Devices list:** CPU, Memory, Disk and Network columns, with bars that turn amber and
+  red as they fill (hover for details: CPUs and load, memory used, every disk). Devices
+  without an agent, or whose agent has no `system` collector, show "—".
+- **Widgets:** _Hosts_ (one row per host with bars, network, load and uptime) and _Host_
+  (one host's meters).
 - **Device page → System:** meters for CPU, memory, swap and every disk, and charts of the
   last 24 hours (a point a minute).
 

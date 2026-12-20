@@ -8,6 +8,7 @@ import {
 } from '@colony/sdk';
 import {
   byName,
+  cellsOf,
   hostView,
   metricsOf,
   parseReading,
@@ -17,7 +18,8 @@ import {
 
 /**
  * Host stats: CPU, memory, disks, network and load of every host whose agent has the
- * `system` collector, Beszel-style. Readings arrive as `agent.sample` events (every 15 s); the
+ * `system` collector, Beszel-style: bars in the Devices list, widgets, and a section on each
+ * device's page. Readings arrive as `agent.sample` events (every 15 s); the
  * latest per host is kept in memory (and in kv, so a restart doesn't blank the page). Once a
  * minute a host's numbers go into metrics, for the charts on its device page.
  */
@@ -135,9 +137,15 @@ export default defineModule({
     sdk.schedule.every('10m', () => prune(sdk), { name: 'prune' });
   },
 
-  pages: {
-    async all({ sdk }) {
-      return { hosts: await hosts(sdk) };
+  deviceColumns: {
+    async stats(devices, { sdk }) {
+      const byAgent = new Map((await hosts(sdk)).map((h) => [h.agentId, h]));
+      const out: Record<number, ReturnType<typeof cellsOf>> = {};
+      for (const d of devices) {
+        const h = d.agentId ? byAgent.get(d.agentId) : undefined;
+        if (h) out[d.id] = cellsOf(h, sdk.format);
+      }
+      return out;
     },
   },
 

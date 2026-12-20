@@ -127,6 +127,10 @@ export function validateManifest(input: unknown): Manifest {
     (m.deviceSections ?? []).map((d) => d.id),
   );
   unique(
+    'device column id',
+    (m.deviceColumns ?? []).map((d) => d.id),
+  );
+  unique(
     'action id',
     (m.actions ?? []).map((a) => a.id),
   );

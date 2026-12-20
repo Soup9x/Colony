@@ -92,6 +92,7 @@ accepted. Packages are at most 20 MB.
   "widgets": [],
   "pages": [],
   "deviceSections": [], // sections on device pages
+  "deviceColumns": [], // columns in the Devices list
   "actions": [],
   "events": [],
   "jobs": [],
@@ -353,6 +354,37 @@ The element gets `data` (refreshed every 30 s; omit `provider` for a section wit
 `deviceId` and `context` (`DeviceSectionContext`: the page context plus `device`: name, type,
 address, tags, `agentId`). Test the provider with `core.deviceSection('containers', { id: 1 })`.
 Hello's `colony-hello-device` is the example.
+
+**Device columns** (`manifest.deviceColumns`, up to 6) add columns to the Devices list. The
+core draws the cells, so there's no element: a cell is text (at most 60 characters), with a
+slim bar when it has a `meter`, dimmed when `stale`, and a hover `title`.
+
+```jsonc
+"deviceColumns": [
+  { "id": "cpu", "title": "CPU", "provider": "stats" },
+  { "id": "net", "title": "Network", "provider": "stats", "wide": true } // hidden on narrow screens
+]
+```
+
+Columns that share a provider are filled by one call, for every listed device at once (every
+15 s while the list is open, 5 s timeout). Answer by device id, then column id, and leave out
+what you don't know (it shows "—"):
+
+```ts
+deviceColumns: {
+  async stats(devices, { sdk }) {          // devices: { id, typeId, agentId }[]
+    return {
+      1: {
+        cpu: { text: '42%', meter: { value: 42, warn: 80, crit: 95 }, title: '8 CPUs' },
+        net: { text: `↓ ${sdk.format.bytes(125000)}/s` },
+      },
+    };
+  },
+},
+```
+
+The core drops anything else (other devices, other columns, unknown fields). Test it with
+`core.deviceColumns('stats', [{ id: 1, agentId: 'nas' }])`. Host stats is the example.
 
 ## Testing
 

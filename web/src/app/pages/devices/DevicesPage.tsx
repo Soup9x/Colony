@@ -8,10 +8,12 @@ import { ErrorNote } from '../../components/ErrorNote.js';
 import { Field } from '../../components/Field.js';
 import {
   useAgents,
+  useDeviceColumns,
   useDevices,
   useDeviceStatus,
   useDeviceTypes,
   type Device,
+  type DeviceCell,
 } from '../../devices/data.js';
 import { AddAgentDialog, AgentState } from '../admin/AgentsPage.js';
 import './devices.css';
@@ -36,6 +38,8 @@ export function DevicesPage() {
   const status = useDeviceStatus();
   const types = useDeviceTypes();
   const agents = useAgents();
+  const columns = useDeviceColumns();
+  const extra = columns.data?.columns ?? [];
   const [editing, setEditing] = useState<Device | 'new' | null>(null);
   const [installing, setInstalling] = useState(false);
   const [q, setQ] = useState('');
@@ -95,6 +99,11 @@ export function DevicesPage() {
                   <th>{t('devices.type')}</th>
                   <th>{t('devices.address')}</th>
                   <th>{t('devices.agent')}</th>
+                  {extra.map((c) => (
+                    <th key={c.key} className={c.wide ? 'device-col wide' : 'device-col'}>
+                      {c.title}
+                    </th>
+                  ))}
                 </tr>
               </thead>
               <tbody>
@@ -132,6 +141,11 @@ export function DevicesPage() {
                       <td>
                         {a ? <AgentState agent={a} /> : <span className="colony-muted">—</span>}
                       </td>
+                      {extra.map((c) => (
+                        <td key={c.key} className={c.wide ? 'device-col wide' : 'device-col'}>
+                          <Cell cell={columns.data?.cells[c.key]?.[d.id]} />
+                        </td>
+                      ))}
                     </tr>
                   );
                 })}
@@ -154,6 +168,43 @@ export function DevicesPage() {
       ) : null}
       {installing ? <AddAgentDialog onClose={() => setInstalling(false)} /> : null}
     </main>
+  );
+}
+
+/** A module's cell: its text, after a slim bar when it has one (amber/red past its limits). */
+function Cell({ cell }: { cell: DeviceCell | undefined }) {
+  if (!cell) return <span className="colony-muted">—</span>;
+  const m = cell.meter;
+  if (!m) {
+    return (
+      <span className={cell.stale ? 'device-cell stale' : 'device-cell'} title={cell.title}>
+        {cell.text}
+      </span>
+    );
+  }
+  const max = m.max && m.max > 0 ? m.max : 100;
+  const pct = Math.max(0, Math.min(100, (m.value / max) * 100));
+  const level =
+    m.crit !== undefined && m.value >= m.crit
+      ? 'crit'
+      : m.warn !== undefined && m.value >= m.warn
+        ? 'warn'
+        : 'ok';
+  return (
+    <span
+      className={`device-cell meter ${level}${cell.stale ? ' stale' : ''}`}
+      title={cell.title}
+      role="meter"
+      aria-valuenow={m.value}
+      aria-valuemin={0}
+      aria-valuemax={max}
+      aria-valuetext={cell.text}
+    >
+      <span className="track">
+        <span className="fill" style={{ width: `${pct}%` }} />
+      </span>
+      <span className="v">{cell.text}</span>
+    </span>
   );
 }
 

@@ -335,7 +335,10 @@ with it.
 Modules register device types and typed custom fields (validated with JSON Schema), and
 contribute **device page sections** (`manifest.deviceSections`: web components that get
 `deviceId`, `context` and `data` from the module's `deviceSections` provider, called per device
-over IPC). Modules attach data by device id. They never keep their own host lists. A device's
+over IPC) and **Devices list columns** (`manifest.deviceColumns`: the core draws each cell,
+text with an optional bar, from the module's `deviceColumns` provider, called once per
+provider for all devices; cells are checked and trimmed before they reach the browser).
+Modules attach data by device id. They never keep their own host lists. A device's
 status is the rollup of everything that names it as parent, e.g. its agent (`agent:<id>`).
 
 ### 5.10a Integrations
