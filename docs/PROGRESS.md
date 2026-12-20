@@ -87,6 +87,15 @@ workflow stops at the signing check.
   "Built from a clone" instead of `0.0.0-dev`; the semver underneath is unchanged because
   module compatibility and agent updates compare it.
 
+- **Host stats in the Devices list** (branch `devices-host-stats`): a new module contribution,
+  `deviceColumns`: columns in the Devices list whose cells the core draws (text, optional bar
+  with warn/crit, stale, hover title) from one provider call for all devices
+  (`GET /api/v1/device-columns`, 5 s per module, cells validated and trimmed in
+  `core/src/hub/contributions.ts`). Host stats 1.1.0 uses it for CPU, Memory, Disk and
+  Network and drops its own Hosts page, so devices and hosts are one list. Why core-drawn
+  cells and not module elements: one look across modules, no module code per row, and a
+  module can't put anything but text and a bar in the core's table.
+
 ### Phase 8, part 4: passkeys, hardening, README, v1 checklist
 
 - **Passkeys** (Settings → Security): a second factor next to TOTP for users who have it

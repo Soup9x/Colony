@@ -119,3 +119,53 @@
     gap: 0;
   }
 }
+
+/* Module columns (manifest.deviceColumns): text, or a slim bar with its value. */
+.device-col {
+  white-space: nowrap;
+}
+.device-cell {
+  font-size: var(--colony-text-sm);
+  color: var(--colony-color-text-muted);
+  font-variant-numeric: tabular-nums;
+}
+.device-cell.meter {
+  display: flex;
+  align-items: center;
+  gap: var(--colony-space-2);
+  min-width: 9rem;
+}
+.device-cell .track {
+  flex: 1;
+  height: 6px;
+  min-width: 3rem;
+  border-radius: var(--colony-radius-pill);
+  background: var(--colony-color-surface-raised);
+  overflow: hidden;
+}
+.device-cell .fill {
+  display: block;
+  height: 100%;
+  border-radius: inherit;
+  background: var(--colony-color-accent);
+  transition: width var(--colony-motion-slow) var(--colony-ease);
+}
+.device-cell.warn .fill {
+  background: var(--colony-color-degraded);
+}
+.device-cell.crit .fill {
+  background: var(--colony-color-down);
+}
+.device-cell.stale .fill {
+  opacity: 0.45;
+}
+.device-cell .v {
+  min-width: 4.5ch;
+  text-align: end;
+  font-size: var(--colony-text-xs);
+}
+@media (max-width: 720px) {
+  .device-col.wide {
+    display: none;
+  }
+}

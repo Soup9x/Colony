@@ -114,4 +114,34 @@ export const useDeviceSections = () =>
     staleTime: 60_000,
   });
 
+/** A module's column in the Devices list (manifest.deviceColumns). */
+export interface DeviceColumn {
+  key: string;
+  moduleId: string;
+  id: string;
+  title: string;
+  wide?: boolean;
+}
+
+/** One cell, drawn by the core: text, with a bar when `meter` is set. */
+export interface DeviceCell {
+  text: string;
+  meter?: { value: number; max?: number; warn?: number; crit?: number };
+  stale?: boolean;
+  title?: string;
+}
+
+/** Module columns and their cells (by column key, then device id), refreshed every 15 s. */
+export const useDeviceColumns = () =>
+  useQuery({
+    queryKey: ['device-columns'],
+    queryFn: () =>
+      get<{
+        columns: DeviceColumn[];
+        cells: Record<string, Record<string, DeviceCell>>;
+        failed: string[];
+      }>('/device-columns'),
+    refetchInterval: 15_000,
+  });
+
 export { agentCommands, agentServer, type AgentCommands } from './commands.js';

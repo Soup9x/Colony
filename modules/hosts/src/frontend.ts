@@ -1,8 +1,8 @@
 import type { ElementContext, Format } from '@colony/sdk';
-import type { HostView } from './hosts.ts';
+import { CRIT, WARN, type HostView } from './hosts.ts';
 
 /**
- * Host stats in the browser: the Hosts page and widget (a row of bars per host, like
+ * Host stats in the browser: the Hosts widget (a row of bars per host, like
  * Beszel), a one-host card, and a device section with history charts. Built from
  * design-system elements (<colony-meter>, <colony-chart>) and tokens; text goes in through
  * textContent.
@@ -21,10 +21,6 @@ function make(tag: string, attrs: Record<string, string> = {}, text?: string) {
   if (text !== undefined) e.textContent = text;
   return e;
 }
-
-/** Thresholds where a bar turns amber, then red. */
-const WARN = { cpu: 80, mem: 85, disk: 85 } as const;
-const CRIT = { cpu: 95, mem: 95, disk: 95 } as const;
 
 const CSS = `
   :host { display: block; color: var(--colony-color-text); font-size: var(--colony-text-sm); }
@@ -118,7 +114,7 @@ function notes(h: HostView, f: Format | undefined): HTMLElement[] {
   return out;
 }
 
-/** Every host, one row of bars each (the Hosts page and the Hosts widget). */
+/** Every host, one row of bars each (the Hosts widget). */
 function hostTable(list: HostView[], ctx: ElementContext | null) {
   const f = ctx?.format;
   const table = el('table');
@@ -266,55 +262,6 @@ abstract class Base<D> extends HTMLElement {
 const NO_HOSTS =
   'No hosts yet. Hosts appear once an agent with the system collector (agent 1.1 or later) connects.';
 
-class Page extends Base<{ hosts: HostView[] }> {
-  protected override css() {
-    return `.page { padding: var(--colony-space-5); display: flex; flex-direction: column; gap: var(--colony-space-4); max-width: 1400px; }
-      h1 { margin: 0; font-size: var(--colony-text-xl); font-weight: var(--colony-weight-semibold); }
-      .stats { display: flex; gap: var(--colony-space-6); flex-wrap: wrap; }`;
-  }
-  protected view() {
-    const d = this.data;
-    const page = el('div', 'page');
-    page.append(el('h1', '', 'Hosts'));
-    if (!d) {
-      page.append(el('p', 'empty', 'Loading…'));
-      return [page];
-    }
-    if (!d.hosts.length) {
-      page.append(el('p', 'empty', NO_HOSTS));
-      return [page];
-    }
-    const online = d.hosts.filter((h) => h.online).length;
-    const busy = d.hosts.filter(
-      (h) => (h.cpu ?? 0) >= WARN.cpu || (h.mem ?? 0) >= WARN.mem || (h.disk ?? 0) >= WARN.disk,
-    ).length;
-    const stats = el('div', 'stats');
-    stats.append(
-      make('colony-stat', { label: 'Hosts', value: String(d.hosts.length) }),
-      make('colony-stat', {
-        label: 'Online',
-        value: String(online),
-        ...(online < d.hosts.length ? { status: 'degraded' } : {}),
-      }),
-      make('colony-stat', {
-        label: 'Running hot',
-        value: String(busy),
-        ...(busy ? { status: 'degraded' } : {}),
-      }),
-    );
-    const card = make('colony-card', {});
-    card.append(hostTable(d.hosts, this.context));
-    for (const h of d.hosts) {
-      for (const n of notes(h, this.context?.format)) {
-        n.textContent = `${h.name}: ${n.textContent}`;
-        card.append(n);
-      }
-    }
-    page.append(stats, card);
-    return [page];
-  }
-}
-
 class Overview extends Base<{ hosts: HostView[] }> {
   protected override css() {
     return `:host { height: 100%; } .pad { height: 100%; overflow: auto; padding: 0 var(--colony-space-1); box-sizing: border-box; }`;
@@ -419,7 +366,6 @@ class Device extends Base<{ host: HostView | null; history: History | null }> {
 }
 
 export function register() {
-  customElements.define('colony-hosts-page', Page);
   customElements.define('colony-hosts-overview', Overview);
   customElements.define('colony-hosts-host', HostCard);
   customElements.define('colony-hosts-device', Device);

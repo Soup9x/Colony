@@ -16,6 +16,7 @@ import type {
   AgentInfo,
   ColonyEvent,
   Device,
+  DeviceColumnCells,
   DeviceSectionTarget,
   HandlerContext,
   HttpRequest,
@@ -440,6 +441,19 @@ export function createFakeCore(def: ModuleDefinition, opts: FakeCoreOptions = {}
       const fn = need(def.deviceSections?.[provider], `device section provider "${provider}"`);
       return Promise.resolve(
         fn({ typeId: null, agentId: null, ...device }, ctx({ type: 'user', id: 'test-user' })),
+      );
+    },
+    /** Run a Devices list column provider (manifest deviceColumns[].provider). */
+    deviceColumns(
+      provider: string,
+      devices: (Partial<DeviceSectionTarget> & { id: number })[] = [{ id: 1 }],
+    ): Promise<DeviceColumnCells> {
+      const fn = need(def.deviceColumns?.[provider], `device column provider "${provider}"`);
+      return Promise.resolve(
+        fn(
+          devices.map((d) => ({ typeId: null, agentId: null, ...d })),
+          ctx({ type: 'user', id: 'test-user' }),
+        ),
       );
     },
     /** Run a page's data provider (manifest pages[].data.provider). */

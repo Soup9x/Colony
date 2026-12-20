@@ -1,8 +1,8 @@
 {
   "id": "hosts",
   "name": "Host stats",
-  "version": "1.0.0",
-  "description": "CPU, memory, disk and network of every host with an agent, as bars at a glance, with history on each device's page.",
+  "version": "1.1.0",
+  "description": "CPU, memory, disk and network of every host with an agent: bars in the Devices list, widgets, and history on each device's page.",
   "author": "Colony",
   "license": "MIT",
   "colonyApi": 1,
@@ -10,17 +10,34 @@
     "agentCollectors": ["system"]
   },
   "requires": {
-    "collectors": { "system": ">=1" }
+    "collectors": {
+      "system": ">=1"
+    }
   },
-  "resources": { "memoryMb": 64 },
-  "pages": [
+  "resources": {
+    "memoryMb": 64
+  },
+  "deviceColumns": [
     {
-      "id": "hosts",
-      "title": "Hosts",
-      "element": "colony-hosts-page",
-      "nav": true,
-      "icon": "server",
-      "data": { "provider": "all", "intervalSec": 15 }
+      "id": "cpu",
+      "title": "CPU",
+      "provider": "stats"
+    },
+    {
+      "id": "mem",
+      "title": "Memory",
+      "provider": "stats"
+    },
+    {
+      "id": "disk",
+      "title": "Disk",
+      "provider": "stats"
+    },
+    {
+      "id": "net",
+      "title": "Network",
+      "provider": "stats",
+      "wide": true
     }
   ],
   "deviceSections": [
@@ -40,7 +57,11 @@
       "description": "Every host with CPU, memory, disk and network bars, like Beszel.",
       "element": "colony-hosts-overview",
       "sizes": ["4x2", "4x3", "6x2", "6x3", "6x4", "8x3", "8x4", "12x3", "12x4"],
-      "data": { "provider": "overview", "intervalSec": 15, "staleAfterSec": 120 }
+      "data": {
+        "provider": "overview",
+        "intervalSec": 15,
+        "staleAfterSec": 120
+      }
     },
     {
       "id": "host",
@@ -48,7 +69,11 @@
       "description": "One host's CPU, memory, disks and network.",
       "element": "colony-hosts-host",
       "sizes": ["2x2", "2x3", "3x2", "3x3", "4x2", "4x3"],
-      "data": { "provider": "host", "intervalSec": 15, "staleAfterSec": 120 },
+      "data": {
+        "provider": "host",
+        "intervalSec": 15,
+        "staleAfterSec": 120
+      },
       "optionsSchema": {
         "type": "object",
         "properties": {

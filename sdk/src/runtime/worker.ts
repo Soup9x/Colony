@@ -246,6 +246,12 @@ async function handle(method: string, params: unknown): Promise<unknown> {
         def.deviceSections?.[p.provider] ?? notFound(`device section provider "${p.provider}"`);
       return fn(p.device, ctx(p.actor));
     }
+    case 'deviceColumns': {
+      const p = params as P<'deviceColumns'>;
+      const fn =
+        def.deviceColumns?.[p.provider] ?? notFound(`device column provider "${p.provider}"`);
+      return fn(p.devices, ctx(p.actor));
+    }
     case 'page': {
       const p = params as P<'page'>;
       const fn = def.pages?.[p.provider] ?? notFound(`page data provider "${p.provider}"`);
@@ -347,6 +353,7 @@ async function start(i: WorkerInit): Promise<WorkerCapabilities> {
     widgets: keys(def.widgets),
     mockWidgets: keys(def.mock?.widgets),
     deviceSections: keys(def.deviceSections),
+    deviceColumns: keys(def.deviceColumns),
     pages: keys(def.pages),
     actions: keys(def.actions),
     jobs: keys(def.jobs),

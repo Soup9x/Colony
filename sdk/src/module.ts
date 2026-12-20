@@ -251,6 +251,24 @@ export interface DeviceSectionTarget {
   agentId: string | null;
 }
 
+/**
+ * One cell of a module's column in the Devices list (manifest.deviceColumns). The core draws
+ * it with design-system parts: the text, and a bar when `meter` is set.
+ */
+export interface DeviceCell {
+  /** What the cell says: plain text, at most 60 characters. */
+  text: string;
+  /** Also draw a bar: `value` of `max` (default 100), amber from `warn`, red from `crit`. */
+  meter?: { value: number; max?: number; warn?: number; crit?: number };
+  /** Dimmed: the reading is old. */
+  stale?: boolean;
+  /** Shown on hover, at most 200 characters. */
+  title?: string;
+}
+
+/** A device column provider's answer: by device id, then by column id. Leave out what's unknown. */
+export type DeviceColumnCells = Record<number, Record<string, DeviceCell>>;
+
 /** The integration a widget is bound to, as its data provider receives it. */
 export interface WidgetIntegration {
   id: number;
@@ -332,6 +350,17 @@ export interface ModuleDefinition {
   widgets?: Record<string, (options: Record<string, Json>, ctx: WidgetContext) => unknown>;
   /** Device section data providers, keyed by manifest deviceSections[].provider. */
   deviceSections?: Record<string, (device: DeviceSectionTarget, ctx: HandlerContext) => unknown>;
+  /**
+   * Devices list cell providers, keyed by manifest deviceColumns[].provider: given the listed
+   * devices, the cells of every column that names this provider.
+   */
+  deviceColumns?: Record<
+    string,
+    (
+      devices: DeviceSectionTarget[],
+      ctx: HandlerContext,
+    ) => DeviceColumnCells | Promise<DeviceColumnCells>
+  >;
   /** Page data providers, keyed by manifest pages[].data.provider. */
   pages?: Record<string, (ctx: HandlerContext) => unknown>;
   /** Action handlers, keyed by manifest actions[].id. */

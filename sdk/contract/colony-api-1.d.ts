@@ -75,6 +75,18 @@ export interface ManifestDeviceSection {
     /** Key in the backend's `deviceSections`: its result is the element's `data`. */
     provider?: string;
 }
+/**
+ * A column in the Devices list. The core draws the cells (text, with an optional bar) from
+ * what the backend's `deviceColumns[provider]` returns; columns can share a provider.
+ */
+export interface ManifestDeviceColumn {
+    id: string;
+    title: string;
+    /** Key in the backend's `deviceColumns`. */
+    provider: string;
+    /** Hidden on narrow screens. */
+    wide?: boolean;
+}
 export interface ManifestAction {
     id: string;
     name: string;
@@ -109,6 +121,7 @@ export interface Manifest {
     widgets?: ManifestWidget[];
     pages?: ManifestPage[];
     deviceSections?: ManifestDeviceSection[];
+    deviceColumns?: ManifestDeviceColumn[];
     integrationTypes?: {
         id: string;
         name: string;
@@ -416,6 +429,27 @@ export interface DeviceSectionTarget {
     /** The agent on this device, if any (match it with agent data from the core). */
     agentId: string | null;
 }
+/**
+ * One cell of a module's column in the Devices list (manifest.deviceColumns). The core draws
+ * it with design-system parts: the text, and a bar when `meter` is set.
+ */
+export interface DeviceCell {
+    /** What the cell says: plain text, at most 60 characters. */
+    text: string;
+    /** Also draw a bar: `value` of `max` (default 100), amber from `warn`, red from `crit`. */
+    meter?: {
+        value: number;
+        max?: number;
+        warn?: number;
+        crit?: number;
+    };
+    /** Dimmed: the reading is old. */
+    stale?: boolean;
+    /** Shown on hover, at most 200 characters. */
+    title?: string;
+}
+/** A device column provider's answer: by device id, then by column id. Leave out what's unknown. */
+export type DeviceColumnCells = Record<number, Record<string, DeviceCell>>;
 /** The integration a widget is bound to, as its data provider receives it. */
 export interface WidgetIntegration {
     id: number;
@@ -496,6 +530,11 @@ export interface ModuleDefinition {
     widgets?: Record<string, (options: Record<string, Json>, ctx: WidgetContext) => unknown>;
     /** Device section data providers, keyed by manifest deviceSections[].provider. */
     deviceSections?: Record<string, (device: DeviceSectionTarget, ctx: HandlerContext) => unknown>;
+    /**
+     * Devices list cell providers, keyed by manifest deviceColumns[].provider: given the listed
+     * devices, the cells of every column that names this provider.
+     */
+    deviceColumns?: Record<string, (devices: DeviceSectionTarget[], ctx: HandlerContext) => DeviceColumnCells | Promise<DeviceColumnCells>>;
     /** Page data providers, keyed by manifest pages[].data.provider. */
     pages?: Record<string, (ctx: HandlerContext) => unknown>;
     /** Action handlers, keyed by manifest actions[].id. */
@@ -563,7 +602,7 @@ export declare function hostAllowed(url: URL, allow: string[]): boolean;
  */
 import { type FormatPrefs } from './format.ts';
 import type { Manifest } from './manifest.ts';
-import type { AgentInfo, ColonyEvent, Device, DeviceSectionTarget, HttpRequest, HttpResponse, Json, CheckResult, MetricSample, ModuleDefinition, Notification, Sdk, Status, WidgetIntegration } from './module.ts';
+import type { AgentInfo, ColonyEvent, Device, DeviceColumnCells, DeviceSectionTarget, HttpRequest, HttpResponse, Json, CheckResult, MetricSample, ModuleDefinition, Notification, Sdk, Status, WidgetIntegration } from './module.ts';
 export interface FakeHttpRequest extends HttpRequest {
     url: string;
 }
@@ -627,6 +666,10 @@ export declare function createFakeCore(def: ModuleDefinition, opts?: FakeCoreOpt
     deviceSection(provider: string, device?: Partial<DeviceSectionTarget> & {
         id: number;
     }): Promise<unknown>;
+    /** Run a Devices list column provider (manifest deviceColumns[].provider). */
+    deviceColumns(provider: string, devices?: (Partial<DeviceSectionTarget> & {
+        id: number;
+    })[]): Promise<DeviceColumnCells>;
     /** Run a page's data provider (manifest pages[].data.provider). */
     page(provider: string): Promise<unknown>;
     /** Run an action as a confirmed user would (ctx.agents works while it runs). */
@@ -855,6 +898,38 @@ export declare class RpcPeer {
     "description": {
       "maxLength": 300,
       "type": "string"
+    },
+    "deviceColumns": {
+      "description": "Columns this module adds to the Devices list. The core draws each cell (text, with an optional bar) from the backend's `deviceColumns[provider]`.",
+      "items": {
+        "additionalProperties": false,
+        "properties": {
+          "id": {
+            "$ref": "#/$defs/localId"
+          },
+          "provider": {
+            "$ref": "#/$defs/localId",
+            "description": "Key in the backend's `deviceColumns` handlers. Columns can share one."
+          },
+          "title": {
+            "maxLength": 30,
+            "minLength": 1,
+            "type": "string"
+          },
+          "wide": {
+            "description": "Hidden on narrow screens.",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "id",
+          "title",
+          "provider"
+        ],
+        "type": "object"
+      },
+      "maxItems": 6,
+      "type": "array"
     },
     "deviceSections": {
       "description": "Sections this module adds to device pages. The element gets `deviceId` and `context`.",

@@ -1,4 +1,8 @@
-import type { AgentInfo, Json, MetricSample } from '@colony/sdk';
+import type { AgentInfo, DeviceCell, Format, Json, MetricSample } from '@colony/sdk';
+
+/** Thresholds where a bar turns amber, then red. */
+export const WARN = { cpu: 80, mem: 85, disk: 85 } as const;
+export const CRIT = { cpu: 95, mem: 95, disk: 95 } as const;
 
 /** One `system` reading (agent/internal/collectors/system.go). Sizes in bytes, rates in B/s. */
 export interface Reading {
@@ -133,3 +137,47 @@ export function metricsOf(v: HostView, at: string): MetricSample[] {
 
 /** The busiest-looking hosts first is noisy; by name it stays put. */
 export const byName = (a: HostView, b: HostView) => a.name.localeCompare(b.name);
+
+const percent = (v: number) => `${v.toFixed(v < 10 ? 1 : 0)}%`;
+
+/**
+ * A host's cells in the Devices list: CPU, memory and disk as bars, network as text. Empty
+ * until the first reading.
+ */
+export function cellsOf(h: HostView, f: Format): Record<string, DeviceCell> {
+  if (!h.at) return {};
+  const stale = h.stale || !h.online;
+  const out: Record<string, DeviceCell> = {};
+  const bar = (id: keyof typeof WARN, value: number | null, title: string) => {
+    if (value === null) return;
+    out[id] = {
+      text: percent(value),
+      meter: { value, warn: WARN[id], crit: CRIT[id] },
+      ...(stale ? { stale } : {}),
+      ...(title ? { title } : {}),
+    };
+  };
+  bar(
+    'cpu',
+    h.cpu,
+    [
+      h.cpus ? `${h.cpus} CPUs` : '',
+      h.load ? `load ${h.load.map((x) => x.toFixed(2)).join(' ')}` : '',
+    ]
+      .filter(Boolean)
+      .join(' · '),
+  );
+  bar(
+    'mem',
+    h.mem,
+    h.memUsed !== null && h.memTotal ? `${f.bytes(h.memUsed)} of ${f.bytes(h.memTotal)}` : '',
+  );
+  bar('disk', h.disk, h.disks.map((d) => `${d.mount} ${percent(d.percent)}`).join(', '));
+  if (h.netRx !== null)
+    out.net = {
+      text: `↓ ${f.bytes(h.netRx)}/s ↑ ${f.bytes(h.netTx ?? 0)}/s`,
+      ...(stale ? { stale } : {}),
+      title: 'Received and sent, all physical interfaces',
+    };
+  return out;
+}

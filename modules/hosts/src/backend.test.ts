@@ -65,7 +65,8 @@ function setup() {
       payload: {
         agentId,
         collector: 'system',
-        at: new Date().toISOString(),
+        // A second ago: metrics queries end at "now", exclusive.
+        at: new Date(Date.now() - 1000).toISOString(),
         ...(error ? { error } : { data: data as Json }),
       },
     });
@@ -93,7 +94,7 @@ describe('host stats', () => {
     await sample('nas', linux);
     await sample('dc', windows);
 
-    const page = (await core.page('all')) as { hosts: View[] };
+    const page = (await core.widget('overview')) as { hosts: View[] };
     expect(page.hosts.map((h) => h.name)).toEqual(['MH-DC01', 'nas']);
     const nas = page.hosts[1]!;
     expect(nas).toMatchObject({
@@ -113,10 +114,33 @@ describe('host stats', () => {
     // Windows has no load average.
     expect(page.hosts[0]).toMatchObject({ cpu: 3, mem: 25, disk: 25, load: null });
 
-    expect(((await core.widget('overview')) as { hosts: View[] }).hosts).toHaveLength(2);
     expect(await core.widget('host', { host: 'dc' })).toMatchObject({ host: { name: 'MH-DC01' } });
     expect(await core.widget('host', { host: 'gone' })).toEqual({ host: null });
     expect((await core.lookup('hosts', 'mh')).map((x) => x.label)).toEqual(['MH-DC01']);
+  });
+
+  it('fills the Devices list columns for devices with a host agent', async () => {
+    const { core, sample } = setup();
+    await core.start();
+    await sample('nas', linux);
+    const cells = (await core.deviceColumns('stats', [
+      { id: 1, agentId: 'nas' },
+      { id: 2, agentId: 'dc' }, // no reading yet
+      { id: 3 }, // no agent
+    ])) as Record<number, Record<string, { text: string; meter?: { value: number } }>>;
+    expect(Object.keys(cells)).toEqual(['1', '2']);
+    expect(cells[2]).toEqual({});
+    expect(cells[1]).toMatchObject({
+      cpu: {
+        text: '42%',
+        meter: { value: 42.3, warn: 80, crit: 95 },
+        title: '8 CPUs · load 0.50 0.70 0.90',
+      },
+      mem: { text: '75%', meter: { value: 75 } },
+      disk: { text: '91%', meter: { value: 91 }, title: '/ 40%, /mnt/media 91%' },
+    });
+    expect(cells[1]!.net!.text).toMatch(/^↓ .+\/s ↑ .+\/s$/);
+    expect(cells[1]!.cpu).not.toHaveProperty('stale');
   });
 
   it('keeps a point a minute as history for the device page', async () => {
@@ -152,7 +176,9 @@ describe('host stats', () => {
     await sample('nas', linux);
     await sample('nas', null, 'permission denied');
     await sample('nas', { cpus: 'eight' });
-    const nas = ((await core.page('all')) as { hosts: View[] }).hosts.find((h) => h.name === 'nas');
+    const nas = ((await core.widget('overview')) as { hosts: View[] }).hosts.find(
+      (h) => h.name === 'nas',
+    );
     expect(nas).toMatchObject({ cpu: 42.3, error: 'permission denied' });
   });
 

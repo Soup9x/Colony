@@ -300,6 +300,34 @@
         }
       }
     },
+    "deviceColumns": {
+      "description": "Columns this module adds to the Devices list. The core draws each cell (text, with an optional bar) from the backend's `deviceColumns[provider]`.",
+      "type": "array",
+      "maxItems": 6,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["id", "title", "provider"],
+        "properties": {
+          "id": {
+            "$ref": "#/$defs/localId"
+          },
+          "title": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 30
+          },
+          "provider": {
+            "description": "Key in the backend's `deviceColumns` handlers. Columns can share one.",
+            "$ref": "#/$defs/localId"
+          },
+          "wide": {
+            "description": "Hidden on narrow screens.",
+            "type": "boolean"
+          }
+        }
+      }
+    },
     "integrationTypes": {
       "type": "array",
       "items": {

@@ -86,6 +86,18 @@ export const hubRoutes: FastifyPluginAsyncZod<AppDeps> = async (app, { hub }) =>
     items: hub.contributions.deviceSections(),
   }));
 
+  // Module columns in the Devices list, with their cells for every device.
+  app.get('/device-columns', { config: { access: 'user' } }, async (req) => {
+    const columns = hub.contributions.deviceColumns();
+    if (!columns.length) return { columns, cells: {}, failed: [] };
+    const devices = (await hub.devices.list()).map((d) => ({
+      id: d.id,
+      typeId: d.typeId ?? null,
+      agentId: d.agentId ?? null,
+    }));
+    return { columns, ...(await hub.contributions.deviceColumnData(devices, user(req))) };
+  });
+
   // A device section's data on one device (its module's provider, as the signed-in user).
   app.get(
     '/device-sections/:key/data',

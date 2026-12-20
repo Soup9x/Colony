@@ -55,6 +55,19 @@ export interface ManifestDeviceSection {
   provider?: string;
 }
 
+/**
+ * A column in the Devices list. The core draws the cells (text, with an optional bar) from
+ * what the backend's `deviceColumns[provider]` returns; columns can share a provider.
+ */
+export interface ManifestDeviceColumn {
+  id: string;
+  title: string;
+  /** Key in the backend's `deviceColumns`. */
+  provider: string;
+  /** Hidden on narrow screens. */
+  wide?: boolean;
+}
+
 export interface ManifestAction {
   id: string;
   name: string;
@@ -88,6 +101,7 @@ export interface Manifest {
   widgets?: ManifestWidget[];
   pages?: ManifestPage[];
   deviceSections?: ManifestDeviceSection[];
+  deviceColumns?: ManifestDeviceColumn[];
   integrationTypes?: { id: string; name: string; icon?: string; configSchema: JsonSchemaObject }[];
   deviceTypes?: { id: string; name: string; icon?: string; fieldsSchema?: JsonSchemaObject }[];
   events?: { type: string; description?: string; schema?: Record<string, unknown> }[];

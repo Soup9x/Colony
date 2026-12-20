@@ -30,6 +30,8 @@ export interface WorkerCapabilities {
   mockWidgets: string[];
   /** Absent from workers built with an SDK before device sections had data. */
   deviceSections?: string[];
+  /** Absent from workers built with an SDK before device columns. */
+  deviceColumns?: string[];
   /** Absent from workers built with an SDK before pages had data. */
   pages?: string[];
   actions: string[];
@@ -66,6 +68,10 @@ export interface CoreToWorker {
   };
   deviceSection: {
     params: { provider: string; device: DeviceSectionTarget; actor?: Actor };
+    result: unknown;
+  };
+  deviceColumns: {
+    params: { provider: string; devices: DeviceSectionTarget[]; actor?: Actor };
     result: unknown;
   };
   page: { params: { provider: string; actor?: Actor }; result: unknown };

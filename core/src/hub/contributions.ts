@@ -1,6 +1,9 @@
 import type {
+  DeviceCell,
+  DeviceSectionTarget,
   Json,
   JsonSchemaObject,
+  ManifestDeviceColumn,
   ManifestDeviceSection,
   ManifestPage,
   ManifestWidget,
@@ -34,6 +37,15 @@ export interface DeviceSectionInfo extends ManifestDeviceSection {
   script: string;
 }
 
+export interface DeviceColumnInfo extends ManifestDeviceColumn {
+  /** `<moduleId>.<columnId>`. */
+  key: string;
+  moduleId: string;
+}
+
+/** Cells by column key, then device id. */
+export type DeviceColumnData = Record<string, Record<number, DeviceCell>>;
+
 export interface IntegrationType {
   key: string;
   moduleId: string;
@@ -65,7 +77,49 @@ export const CONTRIBUTION_LIMITS = {
   /** Settings lookups call out (a geocoder, say) while someone waits in a dialog. */
   lookupTimeoutMs: 10_000,
   lookupResults: 20,
+  /** The Devices list waits this long for each module's cells; slower ones stay empty. */
+  deviceColumnsTimeoutMs: 5_000,
 };
+
+const finite = (v: unknown): v is number => typeof v === 'number' && Number.isFinite(v);
+
+/** One cell as a module sent it, or null when it isn't one. Unknown fields are dropped. */
+export function deviceCell(raw: unknown): DeviceCell | null {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return null;
+  const c = raw as Record<string, unknown>;
+  if (typeof c.text !== 'string') return null;
+  const cell: DeviceCell = { text: c.text.slice(0, 60) };
+  const m = c.meter as Record<string, unknown> | undefined;
+  if (m && typeof m === 'object' && finite(m.value)) {
+    cell.meter = { value: m.value };
+    for (const k of ['max', 'warn', 'crit'] as const) if (finite(m[k])) cell.meter[k] = m[k];
+  }
+  if (c.stale === true) cell.stale = true;
+  if (typeof c.title === 'string' && c.title) cell.title = c.title.slice(0, 200);
+  return cell;
+}
+
+/**
+ * A provider's answer, kept to the columns it serves and the devices asked about, keyed by
+ * column key.
+ */
+export function deviceCells(
+  raw: unknown,
+  columns: DeviceColumnInfo[],
+  deviceIds: Set<number>,
+): DeviceColumnData {
+  const out: DeviceColumnData = {};
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return out;
+  for (const [id, cells] of Object.entries(raw as Record<string, unknown>)) {
+    const deviceId = Number(id);
+    if (!deviceIds.has(deviceId) || !cells || typeof cells !== 'object') continue;
+    for (const col of columns) {
+      const cell = deviceCell((cells as Record<string, unknown>)[col.id]);
+      if (cell) (out[col.key] ??= {})[deviceId] = cell;
+    }
+  }
+  return out;
+}
 
 /** A lookup result as the browser gets it: short strings, a flat value of plain JSON. */
 export interface LookupHit {
@@ -118,6 +172,50 @@ export class ContributionService {
         script: this.script(m.id, m.version),
       })),
     );
+  }
+
+  deviceColumns(): DeviceColumnInfo[] {
+    return this.enabled().flatMap((m) =>
+      (m.manifest.deviceColumns ?? []).map((c) => ({
+        ...c,
+        key: `${m.id}.${c.id}`,
+        moduleId: m.id,
+      })),
+    );
+  }
+
+  /**
+   * The cells of every module column for these devices: one call per module provider, in
+   * parallel. A module that fails or is slow leaves its columns empty (named in `failed`).
+   */
+  async deviceColumnData(
+    devices: DeviceSectionTarget[],
+    actor?: { type: 'user'; id: string },
+  ): Promise<{ cells: DeviceColumnData; failed: string[] }> {
+    const groups = new Map<string, DeviceColumnInfo[]>();
+    for (const c of this.deviceColumns()) {
+      const k = `${c.moduleId}\u0000${c.provider}`;
+      groups.set(k, [...(groups.get(k) ?? []), c]);
+    }
+    const ids = new Set(devices.map((d) => d.id));
+    const cells: DeviceColumnData = {};
+    const failed = new Set<string>();
+    await Promise.all(
+      [...groups.values()].map(async (cols) => {
+        const { moduleId, provider } = cols[0]!;
+        try {
+          const raw = await this.worker(moduleId).call(
+            'deviceColumns',
+            { provider, devices, ...(actor ? { actor } : {}) },
+            CONTRIBUTION_LIMITS.deviceColumnsTimeoutMs,
+          );
+          Object.assign(cells, deviceCells(raw, cols, ids));
+        } catch {
+          failed.add(moduleId);
+        }
+      }),
+    );
+    return { cells, failed: [...failed] };
   }
 
   /**
