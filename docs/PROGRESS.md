@@ -60,6 +60,46 @@ workflow stops at the signing check.
   writes `COLONY_INSTALL_DIR` on upgrades, the CI test runs Update now on such an old-style
   install, and Admin → Updates warns when the updater stops answering during an update.
 
+- **Fixes from the full review** (branch `claude/eager-archimedes-mq7blr`, 2026-12-20). A
+  review of `main` at a779b0f found these; fixed so far:
+  - **Security: default access went by the raw URL.** Routes without an explicit `access`
+    were "signed-in only" when `req.url` started with `/api/`, but the router decodes the
+    path first, so `/%61pi/v1/boards` (also the passkey, 2FA-disable and backup-code routes)
+    matched and counted as public. The default now goes by the matched route pattern
+    (`core/src/auth/plugin.ts`); regression test in `core/src/server/app.test.ts` (no DB).
+  - **Security: module migration table read as the core's DB role.** The module owns
+    `mod_<id>._colony_migrations`; it is now read as the module's role. Still open: module
+    snapshots are restored with `pg_restore` as the core's role.
+  - Settings → General could never save (the card sent every setting; `PATCH /settings` is
+    strict). It sends only its own keys.
+  - Board editor: a widget with required settings was added with `{}`, the save got 400 and
+    was retried every 700 ms forever. Such widgets open their settings first; a refused save
+    waits for the next edit; an edit made just before leaving the board is saved.
+  - Update now: the hand-over to the updater gets 60 s (it validates before answering) and a
+    missing answer is checked against `/v1/status` before the update is called failed. The
+    "reload this page" hint compares commits, not only versions (clone builds share one).
+  - Scheduler time zone was UTC after every restart (only set on a settings change); a zone
+    change reschedules backups. Core housekeeping and module cron jobs created earlier keep
+    their zone until the next restart.
+  - Docker module 1.0.1: its last fix (ceeaae1) had no version bump, so nobody was offered it.
+  - SDK runtime returns `undefined` (as typed, and as the fake core does) for a missing kv
+    value, secret or device; the core answers `null` over IPC (RiskWatch's cache check).
+  - Restoring the oldest manual backup no longer prunes it while making the safety backup.
+  - An alert that fires again within the notification cooldown is announced once the
+    cooldown allows, while it still fires (it used to stay silent). Kept in memory only.
+  - Admin → Integrations refreshes health every 10 s.
+  - **Decided / left alone:** bundled modules still upgrade through Admin → Modules
+    (ARCHITECTURE §6.1), not by themselves. A failed startup restore still stops the core
+    and retries on the next start (documented in `restorePending`); a corrupt backup named
+    in `pending.json` therefore crash-loops until the file is removed. Maintainer's call.
+  - **Known issues, not fixed yet:** API routes answer before migrations finish (no
+    readiness gate; widgets can show "module isn't enabled" right after a restart); layouts
+    the UI can produce but `checkLayout` refuses; agents built as `0.0.0-dev` never
+    self-update and the signing key is still missing; rate limits and `trustProxy`; write-scope
+    API keys can delete backups and change backup/update settings; integration secrets follow
+    a changed URL; calendar parsing cost; missing `errors.<code>` strings. DB-backed tests
+    were not run for this branch locally (no TimescaleDB here): CI must.
+
 ### Phase 8, part 4: passkeys, hardening, README, v1 checklist
 
 - **Passkeys** (Settings → Security): a second factor next to TOTP for users who have it
