@@ -28,6 +28,43 @@ function cleanUrl(raw: unknown): string | null {
   }
 }
 
+const hasScheme = (s: string) => /^https?:\/\/[^\s/]/i.test(s);
+
+/**
+ * Whether a field of a list line is an address rather than a name or a description. With
+ * http(s):// it is. Without, it has to look like a host: no spaces, and an IP address,
+ * `localhost`, a host with a port, or a dotted name ending in a top-level domain. ("Draw.io"
+ * does look like one, which is why `parseList` also goes by position.)
+ */
+export function looksLikeUrl(raw: string): boolean {
+  const s = raw.trim();
+  if (!s || /\s/.test(s)) return false;
+  if (hasScheme(s)) return cleanUrl(s) !== null;
+  if (/^[a-z][a-z0-9+.-]*:\/\//i.test(s)) return false; // ftp://, file:// …
+  const url = cleanUrl(s);
+  if (!url) return false;
+  // What was typed as the host, without credentials, path, query or fragment.
+  const authority = s.split(/[/?#]/)[0]!;
+  if (authority.includes('@')) return false; // an e-mail address, not a site
+  const u = new URL(url);
+  const host = u.hostname;
+  if (u.port || host === 'localhost') return true;
+  if (/^\d{1,3}(?:\.\d{1,3}){3}$/.test(host) || host.startsWith('[')) return true;
+  return /^(?:[a-z0-9](?:[a-z0-9-]*[a-z0-9])?\.)+[a-z]{2,}$/i.test(authority);
+}
+
+/**
+ * Which field of a list line holds the address. The format is `Name | URL | …` or
+ * `URL | …`, so: the first field when it has a scheme; else the second when it looks like an
+ * address (so "Draw.io | https://draw.example.com" keeps Draw.io as the name); else the
+ * first; else a later one.
+ */
+function urlIndex(parts: string[]): number {
+  if (hasScheme(parts[0] ?? '') && looksLikeUrl(parts[0]!)) return 0;
+  if (parts.length > 1 && looksLikeUrl(parts[1]!)) return 1;
+  return parts.findIndex(looksLikeUrl);
+}
+
 const nameFrom = (url: string) => {
   const host = new URL(url).hostname.replace(/^www\./, '');
   const first = host.split('.')[0] ?? host;
@@ -68,7 +105,7 @@ export function parseList(text: string, section?: string): ImportPlan {
     const s = line.trim();
     if (!s || s.startsWith('#')) return;
     const parts = s.split('|').map((p) => p.trim());
-    const urlAt = parts.findIndex((p) => cleanUrl(p) !== null && /[./:]/.test(p));
+    const urlAt = urlIndex(parts);
     if (urlAt < 0) {
       plan.skipped.push(`Line ${i + 1}: no address in "${s.slice(0, 60)}".`);
       return;

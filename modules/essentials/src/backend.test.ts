@@ -129,6 +129,32 @@ describe('essentials', () => {
     await expect(core.widget('rss', { url: 'nope' })).rejects.toThrow('feed address');
   });
 
+  it("reads calendar times that name no zone in Colony's time zone", async () => {
+    const core = createFakeCore(mod, {
+      manifest,
+      prefs: { timezone: 'Asia/Tokyo' },
+      http: () => ({
+        status: 200,
+        body: [
+          'BEGIN:VCALENDAR',
+          'BEGIN:VEVENT',
+          'UID:a',
+          'DTSTART:20200101T090000',
+          'RRULE:FREQ=DAILY',
+          'SUMMARY:Breakfast',
+          'END:VEVENT',
+          'END:VCALENDAR',
+        ].join('\r\n'),
+      }),
+    });
+    const data = (await core.widget('calendar', { url: 'https://cal.example.com/a.ics' })) as {
+      events: { start: string }[];
+    };
+    expect(data.events.length).toBeGreaterThan(0);
+    // 09:00 in Tokyo is midnight UTC.
+    for (const e of data.events) expect(e.start.slice(11, 16)).toBe('00:00');
+  });
+
   it('keeps notes edited on the board, starting from the configured text', async () => {
     const core = createFakeCore(mod, { manifest });
     expect(await core.widget('note', { text: '# Hi' })).toEqual({ text: '# Hi', updatedAt: null });
