@@ -97,6 +97,9 @@ workflow stops at the signing check.
     a scheme and no longer crashes on a half-typed one. A busy or disabled `colony-button`
     ignores clicks on the element and Enter. The icon picker no longer closes or submits
     the dialog it was opened from (`colony-close` doesn't bubble any more).
+  - Integration secrets stay with their host (maintainer's decision, 2026-12-20): a save or
+    draft test that names a new `hostname:port` needs the secrets sent again
+    (`integration_secret_required`); `integrations.test.ts` changed to match.
   - **Decided / left alone:** bundled modules still upgrade through Admin → Modules
     (ARCHITECTURE §6.1), not by themselves. A failed startup restore still stops the core
     and retries on the next start (documented in `restorePending`); a corrupt backup named
@@ -104,9 +107,7 @@ workflow stops at the signing check.
   - **Known issues, not fixed yet:** agents built as `0.0.0-dev` never self-update and the
     signing key is still missing; `COLONY_TRUST_PROXY=1` trusts every `X-Forwarded-For`
     (rate limits can be dodged by anyone who reaches the port directly; needs a proxy
-    address setting); an integration's stored secret is used when its URL changes without
-    the secret being typed again (tested behaviour in `integrations.test.ts`, so a
-    maintainer decision); modules may declare and publish core event types; module snapshots
+    address setting); modules may declare and publish core event types; module snapshots
     restored as the core's DB role; calendar parsing cost. DB-backed tests can't run where
     this branch was written (no TimescaleDB): CI runs them.
 
