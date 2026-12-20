@@ -391,8 +391,7 @@ describe.runIf(TEST_DB_URL)('Update now for a build from a clone (integration)',
   });
 
   it('asks the updater before backing up: a refusal is the answer, not a failed update', async () => {
-    const D = 'd'.repeat(40);
-    f.github.compare = behind([commit(D, 'Merge pull request #22 from x/next\n\nNext')]);
+    // The check just before is still fresh, so the target is what it found: C.
     f.updater.job = null;
     f.updater.requests = [];
     f.updater.checks = [];
@@ -406,7 +405,7 @@ describe.runIf(TEST_DB_URL)('Update now for a build from a clone (integration)',
       error: 'clone_moved',
       message: 'The clone is at ddddddd, but Colony runs aaaaaaa.',
     };
-    const r = await admin.post('/api/v1/updates/install', { version: D });
+    const r = await admin.post('/api/v1/updates/install', { version: C });
     expect(r.status).toBe(409);
     expect(r.body).toMatchObject({
       error: 'clone_moved',
@@ -414,7 +413,7 @@ describe.runIf(TEST_DB_URL)('Update now for a build from a clone (integration)',
     });
     await t.deps.hub.installer.idle();
     // Asked with what the update would be (never the token); nothing else happened.
-    expect(f.updater.checks).toEqual([{ kind: 'source', target: D, from: A }]);
+    expect(f.updater.checks).toEqual([{ kind: 'source', target: C, from: A }]);
     expect(f.updater.requests).toEqual([]);
     expect(await backups()).toEqual(before);
     const v = (await admin.get('/api/v1/updates')).body.install;
