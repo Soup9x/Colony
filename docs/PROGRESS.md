@@ -100,16 +100,27 @@ workflow stops at the signing check.
   - Integration secrets stay with their host (maintainer's decision, 2026-12-20): a save or
     draft test that names a new `hostname:port` needs the secrets sent again
     (`integration_secret_required`); `integrations.test.ts` changed to match.
+  - Third batch: `COLONY_TRUST_PROXY` also takes the proxies' addresses or networks
+    (`172.18.0.0/16`), so forwarded headers count only from them (docs/REVERSE_PROXY.md).
+    The HTTP server's header and request timeouts now run (it never listens itself, so Node
+    hadn't started them; `core/src/agents/sniff.ts`). Modules can't publish core event types
+    (one list, `sdk/src/coreEvents.ts`, used by the core and the fake core). Essentials
+    1.1.1: the calendar parser reuses one time zone formatter per zone and skips to the
+    window for rules without COUNT (a few hundred old weekly events took over a minute);
+    its line regex can't backtrack. The agent installer polls for the new agent (the wizard
+    has no live updates). The install/update/e2e test scripts refuse to run when any
+    `colony` container or Compose volume exists (`deploy/test-guard.sh`): they end with
+    `down -v` for the same project name.
   - **Decided / left alone:** bundled modules still upgrade through Admin → Modules
     (ARCHITECTURE §6.1), not by themselves. A failed startup restore still stops the core
     and retries on the next start (documented in `restorePending`); a corrupt backup named
     in `pending.json` therefore crash-loops until the file is removed. Maintainer's call.
   - **Known issues, not fixed yet:** agents built as `0.0.0-dev` never self-update and the
-    signing key is still missing; `COLONY_TRUST_PROXY=1` trusts every `X-Forwarded-For`
-    (rate limits can be dodged by anyone who reaches the port directly; needs a proxy
-    address setting); modules may declare and publish core event types; module snapshots
-    restored as the core's DB role; calendar parsing cost. DB-backed tests can't run where
-    this branch was written (no TimescaleDB): CI runs them.
+    signing key is still missing; module snapshots are restored as the core's DB role; the
+    compose file of an install is never refreshed by Update now and old images aren't pruned;
+    alert rules can't cover integrations, backups or core metrics; public boards expose
+    their widgets' options. DB-backed tests can't run where this branch was written (no
+    TimescaleDB): CI runs them.
 
 ### Phase 8, part 4: passkeys, hardening, README, v1 checklist
 
