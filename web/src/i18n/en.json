@@ -36,6 +36,7 @@
   },
   "errors": {
     "network": "Can't reach Colony. Check that it's running.",
+    "starting": "Colony is starting. This takes a moment.",
     "invalid_setup_code": "That setup code is not right. Check for typos.",
     "invalid_credentials": "Wrong username or password.",
     "invalid_code": "That code is not valid. Check the time on your phone.",

@@ -140,6 +140,20 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
     }
   });
 
+  // The port opens before the database is migrated (so /healthz answers during a long
+  // start). Until Colony is ready, the API and the agent gateway say so instead of running
+  // against a database or services that aren't there yet: a board asked for its widgets too
+  // early used to be told their modules were gone.
+  app.addHook('onRequest', async (req) => {
+    if (deps.state.ready) return;
+    const pattern = req.routeOptions.url ?? '';
+    if (pattern.startsWith('/api/') || pattern.startsWith('/agent/')) {
+      throw new HttpError(503, 'starting', 'Colony is starting. Try again in a moment.', {
+        retryAfter: 2,
+      });
+    }
+  });
+
   app.setValidatorCompiler(validatorCompiler);
   app.setSerializerCompiler(serializerCompiler);
   app.setErrorHandler((err, req, reply) => {

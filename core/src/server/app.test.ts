@@ -48,6 +48,19 @@ describe('health endpoints', () => {
   });
 });
 
+describe('while starting', () => {
+  it('the API says so, and the UI and health checks still answer', async () => {
+    const a = await app({ ready: false });
+    const r = await a.inject('/api/v1/boards');
+    expect(r.statusCode).toBe(503);
+    expect(r.json()).toMatchObject({ error: 'starting', retryAfter: 2 });
+    expect(r.headers['retry-after']).toBe('2');
+    expect((await a.inject('/%61pi/v1/auth/me')).statusCode).toBe(503);
+    expect((await a.inject('/healthz')).statusCode).toBe(200);
+    expect((await a.inject({ url: '/', headers: { accept: 'text/html' } })).statusCode).toBe(404);
+  });
+});
+
 describe('default access', () => {
   it('closes unknown API routes but not the UI fallback', async () => {
     const a = await app({ ready: true });
