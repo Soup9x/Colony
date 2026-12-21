@@ -25,7 +25,12 @@ export const AGENT_PROTOCOL = { min: 1, max: 1 } as const;
 export const TOKEN_TTL_MS = 15 * 60_000;
 const HEARTBEAT_SEC = 30;
 /** Default sampling interval for collectors modules ask for. */
-const COLLECTOR_INTERVAL_SEC: Record<string, number> = { docker: 15, system: 15 };
+// The speed test moves real data on every run (up to 350 MB), so it runs every three hours.
+const COLLECTOR_INTERVAL_SEC: Record<string, number> = {
+  docker: 15,
+  system: 15,
+  speedtest: 3 * 3600,
+};
 const HELLO_TIMEOUT_MS = 10_000;
 const PING_MS = 30_000;
 /** Don't offer the same version again for this long after a failed update. */

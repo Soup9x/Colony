@@ -17,6 +17,25 @@ workflow stops at the signing check.
 
 ### After v1 (2026-12-19)
 
+- **Speed test module** (branch `claude/eager-archimedes-mq7blr`, 2026-12-21), the first of
+  four modules the maintainer picked (then Pulse/uptime, Media, UPS).
+  - Measured by the agent, not the module: a module's sandbox only has `sdk.http.fetch`
+    (5 MB answers, timed through IPC), which can't measure a fast line. New agent collector
+    `speedtest` (`agent/internal/collectors/speedtest.go`): ping/jitter, then download and
+    upload on four connections, each half capped at 8 s or 250 MB / 100 MB.
+  - **Opt-in on the host** (`colony-agent settings --speedtest on`, `COLONY_SPEEDTEST=1` for
+    the Docker agent): every run moves real data, so Colony can't turn it on. The collector
+    is only advertised where it is on. No install-command flag or wizard checkbox yet.
+  - The core samples it every three hours (`COLLECTOR_INTERVAL_SEC`; fixed for now, not a
+    setting). The collector repeats a run under 30 minutes old instead of measuring again
+    (the agent collects on every reconnect); the module tells runs apart by `measuredAt`.
+  - Module `modules/speedtest` 1.0.0 (bundled as optional): last run per host in kv, every
+    run as `speedtest.down|up|ping|jitter` metrics (tagged with the agent), widgets _Speed
+    test_ and _Speed test history_, a device section. No tables.
+  - The fake core's `metrics.query` now honours `tags`, like the core.
+  - Known: tested against a local stand-in server only (the build machine can't reach
+    `speed.cloudflare.com`); never run on a real line or seen in a browser. Module text is
+    English (no module translations yet).
 - **Docker actions on the device page** (PR #20, merged): admins get Start/Stop/Restart there
   too, not only in the widget.
 - **Admin pages from modules** (PR #21, branch `admin-module-pages`): module pages marked

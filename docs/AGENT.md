@@ -45,6 +45,14 @@ Collectors in v1:
   and network is the container's own unless it runs with `--network host`. Agents older
   than this collector keep working; their hosts just don't show up in Host stats until
   they're updated.
+- `speedtest` (only on hosts where it was turned on with `colony-agent settings --speedtest
+on`, or `COLONY_SPEEDTEST=1` for the Docker agent; used while the Speed test module is
+  installed): every three hours, the internet connection's ping and jitter (a few empty
+  requests), download and upload (four connections, each half for up to 8 seconds or 250 MB
+  down and 100 MB up, whichever comes first), against Cloudflare's public speed test
+  (`speed.cloudflare.com`, or the server in `COLONY_SPEEDTEST_URL` on the host). It is opt-in
+  because every run moves real data. A reconnect reports the last run again (if it is under
+  30 minutes old) instead of measuring again.
 
 ## Install
 
@@ -218,6 +226,7 @@ Change them later on the host (as root/Administrator); the service restarts:
 ```
 colony-agent settings                              # show them
 colony-agent settings --self-update off --actions off
+colony-agent settings --speedtest on                # measure the connection (Speed test module)
 ```
 
 **Domain controllers**: an agent that finds itself on a domain controller (Windows Server

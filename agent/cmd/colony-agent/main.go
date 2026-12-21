@@ -41,6 +41,9 @@ const (
 	envFingerprint  = "COLONY_FINGERPRINT"
 	envAllowActions = "COLONY_ALLOW_ACTIONS"
 	envContainer    = "COLONY_AGENT_CONTAINER"
+	// For the Docker image, where there is no `colony-agent settings`.
+	envSpeedtest    = "COLONY_SPEEDTEST"
+	envSpeedtestURL = "COLONY_SPEEDTEST_URL"
 )
 
 const usage = `colony-agent %s — reports this host to Colony.
@@ -48,9 +51,11 @@ const usage = `colony-agent %s — reports this host to Colony.
 Usage:
   colony-agent install --server URL --token TOKEN [--fingerprint SHA256] [--allow-actions] [--no-self-update]
       Enroll with Colony, install the agent as a system service and start it.
-  colony-agent settings [--self-update on|off] [--actions on|off]
+  colony-agent settings [--self-update on|off] [--actions on|off] [--speedtest on|off]
       Show or change what Colony may do on this host (only here, never from Colony).
-      On a domain controller both are off unless set with this command.
+      On a domain controller the first two are off unless set with this command.
+      --speedtest on lets the Speed test module measure this host's internet connection
+      (it moves up to 350 MB a run).
   colony-agent uninstall [--purge]
       Stop and remove the service. --purge also deletes the saved credentials.
   colony-agent run [--config PATH]
@@ -338,7 +343,7 @@ func cmdRun(args []string) error {
 		Version:          version,
 		Platform:         platform,
 		Container:        container,
-		Collectors:       agentCollectors(container),
+		Collectors:       agentCollectors(container, cfg.Speedtest || truthy(os.Getenv(envSpeedtest))),
 		Updater:          updater,
 		UpdatesOff:       updatesOff,
 		DomainController: isDC,
@@ -465,6 +470,7 @@ func printSettings(cfg *config.Config) {
 	}
 	fmt.Println("self-update:", onOff(selfUpdate))
 	fmt.Println("actions:", onOff(actions))
+	fmt.Println("speedtest:", onOff(cfg.Speedtest))
 	if isDC && !cfg.SetOnHost {
 		fmt.Println("(off because this is a domain controller; colony-agent settings changes that)")
 	}
@@ -477,6 +483,7 @@ func cmdSettings(args []string) error {
 	cfgPath := fs.String("config", config.DefaultPath(), "config file")
 	selfUpdate := fs.String("self-update", "", "on or off: let Colony update this agent (signed releases only)")
 	actions := fs.String("actions", "", "on or off: let Colony run actions here after you confirm them")
+	speedtest := fs.String("speedtest", "", "on or off: measure this host's internet connection for the Speed test module")
 	if err := fs.Parse(args); err != nil {
 		return err
 	}
@@ -484,7 +491,7 @@ func cmdSettings(args []string) error {
 	if err != nil {
 		return err
 	}
-	if *selfUpdate == "" && *actions == "" {
+	if *selfUpdate == "" && *actions == "" && *speedtest == "" {
 		printSettings(cfg)
 		return nil
 	}
@@ -509,6 +516,20 @@ func cmdSettings(args []string) error {
 	if err != nil {
 		return err
 	}
+	st, err := parse("speedtest", *speedtest)
+	if err != nil {
+		return err
+	}
+	if st != nil {
+		cfg.Speedtest = *st
+	}
+	if su == nil && ac == nil {
+		// Only the speed test changed: the other two stay as they were chosen.
+		if err := cfg.Save(*cfgPath); err != nil {
+			return fmt.Errorf("couldn't save %s: %w", *cfgPath, err)
+		}
+		return appliedSettings(cfg, *cfgPath)
+	}
 	// The values in force now become explicit, so they hold on a domain controller too.
 	curSU, curAC := cfg.Effective(func() bool { d, _ := dc.Detect(); return d }())
 	if su == nil {
@@ -521,9 +542,14 @@ func cmdSettings(args []string) error {
 	if err := cfg.Save(*cfgPath); err != nil {
 		return fmt.Errorf("couldn't save %s: %w", *cfgPath, err)
 	}
+	return appliedSettings(cfg, *cfgPath)
+}
+
+// appliedSettings prints the saved settings and restarts the service so they apply (and
+// Colony sees them) now.
+func appliedSettings(cfg *config.Config, cfgPath string) error {
 	printSettings(cfg)
-	// Restart the service so the change applies (and Colony sees it) now.
-	if s, err := newService(*cfgPath, nil); err == nil {
+	if s, err := newService(cfgPath, nil); err == nil {
 		if st, err := s.Status(); err == nil && st == service.StatusRunning {
 			if err := s.Restart(); err != nil {
 				return fmt.Errorf("saved, but couldn't restart the service (restart it to apply): %w", err)
@@ -537,13 +563,16 @@ func cmdSettings(args []string) error {
 // agentCollectors are the collectors compiled into this build. Colony turns them on when an
 // installed module needs them. Docker is left out on Windows (Docker Desktop's API is on a
 // named pipe there).
-func agentCollectors(container bool) []collectors.Collector {
+func agentCollectors(container, speedtest bool) []collectors.Collector {
 	cs := []collectors.Collector{
 		&collectors.Heartbeat{AgentVersion: version, Started: time.Now(), Container: container},
 		&collectors.System{Container: container},
 	}
 	if runtime.GOOS != "windows" {
 		cs = append(cs, &collectors.Docker{})
+	}
+	if speedtest {
+		cs = append(cs, &collectors.Speedtest{BaseURL: os.Getenv(envSpeedtestURL)})
 	}
 	return cs
 }
