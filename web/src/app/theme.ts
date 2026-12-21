@@ -57,10 +57,10 @@ export interface Background {
   fit?: 'cover' | 'contain' | 'tile' | 'center';
 }
 
-/** Local font stacks only: nothing is fetched from the internet. */
+/** Font stacks: Colony's own (Inter, shipped with it) or the device's; nothing is fetched. */
 export const FONT_STACKS: Record<Font, string> = {
   system:
-    "'Inter', 'Segoe UI Variable', system-ui, -apple-system, 'Segoe UI', Roboto, 'Helvetica Neue', sans-serif",
+    "'Inter Variable', 'Inter', 'Segoe UI Variable', system-ui, -apple-system, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif",
   humanist:
     "Seravek, 'Gill Sans Nova', Ubuntu, Calibri, 'DejaVu Sans', source-sans-pro, sans-serif",
   geometric: "Avenir, Montserrat, Corbel, 'URW Gothic', source-sans-pro, sans-serif",

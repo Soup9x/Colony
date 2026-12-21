@@ -56,7 +56,7 @@ const CSS = `
   .mini { display: flex; align-items: center; gap: var(--colony-space-2); }
   .mini .track { flex: 1; height: 6px; min-width: 3ch; border-radius: var(--colony-radius-pill);
     background: var(--colony-color-surface-raised); overflow: hidden; }
-  .mini .fill { height: 100%; border-radius: inherit; background: var(--c, var(--colony-color-accent));
+  .mini .fill { height: 100%; border-radius: inherit; background: var(--c, var(--colony-color-meter, var(--colony-color-accent)));
     transition: width var(--colony-motion-slow) var(--colony-ease); }
   .mini .v { min-width: 6ch; text-align: end; font-size: var(--colony-text-xs); color: var(--colony-color-text-muted); white-space: nowrap; }
   @media (max-width: 720px) { .wide { display: none; } }
@@ -102,12 +102,12 @@ function miniBar(percent: number | undefined, text: string, title: string, level
   fill.style.setProperty(
     '--c',
     !levels
-      ? 'var(--colony-color-accent)'
+      ? 'var(--colony-color-meter, var(--colony-color-accent))'
       : p >= 95
         ? 'var(--colony-color-down)'
         : p >= 80
           ? 'var(--colony-color-degraded)'
-          : 'var(--colony-color-accent)',
+          : 'var(--colony-color-meter, var(--colony-color-accent))',
   );
   track.append(fill);
   wrap.title = title;

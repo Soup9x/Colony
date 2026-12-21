@@ -4,6 +4,7 @@
 
 - Freshness goes by Colony's clock, not the host's: a host whose clock is off no longer
   looks stale.
+- Bars below their warning level are neutral grey (the meter color), not the accent.
 
 ## 1.1.0
 

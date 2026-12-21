@@ -1,5 +1,6 @@
 /*
- * Colony design tokens. Everything visual is driven by these custom properties:
+ * Colony design tokens, in the Havron look: Signal Orange on Charcoal (dark), Charcoal on
+ * Bone (light), Oxanium headings over Inter text, honeycomb lines behind it all. Everything visual is driven by these custom properties:
  * the theme editor, per-board overrides and custom CSS work by changing them, and they
  * inherit into module widgets' shadow DOM, so modules re-theme automatically.
  * Documented in docs/THEMING.md. Names are a stable public API: don't rename.
@@ -8,23 +9,31 @@
 [data-theme='dark'] {
   color-scheme: dark;
 
-  /* Base palette */
-  --colony-color-bg: #0e1013;
-  --colony-color-surface: #16191e;
-  --colony-color-surface-raised: #1d2128;
-  --colony-color-border: #272c35;
-  --colony-color-text: #e7e9ec;
-  --colony-color-text-muted: #8a929f;
-  --colony-color-text-faint: #5d6470;
-  --colony-color-accent: #6d9eff;
-  --colony-color-accent-contrast: #0b1220;
+  /* Base palette: Charcoal, Comb Line, Bone, Signal Orange. */
+  --colony-color-bg: #16181d;
+  --colony-color-surface: #1c1f25;
+  --colony-color-surface-raised: #23262e;
+  --colony-color-border: #2c2f37;
+  --colony-color-text: #f1f1ef;
+  --colony-color-text-muted: #9a9ea8;
+  --colony-color-text-faint: #646873;
+  --colony-color-accent: #f26b1d;
+  /* Charcoal on orange reads at 5.8:1; white on orange only 3:1. */
+  --colony-color-accent-contrast: #16181d;
+  /* The accent as small text (links, the current page): the accent where it reads well. */
+  --colony-color-accent-text: var(--colony-color-accent);
   --colony-color-focus: color-mix(in srgb, var(--colony-color-accent) 55%, transparent);
+  /* Meter bars below their warn level: neutral, so orange never reads as a warning. */
+  --colony-color-meter: color-mix(in srgb, var(--colony-color-text) 62%, transparent);
 
-  /* Status: color is reserved mainly for these. */
+  /* Status: color is reserved mainly for these (kept clear of the orange accent). */
   --colony-color-up: #3fb950;
-  --colony-color-degraded: #d6a23a;
-  --colony-color-down: #f2564a;
+  --colony-color-degraded: #e3b341;
+  --colony-color-down: #e5484d;
   --colony-color-unknown: #6b7380;
+
+  /* Honeycomb lines behind the app (pointy-top cells, 28 x 32, repeating every 28 x 48). */
+  --colony-bg-pattern: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='28' height='48'%3E%3Cpath d='M14 0 28 8v16L14 32 0 24V8zM14 32v16' fill='none' stroke='%232c2f37' stroke-width='1.5'/%3E%3C/svg%3E");
 
   /* Cards: background opacity lets board backgrounds show through. */
   --colony-card-opacity: 1;
@@ -40,19 +49,22 @@
 
 [data-theme='light'] {
   color-scheme: light;
-  --colony-color-bg: #f3f4f6;
+  --colony-color-bg: #f1f1ef;
   --colony-color-surface: #ffffff;
-  --colony-color-surface-raised: #f8f9fa;
-  --colony-color-border: #e1e4e8;
-  --colony-color-text: #1a1d21;
-  --colony-color-text-muted: #5b6370;
-  --colony-color-text-faint: #8a919c;
-  --colony-color-accent: #2f6fe4;
-  --colony-color-accent-contrast: #ffffff;
+  --colony-color-surface-raised: #f7f7f5;
+  --colony-color-border: #e0e0dc;
+  --colony-color-text: #16181d;
+  --colony-color-text-muted: #5a5e68;
+  --colony-color-text-faint: #8c9099;
+  --colony-color-accent: #e0561a;
+  --colony-color-accent-contrast: #16181d;
+  /* Deep orange on white is 3.8:1, too faint for small text: darken it for text. */
+  --colony-color-accent-text: color-mix(in srgb, var(--colony-color-accent) 78%, black);
   --colony-color-up: #1f9d3a;
-  --colony-color-degraded: #b7800f;
-  --colony-color-down: #d93a2e;
-  --colony-color-unknown: #8a919c;
+  --colony-color-degraded: #a87a00;
+  --colony-color-down: #d12f36;
+  --colony-color-unknown: #8c9099;
+  --colony-bg-pattern: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='28' height='48'%3E%3Cpath d='M14 0 28 8v16L14 32 0 24V8zM14 32v16' fill='none' stroke='%23e3e3df' stroke-width='1.5'/%3E%3C/svg%3E");
   --colony-shadow: 0 1px 3px rgb(16 24 40 / 0.08);
   --colony-overlay: rgb(16 24 40 / 0.4);
 }
@@ -74,10 +86,13 @@
   --colony-radius-lg: calc(var(--colony-radius) * 1.5);
   --colony-radius-pill: 999px;
 
-  /* Typography: system fonts, so nothing is fetched from the internet. */
+  /* Typography: Inter and Oxanium ship with Colony (web/src/fonts.ts), so nothing is fetched
+     from the internet. */
   --colony-font-sans:
-    'Inter', 'Segoe UI Variable', system-ui, -apple-system, 'Segoe UI', Roboto, 'Helvetica Neue',
-    sans-serif;
+    'Inter Variable', 'Inter', 'Segoe UI Variable', system-ui, -apple-system, 'Segoe UI', Roboto,
+    'Helvetica Neue', Arial, sans-serif;
+  /* Headings, the name in the top bar and big figures. */
+  --colony-font-display: 'Oxanium Variable', 'Oxanium', var(--colony-font-sans);
   --colony-font-mono: ui-monospace, 'SF Mono', 'Cascadia Mono', Menlo, Consolas, monospace;
   --colony-text-xs: 0.75rem;
   --colony-text-sm: 0.8125rem;

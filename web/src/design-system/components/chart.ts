@@ -93,11 +93,12 @@ export class ColonyChart extends HTMLElement {
     }
     const grid = this.#token('--colony-color-border');
     const text = this.#token('--colony-color-text-muted');
+    // Orange, then the brand's neutrals: status colors stay for status (amber isn't a series).
     const palette = [
       '--colony-color-accent',
-      '--colony-color-up',
-      '--colony-color-degraded',
-      '--colony-color-down',
+      '--colony-color-text',
+      '--colony-color-text-muted',
+      '--colony-color-text-faint',
     ];
     const axis = {
       stroke: text,

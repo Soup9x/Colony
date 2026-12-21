@@ -32,12 +32,36 @@
   gap: var(--colony-space-5);
   padding: var(--colony-space-6) var(--colony-space-4);
 }
+/* The stacked logo: the icon, then the name at 0.42 of its height, 0.2 of it apart. */
 .auth-brand {
-  display: flex;
-  align-items: center;
-  gap: var(--colony-space-2);
-  font-weight: var(--colony-weight-bold);
-  font-size: var(--colony-text-lg);
+  display: grid;
+  justify-items: center;
+  gap: 13px;
+  /* The logo sits on a solid panel, never straight on the honeycomb lines. */
+  padding: var(--colony-space-4) var(--colony-space-6);
+  border-radius: var(--colony-radius-lg);
+  background: var(--colony-color-bg);
+}
+.auth-brand img {
+  width: 64px;
+  height: 64px;
+}
+.auth-brand span,
+.brand span {
+  font-family: var(--colony-font-display);
+  font-weight: 700;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+}
+.auth-brand span {
+  font-size: 27px;
+  line-height: 1;
+}
+/* A few orange cells on the honeycomb, on the grid and away from the middle (brand guide:
+   sparse, at 100 %, 55 % and 30 %). The page starts where the pattern does. */
+.auth-layout {
+  background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='1120' height='960' fill='%23f26b1d'%3E%3Cpath d='M154 144l14 8v16l-14 8-14-8v-16z'/%3E%3Cpath d='M924 120l14 8v16l-14 8-14-8v-16z' opacity='.55'/%3E%3Cpath d='M1022 672l14 8v16l-14 8-14-8v-16z'/%3E%3Cpath d='M112 744l14 8v16l-14 8-14-8v-16z' opacity='.3'/%3E%3Cpath d='M574 864l14 8v16l-14 8-14-8v-16z' opacity='.55'/%3E%3C/svg%3E")
+    0 0 repeat;
 }
 .auth-card {
   width: min(420px, 100%);
@@ -81,7 +105,7 @@
 }
 .help summary {
   cursor: pointer;
-  color: var(--colony-color-accent);
+  color: var(--colony-color-accent-text, var(--colony-color-accent));
 }
 .help pre,
 .secret-block code,
@@ -115,7 +139,7 @@
   font-size: var(--colony-text-sm);
 }
 .callout colony-icon {
-  color: var(--colony-color-accent);
+  color: var(--colony-color-accent-text, var(--colony-color-accent));
   margin-top: 2px;
 }
 .callout.warn {
@@ -249,16 +273,21 @@
   gap: var(--colony-space-4);
   padding: var(--colony-space-2) var(--colony-space-4);
   padding-top: max(var(--colony-space-2), env(safe-area-inset-top));
-  background: color-mix(in srgb, var(--colony-color-bg) 85%, transparent);
-  backdrop-filter: blur(10px);
+  /* Solid: the logo never sits on the honeycomb lines. */
+  background: var(--colony-color-bg);
   border-bottom: 1px solid var(--colony-color-border);
 }
 .brand {
   display: flex;
   align-items: center;
-  gap: var(--colony-space-2);
+  /* The horizontal logo: 0.25 of the icon's height between icon and name. */
+  gap: 7px;
   color: var(--colony-color-text);
-  font-weight: var(--colony-weight-bold);
+  font-size: var(--colony-text-md);
+}
+.brand img {
+  width: 26px;
+  height: 26px;
 }
 .brand:hover {
   text-decoration: none;
@@ -293,6 +322,10 @@
 .settings-nav a.active {
   color: var(--colony-color-text);
   background: var(--colony-color-surface-raised);
+}
+/* The current page: a Signal Orange underline. */
+.topnav a.active {
+  box-shadow: inset 0 -2px 0 var(--colony-color-accent);
 }
 .topbar-end {
   display: flex;
@@ -410,7 +443,7 @@
   background: none;
   font: inherit;
   font-size: var(--colony-text-sm);
-  color: var(--colony-color-accent);
+  color: var(--colony-color-accent-text, var(--colony-color-accent));
   cursor: pointer;
 }
 .link-button:focus-visible {

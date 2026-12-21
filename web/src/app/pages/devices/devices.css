@@ -35,7 +35,7 @@
   align-items: flex-start;
 }
 .device-head > colony-icon {
-  color: var(--colony-color-accent);
+  color: var(--colony-color-accent-text, var(--colony-color-accent));
   margin-top: var(--colony-space-1);
 }
 .device-title {
@@ -147,7 +147,7 @@
   display: block;
   height: 100%;
   border-radius: inherit;
-  background: var(--colony-color-accent);
+  background: var(--colony-color-meter, var(--colony-color-accent));
   transition: width var(--colony-motion-slow) var(--colony-ease);
 }
 .device-cell.warn .fill {

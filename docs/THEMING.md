@@ -10,17 +10,17 @@ Source: `web/src/design-system/tokens.css`. The live showcase is at `/design`.
 
 A theme is a small set of values; Colony turns them into the tokens below.
 
-| Value         | Token(s)                                                                       | Range                                                                                                   |
-| ------------- | ------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------- |
-| `base`        | `data-theme` on `<html>`: every token's dark or light default                  | `dark`, `light`                                                                                         |
-| `accent`      | `color-accent`, `color-accent-contrast` (black or white, whichever reads best) | hex                                                                                                     |
-| `background`  | `color-bg`                                                                     | hex                                                                                                     |
-| `card`        | `color-surface` (+ `color-surface-raised`, `color-border` mixed from it)       | hex                                                                                                     |
-| `cardOpacity` | `card-opacity` (`card-bg` uses it, so backgrounds show through cards)          | 0.2–1                                                                                                   |
-| `radius`      | `radius` (`radius-sm`, `radius-lg` follow)                                     | 0–24 px                                                                                                 |
-| `density`     | `density` (scales `space-1` … `space-7`)                                       | 0.75–1.25                                                                                               |
-| `gap`         | `board-gap`; also the grid's spacing between items                             | 0–32 px                                                                                                 |
-| `font`        | `font-sans`                                                                    | `system`, `humanist`, `geometric`, `rounded`, `serif`, `mono` (local fonts only, nothing is downloaded) |
+| Value         | Token(s)                                                                       | Range                                                                                                  |
+| ------------- | ------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------ |
+| `base`        | `data-theme` on `<html>`: every token's dark or light default                  | `dark`, `light`                                                                                        |
+| `accent`      | `color-accent`, `color-accent-contrast` (black or white, whichever reads best) | hex                                                                                                    |
+| `background`  | `color-bg`                                                                     | hex                                                                                                    |
+| `card`        | `color-surface` (+ `color-surface-raised`, `color-border` mixed from it)       | hex                                                                                                    |
+| `cardOpacity` | `card-opacity` (`card-bg` uses it, so backgrounds show through cards)          | 0.2–1                                                                                                  |
+| `radius`      | `radius` (`radius-sm`, `radius-lg` follow)                                     | 0–24 px                                                                                                |
+| `density`     | `density` (scales `space-1` … `space-7`)                                       | 0.75–1.25                                                                                              |
+| `gap`         | `board-gap`; also the grid's spacing between items                             | 0–32 px                                                                                                |
+| `font`        | `font-sans`                                                                    | `system` (Inter, bundled), `humanist`, `geometric`, `rounded`, `serif`, `mono` (nothing is downloaded) |
 
 Unset values keep the base's tokens. **Colony Dark** (default) and **Colony Light** are built
 in; admins save their own in **Admin → Appearance** (up to 50), where the theme being edited
@@ -51,17 +51,35 @@ card opacity to let a background show through cards.
 
 ## Tokens
 
-| Group  | Tokens                                                                                                                                                                                       |
-| ------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Color  | `color-bg`, `color-surface`, `color-surface-raised`, `color-border`, `color-text`, `color-text-muted`, `color-text-faint`, `color-accent`, `color-accent-contrast`, `color-focus`, `overlay` |
-| Status | `color-up`, `color-degraded`, `color-down`, `color-unknown`                                                                                                                                  |
-| Cards  | `card-bg`, `card-border`, `card-opacity`, `shadow`                                                                                                                                           |
-| Space  | `space-1` … `space-7`, `density`                                                                                                                                                             |
-| Type   | `font-sans`, `font-mono`, `text-xs` … `text-2xl`, `weight-normal/medium/bold`, `line-height`                                                                                                 |
-| Shape  | `radius-sm`, `radius`, `radius-lg`, `radius-pill`                                                                                                                                            |
-| Motion | `motion-fast`, `motion-normal`, `motion-slow`, `ease` (all reduced to 0 under `prefers-reduced-motion`)                                                                                      |
+| Group  | Tokens                                                                                                                                                                                                                                         |
+| ------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Color  | `color-bg`, `color-surface`, `color-surface-raised`, `color-border`, `color-text`, `color-text-muted`, `color-text-faint`, `color-accent`, `color-accent-contrast`, `color-accent-text`, `color-meter`, `color-focus`, `overlay`, `bg-pattern` |
+| Status | `color-up`, `color-degraded`, `color-down`, `color-unknown`                                                                                                                                                                                    |
+| Cards  | `card-bg`, `card-border`, `card-opacity`, `shadow`                                                                                                                                                                                             |
+| Space  | `space-1` … `space-7`, `density`                                                                                                                                                                                                               |
+| Type   | `font-sans`, `font-display`, `font-mono`, `text-xs` … `text-2xl`, `weight-normal/medium/bold`, `line-height`                                                                                                                                   |
+| Shape  | `radius-sm`, `radius`, `radius-lg`, `radius-pill`                                                                                                                                                                                              |
+| Motion | `motion-fast`, `motion-normal`, `motion-slow`, `ease` (all reduced to 0 under `prefers-reduced-motion`)                                                                                                                                        |
 
 Prefix every token with `--colony-`, e.g. `--colony-color-accent`.
+
+- `color-accent-text`: the accent as small text (links, the current page). In light mode it's
+  the accent darkened, since a bright accent on white is too faint for small text.
+- `color-meter`: meter bars below their warn level (neutral, so a normal reading never looks
+  like a warning).
+- `font-display`: headings, the name in the top bar, card titles and big figures.
+- `bg-pattern`: the image behind the app (the honeycomb); `none` turns it off.
+
+### The look: Havron
+
+The built-in themes follow the Havron Technology brand: Signal Orange (`#F26B1D`) on
+Charcoal (`#16181D`) with Comb Line (`#2C2F37`) borders and honeycomb lines in dark mode;
+Charcoal text on Bone (`#F1F1EF`) with Deep Orange (`#E0561A`) in light mode. Buttons put
+Charcoal text on orange (5.8:1; white on orange is only 3:1). Text is Inter, headings
+Oxanium, both bundled with Colony under the SIL Open Font License (nothing is downloaded at
+run time). The logo is the brand's icon: a rounded orange hexagon with a charcoal H, drawn
+on a 64-unit grid in `web/public/favicon.svg`; it sits on solid panels, never on the
+honeycomb lines.
 
 ## Stable class names
 
