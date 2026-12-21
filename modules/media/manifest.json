@@ -1,0 +1,350 @@
+{
+  "id": "media",
+  "name": "Media",
+  "version": "1.0.0",
+  "description": "Your media stack on the dashboard: what is playing on Plex or Jellyfin, upcoming episodes and movies, downloads, requests and indexers.",
+  "author": "Colony",
+  "license": "MIT",
+  "colonyApi": 1,
+  "permissions": {
+    "network": ["integration"]
+  },
+  "resources": {
+    "memoryMb": 64
+  },
+  "integrationTypes": [
+    {
+      "id": "plex",
+      "name": "Plex",
+      "icon": "monitor",
+      "configSchema": {
+        "type": "object",
+        "description": "A Plex Media Server and a token of an account that owns it.",
+        "required": ["url", "apiKey"],
+        "properties": {
+          "url": {
+            "type": "string",
+            "format": "uri",
+            "title": "Address",
+            "description": "Where Colony reaches Plex, e.g. http://192.168.1.20:32400.",
+            "pattern": "^https?://",
+            "maxLength": 300
+          },
+          "apiKey": {
+            "type": "string",
+            "title": "Token",
+            "description": "X-Plex-Token: in Plex Web, open an item → ⋯ → Get Info → View XML, and copy it from the end of the address.",
+            "format": "password",
+            "minLength": 4,
+            "maxLength": 300
+          },
+          "insecureTls": {
+            "type": "boolean",
+            "title": "Accept a self-signed certificate",
+            "default": false
+          }
+        }
+      }
+    },
+    {
+      "id": "jellyfin",
+      "name": "Jellyfin",
+      "icon": "monitor",
+      "configSchema": {
+        "type": "object",
+        "description": "A Jellyfin server and an API key.",
+        "required": ["url", "apiKey"],
+        "properties": {
+          "url": {
+            "type": "string",
+            "format": "uri",
+            "title": "Address",
+            "description": "Where Colony reaches Jellyfin, e.g. http://192.168.1.20:8096.",
+            "pattern": "^https?://",
+            "maxLength": 300
+          },
+          "apiKey": {
+            "type": "string",
+            "title": "API key",
+            "description": "Jellyfin: Dashboard → API Keys.",
+            "format": "password",
+            "minLength": 4,
+            "maxLength": 300
+          },
+          "insecureTls": {
+            "type": "boolean",
+            "title": "Accept a self-signed certificate",
+            "default": false
+          }
+        }
+      }
+    },
+    {
+      "id": "tautulli",
+      "name": "Tautulli",
+      "icon": "activity",
+      "configSchema": {
+        "type": "object",
+        "description": "Tautulli, which watches a Plex server.",
+        "required": ["url", "apiKey"],
+        "properties": {
+          "url": {
+            "type": "string",
+            "format": "uri",
+            "title": "Address",
+            "description": "Where Colony reaches Tautulli, e.g. http://192.168.1.20:8181.",
+            "pattern": "^https?://",
+            "maxLength": 300
+          },
+          "apiKey": {
+            "type": "string",
+            "title": "API key",
+            "description": "Tautulli: Settings → Web Interface → API key.",
+            "format": "password",
+            "minLength": 4,
+            "maxLength": 300
+          },
+          "insecureTls": {
+            "type": "boolean",
+            "title": "Accept a self-signed certificate",
+            "default": false
+          }
+        }
+      }
+    },
+    {
+      "id": "sonarr",
+      "name": "Sonarr",
+      "icon": "download",
+      "configSchema": {
+        "type": "object",
+        "description": "Sonarr (series).",
+        "required": ["url", "apiKey"],
+        "properties": {
+          "url": {
+            "type": "string",
+            "format": "uri",
+            "title": "Address",
+            "description": "Where Colony reaches Sonarr, e.g. http://192.168.1.20:8989.",
+            "pattern": "^https?://",
+            "maxLength": 300
+          },
+          "apiKey": {
+            "type": "string",
+            "title": "API key",
+            "description": "Sonarr: Settings → General → API Key.",
+            "format": "password",
+            "minLength": 4,
+            "maxLength": 300
+          },
+          "insecureTls": {
+            "type": "boolean",
+            "title": "Accept a self-signed certificate",
+            "default": false
+          }
+        }
+      }
+    },
+    {
+      "id": "radarr",
+      "name": "Radarr",
+      "icon": "download",
+      "configSchema": {
+        "type": "object",
+        "description": "Radarr (movies).",
+        "required": ["url", "apiKey"],
+        "properties": {
+          "url": {
+            "type": "string",
+            "format": "uri",
+            "title": "Address",
+            "description": "Where Colony reaches Radarr, e.g. http://192.168.1.20:7878.",
+            "pattern": "^https?://",
+            "maxLength": 300
+          },
+          "apiKey": {
+            "type": "string",
+            "title": "API key",
+            "description": "Radarr: Settings → General → API Key.",
+            "format": "password",
+            "minLength": 4,
+            "maxLength": 300
+          },
+          "insecureTls": {
+            "type": "boolean",
+            "title": "Accept a self-signed certificate",
+            "default": false
+          }
+        }
+      }
+    },
+    {
+      "id": "prowlarr",
+      "name": "Prowlarr",
+      "icon": "search",
+      "configSchema": {
+        "type": "object",
+        "description": "Prowlarr (indexers).",
+        "required": ["url", "apiKey"],
+        "properties": {
+          "url": {
+            "type": "string",
+            "format": "uri",
+            "title": "Address",
+            "description": "Where Colony reaches Prowlarr, e.g. http://192.168.1.20:9696.",
+            "pattern": "^https?://",
+            "maxLength": 300
+          },
+          "apiKey": {
+            "type": "string",
+            "title": "API key",
+            "description": "Prowlarr: Settings → General → API Key.",
+            "format": "password",
+            "minLength": 4,
+            "maxLength": 300
+          },
+          "insecureTls": {
+            "type": "boolean",
+            "title": "Accept a self-signed certificate",
+            "default": false
+          }
+        }
+      }
+    },
+    {
+      "id": "overseerr",
+      "name": "Overseerr",
+      "icon": "bell",
+      "configSchema": {
+        "type": "object",
+        "description": "Overseerr or Jellyseerr (requests).",
+        "required": ["url", "apiKey"],
+        "properties": {
+          "url": {
+            "type": "string",
+            "format": "uri",
+            "title": "Address",
+            "description": "Where Colony reaches Overseerr, e.g. http://192.168.1.20:5055.",
+            "pattern": "^https?://",
+            "maxLength": 300
+          },
+          "apiKey": {
+            "type": "string",
+            "title": "API key",
+            "description": "Overseerr: Settings → General → API Key.",
+            "format": "password",
+            "minLength": 4,
+            "maxLength": 300
+          },
+          "insecureTls": {
+            "type": "boolean",
+            "title": "Accept a self-signed certificate",
+            "default": false
+          }
+        }
+      }
+    }
+  ],
+  "widgets": [
+    {
+      "id": "streams",
+      "name": "Now playing",
+      "description": "Who is watching what, on Plex, Jellyfin or Tautulli.",
+      "element": "colony-media-streams",
+      "sizes": ["3x2", "2x2", "3x3", "4x2", "4x3", "4x4", "6x3", "6x4"],
+      "integrationTypes": ["plex", "jellyfin", "tautulli"],
+      "data": {
+        "provider": "streams",
+        "intervalSec": 15,
+        "staleAfterSec": 300
+      },
+      "optionsSchema": {
+        "type": "object",
+        "properties": {
+          "showUsers": {
+            "type": "boolean",
+            "title": "Show who is watching",
+            "default": true
+          }
+        }
+      }
+    },
+    {
+      "id": "library",
+      "name": "Library",
+      "description": "How many movies, series and episodes a Plex or Jellyfin server has.",
+      "element": "colony-media-library",
+      "sizes": ["2x2", "3x1", "4x1", "3x2", "4x2"],
+      "integrationTypes": ["plex", "jellyfin"],
+      "data": {
+        "provider": "library",
+        "intervalSec": 900,
+        "staleAfterSec": 4500
+      }
+    },
+    {
+      "id": "upcoming",
+      "name": "Upcoming",
+      "description": "Episodes (Sonarr) or movies (Radarr) coming out soon.",
+      "element": "colony-media-upcoming",
+      "sizes": ["3x2", "2x2", "3x3", "4x2", "4x3", "4x4", "6x3", "6x4"],
+      "integrationTypes": ["sonarr", "radarr"],
+      "data": {
+        "provider": "upcoming",
+        "intervalSec": 600,
+        "staleAfterSec": 3000
+      },
+      "optionsSchema": {
+        "type": "object",
+        "properties": {
+          "days": {
+            "type": "integer",
+            "title": "Days ahead",
+            "default": 7,
+            "minimum": 1,
+            "maximum": 60
+          }
+        }
+      }
+    },
+    {
+      "id": "queue",
+      "name": "Downloads",
+      "description": "What Sonarr or Radarr is downloading, and what is stuck.",
+      "element": "colony-media-queue",
+      "sizes": ["3x2", "2x2", "3x3", "4x2", "4x3", "4x4", "6x3", "6x4"],
+      "integrationTypes": ["sonarr", "radarr"],
+      "data": {
+        "provider": "queue",
+        "intervalSec": 30,
+        "staleAfterSec": 300
+      }
+    },
+    {
+      "id": "requests",
+      "name": "Requests",
+      "description": "Requests waiting for approval in Overseerr or Jellyseerr.",
+      "element": "colony-media-requests",
+      "sizes": ["3x2", "2x2", "3x3", "4x2", "4x3", "4x4", "6x3", "6x4"],
+      "integrationTypes": ["overseerr"],
+      "data": {
+        "provider": "requests",
+        "intervalSec": 120,
+        "staleAfterSec": 600
+      }
+    },
+    {
+      "id": "indexers",
+      "name": "Indexers",
+      "description": "Prowlarr's indexers: which work, which are failing.",
+      "element": "colony-media-indexers",
+      "sizes": ["3x2", "2x2", "3x3", "4x2", "4x3", "4x4", "6x3", "6x4"],
+      "integrationTypes": ["prowlarr"],
+      "data": {
+        "provider": "indexers",
+        "intervalSec": 300,
+        "staleAfterSec": 1500
+      }
+    }
+  ]
+}
