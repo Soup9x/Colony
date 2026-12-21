@@ -236,6 +236,13 @@ workflow stops at the signing check.
   Havron-style hexagon with a C drawn like the H (same 64-unit grid, 6.5 stroke, round ends),
   instead of Havron's own H.
 
+- **Colony's icon in the Havron hexagon** (branch `colony-icon-hex`): the owner wanted the
+  original three-node icon kept, not the C: it's now charcoal inside the rounded orange
+  hexagon, sized to match the H's weight. The shell and sign-in pages load it as a
+  content-hashed asset (`web/src/assets/logo.svg`) and so does the tab icon: after the last
+  logo change the owner's browser kept showing the old `/favicon.svg` until its cache was
+  cleared.
+
 ### Phase 8, part 4: passkeys, hardening, README, v1 checklist
 
 - **Passkeys** (Settings → Security): a second factor next to TOTP for users who have it
