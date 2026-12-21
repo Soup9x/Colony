@@ -76,9 +76,10 @@ The built-in themes follow the Havron Technology brand: Signal Orange (`#F26B1D`
 Charcoal (`#16181D`) with Comb Line (`#2C2F37`) borders in dark mode; Charcoal text on Bone
 (`#F1F1EF`) with Deep Orange (`#E0561A`) in light mode. Buttons put Charcoal text on orange
 (5.8:1; white on orange is only 3:1). Text is Inter, headings Oxanium, both bundled with
-Colony under the SIL Open Font License (nothing is downloaded at run time). The logo follows
-the brand's icon: a rounded orange hexagon, with a charcoal C for Colony where Havron's has
-its H, drawn on a 64-unit grid in `web/public/favicon.svg`. Backgrounds stay plain: the
+Colony under the SIL Open Font License (nothing is downloaded at run time). The logo is
+Colony's own three joined nodes, in charcoal, inside the brand's rounded orange hexagon (a
+64-unit grid: `web/src/assets/logo.svg`, content-hashed so a new logo shows straight after
+an update; `web/public/favicon.svg` is the same drawing for the manifest). Backgrounds stay plain: the
 brand's honeycomb pattern was tried and dropped as distracting.
 
 ## Stable class names
