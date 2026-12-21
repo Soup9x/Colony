@@ -10,7 +10,7 @@ export class ColonyStat extends ColonyElement {
     :host { display: block; }
     .stat { display: grid; gap: var(--colony-space-1); }
     .label { font-size: var(--colony-text-sm); color: var(--colony-color-text-muted); display: flex; align-items: center; gap: var(--colony-space-2); }
-    .value { font-size: var(--colony-text-2xl); font-weight: var(--colony-weight-bold); line-height: 1.1;
+    .value { font-family: var(--colony-font-display); font-size: var(--colony-text-2xl); font-weight: var(--colony-weight-bold); line-height: 1.1;
       font-variant-numeric: tabular-nums; transition: opacity var(--colony-motion-normal) var(--colony-ease); }
     .unit { font-size: var(--colony-text-md); font-weight: var(--colony-weight-normal); color: var(--colony-color-text-muted); margin-left: var(--colony-space-1); }
     .hint { font-size: var(--colony-text-xs); color: var(--colony-color-text-muted); }

@@ -9,7 +9,7 @@ html,
 body {
   margin: 0;
   min-height: 100%;
-  background: var(--colony-color-bg);
+  background: var(--colony-color-bg) var(--colony-bg-pattern, none) repeat;
   color: var(--colony-color-text);
   font-family: var(--colony-font-sans);
   font-size: var(--colony-text-md);
@@ -18,7 +18,7 @@ body {
 }
 
 a {
-  color: var(--colony-color-accent);
+  color: var(--colony-color-accent-text, var(--colony-color-accent));
   text-decoration: none;
 }
 a:hover {
@@ -34,6 +34,7 @@ h1,
 h2,
 h3 {
   margin: 0;
+  font-family: var(--colony-font-display);
   font-weight: var(--colony-weight-bold);
   line-height: 1.25;
 }

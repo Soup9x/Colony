@@ -2,7 +2,7 @@ import { ColonyElement, esc } from './base.js';
 
 /**
  * <colony-meter label="CPU" value="42" max="100" unit="%" warn="75" crit="90">
- * Turns amber/red past the thresholds; accent otherwise.
+ * Turns amber/red past the thresholds; the neutral meter color otherwise.
  */
 export class ColonyMeter extends ColonyElement {
   static observedAttributes = ['label', 'value', 'max', 'unit', 'warn', 'crit', 'stale'];
@@ -27,7 +27,7 @@ export class ColonyMeter extends ColonyElement {
         ? 'var(--colony-color-down)'
         : warn !== null && value >= Number(warn)
           ? 'var(--colony-color-degraded)'
-          : 'var(--colony-color-accent)';
+          : 'var(--colony-color-meter, var(--colony-color-accent))';
     this.style.setProperty('--c', c);
     this.setAttribute('role', 'meter');
     this.setAttribute('aria-valuenow', String(value));

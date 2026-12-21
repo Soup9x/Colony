@@ -24,7 +24,7 @@ export class ColonyCard extends ColonyElement {
     header { display: flex; align-items: center; gap: var(--colony-space-2);
       padding: var(--colony-space-3) var(--colony-space-4) 0; min-height: 0; }
     header[hidden] { display: none; }
-    h2 { margin: 0; font-size: var(--colony-text-sm); font-weight: var(--colony-weight-medium);
+    h2 { margin: 0; font-family: var(--colony-font-display); font-size: var(--colony-text-sm); font-weight: var(--colony-weight-bold);
       color: var(--colony-color-text-muted); flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
     .body { padding: var(--colony-space-4); flex: 1; min-height: 0; }
     :host([padding='none']) .body { padding: 0; }

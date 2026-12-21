@@ -15,7 +15,7 @@ export class ColonyBadge extends ColonyElement {
       tone === 'neutral'
         ? 'var(--colony-color-text-muted)'
         : tone === 'accent'
-          ? 'var(--colony-color-accent)'
+          ? 'var(--colony-color-accent-text, var(--colony-color-accent))'
           : `var(--colony-color-${tone})`;
     this.style.setProperty('--c', c);
     return '<slot></slot>';

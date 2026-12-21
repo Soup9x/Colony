@@ -220,6 +220,16 @@ workflow stops at the signing check.
   nothing is lost; the host's time is kept to show "this host's clock is N behind" on its
   device page (from 60 s off).
 
+- **Havron look** (branch `havron-brand`, on top of `hosts-colony-clock`): the owner asked to
+  rebrand Colony itself after their business (Havron Technology brand guide v1.0), knowing
+  CLAUDE.md asks for no business data in the repo. Tokens: Charcoal/Comb Line/Bone/Signal
+  Orange, charcoal text on orange buttons; new tokens `color-accent-text` (darker orange for
+  small text in light mode), `color-meter` (neutral bars, so orange never reads as a warning;
+  degraded moved to yellow, down to crimson), `font-display`, `bg-pattern` (honeycomb, per the
+  guide's 28 x 48 tile). Inter + Oxanium bundled via @fontsource-variable (OFL). Logo, favicon
+  and app icons are the brand's hexagon H; the name stays "Colony" (set like the wordmark).
+  Charts use orange then neutrals instead of status colors. Layout unchanged.
+
 ### Phase 8, part 4: passkeys, hardening, README, v1 checklist
 
 - **Passkeys** (Settings → Security): a second factor next to TOTP for users who have it

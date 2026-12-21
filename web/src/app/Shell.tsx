@@ -27,7 +27,7 @@ export function Shell() {
     <div className="shell">
       <header className="topbar colony-topbar">
         <NavLink to="/" className="brand">
-          <img src="/favicon.svg" alt="" width={24} height={24} />
+          <img src="/favicon.svg" alt="" width={26} height={26} />
           <span>Colony</span>
         </NavLink>
         <nav className="topnav" aria-label={t('nav.main')}>

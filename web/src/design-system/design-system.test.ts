@@ -50,7 +50,9 @@ describe('design system elements', () => {
     el.setAttribute('value', '80');
     expect(el.style.getPropertyValue('--c')).toBe('var(--colony-color-degraded)');
     el.setAttribute('value', '10');
-    expect(el.style.getPropertyValue('--c')).toBe('var(--colony-color-accent)');
+    expect(el.style.getPropertyValue('--c')).toBe(
+      'var(--colony-color-meter, var(--colony-color-accent))',
+    );
   });
 
   it('stat formats numbers and shows a stale marker', () => {

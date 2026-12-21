@@ -9,6 +9,7 @@ import { router } from './app/router.js';
 import { applyTheme } from './app/theme.js';
 import './design-system/base.css';
 import './design-system/tokens.css';
+import './fonts.js';
 import { registerDesignSystem } from './design-system/index.js';
 import i18n from './i18n/index.js';
 

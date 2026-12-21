@@ -5,7 +5,7 @@ export function AuthLayout({ children, wide }: { children: ReactNode; wide?: boo
   return (
     <main className={`auth-layout ${wide ? 'wide' : ''}`}>
       <div className="auth-brand">
-        <img src="/favicon.svg" alt="" width={28} height={28} />
+        <img src="/favicon.svg" alt="" width={64} height={64} />
         <span>Colony</span>
       </div>
       <colony-card className="auth-card">{children}</colony-card>
