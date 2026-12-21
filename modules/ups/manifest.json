@@ -1,0 +1,147 @@
+{
+  "id": "ups",
+  "name": "UPS",
+  "version": "1.0.0",
+  "description": "Your uninterruptible power supplies: on mains or on battery, charge, runtime and load, read by an agent from NUT or apcupsd.",
+  "author": "Colony",
+  "license": "MIT",
+  "colonyApi": 1,
+  "permissions": {
+    "agentCollectors": ["ups"]
+  },
+  "requires": {
+    "collectors": {
+      "ups": ">=1"
+    }
+  },
+  "resources": {
+    "memoryMb": 64
+  },
+  "settingsSchema": {
+    "type": "object",
+    "properties": {
+      "notify": {
+        "type": "boolean",
+        "title": "Notify when a UPS goes on battery, runs low or is back on mains",
+        "description": "Sent to your notification channels. Turn it off if you use alert rules for this instead.",
+        "default": true
+      }
+    }
+  },
+  "deviceSections": [
+    {
+      "id": "ups",
+      "title": "UPS",
+      "element": "colony-ups-device",
+      "icon": "activity",
+      "agentOnly": true,
+      "provider": "device"
+    }
+  ],
+  "widgets": [
+    {
+      "id": "status",
+      "name": "UPS",
+      "description": "One UPS: on mains or on battery, charge, runtime and load.",
+      "element": "colony-ups-status",
+      "sizes": ["2x2", "3x2", "4x2", "2x1", "3x1", "4x1"],
+      "data": {
+        "provider": "status",
+        "intervalSec": 15,
+        "staleAfterSec": 180
+      },
+      "optionsSchema": {
+        "type": "object",
+        "properties": {
+          "unit": {
+            "type": "string",
+            "title": "UPS",
+            "description": "Type to pick a UPS. Empty: the first one.",
+            "maxLength": 200,
+            "x-colony-lookup": "units"
+          }
+        }
+      }
+    },
+    {
+      "id": "history",
+      "name": "UPS history",
+      "description": "Battery charge and load over time.",
+      "element": "colony-ups-history",
+      "sizes": ["4x2", "4x3", "6x2", "6x3", "8x3", "12x3"],
+      "data": {
+        "provider": "history",
+        "intervalSec": 120,
+        "staleAfterSec": 900
+      },
+      "optionsSchema": {
+        "type": "object",
+        "properties": {
+          "unit": {
+            "type": "string",
+            "title": "UPS",
+            "description": "Type to pick a UPS. Empty: the first one.",
+            "maxLength": 200,
+            "x-colony-lookup": "units"
+          },
+          "range": {
+            "type": "string",
+            "title": "Period",
+            "default": "24h",
+            "oneOf": [
+              { "const": "24h", "title": "Last 24 hours" },
+              { "const": "7d", "title": "Last 7 days" },
+              { "const": "30d", "title": "Last 30 days" }
+            ]
+          }
+        }
+      }
+    }
+  ],
+  "events": [
+    {
+      "type": "power.lost",
+      "description": "A UPS went on battery",
+      "schema": {
+        "type": "object",
+        "required": ["unit", "name", "host"],
+        "properties": {
+          "unit": { "type": "string" },
+          "name": { "type": "string" },
+          "host": { "type": "string" },
+          "chargePct": { "type": ["number", "null"] },
+          "runtimeSec": { "type": ["number", "null"] }
+        }
+      }
+    },
+    {
+      "type": "battery.depleted",
+      "description": "A UPS on battery is running low",
+      "schema": {
+        "type": "object",
+        "required": ["unit", "name", "host"],
+        "properties": {
+          "unit": { "type": "string" },
+          "name": { "type": "string" },
+          "host": { "type": "string" },
+          "chargePct": { "type": ["number", "null"] },
+          "runtimeSec": { "type": ["number", "null"] }
+        }
+      }
+    },
+    {
+      "type": "power.restored",
+      "description": "A UPS is back on mains",
+      "schema": {
+        "type": "object",
+        "required": ["unit", "name", "host"],
+        "properties": {
+          "unit": { "type": "string" },
+          "name": { "type": "string" },
+          "host": { "type": "string" },
+          "onBatterySec": { "type": "integer" }
+        }
+      }
+    }
+  ]
+}
