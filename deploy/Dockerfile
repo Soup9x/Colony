@@ -40,12 +40,14 @@ COPY modules/hosts/package.json modules/hosts/
 COPY modules/speedtest/package.json modules/speedtest/
 COPY modules/pulse/package.json modules/pulse/
 COPY modules/media/package.json modules/media/
+COPY modules/ups/package.json modules/ups/
 RUN pnpm install --frozen-lockfile --filter @colony/core... --filter @colony/web... \
       --filter @colony/updater... \
       --filter colony-module-apps... --filter colony-module-essentials... \
       --filter colony-module-riskwatch... --filter colony-module-docker... \
       --filter colony-module-hosts... --filter colony-module-speedtest... \
-      --filter colony-module-pulse... --filter colony-module-media...
+      --filter colony-module-pulse... --filter colony-module-media... \
+      --filter colony-module-ups...
 COPY tsconfig.base.json ./
 COPY sdk sdk
 COPY core core
@@ -60,6 +62,7 @@ COPY modules/hosts modules/hosts
 COPY modules/speedtest modules/speedtest
 COPY modules/pulse modules/pulse
 COPY modules/media modules/media
+COPY modules/ups modules/ups
 COPY deploy/bundle-modules.mjs deploy/
 # "@colony/core..." builds core's workspace dependencies (the SDK) first. The official
 # modules are packed into the bundled registry and installed on first boot.

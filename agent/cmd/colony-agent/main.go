@@ -44,6 +44,9 @@ const (
 	// For the Docker image, where there is no `colony-agent settings`.
 	envSpeedtest    = "COLONY_SPEEDTEST"
 	envSpeedtestURL = "COLONY_SPEEDTEST_URL"
+	envUPS          = "COLONY_UPS"
+	envUPSNUT       = "COLONY_UPS_NUT"
+	envUPSApcupsd   = "COLONY_UPS_APCUPSD"
 )
 
 const usage = `colony-agent %s — reports this host to Colony.
@@ -51,11 +54,12 @@ const usage = `colony-agent %s — reports this host to Colony.
 Usage:
   colony-agent install --server URL --token TOKEN [--fingerprint SHA256] [--allow-actions] [--no-self-update]
       Enroll with Colony, install the agent as a system service and start it.
-  colony-agent settings [--self-update on|off] [--actions on|off] [--speedtest on|off]
+  colony-agent settings [--self-update on|off] [--actions on|off] [--speedtest on|off] [--ups on|off]
       Show or change what Colony may do on this host (only here, never from Colony).
       On a domain controller the first two are off unless set with this command.
       --speedtest on lets the Speed test module measure this host's internet connection
       (it moves up to 350 MB a run).
+      --ups on lets the UPS module read the UPS daemon (NUT or apcupsd) on this host.
   colony-agent uninstall [--purge]
       Stop and remove the service. --purge also deletes the saved credentials.
   colony-agent run [--config PATH]
@@ -343,7 +347,7 @@ func cmdRun(args []string) error {
 		Version:          version,
 		Platform:         platform,
 		Container:        container,
-		Collectors:       agentCollectors(container, cfg.Speedtest || truthy(os.Getenv(envSpeedtest))),
+		Collectors:       agentCollectors(container, cfg.Speedtest || truthy(os.Getenv(envSpeedtest)), cfg.UPS || truthy(os.Getenv(envUPS))),
 		Updater:          updater,
 		UpdatesOff:       updatesOff,
 		DomainController: isDC,
@@ -471,6 +475,7 @@ func printSettings(cfg *config.Config) {
 	fmt.Println("self-update:", onOff(selfUpdate))
 	fmt.Println("actions:", onOff(actions))
 	fmt.Println("speedtest:", onOff(cfg.Speedtest))
+	fmt.Println("ups:", onOff(cfg.UPS))
 	if isDC && !cfg.SetOnHost {
 		fmt.Println("(off because this is a domain controller; colony-agent settings changes that)")
 	}
@@ -484,6 +489,7 @@ func cmdSettings(args []string) error {
 	selfUpdate := fs.String("self-update", "", "on or off: let Colony update this agent (signed releases only)")
 	actions := fs.String("actions", "", "on or off: let Colony run actions here after you confirm them")
 	speedtest := fs.String("speedtest", "", "on or off: measure this host's internet connection for the Speed test module")
+	ups := fs.String("ups", "", "on or off: read this host's UPS daemon (NUT or apcupsd) for the UPS module")
 	if err := fs.Parse(args); err != nil {
 		return err
 	}
@@ -491,7 +497,7 @@ func cmdSettings(args []string) error {
 	if err != nil {
 		return err
 	}
-	if *selfUpdate == "" && *actions == "" && *speedtest == "" {
+	if *selfUpdate == "" && *actions == "" && *speedtest == "" && *ups == "" {
 		printSettings(cfg)
 		return nil
 	}
@@ -523,8 +529,15 @@ func cmdSettings(args []string) error {
 	if st != nil {
 		cfg.Speedtest = *st
 	}
+	up, err := parse("ups", *ups)
+	if err != nil {
+		return err
+	}
+	if up != nil {
+		cfg.UPS = *up
+	}
 	if su == nil && ac == nil {
-		// Only the speed test changed: the other two stay as they were chosen.
+		// Only collectors changed: self-update and actions stay as they were chosen.
 		if err := cfg.Save(*cfgPath); err != nil {
 			return fmt.Errorf("couldn't save %s: %w", *cfgPath, err)
 		}
@@ -563,7 +576,7 @@ func appliedSettings(cfg *config.Config, cfgPath string) error {
 // agentCollectors are the collectors compiled into this build. Colony turns them on when an
 // installed module needs them. Docker is left out on Windows (Docker Desktop's API is on a
 // named pipe there).
-func agentCollectors(container, speedtest bool) []collectors.Collector {
+func agentCollectors(container, speedtest, ups bool) []collectors.Collector {
 	cs := []collectors.Collector{
 		&collectors.Heartbeat{AgentVersion: version, Started: time.Now(), Container: container},
 		&collectors.System{Container: container},
@@ -573,6 +586,9 @@ func agentCollectors(container, speedtest bool) []collectors.Collector {
 	}
 	if speedtest {
 		cs = append(cs, &collectors.Speedtest{BaseURL: os.Getenv(envSpeedtestURL)})
+	}
+	if ups {
+		cs = append(cs, &collectors.UPS{NUT: os.Getenv(envUPSNUT), Apcupsd: os.Getenv(envUPSApcupsd)})
 	}
 	return cs
 }

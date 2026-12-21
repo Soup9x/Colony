@@ -17,6 +17,27 @@ workflow stops at the signing check.
 
 ### After v1 (2026-12-19)
 
+- **UPS module** (branch `claude/eager-archimedes-mq7blr`, 2026-12-21), the last of the four
+  picked modules (Speed test #34, Pulse #35 and Media #37 are merged).
+  - NUT and apcupsd speak their own TCP protocols, which a module's sandbox can't (HTTP
+    only), so the reading is a new agent collector, `ups`
+    (`agent/internal/collectors/ups.go`). The maintainer didn't say which daemon they run,
+    so it reads both, whichever answers.
+  - **Opt-in on the host** like the speed test (`colony-agent settings --ups on`,
+    `COLONY_UPS=1`; `COLONY_UPS_NUT` / `COLONY_UPS_APCUPSD` for another `host:port`): an
+    agent shouldn't probe local ports nobody asked it to. Read-only by design: no login, no
+    `SET`, no instant commands; UPS names are checked before they go on the wire; answers
+    are capped (lines, fields, 16 units) and each daemon gets 4 seconds.
+  - The core samples it every 30 s (`COLLECTOR_INTERVAL_SEC`).
+  - Module `modules/ups` 1.0.0 (bundled as optional): last reading per UPS in kv (written on
+    a change of state, else at most every 5 minutes), metrics `ups.charge|load|runtime|
+input_v|power|on_mains`, status `ups:<agent>:<name>`, events `power.lost`,
+    `battery.depleted`, `power.restored`, notifications (setting, default on), widgets _UPS_
+    and _UPS history_, a device section. A UPS first seen already on battery is news; an
+    `unknown` reading mid-outage doesn't end the outage.
+  - Known: tested against stand-in daemons written from the two protocols' documentation,
+    **never against a real upsd, apcupsd or UPS**; no install-command flag or wizard checkbox;
+    Colony does not shut hosts down (upsmon/apcupsd do). Module text is English.
 - **Media module** (branch `claude/eager-archimedes-mq7blr`, 2026-12-21), the third of the
   four picked modules (Speed test PR #34 and Pulse PR #35 are merged; UPS remains).
   - Seven integration types, as the maintainer asked ("include the other platforms too"):

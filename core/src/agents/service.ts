@@ -26,10 +26,12 @@ export const TOKEN_TTL_MS = 15 * 60_000;
 const HEARTBEAT_SEC = 30;
 /** Default sampling interval for collectors modules ask for. */
 // The speed test moves real data on every run (up to 350 MB), so it runs every three hours.
+// A UPS is asked twice a minute: a power cut should show up quickly.
 const COLLECTOR_INTERVAL_SEC: Record<string, number> = {
   docker: 15,
   system: 15,
   speedtest: 3 * 3600,
+  ups: 30,
 };
 const HELLO_TIMEOUT_MS = 10_000;
 const PING_MS = 30_000;

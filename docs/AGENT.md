@@ -53,6 +53,13 @@ on`, or `COLONY_SPEEDTEST=1` for the Docker agent; used while the Speed test mod
   (`speed.cloudflare.com`, or the server in `COLONY_SPEEDTEST_URL` on the host). It is opt-in
   because every run moves real data. A reconnect reports the last run again (if it is under
   30 minutes old) instead of measuring again.
+- `ups` (only on hosts where it was turned on with `colony-agent settings --ups on`, or
+  `COLONY_UPS=1` for the Docker agent; used while the UPS module is installed): every 30
+  seconds, the UPSes of the UPS daemon on the host: NUT's `upsd` (`LIST UPS`, `LIST VAR`, on
+  `127.0.0.1:3493`) and apcupsd's network information server (`status`, on `127.0.0.1:3551`),
+  whichever answer. `COLONY_UPS_NUT` and `COLONY_UPS_APCUPSD` on the host give another
+  `host:port`. It only reads: it never logs in to the daemon, sets a variable or sends a UPS
+  command, and UPS names from the daemon are checked before they are used in a request.
 
 ## Install
 
@@ -227,6 +234,7 @@ Change them later on the host (as root/Administrator); the service restarts:
 colony-agent settings                              # show them
 colony-agent settings --self-update off --actions off
 colony-agent settings --speedtest on                # measure the connection (Speed test module)
+colony-agent settings --ups on                      # read NUT or apcupsd on this host (UPS module)
 ```
 
 **Domain controllers**: an agent that finds itself on a domain controller (Windows Server
