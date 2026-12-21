@@ -17,6 +17,26 @@ workflow stops at the signing check.
 
 ### After v1 (2026-12-19)
 
+- **Pulse module** (uptime monitoring; branch `claude/eager-archimedes-mq7blr`, 2026-12-21),
+  the second of the four picked modules (Speed test is merged, PR #34; Media and UPS remain).
+  - No core, SDK or agent change: it is built on `sdk.checks` (the core's HTTP checks, the
+    same ones Apps tiles use). So it is HTTP(S) only; ICMP ping and bare TCP checks would
+    need a new core check kind and were left out (the maintainer was asked, no answer yet).
+  - A 30 s schedule reads the check results; each new one (told apart by `checkedAt`) goes
+    into metrics (`pulse.up` 1/0, `pulse.response_ms`, tagged `monitor`). Uptime is the mean
+    of `pulse.up` (5 m data for 24 h, hourly for 7/30 d), cached for 5 minutes per monitor.
+  - Down after N failed checks in a row (setting, default 2); the outage counts from the
+    first failed check. A change sets the status of `pulse:<id>`, publishes `monitor.down` /
+    `monitor.recovered`, keeps an incident (kv, latest 200) and notifies (`sdk.notify`,
+    setting, default on: an uptime monitor that says nothing until someone writes an alert
+    rule isn't one; turn it off to use rules instead).
+  - Monitors live in kv and are managed with actions (`pulse.add|update|remove`) from the
+    Pulse page, because settings forms can't edit a list of objects. Ids are slugs of the
+    first name and never change (metrics and status hang off them).
+  - Bundled as an optional module (Dockerfile, `bundle-modules.mjs`, release workflow).
+  - Known: a removed monitor's status subject stays as `unknown` (the SDK has no way to
+    clear one). The page and widgets were rendered in a browser against the design system
+    with made-up data, not inside a running Colony. Module text is English.
 - **Speed test module** (branch `claude/eager-archimedes-mq7blr`, 2026-12-21), the first of
   four modules the maintainer picked (then Pulse/uptime, Media, UPS).
   - Measured by the agent, not the module: a module's sandbox only has `sdk.http.fetch`
