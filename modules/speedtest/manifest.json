@@ -1,7 +1,7 @@
 {
   "id": "speedtest",
   "name": "Speed test",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "description": "Download, upload and ping of your internet connection, measured by an agent every three hours: widgets and history.",
   "author": "Colony",
   "license": "MIT",

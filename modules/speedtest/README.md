@@ -16,6 +16,12 @@ The test runs on a host with a Colony agent, and only where you turn it on, on t
 sudo colony-agent settings --speedtest on
 ```
 
+On Windows, in an administrator PowerShell:
+
+```powershell
+& "$env:ProgramFiles\Colony Agent\colony-agent.exe" settings --speedtest on
+```
+
 For the Docker image of the agent, start it with `-e COLONY_SPEEDTEST=1`. It needs an agent
 with the `speedtest` collector (the agent that comes with this version of Colony, or later).
 

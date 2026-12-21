@@ -1,6 +1,6 @@
 import type { ElementContext } from '@colony/sdk';
 import type { History } from './backend.ts';
-import { speed, type HostView } from './speed.ts';
+import { speed, turnOnCommand, type HostView } from './speed.ts';
 
 /**
  * Speed test in the browser: the last run of a host, a history chart, and a device section
@@ -35,8 +35,7 @@ const CSS = `
     color: var(--colony-color-text-muted); text-transform: uppercase; letter-spacing: 0.04em; }
 `;
 
-const NO_HOSTS =
-  'No host measures the connection yet. On a host with a Colony agent, run: sudo colony-agent settings --speedtest on';
+const NO_HOSTS = `No host measures the connection yet. On a host with a Colony agent, run ${turnOnCommand(null)}.`;
 
 const ms = (v: number | null) => (v === null ? '—' : `${v.toFixed(v < 10 ? 1 : 0)} ms`);
 
@@ -181,7 +180,7 @@ class HistoryChart extends Base<{ host: HostView | null; history: History | null
 }
 
 /** On a device page: the last run, then the last 7 days. */
-class Device extends Base<{ host: HostView | null; history: History | null }> {
+class Device extends Base<{ host: HostView | null; history: History | null; os?: string | null }> {
   protected view() {
     if (!this.data) return [el('p', 'empty', 'Loading…')];
     const h = this.data.host;
@@ -190,7 +189,7 @@ class Device extends Base<{ host: HostView | null; history: History | null }> {
         el(
           'p',
           'empty',
-          "This device's agent doesn't measure the connection. To turn it on, run on the host: sudo colony-agent settings --speedtest on",
+          `This device's agent doesn't measure the connection. To turn it on, run on the host ${turnOnCommand(this.data.os ?? null)}.`,
         ),
       ];
     }
