@@ -72,6 +72,13 @@ grep -qx "COLONY_SOURCE_DIR=$ROOT" "$DIR/.env" || fail "a --build install doesn'
   fail "a --build install doesn't start the updater"
 pass "--build also builds the agent image and starts the updater, and the core knows it's a local build"
 
+# Its agent builds are signed with a key of its own, private, in the install folder.
+[ "$(stat -c %a "$DIR/agent-signing.key")" = 600 ] || fail "no private agent signing key in the install folder"
+builds="$(docker compose --project-directory "$DIR" -f "$DIR/docker-compose.yml" exec -T colony cat /app/agent/builds.json)"
+grep -Eq '"version":"0\.0\.0-dev\.[0-9]+"' <<<"$builds" || { echo "$builds"; fail "the agent builds have no build number"; }
+[ "$(grep -o '"signature"' <<<"$builds" | wc -l)" -eq 5 ] || { echo "$builds"; fail "the agent builds aren't signed"; }
+pass "--build signs its agent builds with the install's own key"
+
 # The image carries what it was built from (Admin -> About, the update check).
 env_of() { docker compose --project-directory "$DIR" -f "$DIR/docker-compose.yml" exec -T colony printenv "$1"; }
 [ "$(env_of COLONY_BUILD_SHA)" = "$(git -C "$ROOT" rev-parse HEAD)" ] ||

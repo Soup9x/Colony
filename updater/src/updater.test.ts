@@ -514,6 +514,11 @@ class FakeGit implements Git {
   async commitDate() {
     return '2031-01-01T00:00:00Z';
   }
+  agentBuilds: number | null = 41;
+  async agentBuildNumber() {
+    if (this.agentBuilds === null) throw new CommandError('git rev-list failed', 'shallow');
+    return this.agentBuilds;
+  }
   async githubRepo() {
     return 'Soup9x/Colony';
   }
@@ -531,7 +536,7 @@ class FakeBuildDocker implements Docker {
   shaOf = new Map<string, string>([[`sha256:${A}`, A]]);
   behavior: Record<string, Behavior> = { [A]: 'healthy', [B]: 'healthy' };
   buildFails = false;
-  built: { tag: string; args: Record<string, string> }[] = [];
+  built: { tag: string; args: Record<string, string>; agentKey?: string }[] = [];
   refresh: unknown = null;
   colony = this.#run();
   #run(): ContainerState {
@@ -579,7 +584,7 @@ class FakeBuildDocker implements Docker {
     if (this.buildFails && o.tag.endsWith('colony:local')) {
       throw new CommandError('docker build failed', 'ERROR: failed to solve');
     }
-    this.built.push({ tag: o.tag, args: o.args });
+    this.built.push({ tag: o.tag, args: o.args, agentKey: o.agentKey });
     const sha = o.args.COLONY_BUILD_SHA;
     if (sha) {
       this.tags.set(o.tag, `sha256:${sha}`);
@@ -605,6 +610,17 @@ class FakeBuildDocker implements Docker {
 }
 
 describe('updating a build from a clone', () => {
+  it('still builds, unsigned, when the agent build number or the key is not to be had', async () => {
+    git.agentBuilds = null;
+    const u = makeSource();
+    await u.start(req);
+    await u.idle();
+    expect(u.job?.state).toBe('done');
+    expect(bd.built[0]!.agentKey).toBeUndefined();
+    expect(bd.built[0]!.args).not.toHaveProperty('COLONY_AGENT_VERSION');
+    expect(bd.built[0]!.args).not.toHaveProperty('COLONY_AGENT_KEY_ID');
+  });
+
   let git: FakeGit;
   let bd: FakeBuildDocker;
   const src = '/home/me/colony-src';
@@ -649,6 +665,16 @@ describe('updating a build from a clone', () => {
       COLONY_BUILD_SOURCE_DIR: src,
       COLONY_BUILD_INSTALL_DIR: installDir,
     });
+    // The agents of this build are signed with the install's own key, made on first use;
+    // only the Colony image gets it.
+    const key = join(installDir, 'agent-signing.key');
+    expect(bd.built[0]).toMatchObject({
+      agentKey: key,
+      args: { COLONY_AGENT_VERSION: '0.0.0-dev.41' },
+    });
+    expect(bd.built[0]!.args.COLONY_AGENT_KEY_ID).toMatch(/^[0-9a-f]{16}$/);
+    expect(await readFile(key, 'utf8')).toContain('BEGIN PRIVATE KEY');
+    expect(bd.built.slice(1).some((b) => b.agentKey)).toBe(false);
     expect(bd.refresh).toMatchObject({ image: 'ghcr.io/soup9x/colony-updater:local' });
     // .env isn't touched, and the token was never written anywhere.
     expect(await env()).toBe(LOCAL_ENV);

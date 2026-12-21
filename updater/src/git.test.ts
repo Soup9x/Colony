@@ -1,5 +1,5 @@
 import { execFileSync } from 'node:child_process';
-import { mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
@@ -66,6 +66,28 @@ describe('the updater’s git', () => {
     expect(await git.dirty()).toBe(false);
     await writeFile(join(clone, 'a.txt'), 'edited\n');
     expect(await git.dirty()).toBe(true);
+  });
+
+  it('numbers agent builds by the commits that changed the agent', async () => {
+    const repo = join(dir, 'numbered');
+    sh(dir, 'init', '--quiet', '-b', 'main', repo);
+    const commit = async (file: string, body: string) => {
+      await mkdir(join(repo, file, '..'), { recursive: true });
+      await writeFile(join(repo, file), body);
+      sh(repo, 'add', '.');
+      sh(repo, 'commit', '--quiet', '-m', file);
+      return sh(repo, 'rev-parse', 'HEAD');
+    };
+    const git = realGit(repo);
+    const a = await commit('agent/main.go', '1');
+    const b = await commit('web/app.ts', '1');
+    const c = await commit('deploy/build-agents.sh', '1');
+    const d = await commit('agent/main.go', '2');
+    expect(await git.agentBuildNumber(a)).toBe(1);
+    expect(await git.agentBuildNumber(b)).toBe(1);
+    expect(await git.agentBuildNumber(c)).toBe(2);
+    expect(await git.agentBuildNumber(d)).toBe(3);
+    await expect(git.agentBuildNumber('HEAD')).rejects.toThrow(/not a commit id/);
   });
 
   it('never takes anything but a commit id', async () => {

@@ -201,23 +201,47 @@ to update each agent with its **Update** button instead.
 
 ### Signed updates
 
-An agent installs an update only if the build carries a valid **release signature**:
-Ed25519, over the version, the platform and the binary's SHA-256, made in CI when a release
-is tagged. The public keys are compiled into the agent (`agent/internal/update/keys/`). The
-private key lives only in the release workflow's `COLONY_AGENT_SIGNING_KEY` secret and in the
-maintainer's offline backup, never on a Colony server. So whoever controls a Colony server
-can't push a binary of their own to the agents.
+An agent installs an update only if the build carries a valid **signature**: Ed25519, over
+the version, the platform and the binary's SHA-256, from a key whose public half is compiled
+into the agent. The Colony application never holds a signing key, so whoever takes over
+Colony itself can offer an update, but not one an agent installs.
 
 An agent refuses, and reports as **rejected**, an update that is unsigned, has a signature
 that doesn't match, or isn't newer than what it runs. Colony logs each refusal (Admin →
-Activity, `agent.update.rejected`). Colony doesn't offer unsigned builds at all; local builds
-and forks have no signed builds or keys, so their agents are updated by running a new install
-command.
+Activity, `agent.update.rejected`). Colony doesn't offer unsigned builds at all.
 
-Maintainers: create the key pair once with `deploy/agent-signing-key.sh`, on your own
-machine. It writes the public key for you to commit and can store the private key as the
-repository secret with `gh`. The release workflow refuses to publish an image without signed
-agent builds.
+There are two kinds of key:
+
+- **Releases** (published images) are signed in CI when a release is tagged. The public keys
+  are in the repository (`agent/internal/update/keys/`). The private key lives only in the
+  release workflow's `COLONY_AGENT_SIGNING_KEY` secret and in the maintainer's offline
+  backup, never on a Colony server. Maintainers: create the key pair once with
+  `deploy/agent-signing-key.sh`, on your own machine. It writes the public key for you to
+  commit and can store the private key as the repository secret with `gh`. The release
+  workflow refuses to publish an image without signed agent builds.
+- **A build from a clone** (`install.sh --build`, and its "Update now") signs with a key of
+  its own: `agent-signing.key` in the install folder, next to `.env`, readable only by the
+  folder's owner. The installer (or the updater, whichever builds first) creates it; nothing
+  ever replaces it. The build reads it as a BuildKit secret, so no image contains it, and the
+  Colony container never sees that folder. Its public half is compiled into the agents of
+  that build, so they accept the next build of the same install and nothing else. Agent
+  builds are numbered `0.0.0-dev.<n>`, where `n` counts the commits that changed the agent,
+  so an agent only updates when its own code did.
+
+What this means for a build from a clone:
+
+- Whoever is root on the Colony host (or in the `docker` group there) can read that key, and
+  so can get a binary onto every agent that updates itself. With published images even they
+  can't. If that matters, turn self-update off on those hosts (below).
+- Agents installed before the key existed (version `0.0.0-dev`) have no key and refuse
+  updates, shown as **rejected**: run a new install command on them once.
+- An install that was built before this existed gets its key from the next
+  `install.sh --build`, or from the second "Update now" (the first one still runs the old
+  updater).
+- Keep `agent-signing.key` when you move the install folder. If it is lost, a new one is made
+  at the next build, and every agent has to be installed again once to trust it.
+- Forks and plain `docker build` runs have no key: their agents are updated with a new
+  install command.
 
 ### Per-host settings: self-update and actions
 
@@ -305,7 +329,11 @@ new one.
   Types: `agent/internal/protocol`.
 - Signing: `agent/internal/update/signature.go` (message format, verification),
   `agent/cmd/colony-sign` (signs `builds.json` in `deploy/build-agents.sh` when
-  `COLONY_AGENT_SIGNING_KEY_FILE` is set).
+  `COLONY_AGENT_SIGNING_KEY_FILE` is set; `-pubkey` prints the key's public half). A build
+  from a clone: `updater/src/agentKey.ts` (the install's key), `COLONY_AGENT_LOCAL_KEY` in
+  `deploy/build-agents.sh` (compiles its public half in as `keys/local-install.pem`), and
+  the build arguments `COLONY_AGENT_VERSION` / `COLONY_AGENT_KEY_ID` that `install.sh` and
+  the updater pass.
 - A module asks for a collector with `requires.collectors` (e.g. `{"docker": ">=1"}`) and
   receives samples through the core (`agent.sample` events, only for collectors in its
   `permissions.agentCollectors`). Its action handlers reach agents with `ctx.agents.act`,

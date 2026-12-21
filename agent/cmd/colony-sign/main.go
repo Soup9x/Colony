@@ -1,8 +1,10 @@
 // Command colony-sign signs the agent builds in a directory written by
-// deploy/build-agents.sh, for release CI only: agents install a self-update only if it is
-// signed by a key compiled into them (internal/update/keys).
+// deploy/build-agents.sh: agents install a self-update only if it is signed by a key
+// compiled into them (internal/update/keys). Release CI signs with the release key; a build
+// from a clone signs with the key of that install (docs/AGENT.md#updates).
 //
 //	COLONY_AGENT_SIGNING_KEY_FILE=key.pem colony-sign <dir>
+//	COLONY_AGENT_SIGNING_KEY_FILE=key.pem colony-sign -pubkey   # print its public key (PEM)
 //
 // It adds a "signature" to every build in <dir>/builds.json, then checks each one against
 // the agent's compiled-in public keys, so a release signed with a key agents don't trust
@@ -11,8 +13,10 @@ package main
 
 import (
 	"crypto/sha256"
+	"crypto/x509"
 	"encoding/hex"
 	"encoding/json"
+	"encoding/pem"
 	"errors"
 	"fmt"
 	"io"
@@ -26,13 +30,43 @@ const envKey = "COLONY_AGENT_SIGNING_KEY_FILE"
 
 func main() {
 	if len(os.Args) != 2 {
-		fmt.Fprintln(os.Stderr, "usage: "+envKey+"=key.pem colony-sign <dir with builds.json>")
+		fmt.Fprintln(os.Stderr, "usage: "+envKey+"=key.pem colony-sign <dir with builds.json> | -pubkey")
 		os.Exit(2)
+	}
+	if os.Args[1] == "-pubkey" {
+		out, err := publicKey(os.Getenv(envKey))
+		if err != nil {
+			fmt.Fprintln(os.Stderr, "colony-sign:", err)
+			os.Exit(1)
+		}
+		_, _ = os.Stdout.Write(out)
+		return
 	}
 	if err := run(os.Args[1], os.Getenv(envKey), update.Verify); err != nil {
 		fmt.Fprintln(os.Stderr, "colony-sign:", err)
 		os.Exit(1)
 	}
+}
+
+// publicKey returns the public half of the signing key, in the PEM form the agent compiles
+// in. A build from a clone writes it to internal/update/keys before compiling.
+func publicKey(keyFile string) ([]byte, error) {
+	if keyFile == "" {
+		return nil, errors.New(envKey + " isn't set")
+	}
+	pemBytes, err := os.ReadFile(keyFile)
+	if err != nil {
+		return nil, err
+	}
+	key, err := update.ParsePrivateKey(pemBytes)
+	if err != nil {
+		return nil, fmt.Errorf("%s: %w", keyFile, err)
+	}
+	der, err := x509.MarshalPKIXPublicKey(key.Public())
+	if err != nil {
+		return nil, err
+	}
+	return pem.EncodeToMemory(&pem.Block{Type: "PUBLIC KEY", Bytes: der}), nil
 }
 
 type verifier func(version, goos, goarch, sha256hex, signature string) error

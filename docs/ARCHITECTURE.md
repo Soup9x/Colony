@@ -962,7 +962,9 @@ Install scripts are served at `/agent/install.sh` and `/agent/install.ps1`. Self
 `update.offer` → check the version is newer and the offer is signed → download → verify
 sha256 → verify the release signature (Ed25519 over `colony-agent update v1`, version,
 `<os>/<arch>`, sha256; public keys compiled into the agent, private key only in the release
-workflow; refusals are reported as `rejected` and logged) → swap the binary (rename-in-place on Windows) →
+workflow, or for a build from a clone that install's own `agent-signing.key` in the install
+folder, which the core never sees: docs/AGENT.md "Signed updates"; refusals are reported as
+`rejected` and logged) → swap the binary (rename-in-place on Windows) →
 restart through the service manager (exit code 3; systemd `RestartSec=5`, Windows recovery
 actions) → report the new version. A marker file next to the binary makes the next start roll
 back if Colony doesn't confirm within 2 minutes or the new binary crashes 3 times. The core

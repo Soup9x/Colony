@@ -17,6 +17,34 @@ workflow stops at the signing check.
 
 ### After v1 (2026-12-19)
 
+- **Agents of a build from a clone update themselves** (branch
+  `claude/eager-archimedes-mq7blr`, 2026-12-21). The maintainer runs `--build` installs and
+  asked for remote agent updates without the release-key ceremony (option B of two; A was
+  the release key).
+  - Each such install gets its own Ed25519 key, `agent-signing.key` in the install folder
+    (0600, owned like the folder). `updater/src/agentKey.ts` creates it; `install.sh --build`
+    runs the updater image once (`agent-key`) for that, so there is one implementation and
+    the host still needs only Docker. The build gets it as the BuildKit secret that release
+    builds already use; `build-agents.sh` compiles its public half in (`colony-sign
+-pubkey` → `keys/local-install.pem`, git-ignored, refused with `COLONY_REQUIRE_SIGNED=1`).
+  - **Why this is acceptable:** the core still never sees a signing key (it doesn't mount
+    the install folder), so taking over the Colony application still can't push a binary.
+    What changed: root on the Colony host now can, for agents with self-update on. Said so
+    in docs/AGENT.md; the maintainer chose it knowingly.
+  - Agent builds are numbered `0.0.0-dev.<commits that changed agent/ or build-agents.sh>`
+    (`--full-history`, so it never goes down along `main`). Both sides already compare
+    pre-release versions that way. It only moves when the agent changed, so the Docker layer
+    with the five builds stays cached and agents aren't restarted by every Colony update.
+    `COLONY_AGENT_KEY_ID` (hash of the public key) is a build argument only so that a new
+    key rebuilds that layer.
+  - Not signed (Colony still builds): no git, no key to be had. Logged / warned.
+  - Known: agents from before (`0.0.0-dev`, no key) report `rejected` until reinstalled
+    once; an install's first "Update now" after this lands still runs the old updater, so
+    signing starts with the second one or with `install.sh --build`.
+  - Tests: updater (key, build number against real git, build options), Go (`-pubkey`,
+    version order), and both CI installer tests now check the signatures and the build
+    number end to end. Checked here by hand: a key made by the updater signs real builds
+    through `build-agents.sh` and they verify. Not run here: anything with Docker.
 - **UPS module** (branch `claude/eager-archimedes-mq7blr`, 2026-12-21), the last of the four
   picked modules (Speed test #34, Pulse #35 and Media #37 are merged).
   - NUT and apcupsd speak their own TCP protocols, which a module's sandbox can't (HTTP
