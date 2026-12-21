@@ -135,6 +135,10 @@ func TestNewer(t *testing.T) {
 		{"1.10.0", "1.9.0", true}, {"1.0.0", "1.0.0-rc.1", true}, {"1.0.0-rc.2", "1.0.0-rc.1", true},
 		{"1.0.0-rc.10", "1.0.0-rc.9", true}, {"1.0.0-rc.1", "1.0.0", false}, {"0.1.0", "0.0.0-dev", true},
 		{"v2.0.0", "1.0.0", true}, {"garbage", "1.0.0", false}, {"1.0.0", "", true}, {"1.0", "0.1.0", false},
+		// Builds from a clone: 0.0.0-dev.<agent build number>.
+		{"0.0.0-dev.2", "0.0.0-dev.1", true}, {"0.0.0-dev.10", "0.0.0-dev.9", true},
+		{"0.0.0-dev.1", "0.0.0-dev", true}, {"0.0.0-dev.3", "0.0.0-dev.3", false},
+		{"0.0.0-dev.2", "0.0.0-dev.3", false}, {"0.0.0-dev.99", "1.0.0", false},
 	} {
 		if got := newer(c.a, c.b); got != c.want {
 			t.Errorf("newer(%q, %q) = %v", c.a, c.b, got)

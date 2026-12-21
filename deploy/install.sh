@@ -267,10 +267,33 @@ collect_build_info() {
   )
 }
 
+# A build from a clone signs its agent builds with a key of its own, so that agents update
+# themselves to the next build (docs/AGENT.md "Updates"). The key stays in this folder, which
+# the Colony container never sees; the updater image creates it (as "Update now" does) and
+# the build reads it as a secret. The agent's version counts the commits that changed it.
+agent_signing=()
+setup_agent_signing() {
+  local src="$1" uimage="$2" key="$DIR/agent-signing.key" n="" id=""
+  n="$(git -C "$src" rev-list --count --full-history HEAD -- agent deploy/build-agents.sh 2>/dev/null || true)"
+  id="$(docker run --rm -v "$DIR:$DIR" -e "COLONY_INSTALL_DIR=$DIR" "$uimage" agent-key 2>/dev/null | tail -1 || true)"
+  case "$n" in '' | *[!0-9]*) n="" ;; esac
+  case "$id" in *[!0-9a-f]*) id="" ;; esac
+  if [ -z "$n" ] || [ "${#id}" -ne 16 ] || [ ! -r "$key" ]; then
+    warn "Couldn't set up the agent signing key ($key), so the agents of this build
+  won't update themselves; update them with a new install command from Admin -> Agents.
+  (It needs git, and a key file this user can read: run the installer the way you first did.)"
+    return 0
+  fi
+  agent_signing=(
+    --secret "id=agent_signing_key,src=$key"
+    --build-arg "COLONY_AGENT_VERSION=0.0.0-dev.$n" --build-arg "COLONY_AGENT_KEY_ID=$id"
+  )
+  info "Agent builds are signed with this install's own key ($key). Keep it private."
+}
+
 start_stack() {
   if [ "$BUILD" -eq 1 ]; then
     collect_build_info "$(dirname "$SCRIPT_DIR")"
-    info "Building the Colony image from $(dirname "$SCRIPT_DIR")..."
     # What was built, from where, for where: Admin -> About shows it, and the update check
     # compares the commit with GitHub and prints the upgrade command with these folders.
     local src image uimage
@@ -279,13 +302,16 @@ start_stack() {
     image="${image:-ghcr.io/soup9x/colony}"
     uimage="$(env_value COLONY_UPDATER_IMAGE)"
     uimage="${uimage:-ghcr.io/soup9x/colony-updater}"
-    docker build -f "$SCRIPT_DIR/Dockerfile" --build-arg COLONY_LOCAL_BUILD=1 \
-      "${build_info[@]}" \
-      --build-arg "COLONY_BUILD_SOURCE_DIR=$src" --build-arg "COLONY_BUILD_INSTALL_DIR=$DIR" \
-      -t "$image:local" "$src"
-    # The updater: from now on "Update now" builds the newest main from this clone.
+    # The updater first: it makes this install's agent signing key. From now on
+    # "Update now" builds the newest main from this clone.
     info "Building the updater image..."
     docker build -f "$SCRIPT_DIR/Dockerfile" --target updater -t "$uimage:local" "$src"
+    setup_agent_signing "$src" "$uimage:local"
+    info "Building the Colony image from $src..."
+    docker build -f "$SCRIPT_DIR/Dockerfile" --build-arg COLONY_LOCAL_BUILD=1 \
+      "${build_info[@]}" ${agent_signing[@]+"${agent_signing[@]}"} \
+      --build-arg "COLONY_BUILD_SOURCE_DIR=$src" --build-arg "COLONY_BUILD_INSTALL_DIR=$DIR" \
+      -t "$image:local" "$src"
     # The Docker agent's image, for the install command Colony shows (Admin -> Agents).
     info "Building the Colony agent image..."
     docker build -f "$(dirname "$SCRIPT_DIR")/agent/Dockerfile" \

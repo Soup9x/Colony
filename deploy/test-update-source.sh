@@ -80,6 +80,19 @@ grep -qx "COLONY_SOURCE_DIR=$SRC" "$DIR/.env" || fail "COLONY_SOURCE_DIR isn't t
 [ "$(docker inspect -f '{{.State.Running}}' colony-updater 2>/dev/null)" = true ] || fail "colony-updater isn't running"
 pass "install --build starts the updater with the clone ($(($(date +%s) - start))s)"
 
+# The agent builds are signed with this install's own key, and numbered by the commits that
+# changed the agent (one so far), so agents update themselves to the next build.
+agent_builds() { docker exec colony cat /app/agent/builds.json; }
+signed_as() {
+  local b
+  b="$(agent_builds)" || return 1
+  [ "$(jq -r .version <<<"$b")" = "$1" ] && [ "$(jq '[.files[] | select(.signature)] | length' <<<"$b")" = 5 ]
+}
+[ "$(stat -c %a "$DIR/agent-signing.key")" = 600 ] || fail "no private agent signing key in the install folder"
+signed_as 0.0.0-dev.1 || { agent_builds; fail "the agent builds of install --build aren't signed as 0.0.0-dev.1"; }
+key_before="$(sha256sum <"$DIR/agent-signing.key")"
+pass "install --build signs its agent builds with the install's own key"
+
 # Like an install from before COLONY_INSTALL_DIR: the updater has this folder at /install.
 # Updating must still bring the updater back with the real folder (it once got an empty one).
 grep -q "^COLONY_INSTALL_DIR=$DIR\$" "$DIR/.env" || fail "install.sh didn't set COLONY_INSTALL_DIR"
@@ -147,6 +160,7 @@ pass "Colony runs A, reaches the updater, and main has nothing newer"
 
 # ---- 2. commit B on main → Update now ---------------------------------------------------------
 echo "B" >>"$DEV/README.md"
+echo "// B" >>"$DEV/agent/cmd/colony-agent/main.go" # the agent changed too: its next build
 B="$(push "Say B (#7)")"
 feed "$A"
 wait_for 60 "Update now offered for B" offered
@@ -159,6 +173,9 @@ wait_for 120 "the result recorded" last_is "$B" updated
 [ "$(stat -c %U "$SRC/README.md")" = "$(id -un)" ] || fail "the updater changed who owns the clone's files"
 [ "$(api GET /updates | jq -r '.install.last.changes[0].title')" = "#7 Say B" ] || fail "no list of what changed"
 pass "Update now: A → B, built from the clone, clone moved to B ($(($(date +%s) - start))s)"
+signed_as 0.0.0-dev.2 || { agent_builds; fail "Update now didn't sign the next agent build as 0.0.0-dev.2"; }
+[ "$key_before" = "$(sha256sum <"$DIR/agent-signing.key")" ] || fail "Update now replaced the agent signing key"
+pass "Update now signs the next agent build with the same key"
 
 # ---- 3. a commit that never starts; the clone has a local change → refused ---------------------
 sed -i '1i if (process.env.COLONY_BUILD_SHA) { console.error("C: broken on purpose"); process.exit(1); }' "$DEV/core/src/main.ts"

@@ -83,6 +83,9 @@ e2e/       Playwright tests (incl. the 5-minute first-run test)
   level `agent`). Protocol types live in both `agent/internal/protocol` and
   `core/src/agents/service.ts`: change them together and bump `AGENT_PROTOCOL` only when
   old agents can't cope.
+- Agents only install updates signed by a key compiled into them. The core must never hold
+  a signing key: releases are signed in CI, a build from a clone with `agent-signing.key` in
+  the install folder (`updater/src/agentKey.ts`, passed to the build as a secret only).
 - Collectors are compiled into the agent. Never add a way to run commands or ship code to
   agents. Actions need the agent's `--allow-actions` opt-in plus the user's confirmation.
 - Modules reach agents only through the core (`core/src/modules/manager.ts`): `agent.sample`

@@ -1,5 +1,6 @@
 import { stat } from 'node:fs/promises';
 import { join } from 'node:path';
+import { ensureAgentKey } from './agentKey.js';
 import { realDocker } from './docker.js';
 import { realGit } from './git.js';
 import { createApi } from './server.js';
@@ -9,6 +10,8 @@ import { Updater } from './updater.js';
  * colony-updater (docs/PLAN.md Phase 6, docs/INSTALL.md "Updating from the web UI").
  *
  *   serve    (default) the API Colony calls to update itself
+ *   agent-key  create the install's agent signing key if there is none, and print its id
+ *            (install.sh --build runs this in a one-off container, with the install folder)
  *   refresh  recreate the updater's own container on the image of the version Colony now
  *            runs; started by the updater after an update, as a one-off container
  */
@@ -22,6 +25,11 @@ const version = process.env.COLONY_BUILD_VERSION || '0.0.0-dev';
 const sourceDir = process.env.COLONY_SOURCE_DIR || null;
 
 async function main(mode: string) {
+  if (mode === 'agent-key') {
+    // Only the id goes to stdout: install.sh reads it.
+    console.log((await ensureAgentKey(installDir)).id);
+    return;
+  }
   const docker = realDocker(installDir);
   if (!(await stat(join(installDir, 'docker-compose.yml')).catch(() => null))) {
     throw new Error(`no docker-compose.yml in ${installDir}: the install folder isn't mounted`);

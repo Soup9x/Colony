@@ -9,3 +9,6 @@ e2e/test-results
 e2e/playwright-report
 modules/*/*.zip
 modules/*/*.zip.sha256
+# An install folder inside the clone: its agent signing key never goes into an image.
+**/agent-signing.key
+**/local-install.pem

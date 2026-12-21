@@ -13,14 +13,20 @@ COPY agent/go.mod agent/go.sum agent/
 RUN cd agent && go mod download
 COPY agent agent
 COPY deploy/build-agents.sh deploy/
-# Release builds pass the signing key as a BuildKit secret (never stored in a layer) and
-# COLONY_REQUIRE_SIGNED=1; local builds are unsigned, so their agents don't self-update.
+# The signing key comes as a BuildKit secret (never stored in a layer). Release builds pass
+# the release key and COLONY_REQUIRE_SIGNED=1. A build from a clone passes the key of that
+# install and COLONY_AGENT_KEY_ID (which key: a new one rebuilds the agents), and its public
+# half is compiled into the agents; COLONY_AGENT_VERSION then numbers the agent builds, so
+# a later one counts as newer. With no key the builds are unsigned and agents don't self-update.
 ARG COLONY_REQUIRE_SIGNED=0
+ARG COLONY_AGENT_VERSION=
+ARG COLONY_AGENT_KEY_ID=
 RUN --mount=type=secret,id=agent_signing_key \
     if [ -s /run/secrets/agent_signing_key ]; then \
       export COLONY_AGENT_SIGNING_KEY_FILE=/run/secrets/agent_signing_key; \
     fi; \
-    COLONY_REQUIRE_SIGNED="$COLONY_REQUIRE_SIGNED" sh deploy/build-agents.sh /out/agent "$COLONY_VERSION"
+    COLONY_REQUIRE_SIGNED="$COLONY_REQUIRE_SIGNED" COLONY_AGENT_LOCAL_KEY="$COLONY_AGENT_KEY_ID" \
+      sh deploy/build-agents.sh /out/agent "${COLONY_AGENT_VERSION:-$COLONY_VERSION}"
 
 # ---- build: install deps, compile TypeScript, build the web UI --------------------------
 FROM ${NODE_IMAGE} AS build

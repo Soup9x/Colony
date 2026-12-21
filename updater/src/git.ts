@@ -29,11 +29,19 @@ export interface Git {
   resetTo(sha: string): Promise<void>;
   /** The commit's date (ISO), for the build info. */
   commitDate(sha: string): Promise<string>;
+  /**
+   * How many commits up to `sha` changed the agent: the number of its agent build. It only
+   * grows along main, and only when the agent changed.
+   */
+  agentBuildNumber(sha: string): Promise<number>;
   /** `owner/name` when origin is a GitHub repository, else ''. */
   githubRepo(): Promise<string>;
   /** Whether a fetch from origin would go over SSH (which the updater has no keys for). */
   sshOrigin(): Promise<boolean>;
 }
+
+/** What an agent build is made from (the same paths install.sh counts). */
+export const AGENT_PATHS = ['agent', 'deploy/build-agents.sh'];
 
 export const SHA = /^[0-9a-f]{40}$/;
 
@@ -137,6 +145,15 @@ export function realGit(dir: string): Git {
       await run(['reset', '--keep', '--quiet', checkSha(sha)]);
     },
     commitDate: (sha) => run(['log', '-1', '--format=%cI', checkSha(sha)]),
+    // Like install.sh counts it. --full-history: a commit counts or not by itself, so the
+    // number never goes down as main moves on.
+    agentBuildNumber: async (sha) => {
+      const n = Number(
+        await run(['rev-list', '--count', '--full-history', checkSha(sha), '--', ...AGENT_PATHS]),
+      );
+      if (!Number.isSafeInteger(n) || n < 0) throw new Error('git rev-list gave no count');
+      return n;
+    },
     // The URL as configured (not after url.*.insteadOf), like install.sh reads it.
     githubRepo: async () =>
       githubRepoOf(await run(['config', '--get', 'remote.origin.url']).catch(() => '')),

@@ -1,6 +1,7 @@
 import { execFile } from 'node:child_process';
 import { join } from 'node:path';
 import { promisify } from 'node:util';
+import { AGENT_KEY_FILE } from './agentKey.js';
 
 const exec = promisify(execFile);
 
@@ -54,6 +55,11 @@ export interface BuildOptions {
   target?: string;
   tag: string;
   args: Record<string, string>;
+  /**
+   * The install's agent signing key (agentKey.ts), passed as the BuildKit secret
+   * `agent_signing_key`: the build reads it, no image layer keeps it.
+   */
+  agentKey?: string;
 }
 
 /** Image names and build arguments the updater passes on: nothing that reads as an option. */
@@ -186,6 +192,9 @@ export function realDocker(installDir: string): Docker {
         if (!BUILD_ARG.test(k) || /[\n\r\0]/.test(v)) throw new Error(`bad build argument: ${k}`);
         return ['--build-arg', `${k}=${v}`];
       });
+      if (o.agentKey !== undefined && o.agentKey !== join(installDir, AGENT_KEY_FILE)) {
+        throw new Error('bad agent key path');
+      }
       await docker([
         'build',
         '--quiet',
@@ -193,6 +202,7 @@ export function realDocker(installDir: string): Docker {
         join(o.context, o.dockerfile),
         ...(o.target ? ['--target', o.target] : []),
         ...args,
+        ...(o.agentKey ? ['--secret', `id=agent_signing_key,src=${o.agentKey}`] : []),
         '-t',
         o.tag,
         o.context,

@@ -68,3 +68,28 @@ func TestSignsEveryBuild(t *testing.T) {
 		t.Fatal("ran without a key")
 	}
 }
+
+func TestPublicKey(t *testing.T) {
+	pub, priv, _ := ed25519.GenerateKey(rand.Reader)
+	der, _ := x509.MarshalPKCS8PrivateKey(priv)
+	keyFile := filepath.Join(t.TempDir(), "key.pem")
+	_ = os.WriteFile(keyFile, pem.EncodeToMemory(&pem.Block{Type: "PRIVATE KEY", Bytes: der}), 0o600)
+
+	out, err := publicKey(keyFile)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got, err := update.ParsePublicKey(out)
+	if err != nil {
+		t.Fatalf("not a key the agent can load: %v\n%s", err, out)
+	}
+	if !got.Equal(pub) {
+		t.Fatal("not the public half of the key")
+	}
+	if strings.Contains(string(out), "PRIVATE") {
+		t.Fatal("printed the private key")
+	}
+	if _, err := publicKey(""); err == nil {
+		t.Fatal("ran without a key")
+	}
+}

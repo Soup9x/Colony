@@ -10,5 +10,9 @@ Create a key pair with `deploy/agent-signing-key.sh`. To rotate, add the new pub
 release, and remove the old one a release later, once agents have updated to a build that
 knows both.
 
-With no key here (forks, local builds), agents refuse every self-update; update them by
-running a new install command instead.
+A build from a clone (`install.sh --build`, "Update now") adds one more at build time,
+`local-install.pem`: the public half of that install's own key (`agent-signing.key` in its
+install folder). It is never committed (`.gitignore`), and release builds refuse it.
+
+With no key at all (forks, a plain `docker build`), agents refuse every self-update; update
+them by running a new install command instead.

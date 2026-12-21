@@ -4,6 +4,9 @@
 #   deploy/build-agents.sh <out-dir> [version]
 # Signs them when COLONY_AGENT_SIGNING_KEY_FILE names the release key (CI);
 # COLONY_REQUIRE_SIGNED=1 fails without one.
+# A build from a clone (install.sh --build, "Update now") has its own key instead:
+# COLONY_AGENT_LOCAL_KEY set (to anything) compiles that key's public half into the agents,
+# so they update themselves to later builds of the same install (docs/AGENT.md#updates).
 set -eu
 
 OUT=$1
@@ -12,6 +15,20 @@ ROOT=$(cd "$(dirname "$0")/.." && pwd)
 mkdir -p "$OUT"
 OUT=$(cd "$OUT" && pwd)
 cd "$ROOT/agent"
+
+KEY=${COLONY_AGENT_SIGNING_KEY_FILE:-}
+[ -n "$KEY" ] && [ -s "$KEY" ] || KEY=''
+LOCAL=internal/update/keys/local-install.pem
+rm -f "$LOCAL"
+if [ -n "${COLONY_AGENT_LOCAL_KEY:-}" ] && [ -n "$KEY" ]; then
+  # Releases only trust the keys in the repository.
+  [ "${COLONY_REQUIRE_SIGNED:-0}" != 1 ] || {
+    echo "COLONY_AGENT_LOCAL_KEY is for builds from a clone, not for releases" >&2
+    exit 1
+  }
+  COLONY_AGENT_SIGNING_KEY_FILE=$KEY go run ./cmd/colony-sign -pubkey >"$LOCAL.tmp"
+  mv "$LOCAL.tmp" "$LOCAL"
+fi
 
 json="{\"version\":\"$VERSION\",\"files\":["
 sep=''
@@ -30,11 +47,11 @@ for target in linux/amd64 linux/arm64 linux/arm windows/amd64 freebsd/amd64; do
 done
 printf '%s]}\n' "$json" >"$OUT/builds.json"
 
-# Release signatures for self-update (docs/AGENT.md#updates). The private key exists only
-# as a release-workflow secret; without it the builds are unsigned and agents won't
-# self-update to them (they still install fine).
-if [ -n "${COLONY_AGENT_SIGNING_KEY_FILE:-}" ] && [ -s "$COLONY_AGENT_SIGNING_KEY_FILE" ]; then
-  go run ./cmd/colony-sign "$OUT"
+# Signatures for self-update (docs/AGENT.md#updates). The release key exists only as a
+# release-workflow secret, an install's own key only in its install folder; without a key
+# the builds are unsigned and agents won't self-update to them (they still install fine).
+if [ -n "$KEY" ]; then
+  COLONY_AGENT_SIGNING_KEY_FILE=$KEY go run ./cmd/colony-sign "$OUT"
 elif [ "${COLONY_REQUIRE_SIGNED:-0}" = 1 ]; then
   echo "COLONY_REQUIRE_SIGNED=1 but no signing key (COLONY_AGENT_SIGNING_KEY_FILE)" >&2
   exit 1

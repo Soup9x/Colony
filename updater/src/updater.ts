@@ -1,6 +1,7 @@
 import { randomBytes } from 'node:crypto';
 import { chown, mkdir, readFile, rename, stat, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
+import { ensureAgentKey } from './agentKey.js';
 import { CommandError, tail, type Docker } from './docker.js';
 import { readEnvValue, writeEnvValue } from './envfile.js';
 import { SHA, type Git } from './git.js';
@@ -474,6 +475,28 @@ export class Updater {
     };
   }
 
+  /**
+   * What makes the agents of this build update themselves (docs/AGENT.md "Updates"): the
+   * install's own signing key and a build number that grows with the agent's code. Without
+   * them Colony still builds; its agents just aren't signed.
+   */
+  async #agentSigning(
+    git: Git,
+    sha: string,
+  ): Promise<{ key: string; args: Record<string, string> } | null> {
+    try {
+      const key = await ensureAgentKey(this.#d.installDir);
+      const n = await git.agentBuildNumber(sha);
+      return {
+        key: key.path,
+        args: { COLONY_AGENT_VERSION: `0.0.0-dev.${n}`, COLONY_AGENT_KEY_ID: key.id },
+      };
+    } catch (err) {
+      this.#d.log('agent builds will not be signed', { err: detail(err) });
+      return null;
+    }
+  }
+
   async #runSource(job: Job, git: Git, token: string | null): Promise<void> {
     const d = this.#d;
     const src = d.sourceDir!;
@@ -515,11 +538,14 @@ export class Updater {
       }
       // What runs now stays at hand under another name: the rollback puts it back.
       await d.docker.tag(job.previousImage!, `${images.colony}:local-previous`);
+      const signing = await this.#agentSigning(git, job.target);
       await d.docker.build({
         context: src,
         dockerfile: 'deploy/Dockerfile',
         tag: `${images.colony}:local`,
+        ...(signing ? { agentKey: signing.key } : {}),
         args: {
+          ...signing?.args,
           COLONY_LOCAL_BUILD: '1',
           COLONY_BUILD_SHA: job.target,
           COLONY_BUILD_BRANCH: 'main',

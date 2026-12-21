@@ -15,10 +15,13 @@ import (
 	"github.com/soup9x/colony/agent/internal/protocol"
 )
 
-// Update signatures: release CI signs every agent build with a private key that only CI holds
-// (never the Colony server), and the agent only accepts a build signed by one of the public
-// keys compiled into it. A compromised Colony server can therefore offer an update, but not
-// one this agent installs.
+// Update signatures: every agent build is signed with a private key that the Colony
+// application never holds, and the agent only accepts a build signed by one of the public
+// keys compiled into it. Release CI signs releases with the release key. An install built
+// from a clone signs with its own key, which stays in the install folder on the host (outside
+// the Colony container) and whose public half is compiled in at build time
+// (keys/local-install.pem, deploy/build-agents.sh). A compromised Colony application can
+// therefore offer an update, but not one this agent installs.
 
 //go:embed keys
 var keyFiles embed.FS
@@ -117,7 +120,7 @@ func Verify(version, goos, goarch, sha256hex, signature string) error {
 // checkSignable refuses an offer that can't pass verifyWith, before anything is downloaded.
 func checkSignable(keys []ed25519.PublicKey, offer protocol.UpdateOffer) error {
 	if len(keys) == 0 {
-		return rejected("this agent build has no update-signing key (a local or development build), so it can't update itself; run a new install command from Colony instead")
+		return rejected("this agent build has no update-signing key (a development build, or one from before this Colony signed its agents), so it can't update itself; run a new install command from Colony instead")
 	}
 	if offer.Signature == "" {
 		return rejected("the offered build %s isn't signed", offer.Version)

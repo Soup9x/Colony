@@ -20,7 +20,8 @@ containers `colony`, `colony-db`, `colony-updater` and their volumes), whatever 
 If one is already there, the installer stops before changing anything when you give it
 another folder, and says where the existing install is: a second `.env` with new secrets
 would lock the first Colony out of its database. Run it with `--dir <that folder>` instead.
-To move an install, move its folder (`docker-compose.yml` and `.env`) and use `--dir` with
+To move an install, move its folder (`docker-compose.yml`, `.env` and, for a build from a
+clone, `agent-signing.key`) and use `--dir` with
 the new place.
 
 **While the repo is private:** clone it and run `./deploy/install.sh --build` (builds the
@@ -98,7 +99,9 @@ the button reads "Update now (N new commits)". After you confirm:
 2. The updater fetches `main` into your clone and fast-forwards it to that commit. If the
    fetch fails, nothing has changed.
 3. It builds the new Colony image from the clone (a few minutes; Colony keeps running), then
-   the updater's and the Docker agent's images. If Colony's build fails, the clone goes back
+   the updater's and the Docker agent's images. The agent builds inside the Colony image are
+   signed with this install's own key (`agent-signing.key` in the install folder; see
+   [AGENT.md](AGENT.md#signed-updates)), so your agents update themselves afterwards. If Colony's build fails, the clone goes back
    to where it was and nothing else has changed.
 4. It restarts Colony on the new image and waits for it to become healthy.
 5. If it doesn't, the updater tags the previous image as `:local` again, moves the clone back,
