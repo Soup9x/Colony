@@ -32,6 +32,9 @@ type Config struct {
 	// SetOnHost: the settings were set with `colony-agent settings` on this host. Only then do
 	// they apply on a domain controller, where both default to off.
 	SetOnHost bool `json:"setOnHost,omitempty"`
+	// Speedtest: set on the host only. On, the agent has the speedtest collector, which
+	// uses real bandwidth on every run.
+	Speedtest bool `json:"speedtest,omitempty"`
 }
 
 // Effective returns the self-update and actions settings in force. On a domain controller

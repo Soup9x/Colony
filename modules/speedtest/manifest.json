@@ -1,0 +1,90 @@
+{
+  "id": "speedtest",
+  "name": "Speed test",
+  "version": "1.0.0",
+  "description": "Download, upload and ping of your internet connection, measured by an agent every three hours: widgets and history.",
+  "author": "Colony",
+  "license": "MIT",
+  "colonyApi": 1,
+  "permissions": {
+    "agentCollectors": ["speedtest"]
+  },
+  "requires": {
+    "collectors": {
+      "speedtest": ">=1"
+    }
+  },
+  "resources": {
+    "memoryMb": 64
+  },
+  "deviceSections": [
+    {
+      "id": "speedtest",
+      "title": "Speed test",
+      "element": "colony-speedtest-device",
+      "icon": "activity",
+      "agentOnly": true,
+      "provider": "device"
+    }
+  ],
+  "widgets": [
+    {
+      "id": "latest",
+      "name": "Speed test",
+      "description": "The last measured download, upload and ping of a host's connection.",
+      "element": "colony-speedtest-latest",
+      "sizes": ["2x2", "3x2", "4x2", "2x1", "3x1", "4x1"],
+      "data": {
+        "provider": "latest",
+        "intervalSec": 60,
+        "staleAfterSec": 600
+      },
+      "optionsSchema": {
+        "type": "object",
+        "properties": {
+          "host": {
+            "type": "string",
+            "title": "Host",
+            "description": "Type to pick a host. Empty: the first one.",
+            "maxLength": 100,
+            "x-colony-lookup": "hosts"
+          }
+        }
+      }
+    },
+    {
+      "id": "history",
+      "name": "Speed test history",
+      "description": "Download and upload over time.",
+      "element": "colony-speedtest-history",
+      "sizes": ["4x2", "4x3", "6x2", "6x3", "8x3", "12x3"],
+      "data": {
+        "provider": "history",
+        "intervalSec": 300,
+        "staleAfterSec": 1800
+      },
+      "optionsSchema": {
+        "type": "object",
+        "properties": {
+          "host": {
+            "type": "string",
+            "title": "Host",
+            "description": "Type to pick a host. Empty: the first one.",
+            "maxLength": 100,
+            "x-colony-lookup": "hosts"
+          },
+          "range": {
+            "type": "string",
+            "title": "Period",
+            "default": "7d",
+            "oneOf": [
+              { "const": "24h", "title": "Last 24 hours" },
+              { "const": "7d", "title": "Last 7 days" },
+              { "const": "30d", "title": "Last 30 days" }
+            ]
+          }
+        }
+      }
+    }
+  ]
+}

@@ -291,6 +291,7 @@ export function createFakeCore(def: ModuleDefinition, opts: FakeCoreOptions = {}
         const to = q.to ? new Date(q.to).getTime() : now();
         return state.metrics
           .filter((m) => m.key === q.key && (q.deviceId === undefined || m.deviceId === q.deviceId))
+          .filter((m) => Object.entries(q.tags ?? {}).every(([k, v]) => m.tags?.[k] === v))
           .filter((m) => {
             const t = new Date(m.time).getTime();
             return t >= from && t < to;
