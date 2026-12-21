@@ -51,12 +51,16 @@ async function hosts(sdk: Sdk): Promise<HostView[]> {
 export async function onSample(sdk: Sdk, event: ColonyEvent) {
   const s = event.payload as unknown as AgentSample;
   if (s?.collector !== 'system' || typeof s.agentId !== 'string') return;
-  const at = typeof s.at === 'string' && !Number.isNaN(Date.parse(s.at)) ? s.at : event.time;
+  // Colony's clock, not the host's: a host whose clock is off still looks live, and its
+  // history lines up with every other host's. The agent sends readings as it takes them.
+  const at = Number.isNaN(Date.parse(event.time)) ? new Date().toISOString() : event.time;
+  const agentAt = typeof s.at === 'string' && !Number.isNaN(Date.parse(s.at)) ? s.at : undefined;
   const prev = snaps.get(s.agentId);
   if (s.error) {
     snaps.set(s.agentId, {
       agentId: s.agentId,
       at,
+      ...(agentAt ? { agentAt } : {}),
       reading: prev?.reading ?? null,
       error: String(s.error).slice(0, 500),
     });
@@ -67,7 +71,7 @@ export async function onSample(sdk: Sdk, event: ColonyEvent) {
     sdk.log.warn('ignored a malformed system reading', { agent: s.agentId });
     return;
   }
-  const snap: Snapshot = { agentId: s.agentId, at, reading };
+  const snap: Snapshot = { agentId: s.agentId, at, ...(agentAt ? { agentAt } : {}), reading };
   snaps.set(s.agentId, snap);
   const now = Date.now();
   if (now - (written.get(s.agentId) ?? 0) >= METRICS_EVERY_MS && reading.cpuPercent !== undefined) {

@@ -58,15 +58,17 @@ const windows = {
 
 function setup() {
   const core = createFakeCore(module, { manifest, agents: AGENTS });
-  const sample = (agentId: string, data: unknown, error?: string) =>
+  const sample = (agentId: string, data: unknown, error?: string, hostClockMs = 0) =>
     core.emit({
       type: 'agent.sample',
       subject: `agent:${agentId}`,
+      // When Colony got it: a second ago, as metrics queries end at "now", exclusive.
+      time: new Date(Date.now() - 1000).toISOString(),
       payload: {
         agentId,
         collector: 'system',
-        // A second ago: metrics queries end at "now", exclusive.
-        at: new Date(Date.now() - 1000).toISOString(),
+        // When the host says it took it: its clock may be off by hostClockMs.
+        at: new Date(Date.now() - 1000 + hostClockMs).toISOString(),
         ...(error ? { error } : { data: data as Json }),
       },
     });
@@ -180,6 +182,29 @@ describe('host stats', () => {
       (h) => h.name === 'nas',
     );
     expect(nas).toMatchObject({ cpu: 42.3, error: 'permission denied' });
+  });
+
+  it("goes by Colony's clock, and notes a host clock that is off", async () => {
+    const { core, sample } = setup();
+    await core.start();
+    await sample('dc', windows, undefined, -5 * 60_000); // MH-DC01 runs 5 minutes behind
+    await sample('nas', linux);
+    const hosts = (
+      (await core.widget('overview')) as { hosts: (View & { clockSkewSec: number })[] }
+    ).hosts;
+    expect(hosts.find((h) => h.name === 'MH-DC01')).toMatchObject({
+      stale: false,
+      clockSkewSec: -300,
+    });
+    expect(hosts.find((h) => h.name === 'nas')).toMatchObject({ stale: false, clockSkewSec: 0 });
+    // Its history is on Colony's time too.
+    const t = core.metrics.find((m) => m.deviceId === 2)!.time;
+    expect(Math.abs(Date.parse(t) - Date.now())).toBeLessThan(10_000);
+    const cells = (await core.deviceColumns('stats', [{ id: 2, agentId: 'dc' }])) as Record<
+      number,
+      Record<string, { stale?: boolean }>
+    >;
+    expect(cells[2]!.cpu).not.toHaveProperty('stale');
   });
 
   it('only takes known fields with sane values', () => {

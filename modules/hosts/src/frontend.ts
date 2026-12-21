@@ -97,6 +97,9 @@ function statusDot(h: HostView) {
   return make('colony-status', { state, label, variant: 'dot' });
 }
 
+/** A host clock this far off gets a note (readings still count: Colony uses its own time). */
+const CLOCK_SKEW_NOTE_SEC = 60;
+
 /** Notes under a host: offline, stale, errors, waiting. */
 function notes(h: HostView, f: Format | undefined): HTMLElement[] {
   const out: HTMLElement[] = [];
@@ -111,6 +114,15 @@ function notes(h: HostView, f: Format | undefined): HTMLElement[] {
     );
   else if (!h.at) out.push(el('p', 'note', 'Waiting for the first report from this host…'));
   else if (h.stale && f) out.push(el('p', 'note', `Last report ${f.relative(h.at)}.`));
+  const skew = h.clockSkewSec;
+  if (skew !== null && Math.abs(skew) >= CLOCK_SKEW_NOTE_SEC && f)
+    out.push(
+      el(
+        'p',
+        'note',
+        `This host's clock is ${f.duration(Math.abs(skew) * 1000)} ${skew < 0 ? 'behind' : 'ahead of'} Colony's. Check its time sync.`,
+      ),
+    );
   return out;
 }
 

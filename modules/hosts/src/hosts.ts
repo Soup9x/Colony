@@ -21,7 +21,10 @@ export interface Reading {
 
 export interface Snapshot {
   agentId: string;
+  /** When Colony got the reading (its own clock): freshness and history go by this. */
   at: string;
+  /** When the host says it took the reading (its clock), to spot a host clock that's off. */
+  agentAt?: string;
   reading: Reading | null;
   error?: string;
 }
@@ -36,6 +39,8 @@ export interface HostView {
   /** No reading for over 2 minutes (the agent reports every 15 s). */
   stale: boolean;
   at: string | null;
+  /** How far the host's clock is ahead of Colony's (negative: behind), in seconds. */
+  clockSkewSec: number | null;
   error: string | null;
   cpu: number | null;
   cpus: number | null;
@@ -104,6 +109,8 @@ export function hostView(a: AgentInfo, s: Snapshot | undefined, now: number): Ho
     online: a.online,
     stale: !s || now - Date.parse(s.at) > STALE_MS,
     at: s?.at ?? null,
+    clockSkewSec:
+      s?.agentAt && s.at ? Math.round((Date.parse(s.agentAt) - Date.parse(s.at)) / 1000) : null,
     error: s?.error ?? null,
     cpu: r?.cpuPercent !== undefined ? Math.round(r.cpuPercent * 10) / 10 : null,
     cpus: r?.cpus ?? null,

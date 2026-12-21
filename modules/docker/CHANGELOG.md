@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.1.1
+
+- Freshness goes by Colony's clock, not the host's: a host whose clock is off no longer
+  looks stale.
+
 ## 1.1.0
 
 - CPU and memory are bars (like Beszel), amber from 80% and red from 95%; hover for the

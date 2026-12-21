@@ -213,6 +213,13 @@ workflow stops at the signing check.
   cells and not module elements: one look across modules, no module code per row, and a
   module can't put anything but text and a bar in the core's table.
 
+- **Colony's clock for agent readings** (branch `hosts-colony-clock`): Host stats 1.1.1 and
+  Docker 1.1.1 date a reading by when Colony got it (`event.time`), not by the host's own
+  clock. MH-DC01, a domain controller whose clock was a few minutes behind, showed greyed-out
+  (stale) stats while it reported every 15 s. Agents send readings as they take them, so
+  nothing is lost; the host's time is kept to show "this host's clock is N behind" on its
+  device page (from 60 s off).
+
 ### Phase 8, part 4: passkeys, hardening, README, v1 checklist
 
 - **Passkeys** (Settings → Security): a second factor next to TOTP for users who have it
