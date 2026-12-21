@@ -53,14 +53,14 @@ function setup(opts: { agentAct?: (...a: unknown[]) => unknown; kv?: [string, Js
     agents: AGENTS,
     ...(opts.agentAct ? { agentAct: opts.agentAct } : {}),
   });
-  const sample = (agentId: string, data: unknown, error?: string) =>
+  const sample = (agentId: string, data: unknown, error?: string, hostClockMs = 0) =>
     core.emit({
       type: 'agent.sample',
       subject: `agent:${agentId}`,
       payload: {
         agentId,
         collector: 'docker',
-        at: new Date().toISOString(),
+        at: new Date(Date.now() + hostClockMs).toISOString(),
         ...(error ? { error } : { data: data as Json }),
       },
     });
@@ -127,6 +127,13 @@ describe('docker module', () => {
         href: '/m/docker/containers?q=pihole',
       },
     ]);
+  });
+
+  it("goes by Colony's clock, so a host whose clock is behind still looks live", async () => {
+    const { core, sample } = setup();
+    await core.start();
+    await sample('nas', reading(c('web')), undefined, -10 * 60_000);
+    expect(((await core.page('all')) as Page).hosts[0]!.stale).toBe(false);
   });
 
   it('reports hosts without Docker and collector errors', async () => {

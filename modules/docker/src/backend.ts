@@ -78,7 +78,8 @@ export async function onSample(sdk: Sdk, event: ColonyEvent) {
   const s = event.payload as unknown as AgentSample;
   if (s?.collector !== 'docker' || typeof s.agentId !== 'string') return;
   const prev = snaps.get(s.agentId);
-  const at = typeof s.at === 'string' && !Number.isNaN(Date.parse(s.at)) ? s.at : event.time;
+  // Colony's clock, not the host's: a host whose clock is off still looks live.
+  const at = Number.isNaN(Date.parse(event.time)) ? new Date().toISOString() : event.time;
   if (s.error) {
     // Keep what we last saw, with the error.
     snaps.set(s.agentId, {
