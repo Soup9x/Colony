@@ -17,6 +17,27 @@ workflow stops at the signing check.
 
 ### After v1 (2026-12-19)
 
+- **Media module** (branch `claude/eager-archimedes-mq7blr`, 2026-12-21), the third of the
+  four picked modules (Speed test PR #34 and Pulse PR #35 are merged; UPS remains).
+  - Seven integration types, as the maintainer asked ("include the other platforms too"):
+    Plex, Jellyfin, Tautulli, Sonarr, Radarr, Prowlarr, Overseerr (Jellyseerr has the same
+    API). Six widgets, each bound to one integration: Now playing, Library, Upcoming,
+    Downloads, Requests, Indexers.
+  - No core or SDK change. Network is `"integration"` only, so a key is only ever sent to
+    its own integration's host. Read-only on purpose: no actions in this version.
+  - `src/clients.ts` has one small client per service and turns each answer into a common
+    shape (a stream looks the same from Plex, Jellyfin or Tautulli). Answers are read
+    defensively. Nothing is stored; two in-memory caches (Plex library counts for 10
+    minutes, Overseerr titles by TMDB id).
+  - Keys: Plex `X-Plex-Token` header, Jellyfin `Authorization: MediaBrowser Token="…"`, the
+    *arr apps and Overseerr `X-Api-Key`, Tautulli the `apikey` parameter (the header needs
+    Tautulli 2.18+). Error messages never include the URL's query.
+  - "Test connection" asks the server who it is and refuses an address that is another
+    *arr app. Now playing can leave user names out (done in the backend, so a public board
+    never receives them).
+  - API shapes were checked against each project's documentation (Context7), and tested
+    against stand-in answers only: **never run against real servers**. The widgets were
+    rendered in a browser with the mock fixtures. Module text is English.
 - **Pulse module** (uptime monitoring; branch `claude/eager-archimedes-mq7blr`, 2026-12-21),
   the second of the four picked modules (Speed test is merged, PR #34; Media and UPS remain).
   - No core, SDK or agent change: it is built on `sdk.checks` (the core's HTTP checks, the
