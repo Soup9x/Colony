@@ -1,0 +1,399 @@
+import { defineModule, type ActionResult, type Json, type Sdk } from '@colony/sdk';
+import {
+  LIMITS,
+  NEW_HEALTH,
+  newId,
+  parseUrl,
+  step,
+  uptimeOf,
+  type Health,
+  type Incident,
+  type Monitor,
+  type Uptime,
+} from './monitors.ts';
+
+/**
+ * Pulse: uptime monitoring. A monitor is a name and an address. The checking is done by the
+ * core (`sdk.checks`: a GET on an interval; Pulse only ever sees up/down and timings). Every
+ * 30 seconds Pulse reads the results and
+ *
+ * - writes each new one to metrics (`pulse.up` 1/0 and `pulse.response_ms`, tagged with the
+ *   monitor), which is where uptime percentages and charts come from;
+ * - decides up or down (down after a few failed checks in a row), reports it as the status
+ *   of `pulse:<id>`, publishes `monitor.down` / `monitor.recovered`, keeps a list of
+ *   incidents and, unless turned off, notifies.
+ *
+ * Monitors are added and removed with actions, from the Pulse page.
+ */
+
+const K = { monitor: 'monitor:', health: 'health:', incident: 'incident:' };
+
+const monitors = new Map<string, Monitor>();
+const health = new Map<string, Health>();
+let incidents: Incident[] = [];
+const uptimeCache = new Map<string, { at: number; value: Uptime }>();
+const UPTIME_TTL_MS = 5 * 60_000;
+
+const checkKey = (id: string) => `m:${id}`;
+const subject = (id: string) => `pulse:${id}`;
+const incidentKey = (i: Incident) => `${K.incident}${i.from}:${i.monitorId}`;
+
+interface Settings {
+  failures?: number;
+  notify?: boolean;
+}
+
+async function settings(sdk: Sdk) {
+  const s = await sdk.settings.get<Settings>().catch(() => ({}) as Settings);
+  const failures = Number.isInteger(s.failures) ? Math.min(10, Math.max(1, s.failures!)) : 2;
+  return { failures, notify: s.notify !== false };
+}
+
+async function load(sdk: Sdk) {
+  monitors.clear();
+  health.clear();
+  uptimeCache.clear();
+  for (const { value } of await sdk.kv.list(K.monitor)) {
+    const m = value as unknown as Monitor;
+    if (m && typeof m.id === 'string' && typeof m.url === 'string') monitors.set(m.id, m);
+  }
+  for (const { key, value } of await sdk.kv.list(K.health)) {
+    const id = key.slice(K.health.length);
+    if (monitors.has(id)) health.set(id, value as unknown as Health);
+    else await sdk.kv.delete(key);
+  }
+  incidents = (await sdk.kv.list(K.incident))
+    .map((r) => r.value as unknown as Incident)
+    .filter((i) => i && typeof i.from === 'string')
+    .sort((a, b) => b.from.localeCompare(a.from));
+}
+
+async function openIncident(sdk: Sdk, m: Monitor, h: Health) {
+  const i: Incident = {
+    monitorId: m.id,
+    name: m.name,
+    from: h.since ?? new Date().toISOString(),
+    to: null,
+    reason: h.reason,
+  };
+  incidents.unshift(i);
+  await sdk.kv.set(incidentKey(i), i as unknown as Json);
+  for (const old of incidents.splice(LIMITS.incidents)) await sdk.kv.delete(incidentKey(old));
+}
+
+/** Close the monitor's open incident; returns how long it lasted. */
+async function closeIncident(sdk: Sdk, id: string, at: string): Promise<number | null> {
+  const i = incidents.find((x) => x.monitorId === id && x.to === null);
+  if (!i) return null;
+  i.to = at;
+  await sdk.kv.set(incidentKey(i), i as unknown as Json);
+  return Math.max(0, Math.round((Date.parse(at) - Date.parse(i.from)) / 1000));
+}
+
+/** Read the core's results; act on the ones not seen before. */
+export async function tick(sdk: Sdk) {
+  if (sdk.mock || monitors.size === 0) return;
+  const { failures, notify } = await settings(sdk);
+  for (const m of [...monitors.values()]) {
+    try {
+      // Asking again with the same key also keeps the check alive.
+      const r = await sdk.checks.http(checkKey(m.id), { url: m.url, intervalSec: m.intervalSec });
+      const prev = health.get(m.id) ?? NEW_HEALTH;
+      if (r.state === 'unknown' || !r.checkedAt || r.checkedAt === prev.checkedAt) continue;
+      const tags = { monitor: m.id };
+      await sdk.metrics.write([
+        { key: 'pulse.up', value: r.state === 'up' ? 1 : 0, time: r.checkedAt, tags },
+        ...(r.state === 'up' && r.responseMs !== null
+          ? [{ key: 'pulse.response_ms', value: r.responseMs, time: r.checkedAt, tags }]
+          : []),
+      ]);
+      const { health: next, transition } = step(prev, r, failures);
+      // Removed while this was running: don't bring it back.
+      if (!monitors.has(m.id)) continue;
+      health.set(m.id, next);
+      await sdk.kv.set(`${K.health}${m.id}`, next as unknown as Json);
+      if (next.state !== prev.state) {
+        await sdk.status.set({
+          subject: subject(m.id),
+          state: next.state,
+          ...(next.reason ? { reason: `${m.name}: ${next.reason}` } : {}),
+        });
+      }
+      if (transition === 'down') {
+        await openIncident(sdk, m, next);
+        await sdk.events.publish(
+          'monitor.down',
+          { id: m.id, name: m.name, url: m.url, reason: next.reason },
+          { subject: subject(m.id) },
+        );
+        if (notify)
+          await sdk.notify({
+            title: `${m.name} is down`,
+            body: `${m.url}: ${next.reason ?? 'no answer'}`,
+            severity: 'critical',
+            subject: subject(m.id),
+            dedupKey: `pulse:${m.id}:down:${next.since}`,
+          });
+      } else if (transition === 'recovered') {
+        const downForSec = await closeIncident(sdk, m.id, next.since ?? r.checkedAt);
+        await sdk.events.publish(
+          'monitor.recovered',
+          { id: m.id, name: m.name, url: m.url, ...(downForSec === null ? {} : { downForSec }) },
+          { subject: subject(m.id) },
+        );
+        if (notify)
+          await sdk.notify({
+            title: `${m.name} is up again`,
+            body:
+              downForSec === null
+                ? m.url
+                : `${m.url}: it was down for ${sdk.format.duration(downForSec * 1000)}`,
+            severity: 'info',
+            subject: subject(m.id),
+            dedupKey: `pulse:${m.id}:up:${next.since}`,
+          });
+      }
+    } catch (err) {
+      sdk.log.warn('could not update a monitor', { monitor: m.id, error: (err as Error).message });
+    }
+  }
+}
+
+async function uptime(sdk: Sdk, id: string): Promise<Uptime> {
+  const hit = uptimeCache.get(id);
+  if (hit && Date.now() - hit.at < UPTIME_TTL_MS) return hit.value;
+  const now = Date.now();
+  const q = (days: number, resolution: '5m' | '1h') =>
+    sdk.metrics
+      .query({
+        key: 'pulse.up',
+        from: new Date(now - days * 86400_000).toISOString(),
+        resolution,
+        agg: 'avg',
+        tags: { monitor: id },
+      })
+      .catch(() => []);
+  const [day, month] = await Promise.all([q(1, '5m'), q(30, '1h')]);
+  const value = uptimeOf(day, month, now);
+  uptimeCache.set(id, { at: Date.now(), value });
+  return value;
+}
+
+export interface MonitorView extends Monitor, Omit<Health, 'fails' | 'failingSince'> {
+  uptime: Uptime;
+}
+
+async function view(sdk: Sdk, m: Monitor): Promise<MonitorView> {
+  const { fails: _fails, failingSince: _failingSince, ...h } = health.get(m.id) ?? NEW_HEALTH;
+  return { ...m, ...h, uptime: await uptime(sdk, m.id) };
+}
+
+/** Down first, then by name. */
+const order = (a: MonitorView, b: MonitorView) =>
+  Number(b.state === 'down') - Number(a.state === 'down') || a.name.localeCompare(b.name);
+
+async function views(sdk: Sdk): Promise<MonitorView[]> {
+  return (await Promise.all([...monitors.values()].map((m) => view(sdk, m)))).sort(order);
+}
+
+const RANGES = { '24h': 1, '7d': 7, '30d': 30 } as const;
+export type Range = keyof typeof RANGES;
+const rangeOf = (v: Json | undefined): Range =>
+  typeof v === 'string' && v in RANGES ? (v as Range) : '24h';
+
+export interface Response {
+  range: Range;
+  x: number[];
+  ms: number[];
+}
+
+async function response(sdk: Sdk, id: string, range: Range): Promise<Response> {
+  const rows = await sdk.metrics
+    .query({
+      key: 'pulse.response_ms',
+      from: new Date(Date.now() - RANGES[range] * 86400_000).toISOString(),
+      resolution: range === '24h' ? '5m' : '1h',
+      agg: 'avg',
+      tags: { monitor: id },
+    })
+    .catch(() => []);
+  rows.sort((a, b) => a.time.localeCompare(b.time));
+  return {
+    range,
+    x: rows.map((p) => Math.round(Date.parse(p.time) / 1000)),
+    ms: rows.map((p) => Math.round(p.value)),
+  };
+}
+
+export interface ListData {
+  monitors: MonitorView[];
+}
+export interface MonitorData {
+  monitor: MonitorView | null;
+  response: Response | null;
+  /** False when there are no monitors at all (the widget says how to add one). */
+  any: boolean;
+}
+export interface PageData extends ListData {
+  incidents: Incident[];
+  limit: number;
+}
+
+const fail = (message: string): ActionResult => ({ ok: false, message });
+
+async function save(sdk: Sdk, m: Monitor) {
+  monitors.set(m.id, m);
+  await sdk.kv.set(`${K.monitor}${m.id}`, m as unknown as Json);
+  // Start checking now rather than at the next tick.
+  await sdk.checks.http(checkKey(m.id), { url: m.url, intervalSec: m.intervalSec });
+}
+
+const intervalOf = (v: Json | undefined, fallback: number) =>
+  typeof v === 'number' && Number.isInteger(v) ? Math.min(3600, Math.max(30, v)) : fallback;
+
+function mockMonitors(): MonitorView[] {
+  const now = Date.now();
+  const make = (id: string, name: string, down: boolean, ms: number, d: number): MonitorView => ({
+    id,
+    name,
+    url: `https://${id}.example.com/`,
+    intervalSec: 60,
+    createdAt: new Date(now - 40 * 86400_000).toISOString(),
+    state: down ? 'down' : 'up',
+    since: new Date(now - (down ? 12 : 9000) * 60_000).toISOString(),
+    reason: down ? 'Connection refused' : null,
+    httpStatus: down ? null : 200,
+    responseMs: down ? null : ms,
+    checkedAt: new Date(now - 20_000).toISOString(),
+    uptime: {
+      d1: down ? 0.991 : d,
+      d7: d,
+      d30: d,
+      bars: Array.from({ length: 24 }, (_, i) => (down && i === 23 ? 0.8 : 1)),
+    },
+  });
+  return [
+    make('photos', 'Photos', true, 0, 0.9987),
+    make('files', 'Files', false, 41, 1),
+    make('media', 'Media server', false, 18, 0.9996),
+    make('wiki', 'Wiki', false, 93, 1),
+  ];
+}
+
+export default defineModule({
+  async onEnable(sdk) {
+    await load(sdk);
+    sdk.schedule.every('30s', () => tick(sdk), { name: 'tick' });
+  },
+
+  async onUninstall(sdk) {
+    // Checks go with the module; a status has no "forget", so say we no longer know.
+    for (const id of monitors.keys())
+      await sdk.status.set({ subject: subject(id), state: 'unknown' }).catch(() => {});
+  },
+
+  widgets: {
+    async list(_options, { sdk }): Promise<ListData> {
+      return { monitors: await views(sdk) };
+    },
+    async monitor(options, { sdk }): Promise<MonitorData> {
+      const all = await views(sdk);
+      const wanted = typeof options.monitor === 'string' ? options.monitor : '';
+      const monitor = wanted ? (all.find((m) => m.id === wanted) ?? null) : (all[0] ?? null);
+      return {
+        monitor,
+        response: monitor ? await response(sdk, monitor.id, rangeOf(options.range)) : null,
+        any: all.length > 0,
+      };
+    },
+  },
+
+  pages: {
+    async overview({ sdk }): Promise<PageData> {
+      return {
+        monitors: await views(sdk),
+        incidents: incidents.slice(0, 30),
+        limit: LIMITS.monitors,
+      };
+    },
+  },
+
+  lookups: {
+    monitors(query) {
+      const q = query.trim().toLowerCase();
+      return [...monitors.values()]
+        .filter((m) => !q || m.name.toLowerCase().includes(q) || m.url.toLowerCase().includes(q))
+        .sort((a, b) => a.name.localeCompare(b.name))
+        .map((m) => ({ label: m.name, detail: m.url, value: { monitor: m.id } }));
+    },
+  },
+
+  actions: {
+    async add(_target, params, { sdk }): Promise<ActionResult> {
+      const name = String(params.name ?? '').trim();
+      if (!name) return fail('Give the monitor a name.');
+      const parsed = parseUrl(String(params.url ?? ''));
+      if ('error' in parsed) return fail(parsed.error);
+      if (monitors.size >= LIMITS.monitors)
+        return fail(`Pulse can watch at most ${LIMITS.monitors} addresses.`);
+      const m: Monitor = {
+        id: newId(name, monitors.keys()),
+        name,
+        url: parsed.url,
+        intervalSec: intervalOf(params.intervalSec, LIMITS.defaultIntervalSec),
+        createdAt: new Date().toISOString(),
+      };
+      await save(sdk, m);
+      return { ok: true, message: `Watching ${m.name}.`, data: { id: m.id } };
+    },
+
+    async update(_target, params, { sdk }): Promise<ActionResult> {
+      const old = monitors.get(String(params.id ?? ''));
+      if (!old) return fail('That monitor is gone.');
+      const next: Monitor = { ...old };
+      if (typeof params.name === 'string') {
+        if (!params.name.trim()) return fail('Give the monitor a name.');
+        next.name = params.name.trim();
+      }
+      if (typeof params.url === 'string') {
+        const parsed = parseUrl(params.url);
+        if ('error' in parsed) return fail(parsed.error);
+        next.url = parsed.url;
+      }
+      next.intervalSec = intervalOf(params.intervalSec, old.intervalSec);
+      await save(sdk, next);
+      return { ok: true, message: `Saved ${next.name}.` };
+    },
+
+    async remove(_target, params, { sdk }): Promise<ActionResult> {
+      const id = String(params.id ?? '');
+      const m = monitors.get(id);
+      if (!m) return fail('That monitor is gone.');
+      monitors.delete(id);
+      health.delete(id);
+      uptimeCache.delete(id);
+      await sdk.kv.delete(`${K.monitor}${id}`);
+      await sdk.kv.delete(`${K.health}${id}`);
+      await sdk.checks.remove(checkKey(id));
+      await closeIncident(sdk, id, new Date().toISOString());
+      await sdk.status.set({ subject: subject(id), state: 'unknown' });
+      return { ok: true, message: `Stopped watching ${m.name}.` };
+    },
+  },
+
+  mock: {
+    widgets: {
+      list: () => ({ monitors: mockMonitors() }),
+      monitor: () => {
+        const monitor = mockMonitors()[1]!;
+        const now = Math.round(Date.now() / 1000);
+        const x = Array.from({ length: 48 }, (_, i) => now - (47 - i) * 1800);
+        return {
+          monitor,
+          response: { range: '24h', x, ms: x.map((_, i) => 38 + Math.round(8 * Math.sin(i / 3))) },
+          any: true,
+        };
+      },
+    },
+  },
+});

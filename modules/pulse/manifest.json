@@ -1,0 +1,173 @@
+{
+  "id": "pulse",
+  "name": "Pulse",
+  "version": "1.0.0",
+  "description": "Uptime monitoring: checks your services over HTTP, keeps uptime and response-time history, and tells you when one goes down.",
+  "author": "Colony",
+  "license": "MIT",
+  "colonyApi": 1,
+  "permissions": {
+    "checks": true,
+    "actions": true
+  },
+  "resources": {
+    "memoryMb": 64
+  },
+  "settingsSchema": {
+    "type": "object",
+    "properties": {
+      "failures": {
+        "type": "integer",
+        "title": "Failed checks before a monitor counts as down",
+        "description": "2 ignores a single missed check.",
+        "default": 2,
+        "minimum": 1,
+        "maximum": 10
+      },
+      "notify": {
+        "type": "boolean",
+        "title": "Notify when a monitor goes down or recovers",
+        "description": "Sent to your notification channels. Turn it off if you use alert rules for this instead.",
+        "default": true
+      }
+    }
+  },
+  "widgets": [
+    {
+      "id": "list",
+      "name": "Uptime",
+      "description": "All monitors: up or down, uptime over 24 hours and response time.",
+      "element": "colony-pulse-list",
+      "sizes": ["3x2", "2x2", "3x3", "4x2", "4x3", "6x3"],
+      "data": {
+        "provider": "list",
+        "intervalSec": 30,
+        "staleAfterSec": 300
+      }
+    },
+    {
+      "id": "monitor",
+      "name": "Monitor",
+      "description": "One monitor: uptime and its response time over time.",
+      "element": "colony-pulse-monitor",
+      "sizes": ["4x2", "3x2", "4x3", "6x2", "6x3"],
+      "data": {
+        "provider": "monitor",
+        "intervalSec": 60,
+        "staleAfterSec": 600
+      },
+      "optionsSchema": {
+        "type": "object",
+        "properties": {
+          "monitor": {
+            "type": "string",
+            "title": "Monitor",
+            "description": "Type to pick a monitor. Empty: the first one.",
+            "maxLength": 100,
+            "x-colony-lookup": "monitors"
+          },
+          "range": {
+            "type": "string",
+            "title": "Period",
+            "default": "24h",
+            "oneOf": [
+              { "const": "24h", "title": "Last 24 hours" },
+              { "const": "7d", "title": "Last 7 days" },
+              { "const": "30d", "title": "Last 30 days" }
+            ]
+          }
+        }
+      }
+    }
+  ],
+  "pages": [
+    {
+      "id": "overview",
+      "title": "Pulse",
+      "element": "colony-pulse-page",
+      "icon": "activity",
+      "nav": true,
+      "data": {
+        "provider": "overview",
+        "intervalSec": 30
+      }
+    }
+  ],
+  "events": [
+    {
+      "type": "monitor.down",
+      "description": "A monitor went down",
+      "schema": {
+        "type": "object",
+        "required": ["id", "name", "url"],
+        "properties": {
+          "id": { "type": "string" },
+          "name": { "type": "string" },
+          "url": { "type": "string" },
+          "reason": { "type": ["string", "null"] }
+        }
+      }
+    },
+    {
+      "type": "monitor.recovered",
+      "description": "A monitor is up again",
+      "schema": {
+        "type": "object",
+        "required": ["id", "name", "url"],
+        "properties": {
+          "id": { "type": "string" },
+          "name": { "type": "string" },
+          "url": { "type": "string" },
+          "downForSec": { "type": "integer" }
+        }
+      }
+    }
+  ],
+  "actions": [
+    {
+      "id": "add",
+      "name": "Add a monitor",
+      "description": "Start checking an address",
+      "target": "none",
+      "paramsSchema": {
+        "type": "object",
+        "required": ["name", "url"],
+        "properties": {
+          "name": { "type": "string", "minLength": 1, "maxLength": 60 },
+          "url": { "type": "string", "minLength": 1, "maxLength": 2000 },
+          "intervalSec": { "type": "integer", "minimum": 30, "maximum": 3600 }
+        }
+      }
+    },
+    {
+      "id": "update",
+      "name": "Change a monitor",
+      "description": "Change a monitor's name, address or interval",
+      "target": "none",
+      "paramsSchema": {
+        "type": "object",
+        "required": ["id"],
+        "properties": {
+          "id": { "type": "string", "minLength": 1, "maxLength": 60 },
+          "name": { "type": "string", "minLength": 1, "maxLength": 60 },
+          "url": { "type": "string", "minLength": 1, "maxLength": 2000 },
+          "intervalSec": { "type": "integer", "minimum": 30, "maximum": 3600 }
+        }
+      }
+    },
+    {
+      "id": "remove",
+      "name": "Remove a monitor",
+      "description": "Stop checking an address",
+      "target": "none",
+      "confirm": true,
+      "paramsSchema": {
+        "type": "object",
+        "required": ["id"],
+        "properties": {
+          "id": { "type": "string", "minLength": 1, "maxLength": 60 }
+        }
+      }
+    }
+  ]
+}

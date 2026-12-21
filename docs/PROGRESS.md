@@ -17,6 +17,47 @@ workflow stops at the signing check.
 
 ### After v1 (2026-12-19)
 
+- **Media module** (branch `claude/eager-archimedes-mq7blr`, 2026-12-21), the third of the
+  four picked modules (Speed test PR #34 and Pulse PR #35 are merged; UPS remains).
+  - Seven integration types, as the maintainer asked ("include the other platforms too"):
+    Plex, Jellyfin, Tautulli, Sonarr, Radarr, Prowlarr, Overseerr (Jellyseerr has the same
+    API). Six widgets, each bound to one integration: Now playing, Library, Upcoming,
+    Downloads, Requests, Indexers.
+  - No core or SDK change. Network is `"integration"` only, so a key is only ever sent to
+    its own integration's host. Read-only on purpose: no actions in this version.
+  - `src/clients.ts` has one small client per service and turns each answer into a common
+    shape (a stream looks the same from Plex, Jellyfin or Tautulli). Answers are read
+    defensively. Nothing is stored; two in-memory caches (Plex library counts for 10
+    minutes, Overseerr titles by TMDB id).
+  - Keys: Plex `X-Plex-Token` header, Jellyfin `Authorization: MediaBrowser Token="…"`, the
+    *arr apps and Overseerr `X-Api-Key`, Tautulli the `apikey` parameter (the header needs
+    Tautulli 2.18+). Error messages never include the URL's query.
+  - "Test connection" asks the server who it is and refuses an address that is another
+    *arr app. Now playing can leave user names out (done in the backend, so a public board
+    never receives them).
+  - API shapes were checked against each project's documentation (Context7), and tested
+    against stand-in answers only: **never run against real servers**. The widgets were
+    rendered in a browser with the mock fixtures. Module text is English.
+- **Pulse module** (uptime monitoring; branch `claude/eager-archimedes-mq7blr`, 2026-12-21),
+  the second of the four picked modules (Speed test is merged, PR #34; Media and UPS remain).
+  - No core, SDK or agent change: it is built on `sdk.checks` (the core's HTTP checks, the
+    same ones Apps tiles use). So it is HTTP(S) only; ICMP ping and bare TCP checks would
+    need a new core check kind and were left out (the maintainer was asked, no answer yet).
+  - A 30 s schedule reads the check results; each new one (told apart by `checkedAt`) goes
+    into metrics (`pulse.up` 1/0, `pulse.response_ms`, tagged `monitor`). Uptime is the mean
+    of `pulse.up` (5 m data for 24 h, hourly for 7/30 d), cached for 5 minutes per monitor.
+  - Down after N failed checks in a row (setting, default 2); the outage counts from the
+    first failed check. A change sets the status of `pulse:<id>`, publishes `monitor.down` /
+    `monitor.recovered`, keeps an incident (kv, latest 200) and notifies (`sdk.notify`,
+    setting, default on: an uptime monitor that says nothing until someone writes an alert
+    rule isn't one; turn it off to use rules instead).
+  - Monitors live in kv and are managed with actions (`pulse.add|update|remove`) from the
+    Pulse page, because settings forms can't edit a list of objects. Ids are slugs of the
+    first name and never change (metrics and status hang off them).
+  - Bundled as an optional module (Dockerfile, `bundle-modules.mjs`, release workflow).
+  - Known: a removed monitor's status subject stays as `unknown` (the SDK has no way to
+    clear one). The page and widgets were rendered in a browser against the design system
+    with made-up data, not inside a running Colony. Module text is English.
 - **Speed test module** (branch `claude/eager-archimedes-mq7blr`, 2026-12-21), the first of
   four modules the maintainer picked (then Pulse/uptime, Media, UPS).
   - Measured by the agent, not the module: a module's sandbox only has `sdk.http.fetch`
@@ -254,6 +295,13 @@ workflow stops at the signing check.
   by default) along with the orange cells on the sign-in pages. Colony's logo is now the
   Havron-style hexagon with a C drawn like the H (same 64-unit grid, 6.5 stroke, round ends),
   instead of Havron's own H.
+
+- **Colony's icon in the Havron hexagon** (branch `colony-icon-hex`): the owner wanted the
+  original three-node icon kept, not the C: it's now charcoal inside the rounded orange
+  hexagon, sized to match the H's weight. The shell and sign-in pages load it as a
+  content-hashed asset (`web/src/assets/logo.svg`) and so does the tab icon: after the last
+  logo change the owner's browser kept showing the old `/favicon.svg` until its cache was
+  cleared.
 
 - **Speed test hint per OS** (branch `speedtest-windows-hint`): the device page told a Windows
   host to run `sudo colony-agent settings --speedtest on`. Speed test 1.0.1 returns the

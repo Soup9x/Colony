@@ -7,6 +7,8 @@ import { usePages } from './pages/ModuleRoutePage.js';
 import { getTheme, setTheme, useThemeTokens } from './theme.js';
 import { useFormat } from './useFormat.js';
 import { useUpdates, useVersion, versionLabel, type UpdateView } from './updates.js';
+// Content-hashed, so a new logo shows straight after an update (no stale browser copy).
+import logo from '../assets/logo.svg';
 
 /** Signed-in chrome: top bar with navigation, theme toggle and the user menu. */
 export function Shell() {
@@ -27,7 +29,7 @@ export function Shell() {
     <div className="shell">
       <header className="topbar colony-topbar">
         <NavLink to="/" className="brand">
-          <img src="/favicon.svg" alt="" width={26} height={26} />
+          <img src={logo} alt="" width={26} height={26} />
           <span>Colony</span>
         </NavLink>
         <nav className="topnav" aria-label={t('nav.main')}>
