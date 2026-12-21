@@ -1,6 +1,6 @@
 /*
  * Colony design tokens, in the Havron look: Signal Orange on Charcoal (dark), Charcoal on
- * Bone (light), Oxanium headings over Inter text, honeycomb lines behind it all. Everything visual is driven by these custom properties:
+ * Bone (light), Oxanium headings over Inter text. Everything visual is driven by these custom properties:
  * the theme editor, per-board overrides and custom CSS work by changing them, and they
  * inherit into module widgets' shadow DOM, so modules re-theme automatically.
  * Documented in docs/THEMING.md. Names are a stable public API: don't rename.
@@ -32,8 +32,8 @@
   --colony-color-down: #e5484d;
   --colony-color-unknown: #6b7380;
 
-  /* Honeycomb lines behind the app (pointy-top cells, 28 x 32, repeating every 28 x 48). */
-  --colony-bg-pattern: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='28' height='48'%3E%3Cpath d='M14 0 28 8v16L14 32 0 24V8zM14 32v16' fill='none' stroke='%232c2f37' stroke-width='1.5'/%3E%3C/svg%3E");
+  /* An image behind the app; none by default (custom CSS can set one). */
+  --colony-bg-pattern: none;
 
   /* Cards: background opacity lets board backgrounds show through. */
   --colony-card-opacity: 1;
@@ -64,7 +64,6 @@
   --colony-color-degraded: #a87a00;
   --colony-color-down: #d12f36;
   --colony-color-unknown: #8c9099;
-  --colony-bg-pattern: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='28' height='48'%3E%3Cpath d='M14 0 28 8v16L14 32 0 24V8zM14 32v16' fill='none' stroke='%23e3e3df' stroke-width='1.5'/%3E%3C/svg%3E");
   --colony-shadow: 0 1px 3px rgb(16 24 40 / 0.08);
   --colony-overlay: rgb(16 24 40 / 0.4);
 }

@@ -230,6 +230,12 @@ workflow stops at the signing check.
   and app icons are the brand's hexagon H; the name stays "Colony" (set like the wordmark).
   Charts use orange then neutrals instead of status colors. Layout unchanged.
 
+- **Plain background, Colony's own logo** (branch `plain-bg-colony-logo`): the owner found
+  the honeycomb background distracting, so it's gone (`bg-pattern` stays as a token, `none`
+  by default) along with the orange cells on the sign-in pages. Colony's logo is now the
+  Havron-style hexagon with a C drawn like the H (same 64-unit grid, 6.5 stroke, round ends),
+  instead of Havron's own H.
+
 ### Phase 8, part 4: passkeys, hardening, README, v1 checklist
 
 - **Passkeys** (Settings → Security): a second factor next to TOTP for users who have it

@@ -68,18 +68,18 @@ Prefix every token with `--colony-`, e.g. `--colony-color-accent`.
 - `color-meter`: meter bars below their warn level (neutral, so a normal reading never looks
   like a warning).
 - `font-display`: headings, the name in the top bar, card titles and big figures.
-- `bg-pattern`: the image behind the app (the honeycomb); `none` turns it off.
+- `bg-pattern`: an image behind the whole app (`none` by default), e.g. a CSS `url(...)` tile.
 
 ### The look: Havron
 
 The built-in themes follow the Havron Technology brand: Signal Orange (`#F26B1D`) on
-Charcoal (`#16181D`) with Comb Line (`#2C2F37`) borders and honeycomb lines in dark mode;
-Charcoal text on Bone (`#F1F1EF`) with Deep Orange (`#E0561A`) in light mode. Buttons put
-Charcoal text on orange (5.8:1; white on orange is only 3:1). Text is Inter, headings
-Oxanium, both bundled with Colony under the SIL Open Font License (nothing is downloaded at
-run time). The logo is the brand's icon: a rounded orange hexagon with a charcoal H, drawn
-on a 64-unit grid in `web/public/favicon.svg`; it sits on solid panels, never on the
-honeycomb lines.
+Charcoal (`#16181D`) with Comb Line (`#2C2F37`) borders in dark mode; Charcoal text on Bone
+(`#F1F1EF`) with Deep Orange (`#E0561A`) in light mode. Buttons put Charcoal text on orange
+(5.8:1; white on orange is only 3:1). Text is Inter, headings Oxanium, both bundled with
+Colony under the SIL Open Font License (nothing is downloaded at run time). The logo follows
+the brand's icon: a rounded orange hexagon, with a charcoal C for Colony where Havron's has
+its H, drawn on a 64-unit grid in `web/public/favicon.svg`. Backgrounds stay plain: the
+brand's honeycomb pattern was tried and dropped as distracting.
 
 ## Stable class names
 
