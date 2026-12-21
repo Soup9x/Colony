@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.0.1
+
+- The "turn it on" hint gives the host's own command: on Windows, `colony-agent.exe` in an
+  administrator PowerShell (it isn't on the PATH and there's no sudo), not `sudo …`.
+
 ## 1.0.0
 
 - First version: the connection's download, upload, ping and jitter, measured by the agent's

@@ -141,9 +141,11 @@ export default defineModule({
 
   deviceSections: {
     async device(device, { sdk }) {
-      if (!device.agentId) return { host: null, history: null };
+      if (!device.agentId) return { host: null, history: null, os: null };
       const host = (await hosts(sdk)).find((h) => h.agentId === device.agentId) ?? null;
-      return { host, history: host ? await history(sdk, host.agentId, '7d') : null };
+      // The agent's OS, so the "turn it on" hint gives this host's command.
+      const os = (await agents(sdk)).find((a) => a.id === device.agentId)?.os ?? null;
+      return { host, history: host ? await history(sdk, host.agentId, '7d') : null, os };
     },
   },
 

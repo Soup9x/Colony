@@ -303,6 +303,11 @@ workflow stops at the signing check.
   logo change the owner's browser kept showing the old `/favicon.svg` until its cache was
   cleared.
 
+- **Speed test hint per OS** (branch `speedtest-windows-hint`): the device page told a Windows
+  host to run `sudo colony-agent settings --speedtest on`. Speed test 1.0.1 returns the
+  agent's OS with the device section and shows the Windows command (`colony-agent.exe` from
+  Program Files in an administrator PowerShell) there; the generic hint names both.
+
 ### Phase 8, part 4: passkeys, hardening, README, v1 checklist
 
 - **Passkeys** (Settings → Security): a second factor next to TOTP for users who have it
