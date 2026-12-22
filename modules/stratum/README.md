@@ -15,18 +15,33 @@ stores nothing from it; each widget asks Stratum when it refreshes.
   clients for a controller), model and release.
 - **Network sites**: each site with its devices up and any problems.
 
-The Network and Network devices widgets can be limited to one site.
+Every widget can show one organization or all of them (the Organization setting: type to
+pick one, or leave it empty). The Network and Network devices widgets can also be limited
+to one site.
 
 ## Setting it up
 
-1. **In Stratum**, under Settings › API access › Read-only API tokens, create a token for the
-   organization (or one site). Copy it: it's shown once.
+1. **In Stratum**, under Settings › API access › Read-only API tokens, create a token for each
+   organization you want on the dashboard (or for one site). Copy each: it's shown once.
 2. **Make Stratum reachable from the Colony server.** Stratum listens only on its own machine.
    Put a TLS reverse proxy in front of it as Stratum's `docs/read-api.md` describes (Caddy or
    nginx).
 3. **In Colony**, under Admin → Integrations, add a Stratum integration with Stratum's address
-   (`https://stratum.home.lan`) and the token, then **Test connection**.
-4. Add the widgets to a board and choose the integration.
+   (`https://stratum.home.lan`) and the tokens, separated by spaces or commas, then **Test
+   connection**: it lists the organization each token reads.
+4. Add the widgets to a board, choose the integration and, if you like, an organization.
+
+### Several organizations
+
+A Stratum token reads one organization, so one integration holds a token for each. To add
+an organization later, edit the integration and paste **all** its tokens again (the field is
+secret: Colony never shows the saved ones, and what you type replaces them). Until a widget
+has shown the integration once, the Organization list may not know its organizations yet;
+you can also type the name.
+
+If one token stops working (revoked or expired), the widgets keep showing the other
+organizations and say which token failed, by its last four characters, as Stratum's token
+list shows them.
 
 ### Certificates
 
