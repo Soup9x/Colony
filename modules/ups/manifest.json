@@ -12,7 +12,7 @@
     "devices": "read"
   },
   "requires": {
-    "apiRevision": 3,
+    "apiRevision": 4,
     "collectors": {
       "ups": ">=1"
     }

@@ -24,7 +24,7 @@ created on 2026-12-22 (`agent/internal/update/keys/release-2026.pem`).
     several, and the devices it powers, which outage alerts then name. One device can read 16.
   - **Decision (owner): the chosen host doesn't have to be prepared, and can refuse**
     (`--ups off`). `--ups on` still works as before and shows what it finds without adding it.
-  - New in the module API (revision 3): `sdk.agents.setTargets`, `AgentInfo.targets`. The `ups`
+  - New in the module API (revision 4): `sdk.agents.setTargets`, `AgentInfo.targets`. The `ups`
     collector is version 2 (targets, all read at once, a failure per UPS). No protocol bump,
     no migration: the module keeps the UPSes in kv and hands the list to the core at start.
   - An added UPS keeps its id, history and status subject (`ups:<id>`) when another device
