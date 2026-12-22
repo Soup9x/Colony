@@ -26,4 +26,12 @@ describe('version labels', () => {
     expect(agentVersion('0.0.0-dev', t)).toBe('agents.devBuild');
     expect(agentVersion(null, t)).toBe('—');
   });
+
+  it('calls a numbered agent build from a clone by its number', () => {
+    const named = ((key: string, o?: Record<string, unknown>) =>
+      o?.number ? `${key}:${String(o.number)}` : key) as unknown as TFunction;
+    expect(agentVersion('0.0.0-dev.12', named)).toBe('agents.build:12');
+    expect(agentVersion('0.0.0-dev', named)).toBe('agents.devBuild');
+    expect(agentVersion('1.2.0-dev.3', named)).toBe('1.2.0-dev.3');
+  });
 });
