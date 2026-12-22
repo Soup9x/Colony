@@ -21,6 +21,7 @@ const OPTIONAL_MODULES = [
   'media',
   'ups',
   'disks',
+  'stratum',
 ];
 
 const [outArg, ...ids] = process.argv.slice(2);

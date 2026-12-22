@@ -1,0 +1,120 @@
+{
+  "id": "stratum",
+  "name": "Stratum",
+  "version": "1.0.0",
+  "description": "Your network from Stratum on the dashboard: switches, firewalls and wireless controllers, what is down or overdue, uptime and ports, per site.",
+  "author": "Colony",
+  "license": "MIT",
+  "colonyApi": 1,
+  "permissions": {
+    "network": ["integration"]
+  },
+  "resources": {
+    "memoryMb": 64
+  },
+  "integrationTypes": [
+    {
+      "id": "stratum",
+      "name": "Stratum",
+      "icon": "network",
+      "configSchema": {
+        "type": "object",
+        "description": "A Stratum server and a read-only API token (Stratum: Settings › API access).",
+        "required": ["url", "token"],
+        "properties": {
+          "url": {
+            "type": "string",
+            "format": "uri",
+            "title": "Address",
+            "description": "Where Colony reaches Stratum, e.g. https://stratum.home.lan.",
+            "pattern": "^https?://",
+            "maxLength": 300
+          },
+          "token": {
+            "type": "string",
+            "title": "API token",
+            "description": "A read-only token (stm_…) from Stratum: Settings › API access › Read-only API tokens.",
+            "format": "password",
+            "pattern": "^stm_",
+            "minLength": 8,
+            "maxLength": 300
+          },
+          "caCert": {
+            "type": "string",
+            "title": "Certificate to trust",
+            "description": "Only when Stratum's HTTPS certificate isn't from a public CA: paste its CA certificate (PEM; Caddy with tls internal: root.crt in Caddy's data folder under pki/authorities/local) or Stratum's self-signed certificate. Colony still checks the certificate and its name.",
+            "maxLength": 20000
+          }
+        }
+      }
+    }
+  ],
+  "widgets": [
+    {
+      "id": "network",
+      "name": "Network",
+      "description": "How many network devices are up, and which are down, failing or overdue.",
+      "element": "colony-stratum-network",
+      "sizes": ["2x2", "3x2", "3x3", "4x2", "4x3", "4x4", "6x3", "6x4"],
+      "integrationTypes": ["stratum"],
+      "data": {
+        "provider": "network",
+        "intervalSec": 30,
+        "staleAfterSec": 300
+      },
+      "optionsSchema": {
+        "type": "object",
+        "properties": {
+          "site": {
+            "type": "string",
+            "title": "Site",
+            "description": "Only this Stratum site. Empty: every site the token reads.",
+            "maxLength": 200
+          }
+        }
+      }
+    },
+    {
+      "id": "devices",
+      "name": "Network devices",
+      "description": "Every switch, firewall and controller with its status, uptime and ports.",
+      "element": "colony-stratum-devices",
+      "sizes": ["3x3", "4x3", "4x4", "6x3", "6x4", "6x6", "8x4", "8x6"],
+      "integrationTypes": ["stratum"],
+      "data": {
+        "provider": "devices",
+        "intervalSec": 60,
+        "staleAfterSec": 300
+      },
+      "optionsSchema": {
+        "type": "object",
+        "properties": {
+          "site": {
+            "type": "string",
+            "title": "Site",
+            "description": "Only this Stratum site. Empty: every site the token reads.",
+            "maxLength": 200
+          },
+          "problemsFirst": {
+            "type": "boolean",
+            "title": "Problems first",
+            "default": true
+          }
+        }
+      }
+    },
+    {
+      "id": "sites",
+      "name": "Network sites",
+      "description": "Stratum's sites, each with its devices up and any problems.",
+      "element": "colony-stratum-sites",
+      "sizes": ["2x2", "3x2", "3x3", "4x2", "4x3", "4x4"],
+      "integrationTypes": ["stratum"],
+      "data": {
+        "provider": "sites",
+        "intervalSec": 60,
+        "staleAfterSec": 300
+      }
+    }
+  ]
+}

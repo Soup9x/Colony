@@ -122,8 +122,10 @@ asks for more. Ask for as little as you can.
   five), and every hop has to be on the list again, except that a host may move a request from
   `http` to `https` on its usual ports. Only a GET or HEAD that starts at an address from
   `"widgets"` may be redirected to hosts that aren't on the list (feeds move to a CDN or a
-  new address), and never to a loopback or link-local address; `insecureTls` doesn't apply
-  to those hosts.
+  new address), and never to a loopback or link-local address; `insecureTls` and `caCert`
+  don't apply to those hosts. For a service with its own CA or a self-signed certificate,
+  prefer `caCert` (the PEM the admin pasted) to `insecureTls`: the certificate is still
+  checked, name included, against the usual CAs plus these.
 - **secrets**: store values encrypted with `sdk.secrets`.
 - **actions**: offer actions (always admin-only, always logged).
 - **devices**: `read` the device inventory.
@@ -200,7 +202,7 @@ its migrations.
 | `sdk.kv`                 | `get/set(key, value, {ttlSec?})/delete/list(prefix)`: small JSON values                    |
 | `sdk.db`                 | `query(sql, params)` in your schema, created by `migrations/`                              |
 | `sdk.secrets`            | `get/set/delete(name)`: encrypted at rest                                                  |
-| `sdk.http`               | `fetch(url, {method, headers, body, timeoutMs, insecureTls})`                              |
+| `sdk.http`               | `fetch(url, {method, headers, body, timeoutMs, insecureTls, caCert})`                      |
 | `sdk.schedule`           | `every('5m', fn)` (or milliseconds), `cron('0 3 * * *', fn)`; overlapping runs are skipped |
 | `sdk.status`             | `set({state, reason, subject?})`: `up`, `degraded`, `down`, `unknown`                      |
 | `sdk.events`             | `publish(type, payload)` for declared types; `subscribe('device.*', fn)`                   |
