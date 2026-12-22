@@ -199,3 +199,7 @@
   border-radius: var(--colony-radius-sm);
   background: var(--colony-color-surface-raised);
 }
+/* Speed test schedule: a time and its Remove button on one line. */
+.colony-input.speedtest-time {
+  width: auto;
+}
