@@ -1,6 +1,14 @@
 import type { ElementContext, PageElementContext } from '@colony/sdk';
 import type { ListData, MonitorData, MonitorView, PageData } from './backend.ts';
-import { percent, type Incident } from './monitors.ts';
+import {
+  describeUrl,
+  fieldsOf,
+  percent,
+  urlOf,
+  type Fields,
+  type Incident,
+  type Kind,
+} from './monitors.ts';
 
 /**
  * Pulse in the browser: the Uptime list, a single monitor with its response time, and the
@@ -49,6 +57,8 @@ const CSS = `
   .url { color: var(--colony-color-text-muted); font-size: var(--colony-text-xs); overflow-wrap: anywhere; }
   form.card { display: flex; flex-direction: row; flex-wrap: wrap; gap: var(--colony-space-2); align-items: end; }
   label { display: flex; flex-direction: column; gap: var(--colony-space-1); font-size: var(--colony-text-xs); color: var(--colony-color-text-muted); flex: 1 1 160px; }
+  label[hidden] { display: none; }
+  .hint { flex-basis: 100%; }
   label.narrow { flex: 0 1 150px; }
   input, select { font: inherit; font-size: var(--colony-text-sm); color: var(--colony-color-text); background: var(--colony-color-bg);
     border: 1px solid var(--colony-color-border); border-radius: var(--colony-radius); padding: var(--colony-space-2) var(--colony-space-3); min-width: 0; }
@@ -57,7 +67,8 @@ const CSS = `
 
 const NO_MONITORS = 'No monitors yet. Add the first one on the Pulse page.';
 
-const ms = (v: number | null) => (v === null ? '—' : `${v} ms`);
+/** A ping on the LAN often takes less than a millisecond. */
+const ms = (v: number | null) => (v === null ? '—' : v < 1 ? '< 1 ms' : `${v} ms`);
 
 function dot(m: MonitorView) {
   const d = document.createElement('colony-status');
@@ -89,6 +100,7 @@ function number(label: string, value: string) {
 }
 
 function sinceText(m: MonitorView, ctx: ElementContext | null) {
+  if (m.state === 'unknown' && m.reason) return `Can't check this: ${m.reason}`;
   if (m.state === 'unknown' || !m.since) return 'Waiting for the first check…';
   const when = ctx?.format ? ctx.format.relative(m.since) : '';
   return m.state === 'down' ? `Down since ${when}: ${m.reason ?? 'no answer'}` : `Up since ${when}`;
@@ -244,6 +256,35 @@ const INTERVALS: [number, string][] = [
   [3600, 'Every hour'],
 ];
 
+/** The kinds of check: the option's text, and how the address field reads for it. */
+const KINDS: Record<Kind, { option: string; label: string; placeholder: string; hint: string }> = {
+  http: {
+    option: 'Web address',
+    label: 'Address',
+    placeholder: 'https://photos.example.com',
+    hint: 'Up when it answers. Anything below HTTP 500 counts, so a login page is fine.',
+  },
+  ping: {
+    option: 'Ping',
+    label: 'Host or IP address',
+    placeholder: '192.168.1.1',
+    hint: 'Up when the host answers a ping (ICMP). Some devices and firewalls ignore pings.',
+  },
+  tcp: {
+    option: 'TCP port',
+    label: 'Host or IP address',
+    placeholder: 'nas.lan',
+    hint: 'Up when the port accepts a connection: SSH, a database, a game server on TCP.',
+  },
+  dns: {
+    option: 'DNS',
+    label: 'Name to look up',
+    placeholder: 'example.com',
+    hint: 'Up when the name has a record. Enter your own DNS server to check that it answers.',
+  },
+};
+const RECORDS = ['A', 'AAAA', 'CNAME', 'MX', 'NS', 'TXT'];
+
 /**
  * The page. Its form is built once and kept: the list below it is redrawn whenever new data
  * arrives, and that mustn't wipe what someone is typing.
@@ -253,7 +294,14 @@ class Page extends Base<PageData, PageElementContext> {
   #list = el('div');
   #form: HTMLFormElement | null = null;
   #name = el('input');
-  #url = el('input');
+  #kind = el('select');
+  #address = el('input');
+  #addressLabel = el('span');
+  #port = el('input');
+  #record = el('select');
+  #server = el('input');
+  #kindFields: [Kind, HTMLElement][] = [];
+  #hint = el('p', 'note hint');
   #interval = el('select');
   #submit = el('colony-button' as 'button', '', 'Add');
   #cancel = el('colony-button' as 'button', '', 'Cancel');
@@ -274,11 +322,7 @@ class Page extends Base<PageData, PageElementContext> {
     const page = el('div', 'page');
     page.append(el('h2', '', 'Pulse'));
     page.append(
-      el(
-        'p',
-        'note',
-        'Colony asks each address for an answer on its interval. Any answer below HTTP 500 counts as up, so a login page is fine.',
-      ),
+      el('p', 'note', 'Colony checks each monitor on its interval, from the Colony server.'),
     );
 
     const form = el('form', 'card');
@@ -286,19 +330,34 @@ class Page extends Base<PageData, PageElementContext> {
     this.#name.required = true;
     this.#name.maxLength = 60;
     this.#name.placeholder = 'Photos';
-    this.#url.required = true;
-    this.#url.maxLength = 2000;
-    this.#url.placeholder = 'https://photos.example.com';
-    this.#url.inputMode = 'url';
+    this.#address.required = true;
+    this.#address.maxLength = 1900;
+    this.#address.autocapitalize = 'off';
+    this.#address.spellcheck = false;
+    this.#port.type = 'number';
+    this.#port.min = '1';
+    this.#port.max = '65535';
+    this.#port.placeholder = '22';
+    this.#server.maxLength = 260;
+    this.#server.placeholder = "Colony's own";
+    this.#server.autocapitalize = 'off';
+    this.#server.spellcheck = false;
+    for (const [kind, k] of Object.entries(KINDS)) {
+      const o = el('option', '', k.option);
+      o.value = kind;
+      this.#kind.append(o);
+    }
+    for (const type of RECORDS) this.#record.append(el('option', '', type));
+    this.#kind.addEventListener('change', () => this.#showKind());
     for (const [sec, label] of INTERVALS) {
       const o = el('option', '', label);
       o.value = String(sec);
       this.#interval.append(o);
     }
     this.#interval.value = '60';
-    const field = (label: string, input: HTMLElement, cls = '') => {
-      const l = el('label', cls, label);
-      l.append(input);
+    const field = (label: string | HTMLElement, input: HTMLElement, cls = '') => {
+      const l = el('label', cls);
+      l.append(label, input);
       return l;
     };
     this.#submit.setAttribute('variant', 'primary');
@@ -307,13 +366,27 @@ class Page extends Base<PageData, PageElementContext> {
     this.#cancel.setAttribute('type', 'button');
     this.#cancel.hidden = true;
     this.#cancel.addEventListener('click', () => this.#edit(null));
+    const port = field('Port', this.#port, 'narrow');
+    const record = field('Record', this.#record, 'narrow');
+    const server = field('DNS server (optional)', this.#server);
+    this.#kindFields = [
+      ['tcp', port],
+      ['dns', record],
+      ['dns', server],
+    ];
     form.append(
       field('Name', this.#name),
-      field('Address', this.#url),
-      field('Check', this.#interval, 'narrow'),
+      field('Check', this.#kind, 'narrow'),
+      field(this.#addressLabel, this.#address),
+      port,
+      record,
+      server,
+      field('How often', this.#interval, 'narrow'),
       this.#submit,
       this.#cancel,
+      this.#hint,
     );
+    this.#showKind();
     form.addEventListener('submit', (e) => {
       e.preventDefault();
       void this.#save();
@@ -322,10 +395,35 @@ class Page extends Base<PageData, PageElementContext> {
     this.root.replaceChildren(style, page);
   }
 
+  get #kindNow() {
+    return this.#kind.value as Kind;
+  }
+
+  /** Show the fields this kind of check needs. */
+  #showKind() {
+    const kind = this.#kindNow;
+    const k = KINDS[kind];
+    this.#addressLabel.textContent = k.label;
+    this.#address.placeholder = k.placeholder;
+    this.#address.inputMode = kind === 'http' ? 'url' : 'text';
+    this.#hint.textContent = k.hint;
+    this.#port.required = kind === 'tcp';
+    for (const [of, field] of this.#kindFields) field.hidden = of !== kind;
+    // A hidden field with a bad value would keep the form from being sent.
+    this.#port.disabled = kind !== 'tcp';
+  }
+
   #edit(m: MonitorView | null) {
     this.#editing = m?.id ?? null;
     this.#name.value = m?.name ?? '';
-    this.#url.value = m?.url ?? '';
+    // After adding one, the next is often of the same kind.
+    const f: Fields = m ? fieldsOf(m.url) : { ...fieldsOf(''), kind: this.#kindNow };
+    this.#kind.value = f.kind;
+    this.#address.value = f.address;
+    this.#port.value = f.port;
+    this.#record.value = f.record;
+    this.#server.value = f.server;
+    this.#showKind();
     this.#interval.value = String(
       INTERVALS.some(([s]) => s === m?.intervalSec) ? m!.intervalSec : 60,
     );
@@ -357,10 +455,16 @@ class Page extends Base<PageData, PageElementContext> {
   async #save() {
     const params = {
       name: this.#name.value.trim(),
-      url: this.#url.value.trim(),
+      url: urlOf({
+        kind: this.#kindNow,
+        address: this.#address.value,
+        port: this.#port.value,
+        record: this.#record.value,
+        server: this.#server.value,
+      }),
       intervalSec: Number(this.#interval.value),
     };
-    if (!params.name || !params.url) return;
+    if (!params.name || !this.#address.value.trim()) return;
     this.#submit.setAttribute('loading', '');
     const ok = this.#editing
       ? await this.#run('update', { id: this.#editing, ...params })
@@ -379,7 +483,7 @@ class Page extends Base<PageData, PageElementContext> {
           'p',
           'empty',
           admin
-            ? 'No monitors yet. Add the address of a service above.'
+            ? 'No monitors yet. Add the first one above.'
             : 'No monitors yet. An admin can add them here.',
         ),
       );
@@ -419,7 +523,7 @@ class Page extends Base<PageData, PageElementContext> {
     );
     card.append(
       top,
-      el('span', 'url', m.url),
+      el('span', 'url', describeUrl(m.url)),
       numbers,
       el('p', m.state === 'down' ? 'note error' : 'note', sinceText(m, this.context)),
     );

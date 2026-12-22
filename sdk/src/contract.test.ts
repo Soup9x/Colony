@@ -18,7 +18,7 @@ import { expect, it } from 'vitest';
 const sdkDir = join(dirname(fileURLToPath(import.meta.url)), '..');
 const reportPath = join(sdkDir, 'contract', 'colony-api-1.d.ts');
 /** What modules import: '@colony/sdk' and '@colony/sdk/testing'. */
-const PUBLIC = ['index', 'manifest', 'module', 'format', 'network', 'testing', 'rpc'];
+const PUBLIC = ['index', 'manifest', 'module', 'format', 'checks', 'network', 'testing', 'rpc'];
 
 function sortKeys(v: unknown): unknown {
   if (Array.isArray(v)) return v.map(sortKeys);

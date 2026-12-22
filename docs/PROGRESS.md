@@ -16,6 +16,20 @@ created on 2026-12-22 (`agent/internal/update/keys/release-2026.pem`).
 
 ### After v1 (2026-12-19)
 
+- **Pulse checks more than web addresses** (branch `claude/project-thread-2cdzxo`,
+  2026-12-22; Pulse 1.1.0): ping (ICMP), TCP ports and DNS. The owner asked for "more ways to
+  ping things"; which ones was our choice.
+  - `sdk.checks.watch` (API revision 3) takes any address `parseCheckUrl` reads; the kind is the
+    scheme, so `core.checks` and stored monitors needed no migration. `sdk.checks.http`
+    stays web-only. No new permission: a web check already told a module whether a port
+    answers. The permission's text now names all four.
+  - **Decision: ping runs the image's busybox `ping`**, because Node has no ICMP and a native
+    package would be a dependency for one socket. It needs no capability or root: Docker opens
+    `net.ipv4.ping_group_range` in containers. Only an IP address the core resolved reaches the
+    command line. This replaces the 2026-12-18 view that ICMP needs privileges a container
+    shouldn't have; app tiles still show the TCP connect time.
+  - A check Colony can't do is `unknown` with a reason and counts neither way.
+  - Not done: UDP, keyword and certificate-expiry checks; comparing a DNS answer.
 - **A roomier widget picker** (branch `claude/project-thread-9s9yq2`, 2026-12-22): the board's
   Add dialog is wider, with one folding group per module (name, what it's for, how many
   widgets; remembered per browser) and a card per widget with its own icon, a size menu and
