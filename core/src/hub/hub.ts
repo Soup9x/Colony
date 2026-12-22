@@ -205,6 +205,7 @@ export class Hub {
           .map((m) => m.manifest),
       builds: () => this.agentBuilds,
       autoUpdate: async () => (await deps.settings.get()).agentAutoUpdate,
+      timezone: () => this.timezone,
       log,
     });
     this.modules.connectedCollectors = () => this.agents.connectedCollectors();

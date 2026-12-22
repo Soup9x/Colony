@@ -2,6 +2,7 @@ import { useTranslation } from 'react-i18next';
 import { CopyButton } from '../components/CopyButton.js';
 import { useFormat } from '../useFormat.js';
 import type { Agent, AgentReading } from './data.js';
+import { SpeedtestControls } from './SpeedtestSchedule.js';
 
 /**
  * How to turn an opt-in collector on, on the host itself (Colony can't): the command for an
@@ -33,7 +34,9 @@ export function AgentReads({ agent, admin }: { agent: Agent; admin: boolean }) {
   return (
     <ul className="agent-reads">
       {agent.reads.map((r) => {
-        const failing = r.state === 'on' && Boolean(r.error);
+        const schedule = r.name === 'speedtest' && r.state === 'on' ? agent.speedtest : null;
+        const paused = schedule?.enabled === false;
+        const failing = r.state === 'on' && !paused && Boolean(r.error);
         // Something a module is waiting for, or that the admin could turn on.
         const wanted = r.modules.length > 0;
         const why =
@@ -54,12 +57,22 @@ export function AgentReads({ agent, admin }: { agent: Agent; admin: boolean }) {
           <li key={r.name} data-reading={r.name} data-state={r.state}>
             <colony-status
               variant="dot"
-              state={failing ? 'down' : r.state === 'off' && wanted ? 'degraded' : DOT[r.state]}
+              state={
+                failing
+                  ? 'down'
+                  : paused
+                    ? 'unknown'
+                    : r.state === 'off' && wanted
+                      ? 'degraded'
+                      : DOT[r.state]
+              }
             />
             <div className="agent-read-what">
               <div className="colony-row">
                 <strong>{t(`agents.reads.names.${r.name}`, { defaultValue: r.name })}</strong>
-                <span className="colony-muted">{t(`agents.reads.states.${r.state}`)}</span>
+                <span className="colony-muted">
+                  {paused ? t('agents.speedtest.paused') : t(`agents.reads.states.${r.state}`)}
+                </span>
               </div>
               <small className="colony-muted">
                 {[
@@ -72,6 +85,9 @@ export function AgentReads({ agent, admin }: { agent: Agent; admin: boolean }) {
                   .join(' · ')}
               </small>
               {failing ? <small className="colony-error">{r.error}</small> : null}
+              {schedule ? (
+                <SpeedtestControls agent={agent} schedule={schedule} admin={admin} />
+              ) : null}
               {why ? <small className="colony-muted">{why}</small> : null}
               {r.state === 'off' && admin ? (
                 <div className="colony-row agent-read-command">

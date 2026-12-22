@@ -47,12 +47,17 @@ Collectors in v1:
   they're updated.
 - `speedtest` (only on hosts where it was turned on with `colony-agent settings --speedtest
 on`, or `COLONY_SPEEDTEST=1` for the Docker agent; used while the Speed test module is
-  installed): every three hours, the internet connection's ping and jitter (a few empty
+  installed): every three hours, or on the schedule set in Colony (below), the internet connection's ping and jitter (a few empty
   requests), download and upload (four connections, each half for up to 8 seconds or 250 MB
   down and 100 MB up, whichever comes first), against Cloudflare's public speed test
   (`speed.cloudflare.com`, or the server in `COLONY_SPEEDTEST_URL` on the host). It is opt-in
   because every run moves real data. A reconnect reports the last run again (if it is under
   30 minutes old) instead of measuring again.
+  An admin can pause it, change the interval (1 hour to 7 days) or pick times of day on the
+  device's page, under **What this agent reads**. That works with every agent that has the
+  collector: Colony lists `speedtest` in the agent's config only while a run is due. It can't
+  turn the test on where the host has it off. A set time missed while the host was offline is
+  caught up within the hour, or skipped.
 - `ups` (only on hosts where it was turned on with `colony-agent settings --ups on`, or
   `COLONY_UPS=1` for the Docker agent; used while the UPS module is installed): every 30
   seconds, the UPSes of the UPS daemon on the host: NUT's `upsd` (`LIST UPS`, `LIST VAR`, on

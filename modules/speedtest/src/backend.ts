@@ -10,8 +10,8 @@ import { byName, hostView, metricsOf, parseRun, type HostView, type Last } from 
 
 /**
  * Speed test: the internet connection's download, upload, ping and jitter. The measuring is
- * done by the agent's `speedtest` collector, on hosts where it was turned on, every three
- * hours; runs arrive as `agent.sample` events. The last one per host is kept in kv (the
+ * done by the agent's `speedtest` collector, on hosts where it was turned on, on
+ * the schedule the core keeps per host; runs arrive as `agent.sample` events. The last one per host is kept in kv (the
  * widgets show it), every run goes into metrics (the charts, and alert rules).
  *
  * The agent reports its last run again whenever it reconnects, so a run is told apart by

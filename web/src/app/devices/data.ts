@@ -46,6 +46,19 @@ export interface AgentReading {
   error: string | null;
 }
 
+/** When a host's internet speed test runs (core: AgentView.speedtest). */
+export interface SpeedtestSchedule {
+  /** Off: paused from Colony. Whether it may run at all is the host's setting. */
+  enabled: boolean;
+  mode: 'interval' | 'times';
+  everyHours: number;
+  /** `HH:MM`, every day, in `timezone` (Colony's). */
+  times: string[];
+  timezone: string;
+  nextAt: string | null;
+  running: boolean;
+}
+
 export interface Agent {
   id: string;
   name: string;
@@ -75,6 +88,8 @@ export interface Agent {
   updateAvailable: string | null;
   /** A newer build exists but isn't offered: turned off on the host, or not signed. */
   updateBlocked: 'self_update_off' | 'unsigned' | 'reinstall' | null;
+  /** Null where the host hasn't turned the speed test on. */
+  speedtest: SpeedtestSchedule | null;
 }
 
 export interface AgentConnection {
