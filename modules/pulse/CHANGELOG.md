@@ -1,5 +1,14 @@
 # Changelog
 
+## 1.1.0
+
+- More ways to check a service than a web address: **ping**, a **TCP port**, and **DNS** (does
+  a name resolve, optionally asking your own DNS server, such as a Pi-hole).
+- Pick the kind of check when you add or edit a monitor. Existing monitors stay as they are.
+- When Colony itself can't do a check (it isn't allowed to send pings, say), the monitor says
+  so and doesn't count as down.
+- Needs a Colony with module API revision 3.
+
 ## 1.0.0
 
 - First version: HTTP monitors checked by Colony, uptime over 24 hours, 7 days and 30 days,

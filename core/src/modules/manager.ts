@@ -26,7 +26,7 @@ import type { DeviceRow, DeviceService } from '../hub/devices.js';
 import type { EventBus } from '../hub/events.js';
 import type { JobService } from '../hub/jobs.js';
 import { MetricError, type MetricsService } from '../hub/metrics.js';
-import { CheckError, type CheckService } from '../hub/checks.js';
+import { CheckError, checkUrl, type CheckService } from '../hub/checks.js';
 import type { NotifyService } from '../hub/notify.js';
 import { SUBJECT, type StatusService } from '../hub/status.js';
 import { ModuleDb } from './moduleDb.js';
@@ -851,7 +851,7 @@ export class ModuleManager {
     );
   }
 
-  /** sdk.checks: HTTP checks the core runs (permission `checks`); results only. */
+  /** sdk.checks: checks the core runs (permission `checks`); results only. */
   private registerChecks() {
     const need = (ctx: ModuleContext) => {
       if (!ctx.permissions.checks) throw permissionError('checks');
@@ -866,23 +866,26 @@ export class ModuleManager {
         throw err;
       }
     };
-    this.host.register(
-      'checks.http',
-      z.object({
-        key,
-        url: z.string().max(2000),
-        intervalSec: z.number().int().optional(),
-      }),
-      (ctx, p) => {
+    const check = z.object({
+      key,
+      url: z.string().max(2000),
+      intervalSec: z.number().int().optional(),
+    });
+    // `http` takes web addresses only; `watch` also ping, tcp and dns.
+    for (const [method, webOnly] of [
+      ['checks.http', true],
+      ['checks.watch', false],
+    ] as const) {
+      this.host.register(method, check, (ctx, p) => {
         need(ctx);
-        return wrap(() =>
+        return wrap(async () =>
           this.deps.checks.ensure(ctx.id, p.key, {
-            url: p.url,
+            url: checkUrl(p.url, webOnly),
             ...(p.intervalSec ? { intervalSec: p.intervalSec } : {}),
           }),
         );
-      },
-    );
+      });
+    }
     this.host.register('checks.get', z.object({ key }), async (ctx, p) => {
       need(ctx);
       return this.deps.checks.get(ctx.id, p.key);
