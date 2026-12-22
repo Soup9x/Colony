@@ -226,6 +226,7 @@ export class ContributionService {
     key: string,
     device: { id: number; typeId: string | null; agentId: string | null },
     actor?: { type: 'user'; id: string },
+    params: Record<string, string> = {},
   ): Promise<unknown> {
     const s = this.deviceSections().find((x) => x.key === key);
     if (!s) throw new ContributionError('not_found', `There's no device section "${key}".`);
@@ -233,7 +234,7 @@ export class ContributionService {
     try {
       return await this.worker(s.moduleId).call(
         'deviceSection',
-        { provider: s.provider, device, ...(actor ? { actor } : {}) },
+        { provider: s.provider, device, params, ...(actor ? { actor } : {}) },
         CONTRIBUTION_LIMITS.widgetTimeoutMs,
       );
     } catch (err) {
@@ -245,6 +246,7 @@ export class ContributionService {
   async pageData(
     key: string,
     viewer: { role: 'admin' | 'viewer'; actor?: { type: 'user'; id: string } },
+    params: Record<string, string> = {},
   ): Promise<unknown> {
     const p = this.pages().find((x) => x.key === key);
     if (!p || (p.admin && viewer.role !== 'admin'))
@@ -253,7 +255,7 @@ export class ContributionService {
     try {
       return await this.worker(p.moduleId).call(
         'page',
-        { provider: p.data.provider, ...(viewer.actor ? { actor: viewer.actor } : {}) },
+        { provider: p.data.provider, params, ...(viewer.actor ? { actor: viewer.actor } : {}) },
         CONTRIBUTION_LIMITS.widgetTimeoutMs,
       );
     } catch (err) {

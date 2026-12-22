@@ -57,6 +57,7 @@ export function ModuleRoutePage({ embedded = false }: { embedded?: boolean }) {
     retry: 1,
   });
   const refetchData = pageData.refetch;
+  const pageKey = page?.key;
 
   useEffect(() => {
     if (!page) return;
@@ -89,10 +90,14 @@ export function ModuleRoutePage({ embedded = false }: { embedded?: boolean }) {
       t: (key: string, vars: Record<string, unknown> = {}) => i18n.t(key, vars),
       navigate: (to: string) => void navigate(to),
       refresh: () => void refetchData(),
+      load: (params: Record<string, string>) =>
+        get<{ data: unknown }>(
+          `/pages/${encodeURIComponent(pageKey!)}/data?params=${encodeURIComponent(JSON.stringify(params))}`,
+        ).then((r) => r.data),
       readOnly: !isAdmin,
       ...(isAdmin ? { runAction, boards: boardsApi } : {}),
     }),
-    [format, i18n, navigate, isAdmin, refetchData],
+    [format, i18n, navigate, isAdmin, refetchData, pageKey],
   );
   useEffect(() => {
     if (el) el.context = context;

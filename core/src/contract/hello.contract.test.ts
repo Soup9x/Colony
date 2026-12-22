@@ -209,6 +209,16 @@ describe.runIf(TEST_DB_URL)('contract: hello reference module (colonyApi 1)', ()
     const lamp = (await admin.get('/api/v1/devices')).body.items[0] as { id: number };
     const r = await admin.get(`/api/v1/device-sections/hello.hello/data?deviceId=${lamp.id}`);
     expect(r.body).toEqual({ data: { greeting: 'Hello', greetings: 1 } });
+    // context.load(params): short strings only.
+    const load = async (params: string) =>
+      (
+        await admin.get(
+          `/api/v1/device-sections/hello.hello/data?deviceId=${lamp.id}&params=${encodeURIComponent(params)}`,
+        )
+      ).status;
+    expect(await load('{"range":"7d"}')).toBe(200);
+    for (const bad of ['nope', '[]', '{"range":7}', '{"a b":"c"}', `{"a":"${'x'.repeat(301)}"}`])
+      expect(await load(bad)).toBe(400);
     expect(
       (await admin.get('/api/v1/device-sections/hello.hello/data?deviceId=999999')).status,
     ).toBe(404);

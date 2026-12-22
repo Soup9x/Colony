@@ -247,6 +247,15 @@ export interface HandlerContext {
   actor?: { type: 'user' | 'apiKey' | 'system'; id?: string };
 }
 
+/** What a page's or device section's data provider gets. */
+export interface ViewContext extends HandlerContext {
+  /**
+   * What the element asked for with `context.load(params)`; empty for the element's regular
+   * `data`. It comes from the browser: check it before using it.
+   */
+  params: Record<string, string>;
+}
+
 /** The device a device section's data provider is asked about. */
 export interface DeviceSectionTarget {
   id: number;
@@ -353,7 +362,7 @@ export interface ModuleDefinition {
   /** Widget data providers, keyed by manifest widgets[].data.provider. */
   widgets?: Record<string, (options: Record<string, Json>, ctx: WidgetContext) => unknown>;
   /** Device section data providers, keyed by manifest deviceSections[].provider. */
-  deviceSections?: Record<string, (device: DeviceSectionTarget, ctx: HandlerContext) => unknown>;
+  deviceSections?: Record<string, (device: DeviceSectionTarget, ctx: ViewContext) => unknown>;
   /**
    * Devices list cell providers, keyed by manifest deviceColumns[].provider: given the listed
    * devices, the cells of every column that names this provider.
@@ -366,7 +375,7 @@ export interface ModuleDefinition {
     ) => DeviceColumnCells | Promise<DeviceColumnCells>
   >;
   /** Page data providers, keyed by manifest pages[].data.provider. */
-  pages?: Record<string, (ctx: HandlerContext) => unknown>;
+  pages?: Record<string, (ctx: ViewContext) => unknown>;
   /** Action handlers, keyed by manifest actions[].id. */
   actions?: Record<
     string,
