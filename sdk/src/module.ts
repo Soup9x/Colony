@@ -26,12 +26,10 @@ export interface HttpRequest {
   body?: string;
   /** Default 10 000, max 60 000. */
   timeoutMs?: number;
-  /** Allow self-signed TLS certificates (common on homelab services). Default false. */
-  insecureTls?: boolean;
   /**
    * PEM certificates to trust for this request, besides the usual public CAs: a homelab
    * service's own CA (Caddy's `tls internal` root, an internal CA) or its self-signed
-   * certificate. Unlike `insecureTls` the certificate is still verified, name included.
+   * certificate. The certificate is always verified, name included; nothing turns that off.
    */
   caCert?: string;
 }

@@ -17,12 +17,18 @@ workflow stops at the signing check.
 
 ### After v1 (2026-12-19)
 
+- **No module can skip certificate checks** (branch `remove-insecure-tls`, 2026-12-22):
+  `insecureTls` is gone from `sdk.http.fetch` (API revision 2). `colonyApi: 1` is otherwise
+  only added to; this is a deliberate exception, for the owner's rule, made before the first
+  release and before anyone else publishes modules. A module that still passes it gets the
+  normal check and an error naming `caCert`. The up/down checks (`sdk.checks`, app tiles) still
+  don't verify TLS: they send no credentials and read nothing.
+
 - **Media verifies certificates** (branch `media-ca-cert`, 2026-12-22): Media 1.0.0 had
   "Accept a self-signed certificate" (`insecureTls`), against the owner's rule that nothing
   skips verification. Media 1.1.0 replaces it with a certificate to trust (`caCert`, as in
   Stratum). An integration that had it ticked fails with what to do until the certificate is
-  pasted. No official module uses `insecureTls` any more; it's still in the SDK, since
-  removing it breaks `colonyApi: 1`.
+  pasted.
 
 - **Module marketplace, part 2: the page** (branch `marketplace-page`, 2026-12-22): Admin →
   Marketplace lists every module with updates first, a search, and a dialog with permissions,

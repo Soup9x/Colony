@@ -515,7 +515,7 @@ describe('media', () => {
           expect(r.state, s).toBe('up');
           expect(seen.length).toBeGreaterThan(0);
           for (const req of seen) {
-            expect(req.insecureTls).toBeUndefined();
+            expect(req).not.toHaveProperty('insecureTls');
             expect(req.caCert).toBe('caCert' in extra ? PEM : undefined);
           }
         }

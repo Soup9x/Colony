@@ -243,7 +243,7 @@ describe('stratum', () => {
     expect(seen.length).toBeGreaterThan(0);
     for (const r of seen) {
       expect(r.caCert).toBe(PEM);
-      expect(r.insecureTls).toBeUndefined();
+      expect(r).not.toHaveProperty('insecureTls');
     }
   });
 
