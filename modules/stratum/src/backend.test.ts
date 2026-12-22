@@ -10,6 +10,10 @@ const manifest = JSON.parse(
 
 const HOST = 'stratum.lan';
 const TOKEN = 'stm_s3cret';
+/** A second organization's token, a site token of the first, and a revoked one. */
+const ACME = 'stm_acme_token';
+const HQ_ONLY = 'stm_hq_only';
+const REVOKED = 'stm_revoked_9x9z';
 const PEM = '-----BEGIN CERTIFICATE-----\nMIIB\n-----END CERTIFICATE-----\n';
 const NOW = Math.floor(Date.now() / 1000);
 
@@ -77,6 +81,65 @@ const totals = {
   stale: 1,
 };
 
+/** Organization Acme: two devices, one with the same id as one of Home's. */
+function acme(path: string) {
+  const answers: Record<string, unknown> = {
+    '/api/v1/token': {
+      kind: 'token',
+      name: 'acme',
+      organization: 'Acme',
+      site: null,
+      expires: null,
+    },
+    '/api/v1/summary': {
+      generated: NOW,
+      organization: 'Acme',
+      site: null,
+      stale_after_seconds: 60,
+      totals: { devices: 2, online: 1, partial: 0, error: 1, pending: 0, stale: 0 },
+      devices: [
+        row({ id: 'a', name: 'acme-core', site: 'Plant' }),
+        row({ id: 'z', name: 'acme-edge', site: 'Plant', status: 'error', reason: 'refused' }),
+      ],
+    },
+    '/api/v1/sites': {
+      organization: 'Acme',
+      sites: [
+        {
+          name: 'Plant',
+          location: null,
+          tags: null,
+          totals: { devices: 2, online: 1, partial: 0, error: 1, pending: 0, stale: 0 },
+        },
+      ],
+    },
+  };
+  const a = answers[path];
+  return a === undefined ? { status: 404 } : { body: JSON.stringify(a) };
+}
+
+/** A token for Home's HQ site only. */
+function hqOnly(path: string) {
+  const hq = DEVICES.filter((d) => d.site === 'HQ');
+  const answers: Record<string, unknown> = {
+    '/api/v1/token': { kind: 'token', name: 'hq', organization: 'Home', site: 'HQ', expires: null },
+    '/api/v1/summary': {
+      generated: NOW,
+      organization: 'Home',
+      site: 'HQ',
+      stale_after_seconds: 60,
+      totals,
+      devices: hq,
+    },
+    '/api/v1/sites': {
+      organization: 'Home',
+      sites: [{ name: 'HQ', location: 'Office', tags: null, totals }],
+    },
+  };
+  const a = answers[path];
+  return a === undefined ? { status: 404 } : { body: JSON.stringify(a) };
+}
+
 function setup(
   over: (req: FakeHttpRequest) => { status?: number; body?: string } | undefined = () => undefined,
 ) {
@@ -88,7 +151,10 @@ function setup(
       seen.push(req);
       const custom = over(req);
       if (custom) return custom;
-      if (req.headers?.authorization !== `Bearer ${TOKEN}`) return { status: 401 };
+      const auth = req.headers?.authorization ?? '';
+      if (auth === `Bearer ${ACME}`) return acme(new URL(req.url).pathname);
+      if (auth === `Bearer ${HQ_ONLY}`) return hqOnly(new URL(req.url).pathname);
+      if (auth !== `Bearer ${TOKEN}`) return { status: 401 };
       const u = new URL(req.url);
       const answers: Record<string, unknown> = {
         '/api/v1/token': {
@@ -140,7 +206,7 @@ describe('stratum', () => {
       await core.integrationTest('stratum', { url: `https://${HOST}` }, { token: TOKEN }),
     ).toEqual({
       state: 'up',
-      reason: 'Token “colony” reads organization Home: 6 devices.',
+      reason: 'Reads organization Home: 6 devices.',
     });
   });
 
@@ -228,7 +294,8 @@ describe('stratum', () => {
     const { core, seen } = setup();
     const d = (await core.widget('devices', { site: 'Lab' }, integration())) as DevicesData;
     expect(d.devices.map((x) => x.name)).toEqual(['lab-sw']);
-    expect(new URL(seen.at(-1)!.url).searchParams.get('site')).toBe('Lab');
+    expect(d.site).toBe('Lab');
+    expect(seen.some((r) => r.url.includes('/summary'))).toBe(true);
   });
 
   it('asks Stratum once for widgets that refresh together', async () => {
@@ -253,5 +320,103 @@ describe('stratum', () => {
     await expect(
       core.widget('network', {}, integration({ config: { url: 'https://elsewhere.lan' } })),
     ).rejects.toThrow();
+  });
+
+  describe('several organizations', () => {
+    const both = (token = `${TOKEN}, ${ACME}`) => integration({ secrets: { token } });
+
+    it('tests every token and says which organization each reads', async () => {
+      const { core } = setup();
+      const s = await core.integrationTest(
+        'stratum',
+        { url: `https://${HOST}` },
+        { token: `${TOKEN} ${ACME}\n${REVOKED}` },
+      );
+      expect(s.state).toBe('degraded');
+      expect(s.reason).toBe(
+        '…cret reads organization Home: 6 devices. …oken reads organization Acme: 2 devices. …9x9z: Stratum refused the token: it may be revoked or expired.',
+      );
+    });
+
+    it('refuses something that is not a Stratum token', async () => {
+      const { core } = setup();
+      const s = await core.integrationTest(
+        'stratum',
+        { url: `https://${HOST}` },
+        { token: `${TOKEN} hunter2` },
+      );
+      expect(s).toMatchObject({ state: 'down', reason: expect.stringMatching(/start with stm_/) });
+    });
+
+    it('shows every organization when the widget names none', async () => {
+      const { core } = setup();
+      const d = (await core.widget('network', {}, both())) as NetworkData;
+      expect(d.organizations).toEqual(['Acme', 'Home']);
+      // Home's device "a" and Acme's device "a" are two devices.
+      expect(d.counts).toEqual({ devices: 8, up: 4, down: 2, overdue: 1, waiting: 1 });
+      expect(d.problems.slice(0, 2).map((p) => [p.organization, p.name])).toEqual([
+        ['Acme', 'acme-edge'],
+        ['Home', 'lab-sw'],
+      ]);
+      expect(d.warnings).toEqual([]);
+    });
+
+    it('shows the one organization the widget picks', async () => {
+      const { core } = setup();
+      const i = both();
+      const d = (await core.widget('devices', { organization: 'acme' }, i)) as DevicesData;
+      expect(d.organizations).toEqual(['Acme']);
+      // As Stratum spells it, for the label on the widget.
+      expect(d.picked).toBe('Acme');
+      expect(d.devices.map((x) => x.name)).toEqual(['acme-edge', 'acme-core']);
+      const s = (await core.widget('sites', { organization: 'Home' }, i)) as SitesData;
+      expect(s.sites.map((x) => `${x.organization}/${x.name}`)).toEqual(['Home/HQ', 'Home/Lab']);
+    });
+
+    it('says which organizations there are when the widget names another', async () => {
+      const { core } = setup();
+      await expect(core.widget('network', { organization: 'Globex' }, both())).rejects.toThrow(
+        'No token of Stratum reads organization Globex. It reads Acme, Home.',
+      );
+    });
+
+    it('keeps showing the others when one token fails, and says which', async () => {
+      const { core } = setup();
+      const d = (await core.widget(
+        'network',
+        {},
+        both(`${TOKEN} ${ACME} ${REVOKED}`),
+      )) as NetworkData;
+      expect(d.organizations).toEqual(['Acme', 'Home']);
+      expect(d.warnings).toEqual([
+        'Token …9x9z: Stratum refused the token: it may be revoked or expired.',
+      ]);
+      // A widget for one organization isn't bothered by another organization's token.
+      const one = (await core.widget(
+        'network',
+        { organization: 'Home' },
+        both(`${TOKEN} ${REVOKED}`),
+      )) as NetworkData;
+      expect(one.warnings).toEqual([]);
+    });
+
+    it('counts a device seen by an organization token and a site token once', async () => {
+      const { core } = setup();
+      const d = (await core.widget('devices', {}, both(`${TOKEN} ${HQ_ONLY}`))) as DevicesData;
+      expect(d.counts.devices).toBe(6);
+      const s = (await core.widget('sites', {}, both(`${HQ_ONLY} ${ACME}`))) as SitesData;
+      expect(s.sites.map((x) => `${x.organization}/${x.name}`)).toEqual(['Acme/Plant', 'Home/HQ']);
+    });
+
+    it('offers the organizations it found in the widget settings', async () => {
+      const { core } = setup();
+      await core.widget('network', {}, both());
+      const all = await core.lookup('organizations', '');
+      expect(all.map((r) => [r.label, r.value])).toEqual([
+        ['Acme', { organization: 'Acme' }],
+        ['Home', { organization: 'Home' }],
+      ]);
+      expect((await core.lookup('organizations', 'ac')).map((r) => r.label)).toEqual(['Acme']);
+    });
   });
 });

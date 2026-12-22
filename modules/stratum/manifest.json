@@ -1,8 +1,8 @@
 {
   "id": "stratum",
   "name": "Stratum",
-  "version": "1.0.0",
-  "description": "Your network from Stratum on the dashboard: switches, firewalls and wireless controllers, what is down or overdue, uptime and ports, per site.",
+  "version": "1.1.0",
+  "description": "Your network from Stratum on the dashboard: switches, firewalls and wireless controllers, what is down or overdue, uptime and ports, for one organization or all of them.",
   "author": "Colony",
   "license": "MIT",
   "colonyApi": 1,
@@ -19,7 +19,7 @@
       "icon": "network",
       "configSchema": {
         "type": "object",
-        "description": "A Stratum server and a read-only API token (Stratum: Settings › API access).",
+        "description": "A Stratum server and read-only API tokens, one per organization (Stratum: Settings › API access).",
         "required": ["url", "token"],
         "properties": {
           "url": {
@@ -32,12 +32,12 @@
           },
           "token": {
             "type": "string",
-            "title": "API token",
-            "description": "A read-only token (stm_…) from Stratum: Settings › API access › Read-only API tokens.",
+            "title": "API tokens",
+            "description": "Read-only tokens (stm_…) from Stratum: Settings › API access › Read-only API tokens. A token reads one organization: for several, paste one token for each, separated by spaces or commas.",
             "format": "password",
             "pattern": "^stm_",
             "minLength": 8,
-            "maxLength": 300
+            "maxLength": 2000
           },
           "caCert": {
             "type": "string",
@@ -65,10 +65,17 @@
       "optionsSchema": {
         "type": "object",
         "properties": {
+          "organization": {
+            "type": "string",
+            "title": "Organization",
+            "description": "Type to pick one of the integration's organizations. Empty: every organization its tokens read.",
+            "maxLength": 64,
+            "x-colony-lookup": "organizations"
+          },
           "site": {
             "type": "string",
             "title": "Site",
-            "description": "Only this Stratum site. Empty: every site the token reads.",
+            "description": "Only this Stratum site. Empty: every site.",
             "maxLength": 200
           }
         }
@@ -89,10 +96,17 @@
       "optionsSchema": {
         "type": "object",
         "properties": {
+          "organization": {
+            "type": "string",
+            "title": "Organization",
+            "description": "Type to pick one of the integration's organizations. Empty: every organization its tokens read.",
+            "maxLength": 64,
+            "x-colony-lookup": "organizations"
+          },
           "site": {
             "type": "string",
             "title": "Site",
-            "description": "Only this Stratum site. Empty: every site the token reads.",
+            "description": "Only this Stratum site. Empty: every site.",
             "maxLength": 200
           },
           "problemsFirst": {
@@ -114,6 +128,18 @@
         "provider": "sites",
         "intervalSec": 60,
         "staleAfterSec": 300
+      },
+      "optionsSchema": {
+        "type": "object",
+        "properties": {
+          "organization": {
+            "type": "string",
+            "title": "Organization",
+            "description": "Type to pick one of the integration's organizations. Empty: every organization its tokens read.",
+            "maxLength": 64,
+            "x-colony-lookup": "organizations"
+          }
+        }
       }
     }
   ]

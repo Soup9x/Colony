@@ -20,6 +20,10 @@ const CSS = `
     display: flex; flex-direction: column; gap: var(--colony-space-2); overflow: hidden; }
   .list { display: flex; flex-direction: column; gap: var(--colony-space-2); overflow-y: auto; min-height: 0; }
   .empty { color: var(--colony-color-text-muted); margin: 0; }
+  .scope { color: var(--colony-color-text-muted); font-size: var(--colony-text-xs); margin: 0; flex: none;
+    text-transform: uppercase; letter-spacing: 0.04em; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .warning { color: var(--colony-color-degraded); font-size: var(--colony-text-xs); margin: 0; flex: none;
+    white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   .good { color: var(--colony-color-up); }
   .numbers { display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--colony-space-2) var(--colony-space-5);
     font-variant-numeric: tabular-nums; flex: none; }
@@ -93,6 +97,29 @@ function capacity(d: NetDevice): string {
   return parts.filter(Boolean).join(' · ');
 }
 
+/** "Token …a1b2: …": a token that failed while others worked. Hover for all of them. */
+function warnings(list: string[]): Node[] {
+  if (!list.length) return [];
+  const p = el(
+    'p',
+    'warning',
+    list.length === 1 ? list[0] : `${list.length} tokens failed: ${list[0]}`,
+  );
+  p.title = list.join('\n');
+  p.setAttribute('role', 'status');
+  return [p];
+}
+
+/** The organization (and site) a widget is set to, above its content. */
+function scope(d: { picked: string | null; site?: string | null }): Node[] {
+  const text = [d.picked, d.site].filter(Boolean).join(' / ');
+  return text ? [el('p', 'scope', text)] : [];
+}
+
+/** Where a device is: its site, and its organization when the widget shows several. */
+const where = (d: NetDevice, orgs: boolean) =>
+  [orgs ? d.organization : null, d.site].filter(Boolean).join(' / ');
+
 /** Shared plumbing: the shell sets these properties; render once per task. */
 abstract class Base<D> extends HTMLElement {
   #data: D | null = null;
@@ -165,6 +192,8 @@ abstract class Base<D> extends HTMLElement {
 class Network extends Base<NetworkData> {
   protected view(d: NetworkData) {
     const pad = el('div', 'pad');
+    const orgs = d.organizations.length > 1;
+    pad.append(...scope(d), ...warnings(d.warnings));
     pad.append(numbers(d.counts));
     if (!d.counts.devices) {
       pad.append(el('p', 'empty', 'Stratum has no devices here yet.'));
@@ -181,7 +210,7 @@ class Network extends Base<NetworkData> {
       line.append(dot(p), el('span', 'title', p.name));
       line.append(el('span', `side ${p.problem ?? ''}`.trim(), PROBLEM_TEXT[p.problem!]));
       box.append(line);
-      const sub = [p.site, this.why(p)].filter(Boolean).join(' · ');
+      const sub = [where(p, orgs), this.why(p)].filter(Boolean).join(' · ');
       if (sub) box.append(el('span', `sub ${p.problem === 'down' ? 'down' : ''}`.trim(), sub));
       box.title = [p.name, p.platform, sub].filter(Boolean).join(' — ');
       list.append(box);
@@ -194,17 +223,19 @@ class Network extends Base<NetworkData> {
 class Devices extends Base<DevicesData> {
   protected view(d: DevicesData) {
     const pad = el('div', 'pad');
+    pad.append(...scope(d), ...warnings(d.warnings));
     if (!d.devices.length) {
       pad.append(el('p', 'empty', 'Stratum has no devices here yet.'));
       return [pad];
     }
-    const sites = new Set(d.devices.map((x) => x.site)).size > 1;
+    const orgs = d.organizations.length > 1;
+    const sites = orgs || new Set(d.devices.map((x) => x.site)).size > 1;
     const scroll = el('div', 'scroll');
     const table = el('table');
     const head = el('tr');
     for (const h of [
       'Device',
-      ...(sites ? ['Site'] : []),
+      ...(sites ? [orgs ? 'Org / site' : 'Site'] : []),
       'Status',
       'Uptime',
       'Ports / clients',
@@ -220,7 +251,7 @@ class Devices extends Base<DevicesData> {
       box.append(dot(x), el('span', '', x.name));
       name.append(box);
       tr.append(name);
-      if (sites) tr.append(el('td', 'muted', x.site));
+      if (sites) tr.append(el('td', 'muted', where(x, orgs)));
       const status = el('td', x.problem ?? '', x.problem ? PROBLEM_TEXT[x.problem] : 'up');
       if (x.problem) status.title = this.why(x);
       tr.append(status);
@@ -240,6 +271,8 @@ class Devices extends Base<DevicesData> {
 class Sites extends Base<SitesData> {
   protected view(d: SitesData) {
     const pad = el('div', 'pad');
+    const orgs = d.organizations.length > 1;
+    pad.append(...scope(d), ...warnings(d.warnings));
     if (!d.sites.length) {
       pad.append(el('p', 'empty', 'Stratum has no sites here yet.'));
       return [pad];
@@ -252,7 +285,7 @@ class Sites extends Base<SitesData> {
       const worst = t.error ? 'down' : t.stale || t.partial ? 'overdue' : null;
       const mark = el('span', `dot ${worst ?? ''}`.trim());
       mark.setAttribute('aria-hidden', 'true');
-      line.append(mark, el('span', 'title', s.name));
+      line.append(mark, el('span', 'title', orgs ? `${s.organization} / ${s.name}` : s.name));
       line.append(
         el('span', `side ${worst ?? ''}`.trim(), `${t.online + t.partial}/${t.devices} up`),
       );

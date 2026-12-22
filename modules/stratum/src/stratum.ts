@@ -2,7 +2,8 @@ import type { Json, Sdk } from '@colony/sdk';
 
 /**
  * Stratum's read-only API (`/api/v1`, Stratum's docs/read-api.md): a bearer token scoped to
- * one organization or site, GET only. Fields may be added within v1, never renamed, so
+ * one organization or site, GET only. An integration may hold several tokens (one per
+ * organization): each is a Conn of its own. Fields may be added within v1, never renamed, so
  * anything unknown is ignored and anything missing is read as unknown.
  */
 
@@ -24,6 +25,8 @@ export interface Ports {
 /** One device as the widgets get it: times as ISO strings, problems spelled out. */
 export interface NetDevice {
   id: string;
+  /** The Stratum organization (its id, as the API names it). */
+  organization: string;
   name: string;
   site: string;
   platform: string;
@@ -81,6 +84,7 @@ export interface Summary {
 }
 
 export interface Site {
+  organization: string;
   name: string;
   location: string | null;
   totals: Totals;
@@ -88,14 +92,34 @@ export interface Site {
 
 export class StratumError extends Error {}
 
-export function connOf(config: Record<string, Json>, secrets: Record<string, string>): Conn {
+/** At most this many tokens in one integration. */
+export const MAX_TOKENS = 20;
+
+/**
+ * One Conn per token. The token field holds one or more tokens, separated by spaces, commas
+ * or new lines, so one integration can read several organizations.
+ */
+export function connsOf(config: Record<string, Json>, secrets: Record<string, string>): Conn[] {
   const url = typeof config.url === 'string' ? config.url.trim() : '';
   if (!/^https?:\/\//i.test(url)) throw new StratumError('Set the address of Stratum.');
-  const token = (secrets.token ?? '').trim();
-  if (!token) throw new StratumError('Set an API token.');
+  const tokens = [...new Set((secrets.token ?? '').split(/[\s,;]+/).filter(Boolean))];
+  if (!tokens.length) throw new StratumError('Set an API token.');
+  const bad = tokens.find((t) => !t.startsWith('stm_'));
+  if (bad) {
+    throw new StratumError(
+      `Stratum's tokens start with stm_; one starts with ${JSON.stringify(bad.slice(0, 4))}. Separate tokens with spaces or commas.`,
+    );
+  }
+  if (tokens.length > MAX_TOKENS) {
+    throw new StratumError(`One integration takes at most ${MAX_TOKENS} tokens.`);
+  }
   const caCert = typeof config.caCert === 'string' && config.caCert.trim() ? config.caCert : '';
-  return { base: url.replace(/\/+$/, ''), token, ...(caCert ? { caCert } : {}) };
+  const base = url.replace(/\/+$/, '');
+  return tokens.map((token) => ({ base, token, ...(caCert ? { caCert } : {}) }));
 }
+
+/** "…a1b2": how a token is named in messages (its last four characters, like Stratum). */
+export const tokenHint = (c: Conn) => `…${c.token.slice(-4)}`;
 
 /** What went wrong, in words someone can act on. */
 function explain(err: unknown, conn: Conn): StratumError {
@@ -186,7 +210,7 @@ function portsOf(v: unknown): Ports | null {
   };
 }
 
-export function deviceOf(raw: Record<string, unknown>): NetDevice {
+export function deviceOf(raw: Record<string, unknown>, organization = ''): NetDevice {
   const status = STATUSES.includes(raw.status as DeviceStatus)
     ? (raw.status as DeviceStatus)
     : 'pending';
@@ -194,6 +218,7 @@ export function deviceOf(raw: Record<string, unknown>): NetDevice {
   const ap = raw.access_points as Record<string, unknown> | null | undefined;
   return {
     id: String(raw.id ?? ''),
+    organization,
     name: str(raw.name) ?? String(raw.id ?? '?'),
     site: str(raw.site) ?? '',
     platform: str(raw.platform) ?? '',
@@ -228,13 +253,14 @@ export async function summary(sdk: Sdk, conn: Conn, site?: string): Promise<Summ
   const q = site ? `?site=${encodeURIComponent(site)}` : '';
   const raw = await get<Record<string, unknown>>(sdk, conn, `/api/v1/summary${q}`);
   const devices = Array.isArray(raw.devices) ? raw.devices : [];
+  const organization = str(raw.organization) ?? '';
   return {
-    organization: str(raw.organization) ?? '',
+    organization,
     site: str(raw.site),
     totals: totalsOf(raw.totals),
     devices: devices
       .filter((d): d is Record<string, unknown> => !!d && typeof d === 'object')
-      .map(deviceOf),
+      .map((d) => deviceOf(d, organization)),
   };
 }
 
@@ -244,11 +270,13 @@ export async function sites(
 ): Promise<{ organization: string; sites: Site[] }> {
   const raw = await get<Record<string, unknown>>(sdk, conn, '/api/v1/sites');
   const list = Array.isArray(raw.sites) ? raw.sites : [];
+  const organization = str(raw.organization) ?? '';
   return {
-    organization: str(raw.organization) ?? '',
+    organization,
     sites: list
       .filter((s): s is Record<string, unknown> => !!s && typeof s === 'object')
       .map((s) => ({
+        organization,
         name: str(s.name) ?? '?',
         location: str(s.location),
         totals: totalsOf(s.totals),
@@ -256,17 +284,26 @@ export async function sites(
   };
 }
 
-/** Who the token is: "Token “colony” for organization Home, site HQ". */
-export async function whoAmI(sdk: Sdk, conn: Conn): Promise<string> {
-  const raw = await get<Record<string, unknown>>(sdk, conn, '/api/v1/token');
-  const org = str(raw.organization) ?? '?';
-  const site = str(raw.site);
-  const name = str(raw.name);
-  const expires = num(raw.expires);
-  return [
-    `${name ? `Token “${name}”` : 'Token'} reads ${site ? `site ${site} of ${org}` : `organization ${org}`}`,
-    expires ? `expires ${new Date(expires * 1000).toISOString().slice(0, 10)}` : null,
-  ]
-    .filter(Boolean)
-    .join('; ');
+/** What a token reads (GET /api/v1/token). */
+export interface Scope {
+  organization: string;
+  site: string | null;
+  name: string | null;
+  /** ISO date, or null for no expiry. */
+  expires: string | null;
 }
+
+export async function scopeOf(sdk: Sdk, conn: Conn): Promise<Scope> {
+  const raw = await get<Record<string, unknown>>(sdk, conn, '/api/v1/token');
+  const expires = num(raw.expires);
+  return {
+    organization: str(raw.organization) ?? '?',
+    site: str(raw.site),
+    name: str(raw.name),
+    expires: expires === null ? null : new Date(expires * 1000).toISOString(),
+  };
+}
+
+/** "organization home", "site HQ of home". */
+export const scopeText = (s: Scope) =>
+  s.site ? `site ${s.site} of ${s.organization}` : `organization ${s.organization}`;

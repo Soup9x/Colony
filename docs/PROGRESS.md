@@ -76,6 +76,16 @@ workflow stops at the signing check.
     smartctl, unreadable drive, mdstat cases); module 12 tests. Widgets rendered in Chromium
     with made-up data. **Not tested against a real drive, smartctl, zpool or md array.**
 
+- **Stratum: several organizations** (branch `stratum-organizations`, 2026-12-22): the owner
+  wants one integration to see every organization and each widget to pick one. Stratum's
+  tokens each read one organization (checked in its `main`: no platform-wide token, no
+  organization parameter), and the owner chose several tokens in one integration over
+  waiting for Stratum to add such a token. Stratum 1.1.0: the token field takes several
+  tokens; Colony asks each which organization it reads (cached 5 min), merges devices
+  (keyed by organization and id, so a site token and its organization's token count a device
+  once), filters by the widget's Organization and Site, and keeps showing the rest with a
+  warning when one token fails. Widget settings lookups get no integration, so the
+  Organization lookup lists what widgets last found, kept in kv per integration.
 - **Stratum module** (branch `stratum-module`, 2026-12-22): Stratum's read-only API reached
   its `main` (it was only on `codex/one-command` before). Stratum 1.0.0 has one integration
   type (address, `stm_` token as a secret, optional certificate to trust) and three widgets
