@@ -21,6 +21,13 @@ type CollectorInfo struct {
 	Actions []string `json:"actions,omitempty"`
 }
 
+// OptInCollector is a collector that is turned on or off on the host itself
+// (colony-agent settings), and whether it is on.
+type OptInCollector struct {
+	Name string `json:"name"`
+	On   bool   `json:"on"`
+}
+
 // Hello is the agent's first message after connecting.
 type Hello struct {
 	Type         string `json:"type"` // "hello"
@@ -38,6 +45,9 @@ type Hello struct {
 	// DomainController: self-update and actions default to off on domain controllers.
 	DomainController bool            `json:"domainController"`
 	Collectors       []CollectorInfo `json:"collectors"`
+	// OptIn lists the collectors this build has that the host turns on itself, so Colony
+	// can show which are off and how to turn them on. It can't turn them on.
+	OptIn []OptInCollector `json:"optIn,omitempty"`
 	// FailedUpdate is set after a self-update was rolled back, until Colony has answered a
 	// hello carrying it. Colony then doesn't offer that version again right away.
 	FailedUpdate *FailedUpdate `json:"failedUpdate,omitempty"`

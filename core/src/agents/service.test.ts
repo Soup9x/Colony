@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { Manifest } from '@colony/sdk';
-import { AgentService, type AgentSocket } from './service.js';
+import { AgentService, type AgentSocket, type AgentView } from './service.js';
 
 /** Only what requiredCollectors touches; the rest is covered by routes/agents.test.ts. */
 function service(manifests: Partial<Manifest>[]) {
@@ -29,8 +29,18 @@ describe('AgentService.requiredCollectors', () => {
  * that keeps what the core sends. Enrollment and the rest run against a real database in
  * routes/agents.test.ts.
  */
-function connected(hello: Record<string, unknown>) {
-  const row: Record<string, unknown> = { id: 'ag_0000000000000001', revokedAt: null, update: null };
+function connected(
+  hello: Record<string, unknown>,
+  opts: { manifests?: Partial<Manifest>[]; then?: Record<string, unknown>[] } = {},
+) {
+  const row: Record<string, unknown> = {
+    id: 'ag_0000000000000001',
+    name: 'nas-1',
+    revokedAt: null,
+    update: null,
+    info: {},
+    createdAt: new Date('2026-05-01T00:00:00Z'),
+  };
   const activity: Record<string, unknown>[] = [];
   const chain = (rows: () => unknown[]) => {
     const q = {
@@ -60,7 +70,7 @@ function connected(hello: Record<string, unknown>) {
     db,
     bus: { subscribe: () => () => {}, publish: () => {} },
     status: { set: async () => {}, clear: async () => {} },
-    enabledManifests: () => [],
+    enabledManifests: () => (opts.manifests ?? []) as Manifest[],
     builds: () => ({
       version: '2.0.0',
       dir: '/nowhere',
@@ -88,8 +98,14 @@ function connected(hello: Record<string, unknown>) {
   );
   const settled = async () => {
     for (let i = 0; i < 20; i++) await new Promise((r) => setImmediate(r));
+    for (const m of opts.then ?? []) onMessage(JSON.stringify(m));
+    for (let i = 0; i < 20; i++) await new Promise((r) => setImmediate(r));
+    // What the API would say about this agent while it is connected.
+    const view = (
+      svc as unknown as { view(r: unknown, d: number | null, n?: string | null): AgentView }
+    ).view(row, 7, 'Basement NAS');
     svc.stop();
-    return { sent, row, activity };
+    return { sent, row, activity, view };
   };
   return settled();
 }
@@ -120,5 +136,83 @@ describe('AgentService self-update offers', () => {
   it('offers a different version after a rollback', async () => {
     const { sent } = await connected({ failedUpdate: { version: '1.5.0' } });
     expect(sent.map((m) => m.type)).toEqual(['config', 'update.offer']);
+  });
+});
+
+describe('what an agent reads', () => {
+  const disks = { name: 'Disks', requires: { collectors: { disks: '>=1' } } };
+  const docker = { name: 'Docker', requires: { collectors: { docker: '>=2' } } };
+  const state = (v: AgentView) => Object.fromEntries(v.reads.map((r) => [r.name, r.state]));
+
+  it('says what is on, unused, off on the host, too old or not there', async () => {
+    const { view } = await connected(
+      {
+        collectors: [
+          { name: 'heartbeat', version: 1 },
+          { name: 'system', version: 1 },
+          { name: 'docker', version: 1 },
+          { name: 'ups', version: 1 },
+        ],
+        optIn: [
+          { name: 'speedtest', on: false },
+          { name: 'ups', on: true },
+          { name: 'disks', on: false },
+        ],
+      },
+      { manifests: [disks, docker, { name: 'Tapes', requires: { collectors: { tape: '>=1' } } }] },
+    );
+    expect(state(view)).toEqual({
+      disks: 'off',
+      docker: 'outdated',
+      speedtest: 'off',
+      system: 'idle',
+      tape: 'missing',
+      ups: 'idle',
+    });
+    const read = view.reads.find((r) => r.name === 'disks')!;
+    expect(read).toMatchObject({ optIn: true, modules: ['Disks'] });
+    expect(read.unsure).toBeUndefined();
+    // The host has one name: its device's.
+    expect(view.name).toBe('Basement NAS');
+  });
+
+  it("an opt-in collector the agent doesn't list isn't there (the Docker agent's disks)", async () => {
+    const { view } = await connected(
+      { container: true, optIn: [{ name: 'ups', on: false }] },
+      { manifests: [disks] },
+    );
+    expect(state(view)).toEqual({ disks: 'missing', ups: 'off' });
+  });
+
+  it("can't be sure about an older agent that doesn't say what it could turn on", async () => {
+    const { view } = await connected({}, { manifests: [disks] });
+    expect(view.reads).toEqual([
+      expect.objectContaining({ name: 'disks', state: 'off', unsure: true, modules: ['Disks'] }),
+    ]);
+  });
+
+  it('keeps the last sample of each collector, and its error', async () => {
+    const { view } = await connected(
+      { collectors: [{ name: 'disks', version: 1 }], optIn: [{ name: 'disks', on: true }] },
+      {
+        manifests: [disks],
+        then: [
+          {
+            type: 'sample',
+            collector: 'disks',
+            at: '2026-06-01T00:00:00Z',
+            error: "smartctl isn't installed",
+          },
+        ],
+      },
+    );
+    expect(view.reads).toEqual([
+      expect.objectContaining({
+        name: 'disks',
+        state: 'on',
+        lastAt: '2026-06-01T00:00:00.000Z',
+        error: "smartctl isn't installed",
+      }),
+    ]);
   });
 });

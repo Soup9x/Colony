@@ -103,6 +103,12 @@ const Hello = z.object({
   failedUpdate: z
     .object({ version: z.string().max(64), error: z.string().max(2000).optional() })
     .optional(),
+  // Collectors the host's admin turns on or off on the host itself (speedtest, ups, disks),
+  // and whether each is on. Older agents don't send it.
+  optIn: z
+    .array(z.object({ name: z.string().regex(/^[a-z][a-z0-9-]{0,31}$/), on: z.boolean() }))
+    .max(20)
+    .optional(),
 });
 type Hello = z.infer<typeof Hello>;
 const Sample = z.object({
@@ -127,6 +133,30 @@ const ActionResult = z.object({
   data: z.unknown().optional(),
 });
 
+/** Collectors that are turned on on the host itself, never from Colony. */
+export const OPT_IN_COLLECTORS = ['speedtest', 'ups', 'disks'];
+
+/**
+ * One thing an agent reads, or could read, and where it stands:
+ * - `on`: Colony asked for it, because an enabled module uses it.
+ * - `idle`: the agent can read it, but no enabled module uses it.
+ * - `off`: it has to be turned on on the host first (`unsure`: an older agent that doesn't
+ *   say which of these it has, so the command may not exist there yet).
+ * - `outdated`: the agent has it, in a version older than a module needs.
+ * - `missing`: this agent doesn't have it (too old, the Docker agent, or the wrong system).
+ */
+export interface AgentReading {
+  name: string;
+  state: 'on' | 'idle' | 'off' | 'outdated' | 'missing';
+  optIn: boolean;
+  unsure?: boolean;
+  /** Names of the enabled modules that use it. */
+  modules: string[];
+  /** The last sample since the agent connected, and its error if it failed. */
+  lastAt: string | null;
+  error: string | null;
+}
+
 /** What the API returns for an agent (never the credential hash). */
 export interface AgentView {
   id: string;
@@ -146,6 +176,8 @@ export interface AgentView {
   compatible: boolean;
   online: boolean;
   collectors: { name: string; version: number; actions?: string[] }[];
+  /** Everything it reads or could read (see AgentReading); heartbeat left out. */
+  reads: AgentReading[];
   uptimeSec: number | null;
   deviceId: number | null;
   createdAt: string;
@@ -165,6 +197,8 @@ interface Session {
   hello: Hello | null;
   compatible: boolean;
   alive: boolean;
+  /** The last sample of each collector on this connection. */
+  samples: Map<string, { at: string; error: string | null }>;
   timers: NodeJS.Timeout[];
   pending: Map<
     string,
@@ -388,6 +422,7 @@ export class AgentService {
       hello: null,
       compatible: false,
       alive: true,
+      samples: new Map(),
       timers: [],
       pending: new Map(),
     };
@@ -511,6 +546,9 @@ export class AgentService {
 
   private async onSample(s: Session, m: z.infer<typeof Sample>) {
     const now = new Date(this.now());
+    if (s.samples.has(m.collector) || s.samples.size < 50) {
+      s.samples.set(m.collector, { at: now.toISOString(), error: m.error?.slice(0, 500) ?? null });
+    }
     if (m.collector === 'heartbeat' && m.data && typeof m.data === 'object') {
       const d = m.data as Record<string, unknown>;
       await this.deps.db
@@ -732,12 +770,62 @@ export class AgentService {
     return Boolean(this.sessions.get(id)?.hello);
   }
 
-  private view(row: AgentRow, deviceId: number | null): AgentView {
+  /** What this agent reads, could read, or is asked for and can't (AgentReading). */
+  private reads(row: AgentRow, s: Session | undefined): AgentReading[] {
+    const wanted = new Map<string, { modules: string[]; ranges: string[] }>();
+    for (const m of this.deps.enabledManifests()) {
+      for (const [name, range] of Object.entries(m.requires?.collectors ?? {})) {
+        const w = wanted.get(name) ?? { modules: [], ranges: [] };
+        w.modules.push(m.name);
+        w.ranges.push(range);
+        wanted.set(name, w);
+      }
+    }
+    const optIn = s?.hello?.optIn;
+    const names = new Set([
+      ...row.collectors.map((c) => c.name),
+      ...(optIn ?? []).map((c) => c.name),
+      ...wanted.keys(),
+    ]);
+    names.delete('heartbeat');
+    return [...names].sort().map((name) => {
+      const have = row.collectors.find((c) => c.name === name);
+      const want = wanted.get(name);
+      const isOptIn =
+        OPT_IN_COLLECTORS.includes(name) || Boolean(optIn?.some((c) => c.name === name));
+      const last = s?.samples.get(name);
+      let state: AgentReading['state'];
+      let unsure = false;
+      if (have) {
+        const fits = (want?.ranges ?? []).every((r) => semver.satisfies(`${have.version}.0.0`, r));
+        state = !want ? 'idle' : fits ? 'on' : 'outdated';
+      } else if (optIn) {
+        state = optIn.some((c) => c.name === name) ? 'off' : 'missing';
+      } else if (isOptIn) {
+        state = 'off';
+        unsure = true;
+      } else {
+        state = 'missing';
+      }
+      return {
+        name,
+        state,
+        optIn: isOptIn,
+        ...(unsure ? { unsure } : {}),
+        modules: want?.modules ?? [],
+        lastAt: last?.at ?? null,
+        error: last?.error ?? null,
+      };
+    });
+  }
+
+  private view(row: AgentRow, deviceId: number | null, deviceName?: string | null): AgentView {
     const s = this.sessions.get(row.id);
     const uptime = (row.info as { uptimeSec?: unknown }).uptimeSec;
     return {
       id: row.id,
-      name: row.name,
+      // A host has one name: its device's. An agent without a device keeps its own.
+      name: deviceName ?? row.name,
       hostname: row.hostname,
       os: row.os,
       osName: row.osName,
@@ -754,6 +842,7 @@ export class AgentService {
         (row.protocol >= AGENT_PROTOCOL.min && row.protocol <= AGENT_PROTOCOL.max),
       online: Boolean(s?.hello),
       collectors: row.collectors,
+      reads: row.revokedAt ? [] : this.reads(row, s),
       uptimeSec: typeof uptime === 'number' ? uptime : null,
       deviceId,
       createdAt: row.createdAt.toISOString(),
@@ -768,26 +857,33 @@ export class AgentService {
 
   async list(): Promise<AgentView[]> {
     const rows = await this.deps.db
-      .select({ a: agents, deviceId: devices.id })
+      .select({ a: agents, deviceId: devices.id, deviceName: devices.name })
       .from(agents)
-      .leftJoin(devices, eq(devices.agentId, agents.id))
-      .orderBy(agents.name);
-    return rows.map((r) => this.view(r.a, r.deviceId));
+      .leftJoin(devices, eq(devices.agentId, agents.id));
+    return rows
+      .map((r) => this.view(r.a, r.deviceId, r.deviceName))
+      .sort((a, b) => a.name.localeCompare(b.name, undefined, { sensitivity: 'base' }));
   }
 
   async get(id: string): Promise<AgentView> {
     const [r] = await this.deps.db
-      .select({ a: agents, deviceId: devices.id })
+      .select({ a: agents, deviceId: devices.id, deviceName: devices.name })
       .from(agents)
       .leftJoin(devices, eq(devices.agentId, agents.id))
       .where(eq(agents.id, id));
     if (!r) throw new AgentError('not_found', `Agent ${id} doesn't exist.`);
-    return this.view(r.a, r.deviceId);
+    return this.view(r.a, r.deviceId, r.deviceName);
   }
 
   async rename(id: string, name: string, actor: Actor) {
     await this.row(id);
     await this.deps.db.update(agents).set({ name }).where(eq(agents.id, id));
+    // The host's one name is its device's: renaming the agent renames that.
+    const [dev] = await this.deps.db
+      .select({ id: devices.id, name: devices.name })
+      .from(devices)
+      .where(eq(devices.agentId, id));
+    if (dev && dev.name !== name) await this.deps.devices.update(dev.id, { name }, actor);
     await recordActivity(this.deps.db, {
       ...actor,
       action: 'agent.rename',
