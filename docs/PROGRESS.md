@@ -17,6 +17,31 @@ workflow stops at the signing check.
 
 ### After v1 (2026-12-19)
 
+- **One place per host** (branch `claude/eager-archimedes-mq7blr`, 2026-12-22): agents and
+  devices had drifted into two lists with two names and two sets of buttons, and nothing
+  showed which opt-in collectors a host had on.
+  - **One name.** An agent that belongs to a device is called by the device's name everywhere
+    (`AgentService.view`, so also `sdk.agents.list()`); renaming such an agent through the API
+    renames the device. The agent's own name is only used while it has no device.
+  - **The device page runs the host**: its Agent card now has Update, "Reinstall or change
+    options" and Revoke. Admin → Agents stays as the fleet list (state, version, what each
+    reads, what is waiting on the host) and links to the devices; Rename there is only for an
+    agent without a device.
+  - **"What this agent reads"** on the device page (`web/src/app/devices/AgentReads.tsx`,
+    from `AgentView.reads`): every collector as on / available / off on the host / agent too
+    old / not available, the modules that use it, the last reading and its error, and for
+    the ones that are off the exact command (or `-e COLONY_X=1` for the Docker agent).
+  - The agent's hello gained an optional `optIn` list (speedtest, ups, disks and whether
+    each is on). No protocol bump: older agents don't send it, and Colony then says it can't
+    be sure the command exists there. The last sample per collector is kept in memory per
+    connection only, so it is empty after a restart or while the agent is offline.
+  - **Decision: Colony still can't switch these on.** The panel only shows the command. A
+    compromised Colony must not be able to make a host read more than its admin allowed.
+  - Not done: checkboxes for these in the install dialog; "update all agents".
+  - Tests: core `service.test.ts` (states, Docker, older agent, last error), web
+    `AgentReads.test.ts`. The panel was rendered in Chromium with made-up data; the device
+    page itself was not opened in a running Colony.
+
 - **Agent versions on screen** (2026-12-22): every agent built from a clone used to read
   "Built from a clone", which says nothing about whether it is current. Numbered builds
   (`0.0.0-dev.<n>`) now read "Build n", also on the Update button; a plain `0.0.0-dev`

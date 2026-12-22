@@ -173,6 +173,7 @@ export function AgentsPage() {
         </colony-button>
       </div>
       <p className="colony-muted">{t('agents.intro')}</p>
+      <p className="colony-muted">{t('agents.fleetHint')}</p>
       <ErrorNote error={agents.error ?? update.error} />
 
       {items.length ? (
@@ -184,6 +185,7 @@ export function AgentsPage() {
                 <th>{t('agents.state')}</th>
                 <th>{t('agents.system')}</th>
                 <th>{t('agents.version')}</th>
+                <th>{t('agents.reads.column')}</th>
                 <th>{t('agents.lastSeen')}</th>
                 <th className="end">{t('users.actions')}</th>
               </tr>
@@ -226,6 +228,9 @@ export function AgentsPage() {
                     ) : null}
                   </td>
                   <td>
+                    <ReadsSummary agent={a} />
+                  </td>
+                  <td>
                     {a.online
                       ? a.uptimeSec != null
                         ? t('agents.upFor', { time: fmt.duration(a.uptimeSec * 1000) })
@@ -250,7 +255,8 @@ export function AgentsPage() {
                           {t('agents.updateTo', { version: agentVersion(a.updateAvailable, t) })}
                         </colony-button>
                       ) : null}
-                      {!a.revokedAt ? (
+                      {/* A host is named on its device page; only an agent without one is named here. */}
+                      {!a.revokedAt && !a.deviceId ? (
                         <colony-button size="sm" variant="ghost" onClick={() => setRenaming(a)}>
                           {t('agents.rename')}
                         </colony-button>
@@ -341,6 +347,27 @@ export function AgentsPage() {
         </colony-modal>
       ) : null}
     </div>
+  );
+}
+
+/** In the list: what the agent reads, and how many things are waiting on the host. */
+function ReadsSummary({ agent }: { agent: Agent }) {
+  const { t } = useTranslation();
+  if (agent.revokedAt) return <>—</>;
+  const name = (n: string) => t(`agents.reads.names.${n}`, { defaultValue: n });
+  const on = agent.reads.filter((r) => r.state === 'on');
+  const waiting = agent.reads.filter((r) => r.state !== 'on' && r.modules.length > 0);
+  return (
+    <>
+      {on.length ? on.map((r) => name(r.name)).join(', ') : '—'}
+      {waiting.length ? (
+        <div>
+          <small className="colony-error">
+            {t('agents.reads.waiting', { what: waiting.map((r) => name(r.name)).join(', ') })}
+          </small>
+        </div>
+      ) : null}
+    </>
   );
 }
 

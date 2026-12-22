@@ -40,7 +40,9 @@ type Runner struct {
 	Platform   string
 	Container  bool
 	Collectors []collectors.Collector
-	Updater    Updater
+	// OptIn: the collectors the host turns on itself, and whether each is on (for the hello).
+	OptIn   []protocol.OptInCollector
+	Updater Updater
 	// UpdatesOff says why self-update is turned off on this host (empty: on, though Docker
 	// agents still have no Updater).
 	UpdatesOff string
@@ -181,6 +183,7 @@ func (r *Runner) hello() protocol.Hello {
 		SelfUpdate:       r.UpdatesOff == "",
 		DomainController: r.DomainController,
 		Collectors:       infos,
+		OptIn:            r.OptIn,
 		FailedUpdate:     failed,
 	}
 }

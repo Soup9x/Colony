@@ -28,6 +28,7 @@ import (
 	"github.com/soup9x/colony/agent/internal/collectors"
 	"github.com/soup9x/colony/agent/internal/config"
 	"github.com/soup9x/colony/agent/internal/dc"
+	"github.com/soup9x/colony/agent/internal/protocol"
 	"github.com/soup9x/colony/agent/internal/update"
 )
 
@@ -345,12 +346,21 @@ func cmdRun(args []string) error {
 	if isDC {
 		log.Info("domain controller detected", "how", why, "selfUpdate", selfUpdate, "actions", actions)
 	}
+	speedtestOn := cfg.Speedtest || truthy(os.Getenv(envSpeedtest))
+	upsOn := cfg.UPS || truthy(os.Getenv(envUPS))
+	disksOn := cfg.Disks || truthy(os.Getenv(envDisks))
+	optIn := []protocol.OptInCollector{{Name: "speedtest", On: speedtestOn}, {Name: "ups", On: upsOn}}
+	// The Docker agent has no smartctl and can't see the host's drives.
+	if !container || disksOn {
+		optIn = append(optIn, protocol.OptInCollector{Name: "disks", On: disksOn})
+	}
 	runner := &agent.Runner{
 		Config:           cfg,
 		Version:          version,
 		Platform:         platform,
 		Container:        container,
-		Collectors:       agentCollectors(container, cfg.Speedtest || truthy(os.Getenv(envSpeedtest)), cfg.UPS || truthy(os.Getenv(envUPS)), cfg.Disks || truthy(os.Getenv(envDisks))),
+		Collectors:       agentCollectors(container, speedtestOn, upsOn, disksOn),
+		OptIn:            optIn,
 		Updater:          updater,
 		UpdatesOff:       updatesOff,
 		DomainController: isDC,
