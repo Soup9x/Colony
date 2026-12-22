@@ -47,6 +47,7 @@ const (
 	envUPS          = "COLONY_UPS"
 	envUPSNUT       = "COLONY_UPS_NUT"
 	envUPSApcupsd   = "COLONY_UPS_APCUPSD"
+	envDisks        = "COLONY_DISKS"
 )
 
 const usage = `colony-agent %s — reports this host to Colony.
@@ -54,12 +55,14 @@ const usage = `colony-agent %s — reports this host to Colony.
 Usage:
   colony-agent install --server URL --token TOKEN [--fingerprint SHA256] [--allow-actions] [--no-self-update]
       Enroll with Colony, install the agent as a system service and start it.
-  colony-agent settings [--self-update on|off] [--actions on|off] [--speedtest on|off] [--ups on|off]
+  colony-agent settings [--self-update on|off] [--actions on|off] [--speedtest on|off] [--ups on|off] [--disks on|off]
       Show or change what Colony may do on this host (only here, never from Colony).
       On a domain controller the first two are off unless set with this command.
       --speedtest on lets the Speed test module measure this host's internet connection
       (it moves up to 350 MB a run).
       --ups on lets the UPS module read the UPS daemon (NUT or apcupsd) on this host.
+      --disks on lets the Disks module read drive health (smartctl) and storage pools
+      (zpool, /proc/mdstat) on this host.
   colony-agent uninstall [--purge]
       Stop and remove the service. --purge also deletes the saved credentials.
   colony-agent run [--config PATH]
@@ -347,7 +350,7 @@ func cmdRun(args []string) error {
 		Version:          version,
 		Platform:         platform,
 		Container:        container,
-		Collectors:       agentCollectors(container, cfg.Speedtest || truthy(os.Getenv(envSpeedtest)), cfg.UPS || truthy(os.Getenv(envUPS))),
+		Collectors:       agentCollectors(container, cfg.Speedtest || truthy(os.Getenv(envSpeedtest)), cfg.UPS || truthy(os.Getenv(envUPS)), cfg.Disks || truthy(os.Getenv(envDisks))),
 		Updater:          updater,
 		UpdatesOff:       updatesOff,
 		DomainController: isDC,
@@ -476,6 +479,7 @@ func printSettings(cfg *config.Config) {
 	fmt.Println("actions:", onOff(actions))
 	fmt.Println("speedtest:", onOff(cfg.Speedtest))
 	fmt.Println("ups:", onOff(cfg.UPS))
+	fmt.Println("disks:", onOff(cfg.Disks))
 	if isDC && !cfg.SetOnHost {
 		fmt.Println("(off because this is a domain controller; colony-agent settings changes that)")
 	}
@@ -490,6 +494,7 @@ func cmdSettings(args []string) error {
 	actions := fs.String("actions", "", "on or off: let Colony run actions here after you confirm them")
 	speedtest := fs.String("speedtest", "", "on or off: measure this host's internet connection for the Speed test module")
 	ups := fs.String("ups", "", "on or off: read this host's UPS daemon (NUT or apcupsd) for the UPS module")
+	disks := fs.String("disks", "", "on or off: read this host's drive health and storage pools for the Disks module")
 	if err := fs.Parse(args); err != nil {
 		return err
 	}
@@ -497,7 +502,7 @@ func cmdSettings(args []string) error {
 	if err != nil {
 		return err
 	}
-	if *selfUpdate == "" && *actions == "" && *speedtest == "" && *ups == "" {
+	if *selfUpdate == "" && *actions == "" && *speedtest == "" && *ups == "" && *disks == "" {
 		printSettings(cfg)
 		return nil
 	}
@@ -535,6 +540,13 @@ func cmdSettings(args []string) error {
 	}
 	if up != nil {
 		cfg.UPS = *up
+	}
+	dk, err := parse("disks", *disks)
+	if err != nil {
+		return err
+	}
+	if dk != nil {
+		cfg.Disks = *dk
 	}
 	if su == nil && ac == nil {
 		// Only collectors changed: self-update and actions stay as they were chosen.
@@ -576,7 +588,7 @@ func appliedSettings(cfg *config.Config, cfgPath string) error {
 // agentCollectors are the collectors compiled into this build. Colony turns them on when an
 // installed module needs them. Docker is left out on Windows (Docker Desktop's API is on a
 // named pipe there).
-func agentCollectors(container, speedtest, ups bool) []collectors.Collector {
+func agentCollectors(container, speedtest, ups, disks bool) []collectors.Collector {
 	cs := []collectors.Collector{
 		&collectors.Heartbeat{AgentVersion: version, Started: time.Now(), Container: container},
 		&collectors.System{Container: container},
@@ -589,6 +601,9 @@ func agentCollectors(container, speedtest, ups bool) []collectors.Collector {
 	}
 	if ups {
 		cs = append(cs, &collectors.UPS{NUT: os.Getenv(envUPSNUT), Apcupsd: os.Getenv(envUPSApcupsd)})
+	}
+	if disks {
+		cs = append(cs, &collectors.Disks{})
 	}
 	return cs
 }
