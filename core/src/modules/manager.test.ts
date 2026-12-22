@@ -466,7 +466,7 @@ describe.runIf(TEST_DB_URL)('module lifecycle (integration)', () => {
     expect(await call(id, 'sql', { sql: 'SELECT * FROM t' })).toEqual([]);
   });
 
-  it('runs HTTP checks only for modules with the checks permission', async () => {
+  it('runs checks only for modules with the checks permission', async () => {
     const without = `nocheck-${uid}`;
     const withPerm = `check-${uid}`;
     await h.manager.install(pkg(without, '1.0.0'), {
@@ -488,6 +488,14 @@ describe.runIf(TEST_DB_URL)('module lifecycle (integration)', () => {
     expect(
       await call(withPerm, 'call', { fn: 'checks.http', args: ['a', { url: 'http://a.lan/' }] }),
     ).toMatchObject({ ok: { key: 'a', url: 'http://a.lan/', intervalSec: 60 } });
+    // `http` stays web-only; `watch` takes the other kinds.
+    expect(
+      await call(withPerm, 'call', { fn: 'checks.http', args: ['b', { url: 'ping://a.lan' }] }),
+    ).toMatchObject({ error: 'ERR_INVALID' });
+    expect(
+      await call(withPerm, 'call', { fn: 'checks.watch', args: ['b', { url: 'ping://A.lan' }] }),
+    ).toMatchObject({ ok: { key: 'b', url: 'ping://a.lan' } });
+    await call(withPerm, 'call', { fn: 'checks.remove', args: ['b'] });
     expect(await call(withPerm, 'call', { fn: 'checks.list', args: [] })).toMatchObject({
       ok: [{ key: 'a' }],
     });

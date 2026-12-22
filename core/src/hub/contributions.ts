@@ -21,6 +21,9 @@ export interface WidgetType extends ManifestWidget {
   /** `<moduleId>.<widgetId>`. */
   key: string;
   moduleId: string;
+  /** What the widget picker calls the module, and says it's for. */
+  moduleName: string;
+  moduleDescription?: string;
   /** The module's frontend bundle that defines `element`. */
   script: string;
 }
@@ -147,6 +150,8 @@ export class ContributionService {
         ...w,
         key: `${m.id}.${w.id}`,
         moduleId: m.id,
+        moduleName: m.manifest.name,
+        ...(m.manifest.description ? { moduleDescription: m.manifest.description } : {}),
         script: this.script(m.id, m.version),
       })),
     );
@@ -226,6 +231,7 @@ export class ContributionService {
     key: string,
     device: { id: number; typeId: string | null; agentId: string | null },
     actor?: { type: 'user'; id: string },
+    params: Record<string, string> = {},
   ): Promise<unknown> {
     const s = this.deviceSections().find((x) => x.key === key);
     if (!s) throw new ContributionError('not_found', `There's no device section "${key}".`);
@@ -233,7 +239,7 @@ export class ContributionService {
     try {
       return await this.worker(s.moduleId).call(
         'deviceSection',
-        { provider: s.provider, device, ...(actor ? { actor } : {}) },
+        { provider: s.provider, device, params, ...(actor ? { actor } : {}) },
         CONTRIBUTION_LIMITS.widgetTimeoutMs,
       );
     } catch (err) {
@@ -245,6 +251,7 @@ export class ContributionService {
   async pageData(
     key: string,
     viewer: { role: 'admin' | 'viewer'; actor?: { type: 'user'; id: string } },
+    params: Record<string, string> = {},
   ): Promise<unknown> {
     const p = this.pages().find((x) => x.key === key);
     if (!p || (p.admin && viewer.role !== 'admin'))
@@ -253,7 +260,7 @@ export class ContributionService {
     try {
       return await this.worker(p.moduleId).call(
         'page',
-        { provider: p.data.provider, ...(viewer.actor ? { actor: viewer.actor } : {}) },
+        { provider: p.data.provider, params, ...(viewer.actor ? { actor: viewer.actor } : {}) },
         CONTRIBUTION_LIMITS.widgetTimeoutMs,
       );
     } catch (err) {

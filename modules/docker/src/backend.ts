@@ -5,18 +5,24 @@ import {
   type AgentSample,
   type ColonyEvent,
   type Json,
+  type MetricQuery,
   type Sdk,
 } from '@colony/sdk';
 import {
   changes,
   hostView,
   isRunning,
+  LIVE_FIELDS,
+  METRICS,
+  metricsOf,
   parseReading,
   parseTarget,
   target,
   totals,
   type Change,
+  type ContainerDetail,
   type HostView,
+  type Reading,
   type Snapshot,
 } from './docker.ts';
 
@@ -30,10 +36,14 @@ import {
 
 const snaps = new Map<string, Snapshot>();
 const saved = new Map<string, number>();
+const written = new Map<string, number>();
 let agentCache: { at: number; list: AgentInfo[] } | null = null;
 
 const SAVE_EVERY_MS = 5 * 60_000;
 const KV = 'host:';
+const METRICS_EVERY_MS = 60_000;
+/** What the core takes in one write. */
+const SAMPLES_PER_WRITE = 1000;
 
 async function agents(sdk: Sdk, maxAgeMs = 10_000): Promise<AgentInfo[]> {
   if (agentCache && Date.now() - agentCache.at < maxAgeMs) return agentCache.list;
@@ -104,6 +114,71 @@ export async function onSample(sdk: Sdk, event: ColonyEvent) {
   for (const c of found.slice(0, 50)) await publish(sdk, s.agentId, c);
   if (found.length || !prev || Date.now() - (saved.get(s.agentId) ?? 0) > SAVE_EVERY_MS)
     await save(sdk, next);
+  await record(sdk, next, reading);
+}
+
+/** Once a minute, a host's readings go into metrics: the graphs in a container's details. */
+async function record(sdk: Sdk, snap: Snapshot, reading: Reading) {
+  const now = Date.now();
+  if (now - (written.get(snap.agentId) ?? 0) < METRICS_EVERY_MS) return;
+  // The first reading after an agent starts has no CPU yet: wait for the next.
+  if (!reading.containers.some((c) => c.cpuPercent !== undefined)) return;
+  written.set(snap.agentId, now);
+  try {
+    const agent = (await agents(sdk, 60_000)).find((a) => a.id === snap.agentId);
+    if (!agent) return;
+    const samples = metricsOf(reading, agent.id, agent.deviceId, snap.at);
+    for (let i = 0; i < samples.length; i += SAMPLES_PER_WRITE)
+      await sdk.metrics.write(samples.slice(i, i + SAMPLES_PER_WRITE));
+  } catch (e) {
+    sdk.log.warn("couldn't keep container history", {
+      agent: snap.agentId,
+      error: (e as Error).message,
+    });
+  }
+}
+
+const HISTORY = { '1h': 3600_000, '24h': 86400_000, '7d': 7 * 86400_000 } as const;
+type Range = keyof typeof HISTORY;
+
+/** One container with its history. `agentId`: only when it's on that host. */
+async function detail(
+  sdk: Sdk,
+  params: Record<string, string>,
+  agentId?: string | null,
+): Promise<ContainerDetail | null> {
+  const ref = parseTarget(params.container ?? null);
+  if (!ref || (agentId !== undefined && ref.agentId !== agentId)) return null;
+  const host = (await hosts(sdk)).find((h) => h.agentId === ref.agentId);
+  if (!host) return null;
+  const range: Range = Object.hasOwn(HISTORY, params.range ?? '') ? (params.range as Range) : '24h';
+  const from = new Date(Date.now() - HISTORY[range]).toISOString();
+  // By device when there is one, so history survives reinstalling the agent.
+  const by: Pick<MetricQuery, 'deviceId' | 'tags'> =
+    host.deviceId === null
+      ? { tags: { agent: ref.agentId, container: ref.name } }
+      : { deviceId: host.deviceId, tags: { container: ref.name } };
+  const names = Object.keys(METRICS) as (keyof typeof METRICS)[];
+  const series = await Promise.all(
+    names.map(async (n) => {
+      const points = await sdk.metrics.query({ key: METRICS[n][0], from, agg: 'avg', ...by });
+      return new Map(points.map((p) => [p.time, p.value]));
+    }),
+  );
+  const times = [...new Set(series.flatMap((s) => [...s.keys()]))].sort();
+  const values = (n: keyof typeof METRICS) =>
+    times.map((t) => series[names.indexOf(n)]!.get(t) ?? null);
+  return {
+    container: host.containers.find((c) => c.name === ref.name) ?? null,
+    history: {
+      range,
+      x: times.map((t) => Math.round(Date.parse(t) / 1000)),
+      cpu: values('cpu'),
+      mem: values('mem'),
+      rx: values('rx'),
+      tx: values('tx'),
+    },
+  };
 }
 
 /** Forget hosts whose agent is gone (deleted, or no longer has the collector). */
@@ -113,6 +188,7 @@ async function prune(sdk: Sdk) {
     if (keep.has(id)) continue;
     snaps.delete(id);
     saved.delete(id);
+    written.delete(id);
     await sdk.kv.delete(`${KV}${id}`);
   }
 }
@@ -146,8 +222,7 @@ function action(kind: keyof typeof VERB) {
     if (typeof result.state === 'string' && result.state) container.state = result.state;
     if (!isRunning(container.state)) {
       // Readings of a running container no longer apply.
-      for (const k of ['cpuPercent', 'memBytes', 'memLimit', 'health', 'startedAt'] as const)
-        delete container[k];
+      for (const k of LIVE_FIELDS) delete container[k];
       container.status = 'Exited';
     } else if (kind !== 'stop') {
       container.startedAt = new Date().toISOString();
@@ -182,6 +257,7 @@ export default defineModule({
   async onEnable(sdk) {
     snaps.clear();
     saved.clear();
+    written.clear();
     agentCache = null;
     for (const { value } of await sdk.kv.list(KV)) {
       const s = value as unknown as Snapshot;
@@ -192,7 +268,8 @@ export default defineModule({
   },
 
   pages: {
-    async all({ sdk }) {
+    async all({ sdk, params }) {
+      if (params.container) return detail(sdk, params);
       const list = await hosts(sdk);
       return { hosts: list, totals: totals(list) };
     },
@@ -216,7 +293,8 @@ export default defineModule({
   },
 
   deviceSections: {
-    async device(device, { sdk }) {
+    async device(device, { sdk, params }) {
+      if (params.container) return detail(sdk, params, device.agentId);
       if (!device.agentId) return { host: null };
       const host = (await hosts(sdk)).find((h) => h.agentId === device.agentId) ?? null;
       return { host };

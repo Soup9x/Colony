@@ -78,7 +78,7 @@ accepted. Packages are at most 20 MB.
     "secrets": true, // sdk.secrets
     "actions": true, // offer actions
     "devices": "read", // sdk.devices
-    "checks": true, // sdk.checks: the core checks URLs (results only)
+    "checks": true, // sdk.checks: the core checks addresses (results only)
     "agentCollectors": ["docker"], // agent readings (agent.sample), sdk.agents
   },
   "requires": {
@@ -210,13 +210,18 @@ its migrations.
 | `sdk.events`             | `publish(type, payload)` for declared types; `subscribe('device.*', fn)`                                   |
 | `sdk.metrics`            | `write([{key, value, deviceId?, tags?}])`, `query({key, from, ...})`                                       |
 | `sdk.devices`            | `list({tag?, typeId?})`, `get(id)`                                                                         |
-| `sdk.checks`             | `http(key, {url, intervalSec?})`, `get(key)`, `list()`, `remove(key)`: core-run up/down                    |
+| `sdk.checks`             | `http` or `watch(key, {url, intervalSec?})`, `get(key)`, `list()`, `remove(key)`: see below                |
 | `sdk.jobs`               | `enqueue(type, data)` for durable work; handlers in `jobs:` get `progress`                                 |
 | `sdk.notify`             | `notify({title, body, severity, subject?, dedupKey?})`: sent to the admin's channels                       |
 | `sdk.services`           | `call('other-service@1', method, args)`                                                                    |
 | `sdk.agents`             | `list()`: agents with `online`, `allowActions`, `deviceId` and the collectors you may read; `setTargets()` |
 | `sdk.format`             | dates, times, relative time, bytes, temperatures in the user's settings                                    |
 | `sdk.mock`, `sdk.module` | whether mock mode is on; your id and version                                                               |
+
+`sdk.checks` has the core check addresses on an interval; you get up or down and timings.
+`http` takes web addresses. `watch` (API revision 3) also takes `ping://host`,
+`tcp://host:port` and `dns://server/name?type=A` (`dns:///name` asks Colony's own DNS server);
+`parseCheckUrl` from `@colony/sdk` tells you beforehand whether an address is fine.
 
 Every call goes to the core and is checked against your manifest. Errors carry a `code`:
 `ERR_PERMISSION` (not allowed), `ERR_INVALID` (bad input, undeclared event or job),
@@ -248,7 +253,11 @@ than looking for a way around it.
   compiled into them: there is no way to send them code or commands.
 - **pages**: a data provider per page with `data: { provider, intervalSec? }` in the manifest:
   `pages: { all: async ({ sdk }) => ({ … }) }`. The page element gets the result as `data`,
-  refreshed every `intervalSec` (default 15) and on `context.refresh()`.
+  refreshed every `intervalSec` (default 15) and on `context.refresh()`. For something else
+  than the regular `data` (one item's details, another time range) the element calls
+  `await context.load({ range: '7d' })`: the same provider runs with those strings as
+  `ctx.params` and its answer is what `load` resolves with. `params` comes from the browser,
+  so check it. Device sections have the same `load`. Needs `requires.apiRevision: 3`.
 - **search**: `(query, ctx)` → up to a few `{ title, subtitle?, icon?, href?, actionId?,
 params?, target? }`. Choosing a result with `actionId` runs that action with `params`
   (checked against its `paramsSchema`) and `target`. All modules share a 750 ms budget per
@@ -343,7 +352,8 @@ module backends still can't touch boards). The SDK exports the types
 ]
 ```
 
-`deviceTypes` limits it to some device types and `agentOnly` to devices with an agent. The
+`deviceTypes` limits it to some device types and `agentOnly` to devices with an agent;
+`wide: true` gives it the page's full width (API revision 4). The
 backend answers for one device at a time:
 
 ```ts
@@ -355,8 +365,8 @@ deviceSections: {
 ```
 
 The element gets `data` (refreshed every 30 s; omit `provider` for a section without data),
-`deviceId` and `context` (`DeviceSectionContext`: the page context plus `device`: name, type,
-address, tags, `agentId`). Test the provider with `core.deviceSection('containers', { id: 1 })`.
+`deviceId` and `context` (`DeviceSectionContext`: `format`, `t`, `navigate`, `load`, `runAction`
+for admins, plus `device`: name, type, address, tags, `agentId`). Test the provider with `core.deviceSection('containers', { id: 1 })`.
 Hello's `colony-hello-device` is the example.
 
 **Device columns** (`manifest.deviceColumns`, up to 6) add columns to the Devices list. The

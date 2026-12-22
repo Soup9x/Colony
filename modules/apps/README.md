@@ -31,7 +31,7 @@ what its "Export" downloads) is supported:
   then link them to tiles), layouts per screen size (Colony generates tablet and phone
   layouts), custom CSS, and Homarr 1.x's new database format.
 
-Permissions it asks for: have Colony check whether web addresses are up (results only; the
+Permissions it asks for: have Colony check whether addresses answer (results only; the
 module never sees the pages), and read your device inventory.
 
 ```sh

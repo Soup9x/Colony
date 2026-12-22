@@ -6,6 +6,7 @@ export declare const SDK_API_VERSION = 1;
 export * from './manifest.ts';
 export * from './module.ts';
 export * from './format.ts';
+export * from './checks.ts';
 export type * from './frontend.ts';
 export { hostAllowed, integrationHosts, targetsProblem } from './network.ts';
 
@@ -22,7 +23,7 @@ export interface ManifestPermissions {
     actions?: boolean;
     devices?: 'read' | 'write';
     agentCollectors?: string[];
-    /** `sdk.checks`: the core checks URLs for you (up/down, timings; never the response). */
+    /** `sdk.checks`: the core checks addresses for you (up/down, timings; never the response). */
     checks?: boolean;
 }
 export interface ManifestWidget {
@@ -74,6 +75,8 @@ export interface ManifestDeviceSection {
     agentOnly?: boolean;
     /** Key in the backend's `deviceSections`: its result is the element's `data`. */
     provider?: string;
+    /** Takes the page's full width instead of sharing a row with other sections. */
+    wide?: boolean;
 }
 /**
  * A column in the Devices list. The core draws the cells (text, with an optional bar) from
@@ -100,7 +103,7 @@ export interface ManifestAction {
  * Counts the additions within `colonyApi: 1`. Raise it with every change to the module API
  * (contract.test.ts insists). A build from a clone has no version, but it always has this.
  */
-export declare const API_REVISION = 4;
+export declare const API_REVISION = 5;
 export interface Manifest {
     id: string;
     name: string;
@@ -266,17 +269,21 @@ export interface Notification {
     dedupKey?: string;
 }
 /** What a module's backend can do. Each call is checked against the manifest's permissions. */
-/** The latest result of an HTTP check (`sdk.checks`). */
+/** The latest result of a check (`sdk.checks`). */
 export interface CheckResult {
     key: string;
     url: string;
     intervalSec: number;
-    /** `unknown` until the first check has run. */
+    /**
+     * `unknown` until the first check has run, and with a `reason` when Colony itself can't do
+     * this kind of check (it isn't allowed to send pings, say).
+     */
     state: 'up' | 'down' | 'unknown';
+    /** Web checks only. */
     httpStatus: number | null;
-    /** Time to the response headers. */
+    /** Time to the response headers, the ping's reply, the connection or the DNS answer. */
     responseMs: number | null;
-    /** TCP connect time to the host and port ("ping"). */
+    /** TCP connect time to the host and port; null for ping and DNS checks. */
     connectMs: number | null;
     reason: string | null;
     checkedAt: string | null;
@@ -410,12 +417,21 @@ export interface Sdk {
     };
     notify(n: Notification): Promise<void>;
     /**
-     * HTTP checks the core runs (permission `checks`): up for any answer below 500, timings
-     * included. Call `http` again with the same key to keep using a check; checks not asked
-     * about for a day are dropped.
+     * Checks the core runs (permission `checks`), timings included. Call `http` or `watch`
+     * again with the same key to keep using a check; checks not asked about for a day are
+     * dropped.
      */
     checks: {
+        /** A web address: up for any answer below 500. */
         http(key: string, check: {
+            url: string;
+            intervalSec?: number;
+        }): Promise<CheckResult>;
+        /**
+         * Any address `parseCheckUrl` reads: http(s), `ping://host`, `tcp://host:port` or
+         * `dns://server/name?type=A` (API revision 3).
+         */
+        watch(key: string, check: {
             url: string;
             intervalSec?: number;
         }): Promise<CheckResult>;
@@ -457,6 +473,14 @@ export interface HandlerContext {
         type: 'user' | 'apiKey' | 'system';
         id?: string;
     };
+}
+/** What a page's or device section's data provider gets. */
+export interface ViewContext extends HandlerContext {
+    /**
+     * What the element asked for with `context.load(params)`; empty for the element's regular
+     * `data`. It comes from the browser: check it before using it.
+     */
+    params: Record<string, string>;
 }
 /** The device a device section's data provider is asked about. */
 export interface DeviceSectionTarget {
@@ -565,14 +589,14 @@ export interface ModuleDefinition {
     /** Widget data providers, keyed by manifest widgets[].data.provider. */
     widgets?: Record<string, (options: Record<string, Json>, ctx: WidgetContext) => unknown>;
     /** Device section data providers, keyed by manifest deviceSections[].provider. */
-    deviceSections?: Record<string, (device: DeviceSectionTarget, ctx: HandlerContext) => unknown>;
+    deviceSections?: Record<string, (device: DeviceSectionTarget, ctx: ViewContext) => unknown>;
     /**
      * Devices list cell providers, keyed by manifest deviceColumns[].provider: given the listed
      * devices, the cells of every column that names this provider.
      */
     deviceColumns?: Record<string, (devices: DeviceSectionTarget[], ctx: HandlerContext) => DeviceColumnCells | Promise<DeviceColumnCells>>;
     /** Page data providers, keyed by manifest pages[].data.provider. */
-    pages?: Record<string, (ctx: HandlerContext) => unknown>;
+    pages?: Record<string, (ctx: ViewContext) => unknown>;
     /** Action handlers, keyed by manifest actions[].id. */
     actions?: Record<string, (target: string | null, params: Record<string, Json>, ctx: ActionContext) => unknown>;
     search?(query: string, ctx: HandlerContext): SearchResult[] | Promise<SearchResult[]>;
@@ -614,6 +638,47 @@ export declare const DEFAULT_FORMAT_PREFS: FormatPrefs;
 /** The single implementation of time zone, 12/24h, date order and unit formatting. */
 export declare function createFormat(prefs: FormatPrefs, now?: () => number): Format;
 
+// ==== checks.ts ====
+/** What `sdk.checks.watch` can check. Shared by the core, the fake core and modules. */
+export declare const DNS_RECORD_TYPES: readonly ["A", "AAAA", "CNAME", "MX", "NS", "TXT"];
+export type DnsRecordType = (typeof DNS_RECORD_TYPES)[number];
+/** A check's address, taken apart. `url` is the normalized address. */
+export type CheckTarget = {
+    kind: 'http';
+    url: string;
+} | {
+    kind: 'ping';
+    url: string;
+    host: string;
+} | {
+    kind: 'tcp';
+    url: string;
+    host: string;
+    port: number;
+} | {
+    kind: 'dns';
+    url: string;
+    name: string;
+    type: DnsRecordType;
+    /** The DNS server to ask; null: the one Colony itself uses. */
+    server: {
+        host: string;
+        port: number;
+    } | null;
+};
+/**
+ * Read a check's address:
+ *
+ * - `http://…`, `https://…`: a web request
+ * - `ping://host`: an ICMP echo
+ * - `tcp://host:port`: does the port accept a connection?
+ * - `dns://server/name?type=A`: does the name resolve? `dns:///name` asks Colony's own
+ *   DNS server; the type is A when left out.
+ */
+export declare function parseCheckUrl(input: string): CheckTarget | {
+    error: string;
+};
+
 // ==== network.ts ====
 /** Does `allow` (manifest permissions.network + integration hosts) permit this URL? Shared by
  * the core's HTTP proxy and the fake core, so tests and production agree. */
@@ -630,17 +695,6 @@ export declare function hostAllowed(url: URL, allow: string[]): boolean;
 export declare function targetsProblem(collector: string, targets: unknown): string | null;
 
 // ==== testing.ts ====
-/**
- * A fake core for module unit tests: runs a module definition in-process with an in-memory
- * SDK, so tests don't need Colony, a database or a network. It checks the same permissions
- * the real core does (network allowlist, secrets, devices, declared events and jobs) and
- * throws the same error codes, so a module that passes here behaves the same when installed.
- *
- *   import { createFakeCore } from '@colony/sdk/testing';
- *   const core = createFakeCore(module, { manifest, settings: { host: 'nas' } });
- *   await core.start();                       // onInstall + onEnable
- *   expect(await core.widget('summary')).toEqual(...);
- */
 import { type FormatPrefs } from './format.ts';
 import type { Manifest } from './manifest.ts';
 import type { AgentInfo, AgentTarget, ColonyEvent, Device, DeviceColumnCells, DeviceSectionTarget, HttpRequest, HttpResponse, Json, CheckResult, MetricSample, ModuleDefinition, Notification, Sdk, Status, WidgetIntegration } from './module.ts';
@@ -676,7 +730,7 @@ export interface FakeCoreOptions {
      * `widget()` (as in Colony: URLs in this module's widget options on boards).
      */
     widgetHosts?: string[];
-    /** Results for sdk.checks by URL. Default: up, HTTP 200, 12 ms, ping 1 ms. */
+    /** Results for sdk.checks by URL. Default: up in 12 ms (web: HTTP 200, connected in 1 ms). */
     checks?: (url: string) => Partial<Omit<CheckResult, 'key' | 'url' | 'intervalSec'>>;
     /** Agents for sdk.agents.list (permissions.agentCollectors). */
     agents?: AgentInfo[];
@@ -703,16 +757,19 @@ export declare function createFakeCore(def: ModuleDefinition, opts?: FakeCoreOpt
     upgrade: (from: string, to: string) => unknown;
     /** Run a data provider; pass `integration` to test a bound widget. */
     widget(provider: string, options?: Record<string, Json>, integration?: WidgetIntegration): Promise<unknown>;
-    /** Run a device section's data provider (manifest deviceSections[].provider). */
+    /**
+     * Run a device section's data provider (manifest deviceSections[].provider); `params` is
+     * what the element passes to `context.load`.
+     */
     deviceSection(provider: string, device?: Partial<DeviceSectionTarget> & {
         id: number;
-    }): Promise<unknown>;
+    }, params?: Record<string, string>): Promise<unknown>;
     /** Run a Devices list column provider (manifest deviceColumns[].provider). */
     deviceColumns(provider: string, devices?: (Partial<DeviceSectionTarget> & {
         id: number;
     })[]): Promise<DeviceColumnCells>;
-    /** Run a page's data provider (manifest pages[].data.provider). */
-    page(provider: string): Promise<unknown>;
+    /** Run a page's data provider (manifest pages[].data.provider), as for deviceSection. */
+    page(provider: string, params?: Record<string, string>): Promise<unknown>;
     /** Run an action as a confirmed user would (ctx.agents works while it runs). */
     action(actionId: string, target?: string | null, params?: Record<string, Json>): Promise<unknown>;
     search: (query: string) => Promise<import("./module.ts").SearchResult[]>;
@@ -1009,6 +1066,10 @@ export declare class RpcPeer {
             "maxLength": 60,
             "minLength": 1,
             "type": "string"
+          },
+          "wide": {
+            "description": "Takes the page's full width instead of sharing a row with other sections.",
+            "type": "boolean"
           }
         },
         "required": [

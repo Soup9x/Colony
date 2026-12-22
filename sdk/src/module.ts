@@ -109,17 +109,21 @@ export interface Notification {
 }
 
 /** What a module's backend can do. Each call is checked against the manifest's permissions. */
-/** The latest result of an HTTP check (`sdk.checks`). */
+/** The latest result of a check (`sdk.checks`). */
 export interface CheckResult {
   key: string;
   url: string;
   intervalSec: number;
-  /** `unknown` until the first check has run. */
+  /**
+   * `unknown` until the first check has run, and with a `reason` when Colony itself can't do
+   * this kind of check (it isn't allowed to send pings, say).
+   */
   state: 'up' | 'down' | 'unknown';
+  /** Web checks only. */
   httpStatus: number | null;
-  /** Time to the response headers. */
+  /** Time to the response headers, the ping's reply, the connection or the DNS answer. */
   responseMs: number | null;
-  /** TCP connect time to the host and port ("ping"). */
+  /** TCP connect time to the host and port; null for ping and DNS checks. */
   connectMs: number | null;
   reason: string | null;
   checkedAt: string | null;
@@ -229,12 +233,18 @@ export interface Sdk {
   };
   notify(n: Notification): Promise<void>;
   /**
-   * HTTP checks the core runs (permission `checks`): up for any answer below 500, timings
-   * included. Call `http` again with the same key to keep using a check; checks not asked
-   * about for a day are dropped.
+   * Checks the core runs (permission `checks`), timings included. Call `http` or `watch`
+   * again with the same key to keep using a check; checks not asked about for a day are
+   * dropped.
    */
   checks: {
+    /** A web address: up for any answer below 500. */
     http(key: string, check: { url: string; intervalSec?: number }): Promise<CheckResult>;
+    /**
+     * Any address `parseCheckUrl` reads: http(s), `ping://host`, `tcp://host:port` or
+     * `dns://server/name?type=A` (API revision 3).
+     */
+    watch(key: string, check: { url: string; intervalSec?: number }): Promise<CheckResult>;
     get(key: string): Promise<CheckResult | undefined>;
     list(): Promise<CheckResult[]>;
     remove(key: string): Promise<void>;
@@ -270,6 +280,15 @@ export interface HandlerContext {
   sdk: Sdk;
   /** The signed-in user who triggered this, when there is one. */
   actor?: { type: 'user' | 'apiKey' | 'system'; id?: string };
+}
+
+/** What a page's or device section's data provider gets. */
+export interface ViewContext extends HandlerContext {
+  /**
+   * What the element asked for with `context.load(params)`; empty for the element's regular
+   * `data`. It comes from the browser: check it before using it.
+   */
+  params: Record<string, string>;
 }
 
 /** The device a device section's data provider is asked about. */
@@ -378,7 +397,7 @@ export interface ModuleDefinition {
   /** Widget data providers, keyed by manifest widgets[].data.provider. */
   widgets?: Record<string, (options: Record<string, Json>, ctx: WidgetContext) => unknown>;
   /** Device section data providers, keyed by manifest deviceSections[].provider. */
-  deviceSections?: Record<string, (device: DeviceSectionTarget, ctx: HandlerContext) => unknown>;
+  deviceSections?: Record<string, (device: DeviceSectionTarget, ctx: ViewContext) => unknown>;
   /**
    * Devices list cell providers, keyed by manifest deviceColumns[].provider: given the listed
    * devices, the cells of every column that names this provider.
@@ -391,7 +410,7 @@ export interface ModuleDefinition {
     ) => DeviceColumnCells | Promise<DeviceColumnCells>
   >;
   /** Page data providers, keyed by manifest pages[].data.provider. */
-  pages?: Record<string, (ctx: HandlerContext) => unknown>;
+  pages?: Record<string, (ctx: ViewContext) => unknown>;
   /** Action handlers, keyed by manifest actions[].id. */
   actions?: Record<
     string,

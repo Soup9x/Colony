@@ -9,6 +9,7 @@
  *   await core.start();                       // onInstall + onEnable
  *   expect(await core.widget('summary')).toEqual(...);
  */
+import { parseCheckUrl, type CheckTarget } from './checks.ts';
 import { createFormat, DEFAULT_FORMAT_PREFS, type FormatPrefs } from './format.ts';
 import { isCoreEvent } from './coreEvents.ts';
 import type { Manifest } from './manifest.ts';
@@ -69,7 +70,7 @@ export interface FakeCoreOptions {
    * `widget()` (as in Colony: URLs in this module's widget options on boards).
    */
   widgetHosts?: string[];
-  /** Results for sdk.checks by URL. Default: up, HTTP 200, 12 ms, ping 1 ms. */
+  /** Results for sdk.checks by URL. Default: up in 12 ms (web: HTTP 200, connected in 1 ms). */
   checks?: (url: string) => Partial<Omit<CheckResult, 'key' | 'url' | 'intervalSec'>>;
   /** Agents for sdk.agents.list (permissions.agentCollectors). */
   agents?: AgentInfo[];
@@ -126,6 +127,28 @@ export function createFakeCore(def: ModuleDefinition, opts: FakeCoreOptions = {}
 
   const log = (level: string) => (msg: string, data?: Record<string, unknown>) =>
     void state.logs.push({ level, msg, ...(data ? { data } : {}) });
+
+  const runCheck = (
+    key: string,
+    check: { intervalSec?: number },
+    url: string,
+    kind: CheckTarget['kind'],
+  ) => {
+    const r: CheckResult = {
+      key,
+      url,
+      intervalSec: Math.min(3600, Math.max(30, check.intervalSec ?? 60)),
+      state: 'up',
+      httpStatus: kind === 'http' ? 200 : null,
+      responseMs: 12,
+      connectMs: kind === 'http' ? 1 : kind === 'tcp' ? 12 : null,
+      reason: null,
+      checkedAt: new Date(now()).toISOString(),
+      ...opts.checks?.(url),
+    };
+    state.checks.set(key, r);
+    return structuredClone(r);
+  };
 
   const sdk: Sdk = {
     module: { id, version },
@@ -306,20 +329,13 @@ export function createFakeCore(def: ModuleDefinition, opts: FakeCoreOptions = {}
       async http(key, check) {
         if (!perms.checks) throw denied('checks');
         if (!/^https?:\/\//i.test(check.url)) throw invalid('Only http(s) URLs can be checked.');
-        const r: CheckResult = {
-          key,
-          url: check.url,
-          intervalSec: Math.min(3600, Math.max(30, check.intervalSec ?? 60)),
-          state: 'up',
-          httpStatus: 200,
-          responseMs: 12,
-          connectMs: 1,
-          reason: null,
-          checkedAt: new Date(now()).toISOString(),
-          ...opts.checks?.(check.url),
-        };
-        state.checks.set(key, r);
-        return structuredClone(r);
+        return runCheck(key, check, check.url, 'http');
+      },
+      async watch(key, check) {
+        if (!perms.checks) throw denied('checks');
+        const target = parseCheckUrl(check.url);
+        if ('error' in target) throw invalid(target.error);
+        return runCheck(key, check, target.url, target.kind);
       },
       async get(key) {
         if (!perms.checks) throw denied('checks');
@@ -448,14 +464,21 @@ export function createFakeCore(def: ModuleDefinition, opts: FakeCoreOptions = {}
         }),
       );
     },
-    /** Run a device section's data provider (manifest deviceSections[].provider). */
+    /**
+     * Run a device section's data provider (manifest deviceSections[].provider); `params` is
+     * what the element passes to `context.load`.
+     */
     deviceSection(
       provider: string,
       device: Partial<DeviceSectionTarget> & { id: number } = { id: 1 },
+      params: Record<string, string> = {},
     ) {
       const fn = need(def.deviceSections?.[provider], `device section provider "${provider}"`);
       return Promise.resolve(
-        fn({ typeId: null, agentId: null, ...device }, ctx({ type: 'user', id: 'test-user' })),
+        fn(
+          { typeId: null, agentId: null, ...device },
+          { ...ctx({ type: 'user', id: 'test-user' }), params },
+        ),
       );
     },
     /** Run a Devices list column provider (manifest deviceColumns[].provider). */
@@ -471,10 +494,10 @@ export function createFakeCore(def: ModuleDefinition, opts: FakeCoreOptions = {}
         ),
       );
     },
-    /** Run a page's data provider (manifest pages[].data.provider). */
-    page(provider: string) {
+    /** Run a page's data provider (manifest pages[].data.provider), as for deviceSection. */
+    page(provider: string, params: Record<string, string> = {}) {
       const fn = need(def.pages?.[provider], `page data provider "${provider}"`);
-      return Promise.resolve(fn(ctx({ type: 'user', id: 'test-user' })));
+      return Promise.resolve(fn({ ...ctx({ type: 'user', id: 'test-user' }), params }));
     },
     /** Run an action as a confirmed user would (ctx.agents works while it runs). */
     action(actionId: string, target: string | null = null, params: Record<string, Json> = {}) {

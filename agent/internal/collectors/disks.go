@@ -134,7 +134,7 @@ func (d *Disks) Collect(ctx context.Context) (any, error) {
 		}
 		data.Drives = append(data.Drives, drives...)
 	} else {
-		problems = append(problems, "smartctl isn't installed (smartmontools 7 or later)")
+		problems = append(problems, smartctlMissing(runtime.GOOS))
 	}
 
 	if zpool := find("zpool"); zpool != "" {
@@ -164,6 +164,30 @@ func (d *Disks) Collect(ctx context.Context) (any, error) {
 		return nil, errors.New(strings.Join(problems, "; "))
 	}
 	return data, nil
+}
+
+// smartctlMissing says that smartctl isn't there and, where there is one usual way, how to
+// install it.
+func smartctlMissing(goos string) string {
+	how := ""
+	switch goos {
+	case "linux":
+		how = "; on Debian, Ubuntu or Proxmox: sudo apt install smartmontools"
+	case "freebsd":
+		how = "; pkg install smartmontools"
+	}
+	return "smartctl isn't installed (smartmontools 7 or later" + how + ")"
+}
+
+// DisksNeeds says what this host still lacks for the disks collector to read its drives, or
+// nothing if it has it all. It only looks for the program; it doesn't run it.
+func DisksNeeds() string { return disksNeeds(findProgram) }
+
+func disksNeeds(find func(string) string) string {
+	if find("smartctl") != "" {
+		return ""
+	}
+	return smartctlMissing(runtime.GOOS)
 }
 
 // findProgram looks in the usual system folders before PATH: the agent runs as a service,

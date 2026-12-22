@@ -157,11 +157,26 @@ describe('host stats', () => {
       'host.disk@1',
       'host.net.rx@1',
       'host.net.tx@1',
+      'host.disk.mount@1',
+      'host.disk.mount@1',
     ]);
     const d = (await core.deviceSection('device', { id: 1, typeId: null, agentId: 'nas' })) as {
       host: View;
-      history: { x: number[]; cpu: (number | null)[]; mem: (number | null)[] };
+      history: {
+        range: string;
+        x: number[];
+        cpu: (number | null)[];
+        mem: (number | null)[];
+        disk: (number | null)[];
+        disks: { mount: string; values: (number | null)[] }[];
+      };
     };
+    expect(d.history.range).toBe('24h');
+    expect(d.history.disk).toEqual([91]);
+    expect(d.history.disks).toEqual([
+      { mount: '/mnt/media', values: [91] }, // the fullest first
+      { mount: '/', values: [40] },
+    ]);
     expect(d.host.name).toBe('nas');
     expect(d.history.x).toHaveLength(1);
     expect(d.history.cpu).toEqual([42.3]);
@@ -170,6 +185,24 @@ describe('host stats', () => {
       host: null,
       history: null,
     });
+  });
+
+  it('answers for another time range, and only for the ones it knows', async () => {
+    const { core, sample } = setup();
+    await core.start();
+    await sample('dc', windows);
+    await core.sdk.metrics.write([
+      { key: 'host.cpu', value: 9, deviceId: 2, time: new Date(Date.now() - 3 * 86400_000) },
+    ]);
+    const ask = async (range: string) =>
+      (
+        (await core.deviceSection('device', { id: 2, agentId: 'dc' }, { range })) as {
+          history: { range: string; cpu: number[]; disks: unknown[] };
+        }
+      ).history;
+    expect(await ask('1h')).toMatchObject({ range: '1h', cpu: [3], disks: [] }); // one disk: `disk`
+    expect(await ask('7d')).toMatchObject({ range: '7d', cpu: [9, 3] });
+    expect(await ask('constructor')).toMatchObject({ range: '24h' });
   });
 
   it('keeps the last reading when the collector fails, and ignores bad readings', async () => {

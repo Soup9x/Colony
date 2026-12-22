@@ -42,6 +42,10 @@ On Windows, install smartmontools from its website into its default folder. Pool
 nothing extra: ZFS is read with `zpool`, Linux RAID from `/proc/mdstat`. A host without
 smartmontools still shows its pools.
 
+A virtual machine has no drive health to read: its disks are files or volumes on another
+machine, and are listed as virtual. Turn the reading on on the machine that has the real
+drives instead (Proxmox or another Linux host). ESXi can't run the agent.
+
 What the agent runs, and nothing else:
 
 ```

@@ -347,7 +347,7 @@ function ModuleSections({ device }: { device: Device }) {
   return (
     <div className="device-sections">
       {shown.map((s) => (
-        <colony-card key={s.key} heading={s.title}>
+        <colony-card key={s.key} heading={s.title} className={s.wide ? 'wide' : undefined}>
           <SectionHost section={s} device={device} />
         </colony-card>
       ))}
@@ -405,6 +405,10 @@ function SectionHost({ section, device }: { section: DeviceSection; device: Devi
       readOnly: me.data?.user.role !== 'admin',
       // Admins can run the module's actions here too, as on its own pages (confirmed, logged).
       ...(me.data?.user.role === 'admin' ? { runAction } : {}),
+      load: (params: Record<string, string>) =>
+        get<{ data: unknown }>(
+          `/device-sections/${encodeURIComponent(section.key)}/data?deviceId=${device.id}&params=${encodeURIComponent(JSON.stringify(params))}`,
+        ).then((r) => r.data),
       deviceId: device.id,
       device: {
         id: device.id,
@@ -415,7 +419,7 @@ function SectionHost({ section, device }: { section: DeviceSection; device: Devi
         tags: device.tags,
       },
     }),
-    [format, i18n, navigate, me.data, device],
+    [format, i18n, navigate, me.data, device, section.key],
   );
   useEffect(() => {
     if (!el) return;

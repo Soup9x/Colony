@@ -127,7 +127,10 @@ export function hostView(a: AgentInfo, s: Snapshot | undefined, now: number): Ho
   };
 }
 
-/** What's kept as history for a host (its device's charts): percentages and network rates. */
+/**
+ * What's kept as history for a host (its device's charts): percentages and network rates.
+ * `host.disk` is the fullest disk (for alert rules), `host.disk.mount` each of them.
+ */
 export function metricsOf(v: HostView, at: string): MetricSample[] {
   if (v.deviceId === null) return [];
   const out: MetricSample[] = [];
@@ -139,6 +142,14 @@ export function metricsOf(v: HostView, at: string): MetricSample[] {
   put('host.disk', v.disk);
   put('host.net.rx', v.netRx);
   put('host.net.tx', v.netTx);
+  for (const d of v.disks)
+    out.push({
+      key: 'host.disk.mount',
+      value: d.percent,
+      time: at,
+      deviceId: v.deviceId,
+      tags: { mount: d.mount },
+    });
   return out;
 }
 

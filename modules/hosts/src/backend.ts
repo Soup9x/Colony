@@ -106,16 +106,33 @@ function pick(all: HostView[], id: Json | undefined) {
 
 const HISTORY = { '1h': 3600_000, '24h': 86400_000, '7d': 7 * 86400_000 } as const;
 
-/** A device's history for its charts: one series per key, on the CPU series' times. */
-export async function history(sdk: Sdk, deviceId: number, range: keyof typeof HISTORY) {
+type Range = keyof typeof HISTORY;
+const isRange = (r: string | undefined): r is Range => r !== undefined && Object.hasOwn(HISTORY, r);
+
+/** More disks than this on one chart can't be told apart: the fullest are drawn. */
+const CHART_DISKS = 4;
+
+/** A device's history for its charts: every series on the same times. */
+export async function history(sdk: Sdk, deviceId: number, range: Range, host: HostView) {
   const from = new Date(Date.now() - HISTORY[range]).toISOString();
   const keys = ['host.cpu', 'host.mem', 'host.disk', 'host.net.rx', 'host.net.tx'] as const;
+  // With one disk, `host.disk` is that disk.
+  const mounts =
+    host.disks.length > 1
+      ? [...host.disks]
+          .sort((a, b) => b.percent - a.percent)
+          .slice(0, CHART_DISKS)
+          .map((d) => d.mount)
+      : [];
   const rows = await Promise.all(
-    keys.map((key) => sdk.metrics.query({ key, deviceId, from, agg: 'avg' }).catch(() => [])),
+    [
+      ...keys.map((key) => ({ key })),
+      ...mounts.map((mount) => ({ key: 'host.disk.mount', tags: { mount } })),
+    ].map((q) => sdk.metrics.query({ ...q, deviceId, from, agg: 'avg' }).catch(() => [])),
   );
   const times = [...new Set(rows.flatMap((r) => r.map((p) => p.time)))].sort();
   const at = (i: number) => new Map(rows[i]!.map((p) => [p.time, p.value]));
-  const maps = keys.map((_, i) => at(i));
+  const maps = rows.map((_, i) => at(i));
   return {
     range,
     x: times.map((t) => Math.round(Date.parse(t) / 1000)),
@@ -124,6 +141,10 @@ export async function history(sdk: Sdk, deviceId: number, range: keyof typeof HI
     disk: times.map((t) => maps[2]!.get(t) ?? null),
     rx: times.map((t) => maps[3]!.get(t) ?? null),
     tx: times.map((t) => maps[4]!.get(t) ?? null),
+    disks: mounts.map((mount, i) => ({
+      mount,
+      values: times.map((t) => maps[keys.length + i]!.get(t) ?? null),
+    })),
   };
 }
 
@@ -163,10 +184,11 @@ export default defineModule({
   },
 
   deviceSections: {
-    async device(device, { sdk }) {
+    async device(device, { sdk, params }) {
       if (!device.agentId) return { host: null, history: null };
       const host = (await hosts(sdk)).find((h) => h.agentId === device.agentId) ?? null;
-      return { host, history: host ? await history(sdk, device.id, '24h') : null };
+      const range = isRange(params.range) ? params.range : '24h';
+      return { host, history: host ? await history(sdk, device.id, range, host) : null };
     },
   },
 

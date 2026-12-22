@@ -1,5 +1,6 @@
 import { defineModule, type ActionResult, type Json, type Sdk } from '@colony/sdk';
 import {
+  describeUrl,
   LIMITS,
   NEW_HEALTH,
   newId,
@@ -14,7 +15,7 @@ import {
 
 /**
  * Pulse: uptime monitoring. A monitor is a name and an address. The checking is done by the
- * core (`sdk.checks`: a GET on an interval; Pulse only ever sees up/down and timings). Every
+ * core (`sdk.checks`: a web request, ping, port or DNS check on an interval; Pulse only ever sees up/down and timings). Every
  * 30 seconds Pulse reads the results and
  *
  * - writes each new one to metrics (`pulse.up` 1/0 and `pulse.response_ms`, tagged with the
@@ -97,16 +98,18 @@ export async function tick(sdk: Sdk) {
   for (const m of [...monitors.values()]) {
     try {
       // Asking again with the same key also keeps the check alive.
-      const r = await sdk.checks.http(checkKey(m.id), { url: m.url, intervalSec: m.intervalSec });
+      const r = await sdk.checks.watch(checkKey(m.id), { url: m.url, intervalSec: m.intervalSec });
       const prev = health.get(m.id) ?? NEW_HEALTH;
-      if (r.state === 'unknown' || !r.checkedAt || r.checkedAt === prev.checkedAt) continue;
+      if (!r.checkedAt || r.checkedAt === prev.checkedAt) continue;
       const tags = { monitor: m.id };
-      await sdk.metrics.write([
-        { key: 'pulse.up', value: r.state === 'up' ? 1 : 0, time: r.checkedAt, tags },
-        ...(r.state === 'up' && r.responseMs !== null
-          ? [{ key: 'pulse.response_ms', value: r.responseMs, time: r.checkedAt, tags }]
-          : []),
-      ]);
+      // A check Colony couldn't do counts neither for nor against the uptime.
+      if (r.state !== 'unknown')
+        await sdk.metrics.write([
+          { key: 'pulse.up', value: r.state === 'up' ? 1 : 0, time: r.checkedAt, tags },
+          ...(r.state === 'up' && r.responseMs !== null
+            ? [{ key: 'pulse.response_ms', value: r.responseMs, time: r.checkedAt, tags }]
+            : []),
+        ]);
       const { health: next, transition } = step(prev, r, failures);
       // Removed while this was running: don't bring it back.
       if (!monitors.has(m.id)) continue;
@@ -129,7 +132,7 @@ export async function tick(sdk: Sdk) {
         if (notify)
           await sdk.notify({
             title: `${m.name} is down`,
-            body: `${m.url}: ${next.reason ?? 'no answer'}`,
+            body: `${describeUrl(m.url)}: ${next.reason ?? 'no answer'}`,
             severity: 'critical',
             subject: subject(m.id),
             dedupKey: `pulse:${m.id}:down:${next.since}`,
@@ -146,8 +149,8 @@ export async function tick(sdk: Sdk) {
             title: `${m.name} is up again`,
             body:
               downForSec === null
-                ? m.url
-                : `${m.url}: it was down for ${sdk.format.duration(downForSec * 1000)}`,
+                ? describeUrl(m.url)
+                : `${describeUrl(m.url)}: it was down for ${sdk.format.duration(downForSec * 1000)}`,
             severity: 'info',
             subject: subject(m.id),
             dedupKey: `pulse:${m.id}:up:${next.since}`,
@@ -245,7 +248,7 @@ async function save(sdk: Sdk, m: Monitor) {
   monitors.set(m.id, m);
   await sdk.kv.set(`${K.monitor}${m.id}`, m as unknown as Json);
   // Start checking now rather than at the next tick.
-  await sdk.checks.http(checkKey(m.id), { url: m.url, intervalSec: m.intervalSec });
+  await sdk.checks.watch(checkKey(m.id), { url: m.url, intervalSec: m.intervalSec });
 }
 
 const intervalOf = (v: Json | undefined, fallback: number) =>
@@ -253,16 +256,23 @@ const intervalOf = (v: Json | undefined, fallback: number) =>
 
 function mockMonitors(): MonitorView[] {
   const now = Date.now();
-  const make = (id: string, name: string, down: boolean, ms: number, d: number): MonitorView => ({
+  const make = (
+    id: string,
+    name: string,
+    down: boolean,
+    ms: number,
+    d: number,
+    url = `https://${id}.example.com/`,
+  ): MonitorView => ({
     id,
     name,
-    url: `https://${id}.example.com/`,
+    url,
     intervalSec: 60,
     createdAt: new Date(now - 40 * 86400_000).toISOString(),
     state: down ? 'down' : 'up',
     since: new Date(now - (down ? 12 : 9000) * 60_000).toISOString(),
     reason: down ? 'Connection refused' : null,
-    httpStatus: down ? null : 200,
+    httpStatus: down || !url.startsWith('http') ? null : 200,
     responseMs: down ? null : ms,
     checkedAt: new Date(now - 20_000).toISOString(),
     uptime: {
@@ -277,6 +287,7 @@ function mockMonitors(): MonitorView[] {
     make('files', 'Files', false, 41, 1),
     make('media', 'Media server', false, 18, 0.9996),
     make('wiki', 'Wiki', false, 93, 1),
+    make('router', 'Router', false, 1, 1, 'ping://192.168.1.1'),
   ];
 }
 
@@ -322,9 +333,12 @@ export default defineModule({
     monitors(query) {
       const q = query.trim().toLowerCase();
       return [...monitors.values()]
-        .filter((m) => !q || m.name.toLowerCase().includes(q) || m.url.toLowerCase().includes(q))
+        .filter(
+          (m) =>
+            !q || m.name.toLowerCase().includes(q) || describeUrl(m.url).toLowerCase().includes(q),
+        )
         .sort((a, b) => a.name.localeCompare(b.name))
-        .map((m) => ({ label: m.name, detail: m.url, value: { monitor: m.id } }));
+        .map((m) => ({ label: m.name, detail: describeUrl(m.url), value: { monitor: m.id } }));
     },
   },
 

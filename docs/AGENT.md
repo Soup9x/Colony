@@ -24,7 +24,8 @@ Collectors in v1:
 - `heartbeat` (always on): online, OS, agent version, uptime.
 - `docker` (on while the Docker module is installed; Linux, FreeBSD and the Docker agent, not
   Windows): every 15 seconds, the containers with their state, health, image, start time,
-  restart count, published ports, Compose project and service, CPU and memory, and (measured
+  restart count and policy, ports, networks, Compose project and service, CPU, memory, network
+  and block I/O rates (never the environment or the command), and (measured
   in the background every 10 minutes, since Docker walks the files to do it) the size of each
   container's own layer and of its image, from the
   Docker Engine API on `/var/run/docker.sock` (or `$DOCKER_HOST` when it's `unix://`). On a
@@ -77,8 +78,9 @@ Collectors in v1:
   system folders, with these arguments: nothing Colony sends reaches a command line, and
   the device names from smartctl's scan are checked before they are passed back to it. It
   only reads: no self-tests, no settings, no pool commands, and a drive that is spun down is
-  not woken (`-n standby`). Without smartctl it still reports pools; a host
-  with neither reports an empty reading, or an error if disks was turned on there. Not in the Docker agent.
+  not woken (`-n standby`). Without smartctl it still reports pools; a host with neither
+  reports an empty reading, or an error if disks was turned on there. Turning the collector
+  on at the host says when smartctl is missing and how to install it. Not in the Docker agent.
 
 ## Install
 

@@ -61,6 +61,12 @@ export interface BoardSummaryInfo {
  */
 export interface DeviceSectionContext extends ElementContext {
   deviceId: number;
+  /**
+   * Ask this element's data provider for something else than its regular `data` (one item's
+   * details, another time range): the provider gets `params` as `ctx.params`. At most 10
+   * strings of up to 300 characters.
+   */
+  load<T = unknown>(params: Record<string, string>): Promise<T>;
   /** The device as the core stores it. */
   device: {
     id: number;
@@ -79,6 +85,12 @@ export interface PageElementContext extends ElementContext {
    * gets it as its `data` property, also every `intervalSec` on its own.
    */
   refresh?(): void;
+  /**
+   * Ask this element's data provider for something else than its regular `data` (one item's
+   * details, another time range): the provider gets `params` as `ctx.params`. At most 10
+   * strings of up to 300 characters.
+   */
+  load<T = unknown>(params: Record<string, string>): Promise<T>;
   /** Admins only: boards, in the admin's own session. */
   boards?: {
     list(): Promise<BoardSummaryInfo[]>;

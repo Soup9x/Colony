@@ -1,4 +1,4 @@
-import type { AgentInfo } from '@colony/sdk';
+import type { AgentInfo, MetricSample } from '@colony/sdk';
 
 /**
  * The Docker module's model, without the SDK: what the agent's `docker` collector reports,
@@ -26,7 +26,29 @@ export interface Container {
   /** Written to the container's own layer, and its image's size (measured every 10 min). */
   diskBytes?: number;
   imageBytes?: number;
+  /** CPUs it may run on: cpuPercent goes up to 100 × this. Older agents don't send this or the rest. */
+  cpus?: number;
+  /** Bytes per second; no network rates with host networking (Docker doesn't count them). */
+  netRxBps?: number;
+  netTxBps?: number;
+  diskReadBps?: number;
+  diskWriteBps?: number;
+  restartPolicy?: string;
+  networks?: string[];
 }
+
+/** What only applies to a running container: dropped when it stops. */
+export const LIVE_FIELDS = [
+  'cpuPercent',
+  'memBytes',
+  'memLimit',
+  'health',
+  'startedAt',
+  'netRxBps',
+  'netTxBps',
+  'diskReadBps',
+  'diskWriteBps',
+] as const;
 
 /** One reading of the collector (sample.data). */
 export interface Reading {
@@ -121,6 +143,15 @@ export function parseReading(data: unknown): Reading | null {
       ...opt('memLimit', num(c.memLimit)),
       ...opt('diskBytes', num(c.diskBytes)),
       ...opt('imageBytes', num(c.imageBytes)),
+      ...opt('cpus', num(c.cpus)),
+      ...opt('netRxBps', num(c.netRxBps)),
+      ...opt('netTxBps', num(c.netTxBps)),
+      ...opt('diskReadBps', num(c.diskReadBps)),
+      ...opt('diskWriteBps', num(c.diskWriteBps)),
+      ...opt('restartPolicy', str(c.restartPolicy, 30)),
+      ...(Array.isArray(c.networks) && c.networks.length
+        ? { networks: c.networks.slice(0, 10).flatMap((n) => str(n, 100) ?? []) }
+        : {}),
     });
   }
   const e = d.engine && typeof d.engine === 'object' ? (d.engine as Record<string, unknown>) : null;
@@ -169,6 +200,39 @@ export function changes(prev: Reading | null, next: Reading): Change[] {
   return out;
 }
 
+/** History kept per container (tags `agent` and `container`), by what it's read from. */
+export const METRICS = {
+  cpu: ['container.cpu', 'cpuPercent'],
+  mem: ['container.mem', 'memBytes'],
+  rx: ['container.net.rx', 'netRxBps'],
+  tx: ['container.net.tx', 'netTxBps'],
+} as const;
+
+/** One reading as metric samples: a few per running container. */
+export function metricsOf(
+  r: Reading,
+  agentId: string,
+  deviceId: number | null,
+  at: string,
+): MetricSample[] {
+  return r.containers.flatMap((c) =>
+    Object.values(METRICS).flatMap(([key, field]) => {
+      const value = c[field];
+      return value === undefined
+        ? []
+        : [
+            {
+              key,
+              value,
+              time: at,
+              tags: { agent: agentId, container: c.name },
+              ...(deviceId === null ? {} : { deviceId }),
+            },
+          ];
+    }),
+  );
+}
+
 // ---- What the browser gets ---------------------------------------------------------------
 
 export interface ContainerView extends Container {
@@ -198,6 +262,23 @@ export interface HostView {
   stopped: number;
   unhealthy: number;
   containers: ContainerView[];
+}
+
+export interface ContainerHistory {
+  range: string;
+  /** Unix seconds; the series below are on these times. */
+  x: number[];
+  cpu: (number | null)[];
+  mem: (number | null)[];
+  rx: (number | null)[];
+  tx: (number | null)[];
+}
+
+/** One container, for its details dialog (`context.load({ container: <target>, range })`). */
+export interface ContainerDetail {
+  /** Null: the host no longer reports it. */
+  container: ContainerView | null;
+  history: ContainerHistory;
 }
 
 export interface Totals {

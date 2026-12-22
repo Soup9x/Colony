@@ -1,4 +1,4 @@
-import type { CheckResult } from '@colony/sdk';
+import { parseCheckUrl, type CheckResult, type CheckTarget } from '@colony/sdk';
 
 /** Pulse's pure parts: what a monitor is, and how check results become up, down and uptime. */
 
@@ -6,6 +6,7 @@ export interface Monitor {
   /** Stable, from the first name: names the status subject (`pulse:<id>`) and the metrics. */
   id: string;
   name: string;
+  /** http(s)://, ping://, tcp:// or dns:// (`parseCheckUrl` in the SDK). */
   url: string;
   intervalSec: number;
   createdAt: string;
@@ -75,19 +76,66 @@ export function newId(name: string, taken: Iterable<string>): string {
  */
 export function parseUrl(input: string): { url: string } | { error: string } {
   const typed = input.trim();
-  const withScheme = /^[a-z][a-z0-9+.-]*:\/\//i.test(typed) ? typed : `http://${typed}`;
-  let u: URL;
-  try {
-    u = new URL(withScheme);
-  } catch {
-    return { error: 'That is not an address Pulse can check.' };
+  const target = parseCheckUrl(/^[a-z][a-z0-9+.-]*:\/\//i.test(typed) ? typed : `http://${typed}`);
+  return 'error' in target ? target : { url: target.url };
+}
+
+export type Kind = CheckTarget['kind'];
+
+/** What the Pulse page's form asks for; which fields count depends on the kind. */
+export interface Fields {
+  kind: Kind;
+  /** Web: the address. Ping and port: the host. DNS: the name to look up. */
+  address: string;
+  port: string;
+  record: string;
+  server: string;
+}
+
+/** An IPv6 address goes in brackets in a URL. */
+const hostPart = (typed: string) => {
+  const h = typed.trim();
+  return h.split(':').length > 2 && !h.startsWith('[') ? `[${h}]` : h;
+};
+
+/** The address of a monitor from the form. Pulse's backend still checks it. */
+export function urlOf(f: Fields): string {
+  const address = f.address.trim();
+  switch (f.kind) {
+    case 'http':
+      return address;
+    case 'ping':
+      return `ping://${hostPart(address)}`;
+    case 'tcp':
+      return `tcp://${hostPart(address)}:${f.port.trim()}`;
+    case 'dns':
+      return `dns://${hostPart(f.server)}/${address}?type=${f.record}`;
   }
-  if (u.protocol !== 'http:' && u.protocol !== 'https:')
-    return { error: 'Pulse checks http and https addresses only.' };
-  if (u.username || u.password)
-    return { error: "The address can't carry a user name or password." };
-  if (!u.hostname) return { error: 'That is not an address Pulse can check.' };
-  return { url: u.toString() };
+}
+
+/** The other way around, to edit a monitor. */
+export function fieldsOf(url: string): Fields {
+  const none = { port: '', record: 'A', server: '' };
+  const t = parseCheckUrl(url);
+  if ('error' in t || t.kind === 'http') return { ...none, kind: 'http', address: url };
+  if (t.kind === 'ping') return { ...none, kind: 'ping', address: t.host };
+  if (t.kind === 'tcp') return { ...none, kind: 'tcp', address: t.host, port: String(t.port) };
+  return { ...none, kind: 'dns', address: t.name, record: t.type, server: serverText(t.server) };
+}
+
+const serverText = (s: { host: string; port: number } | null) => {
+  if (!s) return '';
+  if (s.port === 53) return s.host;
+  return `${s.host.includes(':') ? `[${s.host}]` : s.host}:${s.port}`;
+};
+
+/** What a monitor checks, in words: for the page, lookups and notifications. */
+export function describeUrl(url: string): string {
+  const t = parseCheckUrl(url);
+  if ('error' in t || t.kind === 'http') return url;
+  if (t.kind === 'ping') return `Ping ${t.host}`;
+  if (t.kind === 'tcp') return `Port ${t.port} on ${t.host}`;
+  return `DNS ${t.type} record of ${t.name}${t.server ? `, asking ${serverText(t.server)}` : ''}`;
 }
 
 export type Transition = 'down' | 'recovered' | null;
@@ -102,6 +150,21 @@ export function step(
   r: Pick<CheckResult, 'state' | 'httpStatus' | 'responseMs' | 'reason' | 'checkedAt'>,
   failures: number,
 ): { health: Health; transition: Transition } {
+  if (r.state === 'unknown') {
+    // Colony couldn't check, which says nothing about the service: an outage stays open, and
+    // nothing else is claimed.
+    const state = prev.state === 'down' ? 'down' : 'unknown';
+    const health: Health = {
+      ...prev,
+      state,
+      since: state === 'down' ? prev.since : null,
+      reason: r.reason,
+      httpStatus: null,
+      responseMs: null,
+      checkedAt: r.checkedAt,
+    };
+    return { health, transition: null };
+  }
   const at = r.checkedAt ?? new Date().toISOString();
   const base = { httpStatus: r.httpStatus, responseMs: r.responseMs, checkedAt: r.checkedAt };
   if (r.state === 'up') {

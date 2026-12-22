@@ -67,14 +67,22 @@ export interface CoreToWorker {
     result: unknown;
   };
   deviceSection: {
-    params: { provider: string; device: DeviceSectionTarget; actor?: Actor };
+    params: {
+      provider: string;
+      device: DeviceSectionTarget;
+      params?: Record<string, string>;
+      actor?: Actor;
+    };
     result: unknown;
   };
   deviceColumns: {
     params: { provider: string; devices: DeviceSectionTarget[]; actor?: Actor };
     result: unknown;
   };
-  page: { params: { provider: string; actor?: Actor }; result: unknown };
+  page: {
+    params: { provider: string; params?: Record<string, string>; actor?: Actor };
+    result: unknown;
+  };
   action: {
     params: {
       id: string;

@@ -124,6 +124,7 @@ export interface DeviceSection {
   deviceTypes?: string[];
   agentOnly?: boolean;
   provider?: string;
+  wide?: boolean;
 }
 
 export const useDevices = () =>

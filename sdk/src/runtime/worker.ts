@@ -179,6 +179,7 @@ function makeSdk(i: WorkerInit): Sdk {
     },
     checks: {
       http: (key, check) => call('checks.http', { key, ...check }),
+      watch: (key, check) => call('checks.watch', { key, ...check }),
       get: async (key) => (await call('checks.get', { key })) ?? undefined,
       list: () => call('checks.list', {}),
       remove: async (key) => void (await call('checks.remove', { key })),
@@ -252,7 +253,7 @@ async function handle(method: string, params: unknown): Promise<unknown> {
       const p = params as P<'deviceSection'>;
       const fn =
         def.deviceSections?.[p.provider] ?? notFound(`device section provider "${p.provider}"`);
-      return fn(p.device, ctx(p.actor));
+      return fn(p.device, { ...ctx(p.actor), params: p.params ?? {} });
     }
     case 'deviceColumns': {
       const p = params as P<'deviceColumns'>;
@@ -263,7 +264,7 @@ async function handle(method: string, params: unknown): Promise<unknown> {
     case 'page': {
       const p = params as P<'page'>;
       const fn = def.pages?.[p.provider] ?? notFound(`page data provider "${p.provider}"`);
-      return fn(ctx(p.actor));
+      return fn({ ...ctx(p.actor), params: p.params ?? {} });
     }
     case 'action': {
       const p = params as P<'action'>;

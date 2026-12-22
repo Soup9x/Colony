@@ -211,6 +211,21 @@ func TestDisksAutoWithoutAnything(t *testing.T) {
 	}
 }
 
+func TestDisksNeeds(t *testing.T) {
+	if got := disksNeeds(func(string) string { return "/usr/sbin/smartctl" }); got != "" {
+		t.Fatalf("nothing is missing, got %q", got)
+	}
+	if got := disksNeeds(func(string) string { return "" }); !strings.HasPrefix(got, "smartctl isn't installed") {
+		t.Fatalf("smartctl is missing, got %q", got)
+	}
+	if got := smartctlMissing("linux"); !strings.Contains(got, "apt install smartmontools") {
+		t.Fatalf("no install command on Linux: %q", got)
+	}
+	if got := smartctlMissing("windows"); got != "smartctl isn't installed (smartmontools 7 or later)" {
+		t.Fatalf("Windows: %q", got)
+	}
+}
+
 func TestDisksPoolsWithoutSmartctl(t *testing.T) {
 	fr := &fakeRun{}
 	d := &Disks{run: fr.run, mdstat: filepath.Join(t.TempDir(), "none"), find: func(n string) string {

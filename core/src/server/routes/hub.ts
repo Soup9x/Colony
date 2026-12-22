@@ -27,6 +27,25 @@ const Key = z.object({
   key: z.string().regex(/^[a-z][a-z0-9-]*\.[a-z][a-z0-9-]*$/, 'Expected <module>.<id>'),
 });
 
+/** What an element passes to `context.load`: a JSON object of a few short strings. */
+const LoadParams = z.string().max(8000).optional();
+const LoadParamsObject = z
+  .record(z.string().regex(/^[a-zA-Z][a-zA-Z0-9_]{0,49}$/), z.string().max(300))
+  .refine((o) => Object.keys(o).length <= 10);
+
+function loadParams(raw: string | undefined): Record<string, string> {
+  if (raw === undefined) return {};
+  try {
+    return LoadParamsObject.parse(JSON.parse(raw));
+  } catch {
+    throw new HttpError(
+      400,
+      'invalid_request',
+      'params must be a JSON object of at most 10 strings of up to 300 characters.',
+    );
+  }
+}
+
 /** Actions, widget/page/integration registries and search (ARCHITECTURE §5.6, §7). */
 export const hubRoutes: FastifyPluginAsyncZod<AppDeps> = async (app, { hub }) => {
   const actor = (req: FastifyRequest): ActionActor => ({
@@ -105,17 +124,18 @@ export const hubRoutes: FastifyPluginAsyncZod<AppDeps> = async (app, { hub }) =>
       config: { access: 'user' },
       schema: {
         params: Key,
-        querystring: z.object({ deviceId: z.coerce.number().int().positive() }),
+        querystring: z.object({ deviceId: z.coerce.number().int().positive(), params: LoadParams }),
       },
     },
     async (req) => {
+      const params = loadParams(req.query.params);
       const d = await hub.devices.get(req.query.deviceId);
       if (!d)
         throw new HttpError(404, 'device_not_found', `Device ${req.query.deviceId} doesn't exist.`);
       const target = { id: d.id, typeId: d.typeId ?? null, agentId: d.agentId ?? null };
       return {
         data: await hub.contributions
-          .deviceSectionData(req.params.key, target, user(req))
+          .deviceSectionData(req.params.key, target, user(req), params)
           .catch(mapError),
       };
     },
@@ -140,13 +160,17 @@ export const hubRoutes: FastifyPluginAsyncZod<AppDeps> = async (app, { hub }) =>
   // A page's data (manifest pages[].data), as the signed-in user; refreshed by the page.
   app.get(
     '/pages/:key/data',
-    { config: { access: 'user' }, schema: { params: Key } },
+    {
+      config: { access: 'user' },
+      schema: { params: Key, querystring: z.object({ params: LoadParams }) },
+    },
     async (req) => ({
       data: await hub.contributions
-        .pageData(req.params.key, {
-          role: req.auth!.user.role === 'admin' ? 'admin' : 'viewer',
-          actor: user(req),
-        })
+        .pageData(
+          req.params.key,
+          { role: req.auth!.user.role === 'admin' ? 'admin' : 'viewer', actor: user(req) },
+          loadParams(req.query.params),
+        )
         .catch(mapError),
     }),
   );
