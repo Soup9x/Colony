@@ -24,20 +24,14 @@ test('edit, resize, undo, and the result persists after a reload', async () => {
   await button(/Edit/).click();
 
   await button(/Add/).click();
-  await page
-    .locator('colony-modal')
-    .getByRole('button', { name: /Section/ })
-    .click();
+  await page.locator('colony-modal').getByRole('button', { name: 'Add a section' }).click();
   await expect(sections()).toHaveCount(1);
   const title = page.getByLabel('Section title');
   await title.fill('Media');
   await title.press('Enter');
 
   await button(/Add/).click();
-  await page
-    .locator('colony-modal')
-    .getByRole('button', { name: /Section/ })
-    .click();
+  await page.locator('colony-modal').getByRole('button', { name: 'Add a section' }).click();
   await expect(sections()).toHaveCount(2);
 
   // Resize the first section to about half width with its corner handle.
