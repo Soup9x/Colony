@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"math"
 	"net"
 	"net/http"
 	"net/url"
@@ -29,7 +30,7 @@ type Docker struct {
 	once     sync.Once
 	client   *http.Client
 	mu       sync.Mutex
-	prevCPU  map[string]cpuSample
+	prev     map[string]usageSample
 	engine   *DockerEngine
 	engineAt time.Time
 
@@ -91,6 +92,16 @@ type DockerContainer struct {
 	CPUPercent *float64 `json:"cpuPercent,omitempty"`
 	MemBytes   *uint64  `json:"memBytes,omitempty"`
 	MemLimit   *uint64  `json:"memLimit,omitempty"`
+	// CPUs is how many CPUs the container may be scheduled on (CPUPercent goes up to 100 × this).
+	CPUs int `json:"cpus,omitempty"`
+	// Bytes per second since the previous reading: network (absent with host networking,
+	// where Docker doesn't count per container) and block devices.
+	NetRxBps      *float64 `json:"netRxBps,omitempty"`
+	NetTxBps      *float64 `json:"netTxBps,omitempty"`
+	DiskReadBps   *float64 `json:"diskReadBps,omitempty"`
+	DiskWriteBps  *float64 `json:"diskWriteBps,omitempty"`
+	RestartPolicy string   `json:"restartPolicy,omitempty"`
+	Networks      []string `json:"networks,omitempty"`
 	// DiskBytes is what the container wrote to its own layer; ImageBytes its image (shared
 	// with other containers of that image). Volumes aren't included. Measured every
 	// sizeInterval; absent until the first measurement.
@@ -98,12 +109,20 @@ type DockerContainer struct {
 	ImageBytes *uint64 `json:"imageBytes,omitempty"`
 }
 
-type cpuSample struct{ total, system uint64 }
+// usageSample is a container's running totals at one reading, to work out rates from the next.
+type usageSample struct {
+	at            time.Time
+	total, system uint64 // CPU time
+	net, blk      bool   // whether Docker reported these
+	rx, tx        uint64
+	read, write   uint64
+}
 
 const (
 	// MaxContainers keeps a reading well under the protocol's 1 MiB message cap.
 	MaxContainers   = 500
 	dockerParallel  = 8
+	maxNetworks     = 10
 	engineCacheTime = 10 * time.Minute
 	// sizeInterval: Docker measures sizes by walking each container's files, which can take
 	// minutes on a busy host, so it runs in the background this often, not every reading.
@@ -138,7 +157,7 @@ func (d *Docker) http() *http.Client {
 				IdleConnTimeout: 30 * time.Second,
 			},
 		}
-		d.prevCPU = map[string]cpuSample{}
+		d.prev = map[string]usageSample{}
 	})
 	return d.client
 }
@@ -210,7 +229,10 @@ type apiContainer struct {
 		PublicPort  int    `json:"PublicPort"`
 		Type        string `json:"Type"`
 	} `json:"Ports"`
-	Labels map[string]string `json:"Labels"`
+	Labels          map[string]string `json:"Labels"`
+	NetworkSettings struct {
+		Networks map[string]struct{} `json:"Networks"`
+	} `json:"NetworkSettings"`
 }
 
 type apiInspect struct {
@@ -221,9 +243,24 @@ type apiInspect struct {
 			Status string `json:"Status"`
 		} `json:"Health"`
 	} `json:"State"`
+	HostConfig struct {
+		RestartPolicy struct {
+			Name string `json:"Name"`
+		} `json:"RestartPolicy"`
+	} `json:"HostConfig"`
 }
 
 type apiStats struct {
+	Networks map[string]struct {
+		RxBytes uint64 `json:"rx_bytes"`
+		TxBytes uint64 `json:"tx_bytes"`
+	} `json:"networks"`
+	BlkioStats struct {
+		Bytes []struct {
+			Op    string `json:"op"`
+			Value uint64 `json:"value"`
+		} `json:"io_service_bytes_recursive"`
+	} `json:"blkio_stats"`
 	CPUStats struct {
 		CPUUsage struct {
 			TotalUsage uint64 `json:"total_usage"`
@@ -276,9 +313,9 @@ func (d *Docker) Collect(ctx context.Context) (any, error) {
 	}
 	wg.Wait()
 	d.mu.Lock()
-	for id := range d.prevCPU {
+	for id := range d.prev {
 		if !seen[id] {
-			delete(d.prevCPU, id)
+			delete(d.prev, id)
 		}
 	}
 	d.mu.Unlock()
@@ -368,6 +405,13 @@ func fromAPI(c apiContainer) DockerContainer {
 		seen[key] = true
 		out.Ports = append(out.Ports, port)
 	}
+	for n := range c.NetworkSettings.Networks {
+		out.Networks = append(out.Networks, n)
+	}
+	slices.Sort(out.Networks)
+	if len(out.Networks) > maxNetworks {
+		out.Networks = out.Networks[:maxNetworks]
+	}
 	return out
 }
 
@@ -385,6 +429,7 @@ func (d *Docker) details(ctx context.Context, id string, c *DockerContainer) {
 			c.StartedAt = t.UTC().Format(time.RFC3339)
 		}
 		c.RestartCount = ins.RestartCount
+		c.RestartPolicy = ins.HostConfig.RestartPolicy.Name
 		if ins.State.Health != nil && ins.State.Health.Status != "none" {
 			c.Health = ins.State.Health.Status
 		}
@@ -407,17 +452,56 @@ func (d *Docker) details(ctx context.Context, id string, c *DockerContainer) {
 		lim := st.MemoryStats.Limit
 		c.MemBytes, c.MemLimit = &used, &lim
 	}
-	now := cpuSample{st.CPUStats.CPUUsage.TotalUsage, st.CPUStats.SystemUsage}
+	now := usageSample{at: time.Now(), total: st.CPUStats.CPUUsage.TotalUsage, system: st.CPUStats.SystemUsage}
+	if d.now != nil {
+		now.at = d.now()
+	}
+	for _, n := range st.Networks {
+		now.net = true
+		now.rx += n.RxBytes
+		now.tx += n.TxBytes
+	}
+	for _, b := range st.BlkioStats.Bytes {
+		switch strings.ToLower(b.Op) { // "Read" with cgroup v1, "read" with v2
+		case "read":
+			now.blk = true
+			now.read += b.Value
+		case "write":
+			now.blk = true
+			now.write += b.Value
+		}
+	}
 	d.mu.Lock()
-	prev, ok := d.prevCPU[id]
-	d.prevCPU[id] = now
+	prev, ok := d.prev[id]
+	d.prev[id] = now
 	d.mu.Unlock()
 	cpus := st.CPUStats.OnlineCPUs
-	if ok && cpus > 0 && now.system > prev.system && now.total >= prev.total {
+	c.CPUs = cpus
+	if !ok {
+		return
+	}
+	if cpus > 0 && now.system > prev.system && now.total >= prev.total {
 		p := float64(now.total-prev.total) / float64(now.system-prev.system) * float64(cpus) * 100
 		p = float64(int(p*10+0.5)) / 10
 		c.CPUPercent = &p
 	}
+	secs := now.at.Sub(prev.at).Seconds()
+	if now.net && prev.net {
+		c.NetRxBps, c.NetTxBps = perSecond(prev.rx, now.rx, secs), perSecond(prev.tx, now.tx, secs)
+	}
+	if now.blk && prev.blk {
+		c.DiskReadBps, c.DiskWriteBps = perSecond(prev.read, now.read, secs), perSecond(prev.write, now.write, secs)
+	}
+}
+
+// perSecond is the rate between two running totals, or nil when it can't be known: no time
+// passed, or the total went back (the container restarted).
+func perSecond(before, after uint64, secs float64) *float64 {
+	if secs <= 0 || after < before {
+		return nil
+	}
+	r := math.Round(float64(after-before) / secs)
+	return &r
 }
 
 func (d *Docker) engineInfo(ctx context.Context) *DockerEngine {
