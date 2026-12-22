@@ -34,6 +34,7 @@ afterEach(() => {
   act(() => root?.unmount());
   document.body.innerHTML = '';
   vi.unstubAllGlobals();
+  localStorage.clear();
   posts = [];
 });
 
@@ -115,4 +116,38 @@ it('says when the marketplace was refused', async () => {
     checkedAt: null,
   });
   expect(host.querySelector('[role=status]')!.textContent).toContain('Marketplace refused');
+});
+
+it('collapses a group, remembers it, and still shows what a search finds', async () => {
+  const items = [entry({}), entry({ id: 'ups', name: 'UPS', installedVersion: '1.0.0' })];
+  const visible = (host: Element) =>
+    [...host.querySelectorAll('.module-list:not([hidden]) .module-open')].map((b) => b.textContent);
+  let host = await show(items);
+  expect(visible(host)).toEqual(['Media', 'UPS']);
+
+  const head = host.querySelectorAll<HTMLButtonElement>('.module-group-head button')[1]!;
+  act(() => head.click());
+  expect(head.getAttribute('aria-expanded')).toBe('false');
+  expect(head.textContent).toContain('Installed (1)');
+  expect(visible(host)).toEqual(['Media']);
+
+  act(() => root!.unmount());
+  host = await show(items);
+  expect(visible(host)).toEqual(['Media']);
+
+  const search = host.querySelector<HTMLInputElement>('input[type=search]')!;
+  act(() => {
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(search, 'ups');
+    search.dispatchEvent(new Event('input', { bubbles: true }));
+  });
+  expect(visible(host)).toEqual(['UPS']);
+});
+
+it('collapses and expands every group at once', async () => {
+  const host = await show([entry({}), entry({ id: 'ups', name: 'UPS', installedVersion: '1' })]);
+  const open = () => host.querySelectorAll('.module-list:not([hidden])').length;
+  act(() => button(host, 'Collapse all')!.click());
+  expect(open()).toBe(0);
+  act(() => button(host, 'Expand all')!.click());
+  expect(open()).toBe(2);
 });

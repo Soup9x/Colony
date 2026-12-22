@@ -20,6 +20,40 @@
 .module-list > li:last-child {
   border-bottom: none;
 }
+.module-list[hidden] {
+  display: none;
+}
+.module-groups {
+  display: grid;
+  gap: var(--colony-space-3);
+}
+.module-groups-all {
+  justify-self: end;
+}
+.module-group-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--colony-space-2);
+  border-bottom: 1px solid var(--colony-color-border);
+}
+.module-group-head > h3 {
+  flex: 1;
+  padding: var(--colony-space-2) 0;
+}
+.module-group-head button {
+  display: flex;
+  align-items: center;
+  gap: var(--colony-space-2);
+  width: 100%;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-align: start;
+  cursor: pointer;
+}
 .module-main {
   flex: 1;
   min-width: 0;

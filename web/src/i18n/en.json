@@ -458,6 +458,15 @@
     "activity": "Activity",
     "mod": {
       "installed": "Installed modules",
+      "group": {
+        "attention": "Needs your attention",
+        "enabled": "Enabled",
+        "disabled": "Disabled",
+        "collapseAll": "Collapse all",
+        "expandAll": "Expand all",
+        "problems_one": "{{count}} with a problem",
+        "problems_other": "{{count}} with a problem"
+      },
       "noneInstalled": "No modules installed yet. Add one below.",
       "add": "Add a module",
       "upload": "Upload a module (.zip)",
@@ -534,6 +543,11 @@
       "search": "Search modules",
       "refresh": "Check for new modules",
       "none": "No module matches.",
+      "group": {
+        "updates": "Updates available",
+        "available": "Not installed",
+        "installed": "Installed"
+      },
       "installed": "Installed",
       "view": "View",
       "manage": "Manage this module",
