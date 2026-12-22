@@ -28,7 +28,7 @@ created on 2026-12-22 (`agent/internal/update/keys/release-2026.pem`).
   Notes come from `docs/releases/<tag>.md` when there is one. New `release-rehearsal.yml`
   runs the release builds without publishing on pull requests that touch them. The steps are
   in `docs/V1_CHECKLIST.md` ("Releasing v1.0.0"). The signing key exists
-  (`release-2026.pem`). **Maintainer to do:** the tag, making the three images public if GitHub creates them private, publishing the draft.
+  (`release-2026.pem`) and `v1.0.0` is tagged. **Maintainer to do:** making the three images public if GitHub creates them private, publishing the draft.
 
 - **No module can skip certificate checks** (branch `remove-insecure-tls`, 2026-12-22):
   `insecureTls` is gone from `sdk.http.fetch` (API revision 2). `colonyApi: 1` is otherwise
