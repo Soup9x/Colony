@@ -16,6 +16,17 @@ created on 2026-12-22 (`agent/internal/update/keys/release-2026.pem`).
 
 ### After v1 (2026-12-19)
 
+- **Device graphs and container details** (branch `claude/project-thread-cohauf`, 2026-12-22,
+  for after v1.0.0): the owner couldn't tell what the System graphs were for, and wanted them
+  larger and scaled to the total. Host stats 1.2.0: full width, one graph each for CPU,
+  memory, disk and network, each with a sentence; the axis ends at the host's total (network
+  has none). Docker 1.2.0: selecting a container opens its details, with history kept as
+  `container.*` metrics once a minute. The agent's docker collector also reports network and
+  block I/O rates, networks, restart policy and CPU count (additive, no protocol bump; never
+  a container's environment). Module API revision 3: `context.load(params)` with
+  `ctx.params`, and `deviceSections[].wide`. `<colony-chart>` data gained `max`, `zero`,
+  `format`, `binary` and a series `fill`.
+
 - **Release preparation for v1.0.0** (2026-12-22): the release workflow checks the agent
   signing key, and that its public half is committed, before any job publishes (it used to
   stop only the core image, after the agent image and draft release could already be out).

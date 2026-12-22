@@ -49,7 +49,9 @@ test('containers from two agent hosts, grouped by host', async () => {
   }
   // Read-only host: no buttons.
   await expect(host('e2e-dock-b')).toContainText('read-only');
-  await expect(host('e2e-dock-b').getByRole('button')).toHaveCount(0);
+  await expect(
+    host('e2e-dock-b').getByRole('button', { name: /^(Start|Stop|Restart) / }),
+  ).toHaveCount(0);
   await expect(
     row(host('e2e-dock-a'), 'colony-e2e-done').getByRole('button', {
       name: 'Start colony-e2e-done',
@@ -94,10 +96,19 @@ test('a container is found with Ctrl+K, and the device page lists its host', asy
   await expect(section).toContainText('colony-e2e-web');
   // An admin gets the actions here too, on a host that allows them.
   await expect(section.getByRole('button', { name: 'Restart colony-e2e-web' })).toBeVisible();
+  // Its name opens the details, from the agent's own reading.
+  await section.getByRole('button', { name: 'colony-e2e-web', exact: true }).click();
+  const details = section.locator('colony-modal');
+  await expect(details).toContainText('busybox:1');
+  await expect(details).toContainText('on e2e-dock-a');
+  await details.getByRole('button', { name: 'Close' }).click();
+  await expect(details).toHaveCount(0);
 
   await page.goto('/devices');
   await page.locator('tr[data-device="e2e-dock-b"]').getByRole('link').first().click();
   await expect(page.getByRole('heading', { name: 'e2e-dock-b', level: 1 })).toBeVisible();
   await expect(page.locator('colony-docker-device')).toContainText('colony-e2e-web');
-  await expect(page.locator('colony-docker-device').getByRole('button')).toHaveCount(0);
+  await expect(
+    page.locator('colony-docker-device').getByRole('button', { name: /^(Start|Stop|Restart) / }),
+  ).toHaveCount(0);
 });

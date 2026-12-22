@@ -1,5 +1,16 @@
 # Changelog
 
+## 1.2.0
+
+- Select a container, on a device's page or the Containers page, to see its details: image,
+  ports, networks, restart policy, restarts and disk use, with start, stop and restart.
+- Graphs of its CPU, memory and network over the last hour, 24 hours or 7 days, up to all it
+  may use or zoomed in to what it does use. History is kept from this version on.
+- Network and disk activity, networks, restart policy and the number of CPUs need an agent of
+  this release; the rest works with older ones.
+- The Containers section takes the full width of a device's page.
+- Needs a Colony with module API revision 3.
+
 ## 1.1.1
 
 - Freshness goes by Colony's clock, not the host's: a host whose clock is off no longer

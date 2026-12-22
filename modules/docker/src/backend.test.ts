@@ -195,6 +195,40 @@ describe('docker module', () => {
     expect(core.published).toEqual([]);
   });
 
+  it("opens one container with its history, only on the device's own host", async () => {
+    const { core, sample } = setup();
+    await core.start();
+    const rates = { cpus: 4, netRxBps: 1000, netTxBps: 10, networks: ['proxy'] };
+    await sample('nas', reading(c('web', 'running', rates), c('old', 'exited')));
+    await sample('nas', reading(c('web', 'running', rates))); // within the minute: not kept
+    await sample('pi', reading(c('web', 'running', { cpuPercent: 80 })));
+    expect(core.metrics.map((m) => [m.key, m.value, m.deviceId, m.tags?.container])).toEqual([
+      ['container.cpu', 1.5, 1, 'web'],
+      ['container.mem', 50 << 20, 1, 'web'],
+      ['container.net.rx', 1000, 1, 'web'],
+      ['container.net.tx', 10, 1, 'web'],
+      ['container.cpu', 80, 2, 'web'],
+      ['container.mem', 50 << 20, 2, 'web'],
+    ]);
+
+    const web = { container: 'container:nas/web', range: '1h' };
+    const d = await core.deviceSection('device', { id: 1, agentId: 'nas' }, web);
+    expect(d).toMatchObject({
+      container: { name: 'web', cpus: 4, networks: ['proxy'] },
+      history: { range: '1h', cpu: [1.5], mem: [50 << 20], rx: [1000], tx: [10] },
+    });
+    expect(await core.page('all', web)).toEqual(d);
+    // Another device's section doesn't answer for it; nor does anything for a bad target.
+    expect(await core.deviceSection('device', { id: 2, agentId: 'pi' }, web)).toBeNull();
+    expect(await core.page('all', { container: 'nonsense' })).toBeNull();
+    expect(await core.page('all', { container: 'container:gone/web' })).toBeNull();
+    // Removed since: its history is still there.
+    expect(await core.page('all', { container: 'container:nas/old' })).toMatchObject({
+      container: null,
+      history: { range: '24h', x: [] },
+    });
+  });
+
   it('starts, stops and restarts through the agent, after the checks', async () => {
     const { core, sample } = setup({
       agentAct: (_agent, _col, action) => ({
