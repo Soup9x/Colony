@@ -17,6 +17,21 @@ workflow stops at the signing check.
 
 ### After v1 (2026-12-19)
 
+- **Stratum module** (branch `stratum-module`, 2026-12-22): Stratum's read-only API reached
+  its `main` (it was only on `codex/one-command` before). Stratum 1.0.0 has one integration
+  type (address, `stm_` token as a secret, optional certificate to trust) and three widgets
+  bound to it: Network (counts, with each device counted once by its worst problem, and the
+  problem list), Network devices (status, uptime, ports or APs/clients, model) and Network
+  sites. Widgets of one integration share one `/summary` request for 10 s. The test
+  connection names the token's scope. Modules can't create devices, so Stratum's devices
+  don't join Colony's Devices list (yet).
+- **`caCert` for module requests**: `sdk.http.fetch(url, { caCert })` trusts the given PEM
+  certificates on top of Node's usual CAs, for the approved hosts only. The certificate and
+  its name are still checked, so a homelab CA (Caddy's `tls internal` root) or a self-signed
+  certificate works without `insecureTls`. The owner's rule is that nothing skips
+  verification: Stratum has no such option. `createSelfSigned` takes optional DNS names
+  (subjectAltName) for the tests; the agent certificate is unchanged.
+
 - **Agents of a build from a clone update themselves** (branch
   `claude/eager-archimedes-mq7blr`, 2026-12-21). The maintainer runs `--build` installs and
   asked for remote agent updates without the release-key ceremony (option B of two; A was

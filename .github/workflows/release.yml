@@ -197,7 +197,7 @@ jobs:
       - name: Pack the official modules
         run: |
           ./dev sh -c 'pnpm --filter @colony/sdk build >/dev/null &&
-            node deploy/bundle-modules.mjs dist-modules apps essentials docker hosts riskwatch speedtest pulse media ups hello'
+            node deploy/bundle-modules.mjs dist-modules apps essentials docker hosts riskwatch speedtest pulse media ups stratum hello'
           (cd dist-modules/packages && sha256sum *.zip > SHA256SUMS)
       - name: Attach to the release
         env:

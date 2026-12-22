@@ -12,7 +12,16 @@ import { join, resolve } from 'node:path';
 /** Installed and enabled on first boot. Hello is the SDK reference, not bundled. */
 const DEFAULT_MODULES = ['apps', 'essentials'];
 /** Bundled too, for admins to install from Admin → Modules. */
-const OPTIONAL_MODULES = ['docker', 'hosts', 'riskwatch', 'speedtest', 'pulse', 'media', 'ups'];
+const OPTIONAL_MODULES = [
+  'docker',
+  'hosts',
+  'riskwatch',
+  'speedtest',
+  'pulse',
+  'media',
+  'ups',
+  'stratum',
+];
 
 const [outArg, ...ids] = process.argv.slice(2);
 if (!outArg) {
