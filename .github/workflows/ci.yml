@@ -47,7 +47,7 @@ jobs:
         run: >
           docker run --rm -v "$PWD:/mnt" -w /mnt koalaman/shellcheck:stable -x
           dev deploy/install.sh deploy/test-install.sh deploy/test-update.sh deploy/colony-cli.sh
-          deploy/build-agents.sh deploy/test-guard.sh e2e/first-run.sh e2e/docker-hosts.sh
+          deploy/build-agents.sh deploy/marketplace-signing-key.sh deploy/test-guard.sh e2e/first-run.sh e2e/docker-hosts.sh
 
   installer:
     name: Installer paths

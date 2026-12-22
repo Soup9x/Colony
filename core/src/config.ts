@@ -63,8 +63,13 @@ const EnvSchema = z.object({
   COLONY_WEB_DIR: z.string().optional(),
   /** Folder with the bundled registry.json and official module zips (in the image: /app/registry). */
   COLONY_REGISTRY_DIR: z.string().optional(),
-  /** Optional remote registry.json (https). Unset: only bundled modules are offered. */
-  COLONY_REGISTRY_URL: z.string().url().startsWith('https://').optional(),
+  /**
+   * The module marketplace: a signed catalog (https), the project's own by default. A mirror
+   * must serve the same signed file. `off`: only the bundled modules, and nothing is fetched.
+   */
+  COLONY_REGISTRY_URL: z
+    .union([z.literal('off'), z.string().url().startsWith('https://')])
+    .default('https://raw.githubusercontent.com/Soup9x/Colony/marketplace/marketplace.json'),
   /** Optional token for GitHub-hosted registries/packages (private repos, rate limits). */
   COLONY_GITHUB_TOKEN: z.string().optional(),
   /** GitHub's API, for update checks. Changed only by tests (a stand-in GitHub). */
@@ -146,7 +151,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
     logLevel: e.COLONY_LOG_LEVEL,
     webDir: e.COLONY_WEB_DIR,
     registryDir: e.COLONY_REGISTRY_DIR,
-    registryUrl: e.COLONY_REGISTRY_URL,
+    registryUrl: e.COLONY_REGISTRY_URL === 'off' ? undefined : e.COLONY_REGISTRY_URL,
     githubToken: e.COLONY_GITHUB_TOKEN,
     githubApiUrl: e.COLONY_GITHUB_API_URL.replace(/\/+$/, ''),
     updaterUrl: e.COLONY_UPDATER_URL.replace(/\/+$/, ''),

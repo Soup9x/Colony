@@ -455,6 +455,14 @@
       "add": "Add a module",
       "upload": "Upload a module (.zip)",
       "refreshCatalog": "Check for new modules",
+      "market": {
+        "ok": "Includes the marketplace, checked {{when}}. Its list is signed, and Colony verified the signature.",
+        "off": "The marketplace is turned off, so these are the modules that came with this Colony.",
+        "no_key": "These modules came with this Colony. The online marketplace isn't open yet.",
+        "unavailable": "Marketplace unavailable",
+        "refused": "Marketplace refused",
+        "stillWorks": "The modules below can still be installed."
+      },
       "catalogEmpty": "No more modules in the catalog. Upload a zip to add your own.",
       "official": "Official",
       "install": "Install",

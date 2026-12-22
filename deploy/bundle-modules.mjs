@@ -3,7 +3,8 @@
 //   node deploy/bundle-modules.mjs <out-dir> [module ...]
 // <out-dir> gets registry.json and packages/<id>-<version>.zip. Run from the repo root after
 // `pnpm --filter @colony/sdk build` (the `colony module pack` CLI runs from sdk/dist).
-// Used by the image build (deploy/Dockerfile) and the release workflow.
+// Used by the image build (deploy/Dockerfile), the release workflow and the marketplace
+// workflow (deploy/publish-marketplace.mjs signs and publishes what this writes).
 import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { copyFileSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
@@ -33,6 +34,13 @@ const out = resolve(outArg);
 const root = resolve(import.meta.dirname, '..');
 mkdirSync(join(out, 'packages'), { recursive: true });
 
+/** This version's section of the module's CHANGELOG.md. */
+function changesOf(dir, version) {
+  const text = readFileSync(join(dir, 'CHANGELOG.md'), 'utf8');
+  const section = text.split(/^## /m).find((s) => s.split('\n', 1)[0].trim() === version);
+  return section ? section.slice(section.indexOf('\n') + 1).trim() : '';
+}
+
 const registryFile = join(out, 'registry.json');
 let registry = { schemaVersion: 1, modules: [] };
 try {
@@ -61,6 +69,9 @@ for (const id of ids.length ? ids : [...DEFAULT_MODULES, ...OPTIONAL_MODULES]) {
         url: `packages/${file}`,
         sha256: createHash('sha256').update(bytes).digest('hex'),
         colonyApi: manifest.colonyApi,
+        ...(manifest.requires?.core ? { requiresCore: manifest.requires.core } : {}),
+        permissions: manifest.permissions ?? {},
+        changes: changesOf(dir, manifest.version),
       },
     ],
   };

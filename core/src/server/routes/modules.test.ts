@@ -122,7 +122,10 @@ describe.runIf(TEST_DB_URL)('modules API (integration)', () => {
   });
 
   it('lists the catalog and jobs', async () => {
-    expect((await admin.get('/api/v1/modules/catalog')).body).toEqual({ items: [] });
+    expect((await admin.get('/api/v1/modules/catalog')).body).toEqual({
+      items: [],
+      marketplace: { state: 'no_key', detail: null, checkedAt: null },
+    });
     expect((await admin.get('/api/v1/jobs')).body).toEqual({ items: [] });
     expect((await admin.post('/api/v1/jobs/nope/cancel')).status).toBe(409);
   });

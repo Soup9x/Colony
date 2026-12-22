@@ -222,6 +222,12 @@ export type CatalogEntry = {
   installedVersion: string | null;
   updateAvailable: boolean;
 };
+/** How the module marketplace is doing (GET /modules/catalog). */
+export type MarketplaceStatus = {
+  state: 'off' | 'no_key' | 'ok' | 'unavailable' | 'refused';
+  detail: string | null;
+  checkedAt: string | null;
+};
 export type ModuleLog = {
   id: number;
   time: string;

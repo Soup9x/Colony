@@ -67,6 +67,7 @@ export const moduleRoutes: FastifyPluginAsyncZod<AppDeps> = async (app, { hub, d
     async (req) => {
       const items = await hub.registry.list({ refresh: req.query.refresh === '1' }).catch(mapError);
       return {
+        marketplace: hub.registry.marketplace(),
         items: items.map((m) => {
           const installed = hub.modules.get(m.id);
           return {

@@ -2,8 +2,16 @@ import { useQuery } from '@tanstack/react-query';
 import { useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Link } from 'react-router';
-import { get, post, upload, type CatalogEntry, type ModuleView } from '../../api.js';
+import {
+  get,
+  post,
+  upload,
+  type CatalogEntry,
+  type MarketplaceStatus,
+  type ModuleView,
+} from '../../api.js';
 import { ErrorNote } from '../../components/ErrorNote.js';
+import { useFormat } from '../../useFormat.js';
 import { ApprovalModal, runStatus, useModuleMutation } from './modules-common.js';
 
 export function ModulesPage() {
@@ -15,7 +23,8 @@ export function ModulesPage() {
   });
   const catalog = useQuery({
     queryKey: ['catalog'],
-    queryFn: () => get<{ items: CatalogEntry[] }>('/modules/catalog'),
+    queryFn: () =>
+      get<{ items: CatalogEntry[]; marketplace: MarketplaceStatus }>('/modules/catalog'),
   });
   const [review, setReview] = useState<string | null>(null);
   const fileInput = useRef<HTMLInputElement>(null);
@@ -122,6 +131,7 @@ export function ModulesPage() {
             </colony-button>
           </div>
           <ErrorNote error={send.error ?? install.error ?? catalog.error ?? refresh.error} />
+          {catalog.data ? <MarketplaceNote status={catalog.data.marketplace} /> : null}
           {catalog.data && available.length === 0 ? (
             <p className="colony-muted">{t('admin.mod.catalogEmpty')}</p>
           ) : null}
@@ -153,6 +163,34 @@ export function ModulesPage() {
 
       <ApprovalModal module={reviewing} onClose={() => setReview(null)} />
     </div>
+  );
+}
+
+/** Where the list below comes from, and what's wrong when newer modules can't be had. */
+export function MarketplaceNote({ status }: { status: MarketplaceStatus }) {
+  const { t } = useTranslation();
+  const fmt = useFormat();
+  if (status.state === 'ok') {
+    return (
+      <p className="colony-hint">
+        {t('admin.mod.market.ok', { when: status.checkedAt ? fmt.relative(status.checkedAt) : '' })}
+      </p>
+    );
+  }
+  const problem = status.state === 'refused' || status.state === 'unavailable';
+  return (
+    <p className="colony-hint" role={problem ? 'status' : undefined}>
+      {problem ? (
+        <>
+          <colony-badge tone={status.state === 'refused' ? 'down' : 'degraded'}>
+            {t(`admin.mod.market.${status.state}`)}
+          </colony-badge>{' '}
+          {status.detail} {t('admin.mod.market.stillWorks')}
+        </>
+      ) : (
+        t(`admin.mod.market.${status.state}`)
+      )}
+    </p>
   );
 }
 

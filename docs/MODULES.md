@@ -417,6 +417,24 @@ jobs, services) and records what the module did: `statuses`, `published`, `metri
 records them in `agentActs`), and `emit()` `agent.sample` events. For SQL, pass a `db` function, or test
 against a real Colony as the contract suite does.
 
+## The marketplace
+
+Colony's own modules are published to the marketplace, so a new version reaches installs
+without updating Colony. Raise `version` in `manifest.json`, add a `## <version>` section to
+`CHANGELOG.md` (it's published as what's new), and merge: the Marketplace workflow packs it,
+signs the catalog and pushes both to the `marketplace` branch. A published version is final; a
+change without a new version isn't published (the workflow warns).
+
+A module that needs something new in Colony must say so in `requires.core`; one that needs an
+agent collector, in `requires.collectors`.
+
+Colony uses the catalog only when it's signed by a key in `registry/keys/`. **Setting it up
+(once, by the maintainer, on their own machine):** run `deploy/marketplace-signing-key.sh`,
+commit the public key it writes, and keep the private one in the repository's
+`COLONY_MARKETPLACE_SIGNING_KEY` secret and an offline backup only. Until then the workflow
+publishes nothing and Colony offers the modules in its image. Only official modules are
+listed; install others with **Upload a module**.
+
 ## Stability
 
 `colonyApi: 1` is a promise: within it, Colony only adds (new optional fields, new SDK
