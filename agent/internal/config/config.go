@@ -38,6 +38,9 @@ type Config struct {
 	// UPS: set on the host only. On, the agent has the ups collector, which reads the UPS
 	// daemon (NUT or apcupsd) on this host.
 	UPS bool `json:"ups,omitempty"`
+	// Disks: set on the host only. On, the agent has the disks collector, which runs
+	// smartctl and zpool on this host to read drive health and storage pools.
+	Disks bool `json:"disks,omitempty"`
 }
 
 // Effective returns the self-update and actions settings in force. On a domain controller

@@ -20,6 +20,7 @@ const OPTIONAL_MODULES = [
   'pulse',
   'media',
   'ups',
+  'disks',
   'stratum',
 ];
 

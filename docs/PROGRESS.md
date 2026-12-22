@@ -17,6 +17,35 @@ workflow stops at the signing check.
 
 ### After v1 (2026-12-19)
 
+- **Disks module** (branch `claude/eager-archimedes-mq7blr`, 2026-12-22): drive health
+  (SMART), ZFS pools and Linux RAID, with warnings before a drive dies.
+  - New agent collector `disks` (`agent/internal/collectors/disks.go`), opt-in on the host
+    like `ups` (`colony-agent settings --disks on`, `COLONY_DISKS=1`), every 5 minutes.
+  - **Decision: the agent runs `smartctl`** (smartmontools ≥ 7, JSON) instead of talking to
+    drives itself. Raw ATA/NVMe pass-through would have been Linux-only, blind to USB
+    bridges, SAS and RAID controllers, and untestable here against real hardware; smartctl
+    covers Linux, FreeBSD and Windows and every drive type. It is the first collector that
+    runs a program, so it is held tight: two fixed programs (`smartctl`, `zpool`) looked up
+    in the system folders, fixed arguments, device names and types from smartctl's own scan
+    matched against a pattern before they go back on a command line, output capped, a
+    timeout per run, read-only flags only. Nothing from Colony reaches a command line, so
+    this is not "a way to run commands on agents". Linux RAID is read from `/proc/mdstat`.
+  - `-n standby,255`: a spun-down drive is not woken; it keeps its last reading.
+  - Module `modules/disks`: one kv entry per host; a verdict per drive (`judge` in
+    `src/drives.ts`): failing = SMART verdict or NVMe critical warning; warning = bad
+    sectors, media errors, low spare, ≥ 90% wear, or hot (limits are settings, with 3 °C of
+    slack on the way down so it doesn't flap). News only on a change of verdict or when the
+    bad-sector count grows. Drives are keyed by serial (device names move between boots); a
+    standby or unreadable reading is matched by device name instead.
+  - A drive that disappears is reported (`drive.removed`), but only when other drives were
+    read in the same sample: an empty list is more likely smartctl failing.
+  - Known limits (in the module README): SATA SSD wear is vendor-specific; ZFS shows health
+    and space only; a pool that `zpool` stops listing is dropped without news; removed
+    drives and pools leave their status as `unknown` (statuses can't be deleted).
+  - Tests: collector against fake programs and a real script (argument list, standby, old
+    smartctl, unreadable drive, mdstat cases); module 12 tests. Widgets rendered in Chromium
+    with made-up data. **Not tested against a real drive, smartctl, zpool or md array.**
+
 - **Stratum module** (branch `stratum-module`, 2026-12-22): Stratum's read-only API reached
   its `main` (it was only on `codex/one-command` before). Stratum 1.0.0 has one integration
   type (address, `stm_` token as a secret, optional certificate to trust) and three widgets

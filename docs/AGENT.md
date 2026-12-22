@@ -60,6 +60,17 @@ on`, or `COLONY_SPEEDTEST=1` for the Docker agent; used while the Speed test mod
   whichever answer. `COLONY_UPS_NUT` and `COLONY_UPS_APCUPSD` on the host give another
   `host:port`. It only reads: it never logs in to the daemon, sets a variable or sends a UPS
   command, and UPS names from the daemon are checked before they are used in a request.
+- `disks` (only on hosts where it was turned on with `colony-agent settings --disks on`; used
+  while the Disks module is installed): every five minutes, the health of the host's drives
+  and storage pools. Drives come from smartmontools 7 or later (`smartctl --scan -j`, then
+  `smartctl -j -n standby,255 -i -H -A -d <type> <device>` per drive: verdict, temperature,
+  power-on hours, bad-sector counts, wear); ZFS pools from
+  `zpool list -H -p -o name,health,size,allocated`; Linux RAID arrays from `/proc/mdstat`.
+  This is the one collector that runs other programs. It runs exactly these, found in the
+  system folders, with these arguments: nothing Colony sends reaches a command line, and
+  the device names from smartctl's scan are checked before they are passed back to it. It
+  only reads: no self-tests, no settings, no pool commands, and a drive that is spun down is
+  not woken (`-n standby`). Without smartctl it still reports pools. Not in the Docker agent.
 
 ## Install
 
@@ -259,6 +270,7 @@ colony-agent settings                              # show them
 colony-agent settings --self-update off --actions off
 colony-agent settings --speedtest on                # measure the connection (Speed test module)
 colony-agent settings --ups on                      # read NUT or apcupsd on this host (UPS module)
+colony-agent settings --disks on                    # read drive health and pools on this host (Disks module)
 ```
 
 **Domain controllers**: an agent that finds itself on a domain controller (Windows Server
