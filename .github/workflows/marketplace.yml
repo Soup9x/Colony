@@ -1,0 +1,102 @@
+# The module marketplace: when a module's new version reaches main, pack it, add it to the
+# signed catalog and push both to the `marketplace` branch, which Colony reads
+# (docs/MODULES.md "The marketplace"). Does nothing until the signing key exists
+# (deploy/marketplace-signing-key.sh).
+name: Marketplace
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'modules/**'
+      - 'sdk/**'
+      - 'registry/keys/**'
+      - 'deploy/bundle-modules.mjs'
+      - 'deploy/publish-marketplace.mjs'
+      - '.github/workflows/marketplace.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+# One publication at a time, each building on the last; none is cut short.
+concurrency:
+  group: marketplace
+  cancel-in-progress: false
+
+jobs:
+  # Runs dependencies' code (pnpm, esbuild), so it gets no secret and can't write.
+  pack:
+    name: Pack the modules
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - name: Install dependencies
+        run: ./dev pnpm install --frozen-lockfile
+      - name: Pack
+        run: |
+          ./dev sh -c 'pnpm --filter @colony/sdk build >/dev/null &&
+            node deploy/bundle-modules.mjs dist-modules'
+      - uses: actions/upload-artifact@v7
+        with:
+          name: modules
+          path: dist-modules
+          retention-days: 7
+
+  # Holds the private key: runs only git and our own script, which has no dependencies.
+  publish:
+    name: Sign and publish
+    needs: pack
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - id: key
+        name: Is there a signing key?
+        env:
+          KEY: ${{ secrets.COLONY_MARKETPLACE_SIGNING_KEY }}
+        run: |
+          if [ -n "$KEY" ]; then echo "set=true" >> "$GITHUB_OUTPUT"; else
+            echo "::notice::COLONY_MARKETPLACE_SIGNING_KEY isn't set, so nothing is published. Create it with deploy/marketplace-signing-key.sh."
+          fi
+      - uses: actions/checkout@v7
+        if: steps.key.outputs.set == 'true'
+      - uses: actions/setup-node@v7
+        if: steps.key.outputs.set == 'true'
+        with:
+          node-version: 26
+          package-manager-cache: false
+      - uses: actions/download-artifact@v8
+        if: steps.key.outputs.set == 'true'
+        with:
+          name: modules
+          path: dist-modules
+      - name: Check out the marketplace branch (or start it)
+        if: steps.key.outputs.set == 'true'
+        run: |
+          if git ls-remote --exit-code --heads origin marketplace >/dev/null; then
+            git fetch --depth 1 origin marketplace
+            git worktree add -B marketplace ../marketplace FETCH_HEAD
+          else
+            git worktree add --orphan -b marketplace ../marketplace
+          fi
+      - name: Sign
+        if: steps.key.outputs.set == 'true'
+        env:
+          COLONY_MARKETPLACE_SIGNING_KEY: ${{ secrets.COLONY_MARKETPLACE_SIGNING_KEY }}
+        run: node deploy/publish-marketplace.mjs dist-modules ../marketplace
+      - name: Push
+        if: steps.key.outputs.set == 'true'
+        working-directory: ../marketplace
+        run: |
+          git add -A
+          if git diff --cached --quiet; then echo "Nothing new."; exit 0; fi
+          git -c user.name='github-actions[bot]' \
+            -c user.email='41898282+github-actions[bot]@users.noreply.github.com' \
+            commit -m "Publish modules from ${GITHUB_SHA::7}"
+          git push origin marketplace

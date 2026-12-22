@@ -3,20 +3,28 @@ import { join, resolve, sep } from 'node:path';
 import semver from 'semver';
 import { z } from 'zod';
 import { PACKAGE_LIMITS, PackageError, readPackage, type ModulePackage } from './package.js';
+import { loadTrustedKeys, openSignedCatalog, type TrustedKey } from './signedCatalog.js';
 
 /**
  * registry.json: the list of installable modules. Colony always reads the copy bundled in
- * the image (official modules, works offline) and optionally a remote one
- * (COLONY_REGISTRY_URL), cached on disk with its ETag.
+ * the image (official modules, works offline) and the marketplace's (COLONY_REGISTRY_URL,
+ * the project's GitHub by default), cached on disk with its ETag. The marketplace's is used
+ * only when it's signed by a key shipped in the image (signedCatalog.ts); there is no way
+ * to turn that off.
  */
 
 const versionEntry = z.object({
   version: z.string().refine((v) => semver.valid(v) !== null, 'invalid version'),
-  /** Relative to the registry file (bundled packages) or an https:// URL. */
+  /** Relative to the registry file, or an https:// URL. */
   url: z.string().min(1),
   sha256: z.string().regex(/^[a-f0-9]{64}$/),
   colonyApi: z.number().int().positive(),
   requiresCore: z.string().optional(),
+  /** This version's part of the module's CHANGELOG.md (Markdown). */
+  changes: z.string().max(20_000).optional(),
+  /** manifest.permissions, to show before downloading; the package's own are what's approved. */
+  permissions: z.record(z.string(), z.unknown()).optional(),
+  publishedAt: z.string().optional(),
 });
 
 const moduleEntry = z.object({
@@ -34,6 +42,8 @@ const moduleEntry = z.object({
 
 export const registrySchema = z.object({
   schemaVersion: z.literal(1),
+  /** The marketplace's only: goes up with every publication, so an old copy is recognized. */
+  sequence: z.number().int().nonnegative().optional(),
   modules: z.array(moduleEntry),
 });
 
@@ -46,7 +56,12 @@ export type RegistryModule = Omit<z.infer<typeof moduleEntry>, 'versions'> & {
 
 export class RegistryError extends Error {
   constructor(
-    readonly code: 'registry_invalid' | 'registry_unavailable' | 'not_found' | 'download_failed',
+    readonly code:
+      | 'registry_invalid'
+      | 'registry_untrusted'
+      | 'registry_unavailable'
+      | 'not_found'
+      | 'download_failed',
     message: string,
   ) {
     super(message);
@@ -64,6 +79,24 @@ export function parseRegistry(json: unknown): Registry {
   }
   return r.data;
 }
+
+/** How the marketplace is doing, for Admin → Modules. */
+export interface MarketplaceStatus {
+  /**
+   * `off`: turned off (COLONY_REGISTRY_URL=off). `no_key`: this build trusts no signing key,
+   * so nothing is fetched. `ok`: a signed catalog is in use. `unavailable`: couldn't be
+   * fetched. `refused`: fetched, but not signed by a trusted key, older than the one
+   * already seen, or invalid.
+   */
+  state: 'off' | 'no_key' | 'ok' | 'unavailable' | 'refused';
+  detail: string | null;
+  /** When it was last fetched (or confirmed unchanged) successfully. */
+  checkedAt: string | null;
+}
+
+/** Retry a marketplace that failed after this long (or when the admin asks). */
+const RETRY_MS = 5 * 60_000;
+const MAX_CATALOG_BYTES = 5 * 1024 * 1024;
 
 const GITHUB_HOSTS = new Set([
   'github.com',
@@ -87,6 +120,10 @@ export class RegistryService {
   private bundled: Registry | null = null;
   private remote: Registry | null = null;
   private remoteCheckedAt = 0;
+  private remoteFailed = false;
+  private keys: TrustedKey[] | null = null;
+  private loading: Promise<void> | null = null;
+  private state: MarketplaceStatus = { state: 'off', detail: null, checkedAt: null };
   private readonly fetchImpl: typeof fetch;
 
   constructor(private readonly opts: RegistryOptions) {
@@ -105,59 +142,132 @@ export class RegistryService {
     return this.bundled;
   }
 
-  private headers(url: string, extra: Record<string, string> = {}): Record<string, string> {
-    const h: Record<string, string> = { 'user-agent': 'colony', ...extra };
-    if (this.opts.githubToken && GITHUB_HOSTS.has(new URL(url).hostname)) {
-      h.authorization = `Bearer ${this.opts.githubToken}`;
-    }
-    return h;
+  /**
+   * GET. The GitHub token goes only to GitHub, and only when it's needed: without one first
+   * (a public repository answers, even when the saved token has expired), then with it.
+   */
+  private async get(
+    url: string,
+    timeoutMs: number,
+    extra: Record<string, string> = {},
+  ): Promise<Response> {
+    const once = (auth: Record<string, string>) =>
+      this.fetchImpl(url, {
+        headers: { 'user-agent': 'colony', ...extra, ...auth },
+        signal: AbortSignal.timeout(timeoutMs),
+      });
+    const res = await once({});
+    const token = this.opts.githubToken;
+    if (!token || !GITHUB_HOSTS.has(new URL(url).hostname)) return res;
+    return [401, 403, 404, 429].includes(res.status)
+      ? once({ authorization: `Bearer ${token}` })
+      : res;
   }
 
-  /** Remote registry with an on-disk ETag cache. Falls back to the cache when offline. */
+  marketplace(): MarketplaceStatus {
+    return { ...this.state };
+  }
+
+  /** A signed catalog's text, verified and parsed. Throws RegistryError. */
+  private open(text: string, keys: TrustedKey[]): Registry {
+    let payload: unknown;
+    try {
+      payload = openSignedCatalog(text, keys);
+    } catch (err) {
+      throw new RegistryError(
+        'registry_untrusted',
+        `The module list was refused: ${(err as Error).message}.`,
+      );
+    }
+    const r = parseRegistry(payload);
+    if (r.sequence === undefined) {
+      throw new RegistryError('registry_invalid', 'The module list has no sequence number.');
+    }
+    return r;
+  }
+
+  /** The marketplace's catalog, or null. Failures end up in `marketplace()`, not here. */
   private async loadRemote(force = false): Promise<Registry | null> {
     const url = this.opts.remoteUrl;
     if (!url) return null;
-    const fresh = Date.now() - this.remoteCheckedAt < (this.opts.refreshMs ?? 6 * 3600_000);
-    if (this.remote && fresh && !force) return this.remote;
-
-    const cacheFile = join(this.opts.cacheDir, 'registry.json');
-    let cached: { etag?: string; body: unknown } | null = null;
-    try {
-      cached = JSON.parse(await readFile(cacheFile, 'utf8')) as { etag?: string; body: unknown };
-    } catch {
-      /* no cache yet */
+    const maxAge = this.remoteFailed ? RETRY_MS : (this.opts.refreshMs ?? 6 * 3600_000);
+    if (force || Date.now() - this.remoteCheckedAt >= maxAge) {
+      // One fetch at a time, however many ask.
+      this.loading ??= this.refreshRemote(url).finally(() => (this.loading = null));
+      await this.loading;
     }
+    return this.remote;
+  }
+
+  private async refreshRemote(url: string): Promise<void> {
+    // Unreadable keys count as no keys: nothing is trusted.
+    this.keys ??= this.opts.bundledDir
+      ? await loadTrustedKeys(join(this.opts.bundledDir, 'keys')).catch(() => [])
+      : [];
+    const keys = this.keys;
+    if (!keys.length) {
+      this.state = { state: 'no_key', detail: null, checkedAt: null };
+      this.remoteCheckedAt = Date.now();
+      return;
+    }
+
+    // The copy on disk is verified again: it's only as good as its signature.
+    const cacheFile = join(this.opts.cacheDir, 'marketplace.json');
+    let etag: string | undefined;
+    let cached: Registry | null = null;
     try {
-      const res = await this.fetchImpl(url, {
-        headers: this.headers(url, cached?.etag ? { 'if-none-match': cached.etag } : {}),
-        signal: AbortSignal.timeout(15_000),
+      const c = JSON.parse(await readFile(cacheFile, 'utf8')) as {
+        url: string;
+        etag?: string;
+        text: string;
+      };
+      if (c.url === url) {
+        cached = this.open(c.text, keys);
+        etag = c.etag;
+      }
+    } catch {
+      /* none yet, or no longer trusted (a key was removed) */
+    }
+
+    try {
+      const res = await this.get(url, 15_000, etag ? { 'if-none-match': etag } : {}).catch(() => {
+        throw new RegistryError('registry_unavailable', `Couldn't reach ${url}.`);
       });
       if (res.status === 304 && cached) {
-        this.remote = parseRegistry(cached.body);
-      } else if (res.ok) {
-        const body: unknown = await res.json();
-        this.remote = parseRegistry(body);
+        this.remote = cached;
+      } else if (res.ok && res.body) {
+        const text = Buffer.from(await readCapped(res.body, MAX_CATALOG_BYTES)).toString('utf8');
+        const next = this.open(text, keys);
+        if (cached && next.sequence! < cached.sequence!) {
+          throw new RegistryError(
+            'registry_untrusted',
+            'The module list is older than the one already seen; the newer one is kept.',
+          );
+        }
+        this.remote = next;
         await mkdir(this.opts.cacheDir, { recursive: true });
         await writeFile(
           cacheFile,
-          JSON.stringify({ etag: res.headers.get('etag') ?? undefined, body }),
+          JSON.stringify({ url, etag: res.headers.get('etag') ?? undefined, text }),
         );
       } else {
-        throw new RegistryError('registry_unavailable', `Registry returned HTTP ${res.status}.`);
+        throw new RegistryError('registry_unavailable', `${url} answered HTTP ${res.status}.`);
       }
+      this.remoteFailed = false;
+      this.state = { state: 'ok', detail: null, checkedAt: new Date().toISOString() };
     } catch (err) {
-      if (err instanceof RegistryError && err.code === 'registry_invalid') throw err;
-      if (!cached) {
-        if (this.remote) return this.remote;
-        throw new RegistryError(
-          'registry_unavailable',
-          `Couldn't reach the module registry at ${url}.`,
-        );
-      }
-      this.remote = parseRegistry(cached.body);
+      this.remote = cached;
+      this.remoteFailed = true;
+      const refused =
+        (err instanceof RegistryError && err.code !== 'registry_unavailable') ||
+        err instanceof PackageError;
+      this.state = {
+        state: refused ? 'refused' : 'unavailable',
+        detail: (err as Error).message,
+        checkedAt: this.state.checkedAt,
+      };
     }
     this.remoteCheckedAt = Date.now();
-    return this.remote;
   }
 
   /**
@@ -166,8 +276,8 @@ export class RegistryService {
    */
   async list(opts: { refresh?: boolean } = {}): Promise<RegistryModule[]> {
     const bundled = await this.loadBundled();
-    // Offline or broken remote: bundled modules still work.
-    const remote = await this.loadRemote(opts.refresh).catch(() => null);
+    // Offline, or refused: bundled modules still work.
+    const remote = await this.loadRemote(opts.refresh);
     const out = new Map<string, RegistryModule>();
     for (const [source, reg] of [
       ['remote', remote],
@@ -200,6 +310,15 @@ export class RegistryService {
     return [...out.values()].sort((a, b) => a.name.localeCompare(b.name));
   }
 
+  /** A module that ships in the image, without asking the marketplace (first start, offline). */
+  async fetchBundled(id: string, version: string): Promise<ModulePackage> {
+    const v = (await this.loadBundled())?.modules
+      .find((m) => m.id === id)
+      ?.versions.find((x) => x.version === version);
+    if (!v) throw new RegistryError('not_found', `Module "${id}" ${version} isn't bundled.`);
+    return this.readVersion(id, { ...v, source: 'bundled' });
+  }
+
   /** Bundled official modules marked autoInstall, at their latest bundled version. */
   async autoInstall(): Promise<{ id: string; version: string }[]> {
     const bundled = await this.loadBundled();
@@ -222,7 +341,10 @@ export class RegistryService {
 
   /** Download (or read the bundled file) and verify against the registry's sha256. */
   async fetchPackage(id: string, version?: string): Promise<ModulePackage> {
-    const { version: v } = await this.find(id, version);
+    return this.readVersion(id, (await this.find(id, version)).version);
+  }
+
+  private async readVersion(id: string, v: RegistryVersion): Promise<ModulePackage> {
     const bytes = await this.readBytes(v);
     const pkg = readPackage(bytes, { expectedSha256: v.sha256 });
     if (pkg.manifest.id !== id || pkg.manifest.version !== v.version) {
@@ -235,17 +357,18 @@ export class RegistryService {
   }
 
   private async readBytes(v: RegistryVersion): Promise<Uint8Array> {
-    if (/^https:\/\//.test(v.url)) {
-      const res = await this.fetchImpl(v.url, {
-        headers: this.headers(v.url),
-        signal: AbortSignal.timeout(60_000),
-      }).catch(() => null);
+    if (v.source === 'remote') {
+      const url = new URL(v.url, this.opts.remoteUrl);
+      if (url.protocol !== 'https:') {
+        throw new RegistryError('download_failed', `Unsupported package URL: ${v.url}`);
+      }
+      const res = await this.get(url.href, 60_000).catch(() => null);
       if (!res?.ok || !res.body) {
-        throw new RegistryError('download_failed', `Couldn't download ${v.url}.`);
+        throw new RegistryError('download_failed', `Couldn't download ${url.href}.`);
       }
       return readCapped(res.body, PACKAGE_LIMITS.zipBytes);
     }
-    if (v.source !== 'bundled' || !this.opts.bundledDir || /^[a-z]+:/i.test(v.url)) {
+    if (!this.opts.bundledDir || /^[a-z]+:/i.test(v.url)) {
       throw new RegistryError('download_failed', `Unsupported package URL: ${v.url}`);
     }
     const base = resolve(this.opts.bundledDir);
@@ -265,7 +388,7 @@ async function readCapped(body: ReadableStream<Uint8Array>, max: number): Promis
   let size = 0;
   for await (const chunk of body) {
     size += chunk.byteLength;
-    if (size > max) throw new PackageError('too_large', 'Package download is too large.');
+    if (size > max) throw new PackageError('too_large', 'The download is too large.');
     chunks.push(chunk);
   }
   return Buffer.concat(chunks);

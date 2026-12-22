@@ -320,7 +320,7 @@ export class Hub {
       if (done.has(id)) continue;
       if (!this.modules.get(id)) {
         try {
-          const pkg = await this.registry.fetchPackage(id, version);
+          const pkg = await this.registry.fetchBundled(id, version);
           await this.modules.install(pkg, {
             source: 'registry',
             approve: true,

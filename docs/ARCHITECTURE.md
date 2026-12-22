@@ -607,8 +607,8 @@ hello-1.2.0.zip
 - Store layout: `/data/modules/<id>/<version>/…`, with `/data/modules/<id>/current` pointing to
   the active version (tracked in DB; the previous version is kept for one-step rollback).
 - Verification: the sha256 must match `registry.json` (or the hash the user confirms for a
-  file upload). There's a `verifySignature(pkg)` hook that's a no-op until signing is switched
-  on (minisign or cosign, decided before the repo goes public).
+  file upload). The bundled registry is trusted because it's in the image; the marketplace's
+  only with a valid signature (below).
 - Official modules ship inside the image as zips **and** in `registry.json`. On first boot
   the core installs them **through the same loader** (checksum-verified against the bundled
   registry). This works offline and while the repo is private. The image build packs them
@@ -619,9 +619,23 @@ hello-1.2.0.zip
   fills an empty Home board with Essentials and Apps widgets (`core/src/hub/starter.ts`).
 - Registry: `registry.json` has `{ schemaVersion, modules: [{ id, name, description, icon,
 repo, latest, colonyApi: "^1", versions: [{ version, url, sha256, colonyApi }] }] }`.
-  v1 reads the bundled copy plus an optional remote URL (the GitHub raw URL once public).
-  Responses are cached in `/data/cache` with ETag, and `COLONY_GITHUB_TOKEN` is optional.
-  `registries[]` in settings is the v2 extension point.
+  Colony reads the bundled copy plus the marketplace's (`COLONY_REGISTRY_URL`, by default the
+  repository's `marketplace` branch; `off` fetches nothing). A version in both comes from the
+  image.
+- Marketplace (`core/src/modules/signedCatalog.ts`): `marketplace.json` is one file with the
+  catalog (base64) and Ed25519 signatures over `colony-marketplace v1\n` + the catalog's bytes.
+  It's used only when a key from `registry/keys/*.pem` (shipped in the image) signed it; there
+  is no way to skip that, also not for a mirror. The catalog holds each package's sha256, so
+  the signature covers the packages. Its `sequence` only goes up: an older signed copy is
+  refused. The copy in `/data/cache` is verified again on every read. No key in the image: no
+  request at all. Fetched when Admin → Modules is opened (at most every 6 h, 5 min after a
+  failure) or on "Check for new modules"; the state is in `GET /modules/catalog`
+  (`marketplace`). First start installs the bundled modules without asking it.
+- Publishing (`.github/workflows/marketplace.yml`, `deploy/publish-marketplace.mjs`): on a push
+  to `main` that touches modules, one job packs them (it runs dependencies, so no secret), a
+  second signs and pushes to the `marketplace` branch (only Node's built-ins run next to the
+  key). A published version never changes; the last 10 of each module are kept. Official
+  modules only: other publishers need a review process and frontend isolation first (§6.9).
 
 ### 6.2 Worker process and IPC
 

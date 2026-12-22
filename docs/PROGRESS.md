@@ -17,6 +17,20 @@ workflow stops at the signing check.
 
 ### After v1 (2026-12-19)
 
+- **Module marketplace, part 1: signed publishing** (branch `marketplace-signed-registry`,
+  2026-12-22): the owner wants modules to live on GitHub and be installed from a marketplace.
+  Decided: official modules only, code stays in this repository, the current modules still
+  ship in the image. Modules merged to `main` are packed and published to the `marketplace`
+  branch with a signed catalog (ARCHITECTURE §6.1); Colony refuses anything unsigned,
+  changed, older than what it has seen, or not matching the signed checksum.
+  `COLONY_REGISTRY_URL` used to accept an unsigned list: no longer. First start no longer
+  waits for the network. Admin → Modules says how the marketplace is doing.
+  **Maintainer to do:** run `deploy/marketplace-signing-key.sh` and commit the public key;
+  nothing is published before that.
+  **Next (part 2):** the Marketplace page (what's new, permissions before installing,
+  updates). **Open:** a build from a clone has no version (0.0.0-dev), so `requires.core`
+  can't tell what it supports; needs an answer before a module relies on it.
+
 - **"Update to Build n" did nothing** (2026-12-22): an agent from an unsigned build has no
   key to check a signature with, refused the offer ("rejected"), and the page showed neither
   that nor stopped offering. Now `updateBlocked: 'reinstall'` for an unnumbered clone build
