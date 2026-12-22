@@ -30,6 +30,19 @@ created on 2026-12-22 (`agent/internal/update/keys/release-2026.pem`).
     shouldn't have; app tiles still show the TCP connect time.
   - A check Colony can't do is `unknown` with a reason and counts neither way.
   - Not done: UDP, keyword and certificate-expiry checks; comparing a DNS answer.
+- **A roomier widget picker** (branch `claude/project-thread-9s9yq2`, 2026-12-22): the board's
+  Add dialog is wider, with one folding group per module (name, what it's for, how many
+  widgets; remembered per browser) and a card per widget with its own icon, a size menu and
+  Add. A search looks inside folded groups. More than three modules start folded. `GET
+/widgets` now also gives `moduleName` and `moduleDescription`. The icons are a list in the
+  web app (`web/src/app/board/widgetIcons.ts`), not a manifest field: a field would need a new
+  module API revision and a release of every module. A new official module adds its glyphs
+  there; others get a generic one.
+- **Module lists collapse** (branch `claude/project-thread-nan8wg`, 2026-12-22, for after
+  v1.0.0): Admin → Marketplace is grouped into updates, not installed and installed; Admin →
+  Modules into needs attention, enabled and disabled. Groups collapse one by one or all at
+  once, remembered per browser. A collapsed group still says how many modules it holds and
+  whether any has a problem or an update, and a marketplace search opens every group.
 
 - **Release preparation for v1.0.0** (2026-12-22): the release workflow checks the agent
   signing key, and that its public half is committed, before any job publishes (it used to

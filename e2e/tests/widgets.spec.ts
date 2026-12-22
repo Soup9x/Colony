@@ -55,6 +55,7 @@ test('the picker adds the Greeting widget and its options form sets the name', a
   await button(/Add/).click();
   const modal = page.locator('colony-modal');
   await modal.getByLabel('Search widgets').fill('greet');
+  await modal.getByLabel('Size of Greeting').selectOption({ label: '2×2' });
   await modal.getByRole('button', { name: 'Add Greeting at 2×2' }).click();
 
   const card = page.locator('.board-item', { has: page.locator('colony-hello-greeting') });

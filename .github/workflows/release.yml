@@ -79,6 +79,8 @@ jobs:
           echo "time=$(date -u +%Y-%m-%dT%H:%M:%SZ)" >> "$GITHUB_OUTPUT"
           echo "commit-date=$(git log -1 --format=%cI)" >> "$GITHUB_OUTPUT"
       - uses: docker/build-push-action@v7
+        env:
+          AGENT_SIGNING_KEY: ${{ secrets.COLONY_AGENT_SIGNING_KEY }}
         with:
           context: .
           file: deploy/Dockerfile
@@ -94,8 +96,8 @@ jobs:
             COLONY_BUILD_COMMIT_DATE=${{ steps.build.outputs.commit-date }}
             COLONY_BUILD_TIME=${{ steps.build.outputs.time }}
             COLONY_BUILD_REPO=${{ github.repository }}
-          secrets: |
-            agent_signing_key=${{ secrets.COLONY_AGENT_SIGNING_KEY }}
+          # Not `secrets:`, which cuts a value with several lines, like this key, to its first.
+          secret-envs: agent_signing_key=AGENT_SIGNING_KEY
           cache-from: type=gha
           cache-to: type=gha,mode=max
 

@@ -10,6 +10,7 @@ import {
 } from '../../api.js';
 import { ErrorNote } from '../../components/ErrorNote.js';
 import { useFormat } from '../../useFormat.js';
+import { ModuleGroups } from './ModuleGroups.js';
 import { ApprovalModal, PermissionList, useCatalog, useModuleMutation } from './modules-common.js';
 
 /**
@@ -29,10 +30,41 @@ export function MarketplacePage() {
   const q = query.trim().toLowerCase();
   const shown = all
     .filter((c) => !q || `${c.name} ${c.description}`.toLowerCase().includes(q))
-    // Updates first, then what isn't installed yet.
-    .sort((a, b) => rank(a) - rank(b) || a.name.localeCompare(b.name));
+    .sort((a, b) => a.name.localeCompare(b.name));
   const chosen = all.find((c) => c.id === params.get('module')) ?? null;
   const open = (id: string | null) => setParams(id ? { module: id } : {}, { replace: true });
+
+  const row = (c: CatalogEntry) => (
+    <li key={c.id}>
+      <colony-icon name="box" size={20}></colony-icon>
+      <div className="module-main">
+        <button type="button" className="module-open" onClick={() => open(c.id)}>
+          {c.name}
+        </button>
+        <span className="colony-muted"> {c.installedVersion ?? c.latest} </span>
+        {c.official ? <colony-badge tone="accent">{t('admin.mod.official')}</colony-badge> : null}
+        <div className="colony-hint">{c.description}</div>
+        {c.blocked ? (
+          <div className="colony-hint caution-text">
+            {t('admin.market.newerBlocked', { version: c.blocked.version })}
+          </div>
+        ) : null}
+      </div>
+      <div className="colony-row module-side">
+        {c.updateAvailable ? (
+          <colony-button size="sm" variant="primary" onClick={() => open(c.id)}>
+            {t('admin.mod.updateTo', { version: c.latest })}
+          </colony-button>
+        ) : c.installedVersion ? (
+          <colony-badge tone="up">{t('admin.market.installed')}</colony-badge>
+        ) : (
+          <colony-button size="sm" onClick={() => open(c.id)}>
+            {t('admin.market.view')}
+          </colony-button>
+        )}
+      </div>
+    </li>
+  );
 
   return (
     <div className="colony-stack">
@@ -61,41 +93,27 @@ export function MarketplacePage() {
           {catalog.data && !shown.length ? (
             <p className="colony-muted">{t('admin.market.none')}</p>
           ) : null}
-          <ul className="module-list">
-            {shown.map((c) => (
-              <li key={c.id}>
-                <colony-icon name="box" size={20}></colony-icon>
-                <div className="module-main">
-                  <button type="button" className="module-open" onClick={() => open(c.id)}>
-                    {c.name}
-                  </button>
-                  <span className="colony-muted"> {c.installedVersion ?? c.latest} </span>
-                  {c.official ? (
-                    <colony-badge tone="accent">{t('admin.mod.official')}</colony-badge>
-                  ) : null}
-                  <div className="colony-hint">{c.description}</div>
-                  {c.blocked ? (
-                    <div className="colony-hint caution-text">
-                      {t('admin.market.newerBlocked', { version: c.blocked.version })}
-                    </div>
-                  ) : null}
-                </div>
-                <div className="colony-row module-side">
-                  {c.updateAvailable ? (
-                    <colony-button size="sm" variant="primary" onClick={() => open(c.id)}>
-                      {t('admin.mod.updateTo', { version: c.latest })}
-                    </colony-button>
-                  ) : c.installedVersion ? (
-                    <colony-badge tone="up">{t('admin.market.installed')}</colony-badge>
-                  ) : (
-                    <colony-button size="sm" onClick={() => open(c.id)}>
-                      {t('admin.market.view')}
-                    </colony-button>
-                  )}
-                </div>
-              </li>
-            ))}
-          </ul>
+          <ModuleGroups
+            list="marketplace"
+            showAll={q !== ''}
+            groups={[
+              {
+                key: 'updates',
+                title: t('admin.market.group.updates'),
+                rows: shown.filter((c) => c.updateAvailable).map(row),
+              },
+              {
+                key: 'available',
+                title: t('admin.market.group.available'),
+                rows: shown.filter((c) => !c.updateAvailable && !c.installedVersion).map(row),
+              },
+              {
+                key: 'installed',
+                title: t('admin.market.group.installed'),
+                rows: shown.filter((c) => !c.updateAvailable && c.installedVersion).map(row),
+              },
+            ]}
+          />
         </div>
       </colony-card>
 
@@ -114,8 +132,6 @@ export function MarketplacePage() {
     </div>
   );
 }
-
-const rank = (c: CatalogEntry) => (c.updateAvailable ? 0 : c.installedVersion ? 2 : 1);
 
 /** One module: what it is, what's new, what it may do, and the button that agrees to it. */
 function ModuleOffer({
