@@ -67,6 +67,9 @@ type FailedUpdate struct {
 // CollectorConfig turns one collector on.
 type CollectorConfig struct {
 	IntervalSec int `json:"intervalSec"`
+	// Targets are the things added in Colony that this agent reads, for a collector that
+	// takes them (ups).
+	Targets json.RawMessage `json:"targets,omitempty"`
 }
 
 // Config is sent by the core after hello and whenever the set of collectors that installed

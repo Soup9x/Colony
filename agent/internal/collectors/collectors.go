@@ -21,5 +21,11 @@ type Actor interface {
 	Act(ctx context.Context, action string, params json.RawMessage) (any, error)
 }
 
+// Targeted is a collector that reads things added in Colony (the UPSes this agent was
+// chosen to read), sent in the core's config. It checks them itself before using them.
+type Targeted interface {
+	WithTargets(raw json.RawMessage) (Collector, error)
+}
+
 // ErrUnknownAction is returned for an action the collector doesn't have.
 var ErrUnknownAction = errors.New("unknown action")

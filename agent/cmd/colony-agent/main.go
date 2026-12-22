@@ -61,9 +61,11 @@ Usage:
       On a domain controller the first two are off unless set with this command.
       --speedtest is about measuring this host's internet connection (up to 350 MB a run),
       --ups about reading a UPS daemon (NUT or apcupsd), and --disks about reading drive
-      health (smartctl) and storage pools (zpool, /proc/mdstat). auto, the default, leaves them to Colony: disks is read while the
-      Disks module is installed, the speed test has a switch on the device's page. off
-      refuses it, whatever Colony asks. On a domain controller auto means off.
+      health (smartctl) and storage pools (zpool, /proc/mdstat). auto, the default, leaves
+      them to Colony: disks is read while the Disks module is installed, the speed test has
+      a switch on the device's page, and this host reads the UPSes it was chosen for on the
+      UPS page. off refuses it, whatever Colony asks. --ups on also reads every UPS of the
+      daemon on this host. On a domain controller auto means off.
   colony-agent uninstall [--purge]
       Stop and remove the service. --purge also deletes the saved credentials.
   colony-agent run [--config PATH]
@@ -649,7 +651,12 @@ func agentCollectors(container bool, speedtest, ups, disks config.Policy) []coll
 		cs = append(cs, &collectors.Speedtest{BaseURL: os.Getenv(envSpeedtestURL)})
 	}
 	if ups != config.Refused {
-		cs = append(cs, &collectors.UPS{NUT: os.Getenv(envUPSNUT), Apcupsd: os.Getenv(envUPSApcupsd)})
+		cs = append(cs, &collectors.UPS{
+			Local:     ups == config.Allowed,
+			NUT:       os.Getenv(envUPSNUT),
+			Apcupsd:   os.Getenv(envUPSApcupsd),
+			Container: container,
+		})
 	}
 	if disks != config.Refused {
 		cs = append(cs, &collectors.Disks{Auto: disks == config.Auto})
