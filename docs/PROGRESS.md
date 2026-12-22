@@ -16,6 +16,12 @@ created on 2026-12-22 (`agent/internal/update/keys/release-2026.pem`).
 
 ### After v1 (2026-12-19)
 
+- **Module lists collapse** (branch `claude/project-thread-nan8wg`, 2026-12-22, for after
+  v1.0.0): Admin → Marketplace is grouped into updates, not installed and installed; Admin →
+  Modules into needs attention, enabled and disabled. Groups collapse one by one or all at
+  once, remembered per browser. A collapsed group still says how many modules it holds and
+  whether any has a problem or an update, and a marketplace search opens every group.
+
 - **Release preparation for v1.0.0** (2026-12-22): the release workflow checks the agent
   signing key, and that its public half is committed, before any job publishes (it used to
   stop only the core image, after the agent image and draft release could already be out).
