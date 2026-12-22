@@ -188,7 +188,12 @@ export interface AgentView {
   /** The version Colony would update it to, when newer than its own. */
   updateAvailable: string | null;
   /** Why a newer bundled build isn't offered: the host turned self-update off, or unsigned. */
-  updateBlocked: 'self_update_off' | 'unsigned' | null;
+  /**
+   * `reinstall`: this agent can't check the build's signature (an unnumbered build from a
+   * clone has no key in it, or it refused this very build), so only a new install command
+   * updates it.
+   */
+  updateBlocked: 'self_update_off' | 'unsigned' | 'reinstall' | null;
 }
 
 interface Session {
@@ -688,18 +693,26 @@ export class AgentService {
 
   /** Why the newer build can't be offered, if there is one. */
   updateBlocked(
-    row: Pick<AgentRow, 'version' | 'os' | 'arch' | 'canUpdate' | 'selfUpdate'>,
+    row: Pick<AgentRow, 'version' | 'os' | 'arch' | 'canUpdate' | 'selfUpdate'> & {
+      update?: AgentRow['update'];
+    },
   ): AgentView['updateBlocked'] {
     const b = this.newerBuild(row);
     if (!b) return null;
     if (!row.selfUpdate) return 'self_update_off';
     if (!b.file.signature) return 'unsigned';
+    // A build from a clone without a number was built without a signing key in it, and an
+    // agent that refused this build will refuse it again: both need a new install command.
+    if (row.version === '0.0.0-dev') return 'reinstall';
+    if (row.update?.state === 'rejected' && row.update.version === b.version) return 'reinstall';
     return null;
   }
 
   /** The newer bundled version Colony would offer this agent, if any. */
   updateFor(
-    row: Pick<AgentRow, 'version' | 'os' | 'arch' | 'canUpdate' | 'selfUpdate'>,
+    row: Pick<AgentRow, 'version' | 'os' | 'arch' | 'canUpdate' | 'selfUpdate'> & {
+      update?: AgentRow['update'];
+    },
   ): string | null {
     const b = this.newerBuild(row);
     return b && !this.updateBlocked(row) ? b.version : null;
@@ -744,6 +757,12 @@ export class AgentService {
       throw new AgentError(
         'no_update',
         "This Colony's agent builds aren't signed, so agents won't install them.",
+      );
+    }
+    if (blocked === 'reinstall') {
+      throw new AgentError(
+        'no_update',
+        "This agent can't check the build's signature. Reinstall it once with a new install command.",
       );
     }
     if (!(await this.maybeOffer(s, row, true))) {

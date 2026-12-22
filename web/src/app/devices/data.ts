@@ -74,7 +74,7 @@ export interface Agent {
   update: { version: string; state: string; error?: string; at: string } | null;
   updateAvailable: string | null;
   /** A newer build exists but isn't offered: turned off on the host, or not signed. */
-  updateBlocked: 'self_update_off' | 'unsigned' | null;
+  updateBlocked: 'self_update_off' | 'unsigned' | 'reinstall' | null;
 }
 
 export interface AgentConnection {

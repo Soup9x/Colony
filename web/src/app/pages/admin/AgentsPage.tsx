@@ -219,10 +219,15 @@ export function AgentsPage() {
                     <span title={isDevVersion(a.version) ? t('agents.devBuildHint') : undefined}>
                       {agentVersion(a.version, t)}
                     </span>
-                    {a.update?.state === 'failed' ? (
+                    {a.update?.state === 'failed' || a.update?.state === 'rejected' ? (
                       <div>
-                        <small className="colony-error">
-                          {t('agents.updateFailed', { version: agentVersion(a.update.version, t) })}
+                        <small className="colony-error" title={a.update.error}>
+                          {t(
+                            a.update.state === 'failed'
+                              ? 'agents.updateFailed'
+                              : 'agents.updateRejected',
+                            { version: agentVersion(a.update.version, t) },
+                          )}
                         </small>
                       </div>
                     ) : null}

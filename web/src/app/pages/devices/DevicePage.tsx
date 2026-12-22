@@ -138,9 +138,14 @@ export function DevicePage() {
               <AgentDetails agent={agent} />
               {isAdmin ? (
                 <>
-                  {agent.update?.state === 'failed' ? (
+                  {agent.update?.state === 'failed' || agent.update?.state === 'rejected' ? (
                     <small className="colony-error">
-                      {t('agents.updateFailed', { version: agentVersion(agent.update.version, t) })}
+                      {t(
+                        agent.update.state === 'failed'
+                          ? 'agents.updateFailed'
+                          : 'agents.updateRejected',
+                        { version: agentVersion(agent.update.version, t) },
+                      )}
                       {agent.update.error ? `: ${agent.update.error}` : ''}
                     </small>
                   ) : null}
