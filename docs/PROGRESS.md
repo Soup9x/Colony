@@ -16,6 +16,28 @@ created on 2026-12-22 (`agent/internal/update/keys/release-2026.pem`).
 
 ### After v1 (2026-12-19)
 
+- **UPSes are added in Colony** (branch `claude/project-thread-gph6t0`, 2026-12-22, for after
+  v1.0.0, on top of "Agent features turned on from Colony"): the owner expected to need UPS
+  reading on one jump host, not a switch on every host.
+  - UPS 1.1.0 has a page (**UPS** in the menu): add a UPS, choose the one device that reads it,
+    NUT or apcupsd, an address if that runs elsewhere, the UPS's name on a NUT server with
+    several, and the devices it powers, which outage alerts then name. One device can read 16.
+  - **Decision (owner): the chosen host doesn't have to be prepared, and can refuse**
+    (`--ups off`). `--ups on` still works as before and shows what it finds without adding it.
+  - New in the module API (revision 5): `sdk.agents.setTargets`, `AgentInfo.targets`. The `ups`
+    collector is version 2 (targets, all read at once, a failure per UPS). No protocol bump,
+    no migration: the module keeps the UPSes in kv and hands the list to the core at start.
+  - An added UPS keeps its id, history and status subject (`ups:<id>`) when another device
+    takes over reading it. Its metrics carry only the tag `ups`, and no device.
+  - The module asks for two more permissions (`actions`, `devices: read`), so its update waits
+    for approval.
+  - Security: a taken-over Colony can make agents that don't refuse connect to addresses they
+    can reach (docs/AGENT.md says what it could learn).
+  - Tests: agent (targets, several on one server, refusals, bad input), core unit tests (config
+    sent, refused, older agents), module (17), and the page driven in Chromium against the fake
+    core. **Still never read a real upsd, apcupsd or UPS.** A UPS's own network card isn't
+    supported; NUT reads most of them.
+
 - **Device graphs and container details** (branch `claude/project-thread-cohauf`, 2026-12-22,
   for after v1.0.0): the owner couldn't tell what the System graphs were for, and wanted them
   larger and scaled to the total. Host stats 1.2.0: full width, one graph each for CPU,

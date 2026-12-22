@@ -53,7 +53,7 @@ export function AgentReads({ agent, admin }: { agent: Agent; admin: boolean }) {
                     `agents.reads.${r.locked ? 'locked' : r.tooOld ? 'tooOld' : 'off'}${agent.container ? 'Docker' : ''}`,
                   )
                 : r.state === 'idle'
-                  ? t('agents.reads.idle')
+                  ? t(r.unassigned ? 'agents.reads.unassigned' : 'agents.reads.idle')
                   : null;
         return (
           <li key={r.name} data-reading={r.name} data-state={r.state}>

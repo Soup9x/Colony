@@ -1,5 +1,14 @@
 # Changelog
 
+## 1.1.0
+
+- Add a UPS once on the new UPS page and choose the one device that reads it, also when NUT or
+  apcupsd runs somewhere else. Nothing has to be turned on on that device, and one device can
+  read several UPSes. Its agent has to be updated first.
+- Say which devices a UPS powers: outage alerts name them, and it shows on the pages of those with an agent.
+- Needs two more permissions: actions (adding and removing) and reading the device list.
+- UPSes a host already reads (`--ups on`) keep working.
+
 ## 1.0.0
 
 - First version: UPSes read by the agent's `ups` collector from NUT or apcupsd; state,

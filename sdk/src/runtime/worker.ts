@@ -189,7 +189,12 @@ function makeSdk(i: WorkerInit): Sdk {
       call: (ref, method, args) =>
         call('services.call', { ref, method, args: args ?? null }, 30_000),
     },
-    agents: { list: () => call('agents.list', {}) },
+    agents: {
+      list: () => call('agents.list', {}),
+      setTargets: async (collector, targets) => {
+        await call('agents.setTargets', { collector, targets });
+      },
+    },
   };
 }
 

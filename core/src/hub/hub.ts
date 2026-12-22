@@ -211,6 +211,8 @@ export class Hub {
     this.modules.connectedCollectors = () => this.agents.connectedCollectors();
     this.modules.agentAccess = {
       list: () => this.agents.list(),
+      setTargets: (moduleId, collector, targets) =>
+        this.agents.setTargets(moduleId, collector, targets),
       act: (id, collector, action, params) => this.agents.act(id, collector, action, params),
     };
     this.actions.describeTarget = async (target) => {

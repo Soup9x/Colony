@@ -4,12 +4,15 @@ import (
 	"bufio"
 	"context"
 	"encoding/binary"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
 	"net"
+	"regexp"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 )
 
@@ -19,19 +22,90 @@ const (
 	ApcupsdAddr = "127.0.0.1:3551"
 )
 
-// UPS reads the uninterruptible power supplies a daemon on this host already watches:
-// NUT's upsd (LIST UPS / LIST VAR) and apcupsd's network information server (status). It
-// only reads: it never logs in, sets a variable or sends a UPS command. The host can
-// refuse it (colony-agent settings --ups off).
+// UPS reads uninterruptible power supplies from the daemon that already watches them:
+// NUT's upsd (LIST UPS / LIST VAR) or apcupsd's network information server (status). It only
+// reads: it never logs in, sets a variable or sends a UPS command.
+//
+// It reads the UPSes added in Colony for this agent (the targets in the core's config), and,
+// if the host turned that on itself (colony-agent settings --ups on), every UPS of the
+// daemons on this host. With neither it opens no connection. The host can refuse it all
+// (--ups off).
 type UPS struct {
+	// Local: the host turned on reading its own daemons.
+	Local bool
 	// NUT and Apcupsd are host:port; empty means the defaults on this host.
 	NUT, Apcupsd string
+	// Container: this is the Docker agent, whose localhost isn't the host's.
+	Container bool
 	// Timeout for each daemon (default 4 s).
 	Timeout time.Duration
+
+	targets []UPSTarget
+}
+
+// UPSTarget is a UPS added in Colony that this agent reads.
+type UPSTarget struct {
+	ID string `json:"id"`
+	// Source is "nut" or "apcupsd".
+	Source string `json:"source"`
+	// Address is host:port; empty means the daemon on this host.
+	Address string `json:"address,omitempty"`
+	// Unit is the UPS's name on a NUT server; empty means its only one.
+	Unit string `json:"unit,omitempty"`
+}
+
+var (
+	targetID   = regexp.MustCompile(`^[a-z0-9][a-z0-9-]{0,63}$`)
+	targetHost = regexp.MustCompile(`^[A-Za-z0-9]([A-Za-z0-9._-]{0,251}[A-Za-z0-9])?$`)
+)
+
+// valid checks what Colony sent before anything is dialed.
+func (t UPSTarget) valid() error {
+	if !targetID.MatchString(t.ID) {
+		return errors.New("bad id")
+	}
+	if t.Source != "nut" && t.Source != "apcupsd" {
+		return errors.New("bad source")
+	}
+	if t.Unit != "" && !validUPSName(t.Unit) {
+		return errors.New("bad UPS name")
+	}
+	if t.Address == "" {
+		return nil
+	}
+	host, port, err := net.SplitHostPort(t.Address)
+	if err != nil || (net.ParseIP(host) == nil && !targetHost.MatchString(host)) {
+		return errors.New("bad address")
+	}
+	if n, err := strconv.Atoi(port); err != nil || n < 1 || n > 65535 {
+		return errors.New("bad port")
+	}
+	return nil
+}
+
+// WithTargets returns this collector set to read the UPSes added in Colony.
+func (u *UPS) WithTargets(raw json.RawMessage) (Collector, error) {
+	var ts []UPSTarget
+	if err := json.Unmarshal(raw, &ts); err != nil {
+		return nil, err
+	}
+	if len(ts) > maxUnits {
+		return nil, fmt.Errorf("%d UPSes for one agent (max %d)", len(ts), maxUnits)
+	}
+	for _, t := range ts {
+		if err := t.valid(); err != nil {
+			return nil, fmt.Errorf("UPS %.64q: %w", t.ID, err)
+		}
+	}
+	c := *u
+	c.targets = ts
+	return &c, nil
 }
 
 // UPSUnit is one UPS. A number the daemon doesn't report is left out.
 type UPSUnit struct {
+	// Target is the id of the UPS in Colony; empty for one found on this host's own daemon.
+	Target string `json:"target,omitempty"`
 	// Name is the daemon's name for it (ups.conf, UPSNAME).
 	Name string `json:"name"`
 	// Source is "nut" or "apcupsd".
@@ -54,13 +128,23 @@ type UPSUnit struct {
 	NominalW *float64 `json:"nominalW,omitempty"`
 }
 
-// UPSData is one reading: every UPS of every daemon that answered.
+// UPSFailure is a UPS added in Colony that couldn't be read, and why.
+type UPSFailure struct {
+	// Target is empty when it is this host's own daemons that didn't answer.
+	Target string `json:"target"`
+	Error  string `json:"error"`
+}
+
+// UPSData is one reading: every UPS that answered, and the added ones that didn't.
 type UPSData struct {
-	Units []UPSUnit `json:"units"`
+	Units  []UPSUnit    `json:"units"`
+	Failed []UPSFailure `json:"failed,omitempty"`
 }
 
 func (u *UPS) Name() string { return "ups" }
-func (u *UPS) Version() int { return 1 }
+
+// Version 2 reads the UPSes added in Colony; version 1 only had the host's own daemons.
+func (u *UPS) Version() int { return 2 }
 
 const (
 	maxUnits    = 16
@@ -69,21 +153,139 @@ const (
 )
 
 func (u *UPS) Collect(ctx context.Context) (any, error) {
-	timeout := u.Timeout
-	if timeout <= 0 {
-		timeout = 4 * time.Second
+	data := u.collectTargets(ctx)
+	if !u.Local {
+		return data, nil
 	}
-	nutAddr, apcAddr := u.NUT, u.Apcupsd
-	if nutAddr == "" {
-		nutAddr = NUTAddr
+	units, err := u.collectLocal(ctx)
+	if err != nil {
+		if len(u.targets) == 0 {
+			return nil, err
+		}
+		data.Failed = append(data.Failed, UPSFailure{Error: err.Error()})
+		return data, nil
 	}
-	if apcAddr == "" {
-		apcAddr = ApcupsdAddr
+	for _, unit := range units {
+		if !u.targeted(unit) && len(data.Units) < 2*maxUnits {
+			data.Units = append(data.Units, unit)
+		}
 	}
+	return data, nil
+}
+
+func (u *UPS) timeout() time.Duration {
+	if u.Timeout > 0 {
+		return u.Timeout
+	}
+	return 4 * time.Second
+}
+
+// address is where a daemon is: the given address, or this host's own.
+func (u *UPS) address(source, given string) string {
+	switch {
+	case given != "":
+		return given
+	case source == "nut" && u.NUT != "":
+		return u.NUT
+	case source == "nut":
+		return NUTAddr
+	case u.Apcupsd != "":
+		return u.Apcupsd
+	default:
+		return ApcupsdAddr
+	}
+}
+
+// targeted: a UPS of this host's own daemon that was also added in Colony is sent once.
+func (u *UPS) targeted(unit UPSUnit) bool {
+	for _, t := range u.targets {
+		if t.Source == unit.Source && (t.Unit == "" || t.Unit == unit.Name) &&
+			u.address(t.Source, t.Address) == u.address(unit.Source, "") {
+			return true
+		}
+	}
+	return false
+}
+
+// collectTargets reads the UPSes added in Colony, all at once: one that doesn't answer
+// doesn't hold up the others.
+func (u *UPS) collectTargets(ctx context.Context) UPSData {
+	units := make([]*UPSUnit, len(u.targets))
+	errs := make([]error, len(u.targets))
+	var wg sync.WaitGroup
+	for i, t := range u.targets {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			units[i], errs[i] = u.readTarget(ctx, t)
+		}()
+	}
+	wg.Wait()
+	data := UPSData{Units: []UPSUnit{}}
+	for i, t := range u.targets {
+		if errs[i] != nil {
+			data.Failed = append(data.Failed, UPSFailure{Target: t.ID, Error: errs[i].Error()})
+			continue
+		}
+		units[i].Target = t.ID
+		data.Units = append(data.Units, *units[i])
+	}
+	return data
+}
+
+func (u *UPS) readTarget(ctx context.Context, t UPSTarget) (*UPSUnit, error) {
+	addr := u.address(t.Source, t.Address)
+	var unit *UPSUnit
+	var err error
+	name := "apcupsd"
+	if t.Source == "nut" {
+		name = "NUT"
+		var units []UPSUnit
+		units, err = readNUT(ctx, addr, u.timeout(), func(names []string) ([]string, error) {
+			return pickUPS(names, t.Unit)
+		})
+		if err == nil {
+			unit = &units[0]
+		}
+	} else {
+		unit, err = readApcupsd(ctx, addr, u.timeout())
+	}
+	if err == nil {
+		return unit, nil
+	}
+	hint := ""
+	if u.Container && t.Address == "" {
+		hint = ". This agent runs in Docker, so give the host's address"
+	}
+	return nil, fmt.Errorf("%s (%s): %s%s", name, addr, short(err), hint)
+}
+
+// pickUPS chooses the one UPS of a NUT server that was asked for.
+func pickUPS(names []string, want string) ([]string, error) {
+	if len(names) == 0 {
+		return nil, errors.New("it has no UPS")
+	}
+	if want == "" {
+		if len(names) == 1 {
+			return names, nil
+		}
+		return nil, fmt.Errorf("it has several UPSes, so give the name of one: %s", strings.Join(names, ", "))
+	}
+	for _, n := range names {
+		if n == want {
+			return []string{n}, nil
+		}
+	}
+	return nil, fmt.Errorf("it has no UPS named %s, only %s", want, strings.Join(names, ", "))
+}
+
+// collectLocal reads every UPS of the daemons on this host.
+func (u *UPS) collectLocal(ctx context.Context) ([]UPSUnit, error) {
+	nutAddr, apcAddr := u.address("nut", ""), u.address("apcupsd", "")
 	units := []UPSUnit{}
-	nut, nutErr := readNUT(ctx, nutAddr, timeout)
+	nut, nutErr := readNUT(ctx, nutAddr, u.timeout(), nil)
 	units = append(units, nut...)
-	apc, apcErr := readApcupsd(ctx, apcAddr, timeout)
+	apc, apcErr := readApcupsd(ctx, apcAddr, u.timeout())
 	if apc != nil {
 		units = append(units, *apc)
 	}
@@ -94,7 +296,7 @@ func (u *UPS) Collect(ctx context.Context) (any, error) {
 	if len(units) > maxUnits {
 		units = units[:maxUnits]
 	}
-	return UPSData{Units: units}, nil
+	return units, nil
 }
 
 func short(err error) string {
@@ -201,7 +403,8 @@ func validUPSName(s string) bool {
 	return true
 }
 
-func readNUT(ctx context.Context, addr string, timeout time.Duration) ([]UPSUnit, error) {
+// readNUT reads the UPSes of a NUT server: all of them, or the ones pick chooses.
+func readNUT(ctx context.Context, addr string, timeout time.Duration, pick func(names []string) ([]string, error)) ([]UPSUnit, error) {
 	conn, err := dialUPS(ctx, addr, timeout)
 	if err != nil {
 		return nil, err
@@ -212,16 +415,20 @@ func readNUT(ctx context.Context, addr string, timeout time.Duration) ([]UPSUnit
 	if err != nil {
 		return nil, err
 	}
-	var units []UPSUnit
+	var names []string
 	for _, line := range list {
 		words, _, ok := nutQuoted(line, 2)
-		if !ok || words[0] != "UPS" || !validUPSName(words[1]) {
-			continue
+		if ok && words[0] == "UPS" && validUPSName(words[1]) && len(names) < maxUnits {
+			names = append(names, words[1])
 		}
-		if len(units) >= maxUnits {
-			break
+	}
+	if pick != nil {
+		if names, err = pick(names); err != nil {
+			return nil, err
 		}
-		name := words[1]
+	}
+	var units []UPSUnit
+	for _, name := range names {
 		vars := map[string]string{}
 		lines, err := nutList(conn, r, "VAR "+name)
 		if err != nil {

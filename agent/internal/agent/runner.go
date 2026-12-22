@@ -287,6 +287,14 @@ func (s *session) applyConfig(ctx context.Context, m protocol.Config) {
 		if !ok {
 			continue
 		}
+		if t, ok := col.(collectors.Targeted); ok && len(cc.Targets) > 0 {
+			set, err := t.WithTargets(cc.Targets)
+			if err != nil {
+				s.r.Log.Warn("ignored what Colony asked a collector to read", "collector", col.Name(), "err", err)
+				continue
+			}
+			col = set
+		}
 		on = append(on, col.Name())
 		interval := max(time.Duration(cc.IntervalSec)*time.Second, minInterval)
 		s.wg.Add(1)

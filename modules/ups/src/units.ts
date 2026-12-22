@@ -1,4 +1,4 @@
-import type { AgentInfo, Json, MetricSample } from '@colony/sdk';
+import type { AgentInfo, AgentTarget, Json, MetricSample } from '@colony/sdk';
 
 /** UPS's pure parts: what the agent sends, what a widget shows, and what counts as news. */
 
@@ -22,9 +22,26 @@ export interface Reading {
   nominalW: number | null;
 }
 
+/** A UPS added in Colony: which device reads it, where, and what it powers. */
+export interface Entry {
+  id: string;
+  name: string;
+  /** The agent that reads it. */
+  agentId: string;
+  source: 'nut' | 'apcupsd';
+  /** `host:port`, or empty for the reading device itself. */
+  address: string;
+  /** Its name on a NUT server, or empty for the only one. */
+  unit: string;
+  /** Devices it powers. */
+  powers: number[];
+}
+
 /** What the module keeps per UPS between samples (and restarts). */
 export interface Kept {
   agentId: string;
+  /** The added UPS this is a reading of; absent for one a host found by itself. */
+  entry?: string;
   reading: Reading;
   /** When Colony got the reading. */
   at: string;
@@ -33,8 +50,12 @@ export interface Kept {
 }
 
 export interface UnitView extends Reading {
-  /** `<agentId>/<name>`: what widget options and lookups name. */
+  /** The added UPS's id, or `<agentId>/<name>`: what widget options and lookups name. */
   id: string;
+  /** What to call it: the name it was given, or the daemon's name and the host. */
+  title: string;
+  /** Names of the devices it powers. */
+  powers: string[];
   agentId: string;
   host: string;
   deviceId: number | null;
@@ -48,28 +69,93 @@ export interface UnitView extends Reading {
 
 export const unitId = (agentId: string, name: string) => `${agentId}/${name}`;
 /** The status subject of a UPS. */
-export const subjectOf = (agentId: string, name: string) => `ups:${agentId}:${name}`;
+export const subjectOf = (k: Pick<Kept, 'agentId' | 'entry'>, name: string) =>
+  k.entry ? `ups:${k.entry}` : `ups:${k.agentId}:${name}`;
+export const keyOf = (k: Kept) => k.entry ?? unitId(k.agentId, k.reading.name);
+
+export const LIMITS = { entries: 32, perAgent: 16, powers: 100 };
+const PORT = { nut: 3493, apcupsd: 3551 };
+
+/** "nas", "nas:3493", "10.0.0.5", "fd00::5" or "[fd00::5]:3493" → `host:port`. Empty stays empty. */
+export function parseAddress(
+  raw: string,
+  source: Entry['source'],
+): { address: string } | { error: string } {
+  const s = raw.trim();
+  if (!s) return { address: '' };
+  const bad = {
+    error: `"${s.slice(0, 80)}" isn't an address. Use a name or IP, like nas or nas:${PORT[source]}.`,
+  };
+  const v6 =
+    /^\[([0-9a-f:.]+)\](?::(\d{1,5}))?$/i.exec(s) ?? /^([0-9a-f]*:[0-9a-f]*:[0-9a-f:.]*)$/i.exec(s);
+  const m = v6 ?? /^([a-z0-9](?:[a-z0-9._-]{0,251}[a-z0-9])?)(?::(\d{1,5}))?$/i.exec(s);
+  if (!m) return bad;
+  const port = m[2] ? Number(m[2]) : PORT[source];
+  if (port < 1 || port > 65535) return bad;
+  return { address: v6 ? `[${m[1]}]:${port}` : `${m[1]}:${port}` };
+}
+
+/** What each agent has to read (sdk.agents.setTargets). */
+export function targetsOf(entries: Iterable<Entry>): Record<string, AgentTarget[]> {
+  const out: Record<string, AgentTarget[]> = {};
+  for (const e of entries)
+    (out[e.agentId] ??= []).push({ id: e.id, source: e.source, address: e.address, unit: e.unit });
+  return out;
+}
+
+/** A short id from the name, not taken yet. */
+export function newId(name: string, taken: Iterable<string>): string {
+  const used = new Set(taken);
+  const base =
+    name
+      .toLowerCase()
+      .replace(/[^a-z0-9]+/g, '-')
+      .replace(/^-+|-+$/g, '')
+      .slice(0, 40)
+      .replace(/-+$/, '') || 'ups';
+  for (let i = 1; ; i++) {
+    const id = i === 1 ? base : `${base}-${i}`;
+    if (!used.has(id)) return id;
+  }
+}
 
 const STATES: UnitState[] = ['online', 'onBattery', 'lowBattery', 'unknown'];
 const num = (v: unknown, min = -1e9, max = 1e9): number | null =>
   typeof v === 'number' && Number.isFinite(v) && v >= min && v <= max ? v : null;
 const text = (v: unknown, max: number) => (typeof v === 'string' ? v.slice(0, max) : '');
 
+const TARGET = /^[a-z0-9][a-z0-9-]{0,63}$/;
+
+/** The added UPSes that couldn't be read, and why. Id '' is the host's own daemon. */
+export function parseFailed(data: Json | undefined): { target: string; error: string }[] {
+  const failed = (data as { failed?: Json } | null | undefined)?.failed;
+  if (!Array.isArray(failed)) return [];
+  return failed.slice(0, 32).flatMap((f) => {
+    const { target, error } = (f ?? {}) as Record<string, Json>;
+    const id = text(target, 64);
+    return id === '' || TARGET.test(id) ? [{ target: id, error: text(error, 300) }] : [];
+  });
+}
+
 /** The units of a sample; what isn't a UPS reading is dropped. */
-export function parseUnits(data: Json | undefined): Reading[] {
+export function parseUnits(data: Json | undefined): (Reading & { target?: string })[] {
   if (!data || typeof data !== 'object' || Array.isArray(data)) return [];
   const units = (data as Record<string, Json>).units;
   if (!Array.isArray(units)) return [];
-  const out: Reading[] = [];
+  const out: (Reading & { target?: string })[] = [];
   const seen = new Set<string>();
-  for (const raw of units.slice(0, 16)) {
+  for (const raw of units.slice(0, 32)) {
     if (!raw || typeof raw !== 'object' || Array.isArray(raw)) continue;
     const u = raw as Record<string, Json>;
     const name = text(u.name, 64);
     // The agent only sends names of letters, digits, `-`, `_` and `.`; a subject can't have spaces.
-    if (!/^[A-Za-z0-9._-]+$/.test(name) || seen.has(name)) continue;
-    seen.add(name);
+    const target = text(u.target, 64);
+    if (!/^[A-Za-z0-9._-]+$/.test(name) || (target && !TARGET.test(target))) continue;
+    const key = target ? `target ${target}` : name;
+    if (seen.has(key)) continue;
+    seen.add(key);
     out.push({
+      ...(target ? { target } : {}),
       name,
       source: u.source === 'apcupsd' ? 'apcupsd' : 'nut',
       model: text(u.model, 200),
@@ -91,10 +177,17 @@ export function parseUnits(data: Json | undefined): Reading[] {
   return out;
 }
 
-export function viewOf(a: AgentInfo, k: Kept, error: string | null): UnitView {
+export function viewOf(
+  a: AgentInfo,
+  k: Kept,
+  error: string | null,
+  added?: { name: string; powers: string[] },
+): UnitView {
   return {
     ...k.reading,
-    id: unitId(a.id, k.reading.name),
+    id: keyOf(k),
+    title: added?.name ?? `${k.reading.name} on ${a.name}`,
+    powers: added?.powers ?? [],
     agentId: a.id,
     host: a.name,
     deviceId: a.deviceId,
@@ -124,12 +217,17 @@ export function newsOf(prev: UnitState | undefined, next: UnitState): News[] {
   return out;
 }
 
-/** History: one point per reading and number, tagged with the agent and the UPS. */
-export function metricsOf(v: UnitView, at: string): MetricSample[] {
+/** What its history is found by. An added UPS keeps it when another device reads it. */
+export const tagsOf = (k: Kept): Record<string, string> =>
+  k.entry ? { ups: k.entry } : { agent: k.agentId, ups: k.reading.name };
+
+/** History: one point per reading and number. */
+export function metricsOf(v: UnitView, k: Kept, at: string): MetricSample[] {
   const base = {
     time: at,
-    tags: { agent: v.agentId, ups: v.name },
-    ...(v.deviceId !== null ? { deviceId: v.deviceId } : {}),
+    tags: tagsOf(k),
+    // An added UPS isn't its reader's: another device can take over reading it.
+    ...(v.deviceId !== null && !k.entry ? { deviceId: v.deviceId } : {}),
   };
   const out: MetricSample[] = [];
   const add = (key: string, value: number | null) => {
@@ -161,7 +259,7 @@ export const STATE_LABEL: Record<UnitState, string> = {
   unknown: 'No reading',
 };
 
-/** Worst first, then by host and name. */
+/** Worst first, then by name. */
 const RANK: Record<UnitState, number> = { lowBattery: 0, onBattery: 1, unknown: 2, online: 3 };
 export const byUrgency = (a: UnitView, b: UnitView) =>
-  RANK[a.state] - RANK[b.state] || a.host.localeCompare(b.host) || a.name.localeCompare(b.name);
+  RANK[a.state] - RANK[b.state] || a.title.localeCompare(b.title);

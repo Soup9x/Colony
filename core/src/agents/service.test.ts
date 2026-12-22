@@ -335,7 +335,7 @@ describe('collectors the host leaves to Colony', () => {
     expect(view.reads.map((r) => [r.name, r.state])).toEqual([
       ['disks', 'on'],
       ['speedtest', 'on'],
-      ['ups', 'off'],
+      ['ups', 'idle'],
     ]);
     // Modules don't hear of a speed test nobody turned on.
     expect(view.collectors.map((c) => c.name)).toEqual(['disks']);
@@ -384,5 +384,67 @@ describe('collectors the host leaves to Colony', () => {
       ['speedtest', true],
       ['ups', false],
     ]);
+  });
+});
+
+describe('what a module chooses for an agent to read (a UPS)', () => {
+  const ups = { id: 'ups', name: 'UPS', requires: { collectors: { ups: '>=1' } } };
+  const id = 'ag_0000000000000001';
+  const rack = [{ id: 'rack', source: 'nut' as const, address: 'nas:3493' }];
+  const auto = [{ name: 'ups', on: false, version: 2 }];
+  const configs = (sent: Record<string, unknown>[]) =>
+    sent
+      .filter((m) => m.type === 'config')
+      .map((m) => (m.collectors as Record<string, unknown>).ups ?? null);
+  const run = (hello: Record<string, unknown>, targets: Record<string, typeof rack>[]) =>
+    connected(
+      { version: '2.0.0', ...hello },
+      {
+        manifests: [ups],
+        during: async (svc) => {
+          for (const t of targets) svc.setTargets('ups', 'ups', t);
+        },
+      },
+    );
+
+  it('asks only the chosen agent, when its list changes, and stops when it is empty', async () => {
+    const { sent, view } = await run({ optIn: auto }, [
+      { ag_other: rack },
+      { [id]: rack },
+      { [id]: rack, ag_other: rack },
+      {},
+    ]);
+    expect(configs(sent)).toEqual([null, { intervalSec: 30, targets: rack }, null]);
+    expect(view.targets).toEqual({ ups: 'ready' });
+    // Nobody chose it now: nothing is waiting on this host.
+    expect(view.reads).toEqual([
+      expect.objectContaining({ name: 'ups', state: 'idle', unassigned: true }),
+    ]);
+    expect(view.collectors).toEqual([]);
+  });
+
+  it('shows it as read while something is chosen', async () => {
+    const { view } = await run({ optIn: auto }, [{ [id]: rack }]);
+    expect(view.reads[0]).toMatchObject({ name: 'ups', state: 'on' });
+    expect(view.collectors.map((c) => c.name)).toEqual(['ups']);
+  });
+
+  it('never asks a host that refuses it', async () => {
+    const { sent, view } = await run({ optIn: [{ name: 'ups', on: false, locked: true }] }, [
+      { [id]: rack },
+    ]);
+    expect(configs(sent).every((c) => c === null)).toBe(true);
+    expect(view.targets).toEqual({ ups: 'refused' });
+  });
+
+  it('keeps reading what a host turned on itself, also with an older agent', async () => {
+    const { sent, view } = await run(
+      { collectors: [{ name: 'ups', version: 1 }], optIn: [{ name: 'ups', on: true }] },
+      [{ [id]: rack }],
+    );
+    // Version 1 can't be told what to read.
+    expect(configs(sent)).toEqual([{ intervalSec: 30 }, { intervalSec: 30 }]);
+    expect(view.targets).toEqual({ ups: 'outdated' });
+    expect(view.reads[0]).toMatchObject({ name: 'ups', state: 'on' });
   });
 });

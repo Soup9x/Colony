@@ -16,6 +16,7 @@ import type { Manifest } from './manifest.ts';
 import type {
   ActionContext,
   AgentInfo,
+  AgentTarget,
   ColonyEvent,
   Device,
   DeviceColumnCells,
@@ -33,7 +34,7 @@ import type {
   Status,
   WidgetIntegration,
 } from './module.ts';
-import { hostAllowed, integrationHosts } from './network.ts';
+import { hostAllowed, integrationHosts, targetsProblem } from './network.ts';
 import { RpcError } from './rpc.ts';
 
 export interface FakeHttpRequest extends HttpRequest {
@@ -119,6 +120,8 @@ export function createFakeCore(def: ModuleDefinition, opts: FakeCoreOptions = {}
     schedules: new Map<string, FakeSchedule>(),
     /** Every ctx.agents.act the core let through. */
     agentActs: [] as { agentId: string; collector: string; action: string; params: Json }[],
+    /** The last sdk.agents.setTargets per collector. */
+    agentTargets: new Map<string, Record<string, AgentTarget[]>>(),
   };
   const collectorsAllowed = perms.agentCollectors ?? [];
 
@@ -383,6 +386,13 @@ export function createFakeCore(def: ModuleDefinition, opts: FakeCoreOptions = {}
           ...structuredClone(a),
           collectors: a.collectors.filter((c) => collectorsAllowed.includes(c)),
         }));
+      },
+      async setTargets(collector, targets) {
+        if (!collectorsAllowed.includes(collector))
+          throw denied(`collector "${collector}" is not in permissions.agentCollectors`);
+        const problem = targetsProblem(collector, targets);
+        if (problem) throw invalid(problem);
+        state.agentTargets.set(collector, structuredClone(targets));
       },
     },
   };
