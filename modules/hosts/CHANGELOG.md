@@ -1,5 +1,15 @@
 # Changelog
 
+## 1.2.0
+
+- The System section on a device's page takes the full width, with a separate, larger graph
+  for CPU, memory, disk space and network. Each says what it shows and what it reads now.
+- CPU, memory and disk graphs run up to all the host has (every CPU busy, its memory, a full
+  disk) instead of up to the highest reading, so a line's height is the share in use.
+- The last hour, 24 hours or 7 days. On a host with several disks each has its own line (the
+  fullest four); that history starts with this version.
+- Needs a Colony with module API revision 3.
+
 ## 1.1.1
 
 - Freshness and history go by Colony's clock, not the host's: a host whose clock is off no

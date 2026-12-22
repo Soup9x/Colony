@@ -1,4 +1,4 @@
-import type { ElementContext, Format } from '@colony/sdk';
+import type { DeviceSectionContext, ElementContext, Format } from '@colony/sdk';
 import { CRIT, WARN, type HostView } from './hosts.ts';
 
 /**
@@ -262,7 +262,10 @@ abstract class Base<D> extends HTMLElement {
       this.#queued = false;
       const style = el('style');
       style.textContent = CSS + this.css();
+      // A refresh must not take the keyboard focus from a control (marked with data-key).
+      const focused = (this.root.activeElement as HTMLElement | null)?.dataset.key;
       this.root.replaceChildren(style, ...this.view());
+      if (focused) this.root.querySelector<HTMLElement>(`[data-key="${focused}"]`)?.focus();
     });
   }
   protected css() {
@@ -314,66 +317,221 @@ interface History {
   x: number[];
   cpu: (number | null)[];
   mem: (number | null)[];
+  /** The fullest disk. */
   disk: (number | null)[];
   rx: (number | null)[];
   tx: (number | null)[];
+  /** Each disk, on hosts with several (the fullest four). */
+  disks: { mount: string; values: (number | null)[] }[];
+}
+interface DeviceData {
+  host: HostView | null;
+  history: History | null;
 }
 
-/** On a device page: the host's meters, then the last 24 hours. */
-class Device extends Base<{ host: HostView | null; history: History | null }> {
-  protected override css() {
-    return `.cols { display: grid; gap: var(--colony-space-4); grid-template-columns: minmax(0, 1fr); }
-      @media (min-width: 900px) { .cols { grid-template-columns: minmax(0, 1fr) minmax(0, 1.4fr); } }
-      h4 { margin: 0 0 var(--colony-space-2); font-size: var(--colony-text-xs); font-weight: var(--colony-weight-medium);
-        color: var(--colony-color-text-muted); text-transform: uppercase; letter-spacing: 0.04em; }
-      .charts { display: grid; gap: var(--colony-space-3); }`;
+const RANGES = [
+  ['1h', 'Last hour'],
+  ['24h', 'Last 24 hours'],
+  ['7d', 'Last 7 days'],
+] as const;
+
+/** What <colony-chart> takes as `data` (web/src/design-system/components/chart.ts). */
+interface ChartData {
+  x: number[];
+  series: { label: string; values: (number | null)[]; fill?: boolean }[];
+  max?: number;
+  zero?: boolean;
+  binary?: boolean;
+  format?: (v: number) => string;
+}
+
+/** A chart with what it shows: a title, the reading now, a sentence, the graph. */
+function chartBlock(title: string, now: string, about: string, data: ChartData) {
+  const box = el('section', 'chart');
+  const head = el('div', 'chart-head');
+  head.append(el('h4', '', title), el('span', 'now', now));
+  const chart = document.createElement('colony-chart') as HTMLElement & { data: unknown };
+  chart.setAttribute('height', '240');
+  chart.setAttribute('role', 'img');
+  chart.setAttribute('aria-label', `${title}: ${now}. ${about}`);
+  chart.data = data;
+  box.append(head, el('p', 'note', about), chart);
+  return box;
+}
+
+const asPercent = (v: number) => `${Number(v.toFixed(1))}%`;
+
+/** The four charts. CPU, memory and disk run up to all the host has; network has no total. */
+function charts(h: HostView, hist: History, f: Format) {
+  const { x } = hist;
+  const out: HTMLElement[] = [];
+  out.push(
+    chartBlock(
+      'CPU',
+      h.cpu === null ? '—' : asPercent(h.cpu),
+      `How busy the processor is. The top, 100%, is ${h.cpus && h.cpus > 1 ? `all ${h.cpus} CPUs` : 'the CPU'} fully busy.`,
+      { x, series: [{ label: 'CPU', values: hist.cpu, fill: true }], max: 100, format: asPercent },
+    ),
+  );
+
+  // Kept as a percentage; drawn in bytes when the total is known.
+  const sized = (label: string, values: (number | null)[], total: number): ChartData => ({
+    x,
+    series: [
+      { label, values: values.map((v) => (v === null ? null : (v / 100) * total)), fill: true },
+    ],
+    max: total,
+    format: (v) => f.bytes(v),
+  });
+  const total = h.memTotal;
+  if (h.mem !== null && total)
+    out.push(
+      chartBlock(
+        'Memory',
+        `${f.bytes(h.memUsed ?? 0)} of ${f.bytes(total)}`,
+        `Memory (RAM) in use. The top is all this host has, ${f.bytes(total)}.`,
+        sized('Memory', hist.mem, total),
+      ),
+    );
+
+  const only = h.disks.length === 1 ? h.disks[0]! : null;
+  if (only)
+    out.push(
+      chartBlock(
+        'Disk space',
+        `${f.bytes(only.used)} of ${f.bytes(only.total)}`,
+        `Space used on ${only.mount}. The top is a full disk, ${f.bytes(only.total)}.`,
+        sized(only.mount, hist.disk, only.total),
+      ),
+    );
+  else if (h.disks.length)
+    out.push(
+      chartBlock(
+        'Disk space',
+        `fullest ${asPercent(h.disk ?? 0)}`,
+        `How full each disk is. The top, 100%, is a full disk.${h.disks.length > hist.disks.length ? ` Showing the ${hist.disks.length} fullest of ${h.disks.length}.` : ''}`,
+        {
+          x,
+          series: hist.disks.map((d) => ({ label: d.mount, values: d.values })),
+          max: 100,
+          format: asPercent,
+        },
+      ),
+    );
+
+  if (h.netRx !== null)
+    out.push(
+      chartBlock(
+        'Network',
+        net(h, f),
+        'Data received and sent each second. There is no fixed total, so the top follows the busiest moment.',
+        {
+          x,
+          series: [
+            { label: 'Received', values: hist.rx },
+            { label: 'Sent', values: hist.tx },
+          ],
+          zero: true,
+          binary: f.prefs?.dataUnit !== 'si',
+          format: (v) => `${f.bytes(v)}/s`,
+        },
+      ),
+    );
+  return out;
+}
+
+/** On a device page: the host's meters, then its history over an hour, a day or a week. */
+class Device extends Base<DeviceData> {
+  #range: string = '24h';
+  /** History for a range other than the one `data` comes with. */
+  #loaded: History | null = null;
+  #error = '';
+  #asked = 0;
+
+  override get data() {
+    return super.data;
   }
+  override set data(v: DeviceData | null) {
+    super.data = v;
+    if (this.#range !== '24h') void this.#load();
+  }
+
+  async #load() {
+    const range = this.#range;
+    const mine = ++this.#asked;
+    try {
+      const d = await (this.context as DeviceSectionContext | null)?.load<DeviceData>({ range });
+      if (mine !== this.#asked) return; // another range was picked meanwhile
+      this.#loaded = d?.history ?? null;
+      this.#error = '';
+    } catch (e) {
+      if (mine !== this.#asked) return;
+      this.#error = (e as Error).message;
+    }
+    this.queue();
+  }
+
+  #pick(range: string) {
+    if (range === this.#range) return;
+    this.#range = range;
+    this.#loaded = null;
+    this.#error = '';
+    this.#asked++;
+    this.queue();
+    if (range !== '24h') void this.#load();
+  }
+
+  protected override css() {
+    return `.meters { grid-template-columns: repeat(auto-fit, minmax(min(100%, 16rem), 1fr)); gap: var(--colony-space-3) var(--colony-space-5); }
+      .meters .facts { grid-column: 1 / -1; }
+      h4 { margin: 0; font-size: var(--colony-text-md); font-weight: var(--colony-weight-medium); }
+      .past { display: flex; align-items: center; justify-content: flex-end; margin: var(--colony-space-5) 0 var(--colony-space-3); }
+      .ranges { display: inline-flex; border: 1px solid var(--colony-color-border); border-radius: var(--colony-radius); overflow: hidden; }
+      .ranges button { all: unset; cursor: pointer; padding: var(--colony-space-1) var(--colony-space-3); font-size: var(--colony-text-xs); color: var(--colony-color-text-muted); }
+      .ranges button + button { border-inline-start: 1px solid var(--colony-color-border); }
+      .ranges button[aria-pressed='true'] { background: var(--colony-color-surface-raised); color: var(--colony-color-text); }
+      .ranges button:focus-visible { outline: 2px solid var(--colony-color-focus); outline-offset: -2px; }
+      .charts { display: grid; gap: var(--colony-space-5); grid-template-columns: repeat(auto-fit, minmax(min(100%, 34rem), 1fr)); }
+      .chart { min-width: 0; }
+      .chart .note { margin: var(--colony-space-1) 0 var(--colony-space-2); }
+      .chart-head { display: flex; align-items: baseline; justify-content: space-between; gap: var(--colony-space-3); }
+      .chart-head .now { font-variant-numeric: tabular-nums; }`;
+  }
+
   protected view() {
     const d = this.data;
     if (!d) return [el('p', 'empty', 'Loading…')];
     const h = d.host;
     if (!h) return [el('p', 'empty', 'No agent with the system collector on this device yet.')];
     const f = this.context?.format;
-    const cols = el('div', 'cols');
-    const now = el('div');
-    now.append(el('h4', '', 'Now'), ...notes(h, f), hostMeters(h, f));
-    const past = el('div', 'charts');
-    past.append(el('h4', '', 'Last 24 hours'));
-    const hist = d.history;
-    if (!hist || hist.x.length < 2) {
-      past.append(el('p', 'empty', 'History builds up as the host reports (a point a minute).'));
-    } else {
-      const usage = document.createElement('colony-chart') as HTMLElement & { data: unknown };
-      usage.setAttribute('height', '160');
-      usage.data = {
-        x: hist.x,
-        series: [
-          { label: 'CPU', values: hist.cpu, unit: '%' },
-          { label: 'Memory', values: hist.mem, unit: '%' },
-          { label: 'Disk', values: hist.disk, unit: '%' },
-        ],
-      };
-      const traffic = document.createElement('colony-chart') as HTMLElement & { data: unknown };
-      traffic.setAttribute('height', '120');
-      traffic.data = {
-        x: hist.x,
-        series: [
-          {
-            label: 'Received',
-            values: hist.rx.map((v) => (v === null ? null : v / 1024)),
-            unit: ' KiB/s',
-          },
-          {
-            label: 'Sent',
-            values: hist.tx.map((v) => (v === null ? null : v / 1024)),
-            unit: ' KiB/s',
-          },
-        ],
-      };
-      past.append(usage, traffic);
+
+    const past = el('div', 'past');
+    const ranges = el('div', 'ranges');
+    ranges.setAttribute('role', 'group');
+    ranges.setAttribute('aria-label', 'Time shown');
+    for (const [id, label] of RANGES) {
+      const b = el('button', '', label);
+      b.type = 'button';
+      b.dataset.key = `range-${id}`;
+      b.setAttribute('aria-pressed', String(id === this.#range));
+      b.addEventListener('click', () => this.#pick(id));
+      ranges.append(b);
     }
-    cols.append(now, past);
-    return [cols];
+    past.append(ranges);
+
+    const out: Node[] = [...notes(h, f), hostMeters(h, f), past];
+    const hist = this.#range === '24h' ? d.history : this.#loaded;
+    if (this.#error) out.push(el('p', 'note error', `Couldn't load the history: ${this.#error}`));
+    if (!hist) {
+      if (!this.#error) out.push(el('p', 'empty', 'Loading…'));
+    } else if (hist.x.length < 2 || !f) {
+      out.push(el('p', 'empty', 'History builds up as the host reports (a point a minute).'));
+    } else {
+      const grid = el('div', 'charts');
+      grid.append(...charts(h, hist, f));
+      out.push(grid);
+    }
+    return out;
   }
 }
 
