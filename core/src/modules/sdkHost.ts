@@ -279,6 +279,7 @@ export class SdkHost {
         body: z.string().optional(),
         timeoutMs: z.number().int().positive().optional(),
         insecureTls: z.boolean().optional(),
+        caCert: z.string().max(65_536).optional(),
       }),
       async (ctx, p) => {
         const allow = (ctx.permissions.network ?? []).flatMap((h) =>

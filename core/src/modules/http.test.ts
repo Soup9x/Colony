@@ -1,8 +1,10 @@
 import { once } from 'node:events';
 import http from 'node:http';
+import https from 'node:https';
 import type { AddressInfo } from 'node:net';
 import { networkInterfaces } from 'node:os';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { createSelfSigned } from '../agents/cert.js';
 import { moduleFetch, type Resolver } from './http.js';
 
 /** The guard refuses loopback, so the test server listens on this machine's LAN address. */
@@ -128,5 +130,51 @@ describe.skipIf(!lan)('sdk.http.fetch redirects', () => {
     } finally {
       plain.close();
     }
+  });
+});
+
+describe.skipIf(!lan)('sdk.http.fetch caCert', () => {
+  const own = createSelfSigned(new Date(), { dnsNames: ['stratum.test'] });
+  const other = createSelfSigned(new Date(), { dnsNames: ['stratum.test'] });
+  const server = https.createServer({ key: own.key, cert: own.cert }, (req, res) =>
+    res.writeHead(200, { 'content-type': 'text/plain' }).end('verified'),
+  );
+  let port = 0;
+  const resolver: Resolver = (_hostname, cb) => cb(null, [{ address: lan!, family: 4 }]);
+  const url = (host = 'stratum.test') => `https://${host}:${port}/`;
+
+  beforeAll(async () => {
+    server.listen(0, lan);
+    await once(server, 'listening');
+    port = (server.address() as AddressInfo).port;
+  });
+  afterAll(() => {
+    server.close();
+  });
+
+  it('refuses a self-signed certificate it was not given', async () => {
+    await expect(moduleFetch({ url: url() }, ['stratum.test'], resolver)).rejects.toMatchObject({
+      code: 'ERR_HTTP',
+    });
+  });
+
+  it('trusts the certificate it is given', async () => {
+    const res = await moduleFetch({ url: url(), caCert: own.cert }, ['stratum.test'], resolver);
+    expect(res.body).toBe('verified');
+  });
+
+  it('still refuses a different certificate, and a name the certificate is not for', async () => {
+    await expect(
+      moduleFetch({ url: url(), caCert: other.cert }, ['stratum.test'], resolver),
+    ).rejects.toMatchObject({ code: 'ERR_HTTP' });
+    await expect(
+      moduleFetch({ url: url('elsewhere.test'), caCert: own.cert }, ['elsewhere.test'], resolver),
+    ).rejects.toMatchObject({ code: 'ERR_HTTP' });
+  });
+
+  it('rejects text that is not a certificate', async () => {
+    await expect(
+      moduleFetch({ url: url(), caCert: 'not a cert' }, ['stratum.test'], resolver),
+    ).rejects.toMatchObject({ code: 'ERR_INVALID' });
   });
 });

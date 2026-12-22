@@ -102,7 +102,11 @@ export function describe(key: string, cert: string): AgentCert {
 }
 
 /** A self-signed ECDSA P-256 certificate valid for 20 years. */
-export function createSelfSigned(now = new Date()): { key: string; cert: string } {
+/** `dnsNames` adds a subjectAltName (the agent certificate has none: agents pin it instead). */
+export function createSelfSigned(
+  now = new Date(),
+  opts: { dnsNames?: string[] } = {},
+): { key: string; cert: string } {
   const { privateKey, publicKey } = generateKeyPairSync('ec', { namedCurve: 'prime256v1' });
   const spki = publicKey.export({ type: 'spki', format: 'der' });
   const notBefore = new Date(now.getTime() - 24 * 3600_000);
@@ -132,6 +136,15 @@ export function createSelfSigned(now = new Date()): { key: string; cert: string 
         seq(oid('2.5.29.15'), bool(true), octets(tlv(0x03, Buffer.from([0x07, 0x80])))),
         // extKeyUsage: serverAuth.
         seq(oid('2.5.29.37'), octets(seq(oid('1.3.6.1.5.5.7.3.1')))),
+        // subjectAltName: dNSName entries.
+        ...(opts.dnsNames?.length
+          ? [
+              seq(
+                oid('2.5.29.17'),
+                octets(seq(...opts.dnsNames.map((n) => tlv(0x82, Buffer.from(n, 'ascii'))))),
+              ),
+            ]
+          : []),
       ),
     ),
   );

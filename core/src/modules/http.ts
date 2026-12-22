@@ -1,7 +1,9 @@
 import { lookup as dnsLookup, type LookupAddress } from 'node:dns';
 import http from 'node:http';
 import https from 'node:https';
+import { X509Certificate } from 'node:crypto';
 import { isIP } from 'node:net';
+import { rootCertificates } from 'node:tls';
 import { hostAllowed } from '@colony/sdk';
 import { RpcError } from '@colony/sdk/ipc';
 
@@ -25,6 +27,12 @@ export interface ModuleHttpRequest {
   body?: string;
   timeoutMs?: number;
   insecureTls?: boolean;
+  /**
+   * PEM certificates to trust for this request, on top of the usual ones: the CA of a
+   * homelab service (Caddy's `tls internal` root, an internal CA) or its self-signed
+   * certificate. The certificate is still checked, name included.
+   */
+  caCert?: string;
 }
 
 export interface ModuleHttpResponse {
@@ -137,6 +145,7 @@ export async function guardedGet(
       undefined,
       deadline,
       false,
+      undefined,
       [],
       resolver,
       opts.maxBytes,
@@ -207,6 +216,7 @@ export async function moduleFetch(
   const openRedirects =
     (method === 'GET' || method === 'HEAD') && hostAllowed(url, opts.openRedirectsFrom ?? []);
   let previous: URL | null = null;
+  const ca = req.caCert ? trustedWith(req.caCert) : undefined;
 
   for (let hop = 0; ; hop++) {
     if (url.protocol !== 'http:' && url.protocol !== 'https:') {
@@ -231,6 +241,8 @@ export async function moduleFetch(
       // Outside the allowlist no entry speaks for the target: not a literal loopback one, and
       // not the module's wish to skip the certificate check.
       req.insecureTls === true && listed,
+      // Only for the approved hosts, like insecureTls.
+      listed ? ca : undefined,
       listed ? allow : [],
       resolver,
       HTTP_LIMITS.maxResponseBytes,
@@ -255,6 +267,20 @@ export async function moduleFetch(
   }
 }
 
+/** The certificates a request with `caCert` trusts: Node's usual ones, plus these. */
+function trustedWith(pem: string): string[] {
+  const certs = pem.match(/-----BEGIN CERTIFICATE-----[\s\S]+?-----END CERTIFICATE-----/g) ?? [];
+  if (!certs.length) throw new RpcError('caCert holds no PEM certificate.', 'ERR_INVALID');
+  for (const c of certs) {
+    try {
+      new X509Certificate(c);
+    } catch {
+      throw new RpcError("caCert holds a certificate that can't be read.", 'ERR_INVALID');
+    }
+  }
+  return [...rootCertificates, ...certs];
+}
+
 function requestOnce(
   url: URL,
   method: string,
@@ -262,6 +288,7 @@ function requestOnce(
   body: string | undefined,
   deadline: number,
   insecureTls: boolean,
+  ca: string[] | undefined,
   allow: string[],
   resolver: Resolver,
   maxBytes: number,
@@ -320,6 +347,7 @@ function requestOnce(
             : headers,
         lookup: lookup as never,
         rejectUnauthorized: !insecureTls,
+        ...(ca ? { ca } : {}),
         timeout: remaining,
         agent: false,
       },
