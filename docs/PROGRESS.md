@@ -17,6 +17,14 @@ workflow stops at the signing check.
 
 ### After v1 (2026-12-19)
 
+- **Release preparation for v1.0.0** (2026-12-22): the release workflow checks the agent
+  signing key, and that its public half is committed, before any job publishes (it used to
+  stop only the core image, after the agent image and draft release could already be out).
+  Notes come from `docs/releases/<tag>.md` when there is one. New `release-rehearsal.yml`
+  runs the release builds without publishing on pull requests that touch them. The steps are
+  in `docs/V1_CHECKLIST.md` ("Releasing v1.0.0"). **Maintainer to do:** the signing key, the
+  tag, making the three images public if GitHub creates them private, publishing the draft.
+
 - **No module can skip certificate checks** (branch `remove-insecure-tls`, 2026-12-22):
   `insecureTls` is gone from `sdk.http.fetch` (API revision 2). `colonyApi: 1` is otherwise
   only added to; this is a deliberate exception, for the owner's rule, made before the first

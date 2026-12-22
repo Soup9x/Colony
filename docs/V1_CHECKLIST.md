@@ -29,8 +29,23 @@ Run on 2026-12-18 against `main` + the Phase 8 part 4 branch.
 - **Backups:** scheduled, copied to a share, restored with the password (`backup/*.test.ts`,
   `backups.spec.ts`).
 
-## Before tagging v1.0.0
+## Releasing v1.0.0
 
-- Maintainer: run `deploy/agent-signing-key.sh` (agents refuse self-updates until the
-  signing key exists, and the release workflow stops at that check).
-- Maintainer: items 3b and 4 on the real install.
+The same steps work for every later release, except 1 and 4, which are needed once.
+
+1. **Create the agent signing key** (once): run `deploy/agent-signing-key.sh` on your own
+   machine, not on a Colony server. Keep the private key in an offline backup and commit the
+   public key it writes. The release workflow stops before publishing anything without it.
+2. **Tag** a commit of `main` that CI passed: `git tag v1.0.0 && git push origin v1.0.0`. The
+   release workflow publishes the images as `1.0.0` only, which nothing installs by itself,
+   and drafts the GitHub release with `docs/releases/v1.0.0.md` as its notes.
+3. **Check** that every job passed and look over the draft.
+4. **Make the images public** (once): GitHub can create new packages as private. For
+   `colony`, `colony-updater` and `colony-agent`: your profile → Packages → the package →
+   Package settings → Change visibility. Check with `docker logout ghcr.io` and
+   `docker pull ghcr.io/soup9x/colony:1.0.0` (and the other two).
+5. **Try it** on a spare machine: the one-line installer with `--version 1.0.0`.
+6. **Publish the draft.** This moves the `1.0`, `1` and `latest` tags, so the plain one-line
+   installer works from here on.
+
+Still the maintainer's, on the real install: items 3b and 4 of the table above.

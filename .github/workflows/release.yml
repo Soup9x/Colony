@@ -18,9 +18,37 @@ permissions:
   contents: read
 
 jobs:
+  # Before anything is published: without the key the release can't be finished, so no job
+  # should leave images or a draft behind. Agents only self-update to builds signed with this
+  # key (docs/AGENT.md#updates); it is created with deploy/agent-signing-key.sh and exists
+  # nowhere else.
+  signing-key:
+    name: Agent signing key
+    if: github.event_name == 'push'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v7
+      - name: Check the key is set and its public half is committed
+        env:
+          KEY: ${{ secrets.COLONY_AGENT_SIGNING_KEY }}
+        run: |
+          if [ -z "$KEY" ]; then
+            echo "::error::The COLONY_AGENT_SIGNING_KEY secret isn't set. Create it with deploy/agent-signing-key.sh."
+            exit 1
+          fi
+          pub="$(printf '%s\n' "$KEY" | openssl pkey -pubout)"
+          for f in agent/internal/update/keys/*.pem; do
+            [ -e "$f" ] || continue
+            if [ "$(openssl pkey -pubin -in "$f" -pubout)" = "$pub" ]; then echo "Signs as $f"; exit 0; fi
+          done
+          echo "::error::No public key in agent/internal/update/keys matches COLONY_AGENT_SIGNING_KEY. Commit the .pem file deploy/agent-signing-key.sh wrote."
+          exit 1
+
   image:
     name: Core image (amd64 + arm64)
     if: github.event_name == 'push'
+    needs: signing-key
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     permissions:
@@ -45,16 +73,6 @@ jobs:
           # version) follow when the release is published: the promote job.
           flavor: latest=false
           tags: type=semver,pattern={{version}}
-      # Agents only self-update to builds signed with this key (docs/AGENT.md#updates); it
-      # is created with deploy/agent-signing-key.sh and exists nowhere else.
-      - name: Check the agent signing key is set
-        env:
-          KEY: ${{ secrets.COLONY_AGENT_SIGNING_KEY }}
-        run: |
-          if [ -z "$KEY" ]; then
-            echo "::error::The COLONY_AGENT_SIGNING_KEY secret isn't set. Create it with deploy/agent-signing-key.sh."
-            exit 1
-          fi
       - id: build
         name: Build info
         run: |
@@ -86,6 +104,7 @@ jobs:
   updater-image:
     name: Updater image (amd64 + arm64)
     if: github.event_name == 'push'
+    needs: signing-key
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     permissions:
@@ -124,6 +143,7 @@ jobs:
   agent-image:
     name: Agent image (amd64 + arm64 + armv7)
     if: github.event_name == 'push'
+    needs: signing-key
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     permissions:
@@ -161,6 +181,7 @@ jobs:
   agent:
     name: Agent binaries
     if: github.event_name == 'push'
+    needs: signing-key
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     permissions:
@@ -173,11 +194,16 @@ jobs:
         with:
           go-version-file: agent/go.mod
           cache-dependency-path: agent/go.mod
+      # Written notes for this version, if there are any; else the list of commits.
+      - id: notes
+        run: |
+          f="docs/releases/$GITHUB_REF_NAME.md"
+          if [ -f "$f" ]; then echo "args=--release-notes=$f" >> "$GITHUB_OUTPUT"; fi
       - uses: goreleaser/goreleaser-action@v7
         with:
           distribution: goreleaser
           version: '~> v2'
-          args: release --clean
+          args: release --clean ${{ steps.notes.outputs.args }}
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 
