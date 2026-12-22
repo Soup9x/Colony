@@ -26,7 +26,6 @@ export interface ModuleHttpRequest {
   headers?: Record<string, string>;
   body?: string;
   timeoutMs?: number;
-  insecureTls?: boolean;
   /**
    * PEM certificates to trust for this request, on top of the usual ones: the CA of a
    * homelab service (Caddy's `tls internal` root, an internal CA) or its self-signed
@@ -144,7 +143,6 @@ export async function guardedGet(
       headers,
       undefined,
       deadline,
-      false,
       undefined,
       [],
       resolver,
@@ -239,9 +237,7 @@ export async function moduleFetch(
       body,
       deadline,
       // Outside the allowlist no entry speaks for the target: not a literal loopback one, and
-      // not the module's wish to skip the certificate check.
-      req.insecureTls === true && listed,
-      // Only for the approved hosts, like insecureTls.
+      // not the certificates given for the approved hosts.
       listed ? ca : undefined,
       listed ? allow : [],
       resolver,
@@ -287,7 +283,6 @@ function requestOnce(
   headers: Record<string, string>,
   body: string | undefined,
   deadline: number,
-  insecureTls: boolean,
   ca: string[] | undefined,
   allow: string[],
   resolver: Resolver,
@@ -346,7 +341,8 @@ function requestOnce(
             ? { ...headers, 'content-length': String(Buffer.byteLength(body)) }
             : headers,
         lookup: lookup as never,
-        rejectUnauthorized: !insecureTls,
+        // Always: no caller, and so no module, can turn this off.
+        rejectUnauthorized: true,
         ...(ca ? { ca } : {}),
         timeout: remaining,
         agent: false,

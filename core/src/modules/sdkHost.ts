@@ -278,10 +278,11 @@ export class SdkHost {
         headers: z.record(z.string(), z.string()).optional(),
         body: z.string().optional(),
         timeoutMs: z.number().int().positive().optional(),
+        /** Skipped the certificate check until API revision 2. Only read to explain that. */
         insecureTls: z.boolean().optional(),
         caCert: z.string().max(65_536).optional(),
       }),
-      async (ctx, p) => {
+      async (ctx, { insecureTls, ...p }) => {
         const allow = (ctx.permissions.network ?? []).flatMap((h) =>
           h === 'integration' ? ctx.integrationHosts : h === 'widgets' ? ctx.widgetHosts : [h],
         );
@@ -310,6 +311,18 @@ export class SdkHost {
           return await moduleFetch(p, allow, this.deps.resolver, {
             openRedirectsFrom: ctx.permissions.network?.includes('widgets') ? ctx.widgetHosts : [],
           });
+        } catch (err) {
+          if (
+            insecureTls === true &&
+            err instanceof RpcError &&
+            /CERT|SIGNATURE/.test(err.message)
+          ) {
+            throw new RpcError(
+              `${err.message} (insecureTls was removed: have the admin paste the certificate and pass it as caCert)`,
+              err.code,
+            );
+          }
+          throw err;
         } finally {
           this.inFlight.set(ctx.id, (this.inFlight.get(ctx.id) ?? 1) - 1);
         }

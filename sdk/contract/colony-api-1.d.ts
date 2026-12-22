@@ -100,7 +100,7 @@ export interface ManifestAction {
  * Counts the additions within `colonyApi: 1`. Raise it with every change to the module API
  * (contract.test.ts insists). A build from a clone has no version, but it always has this.
  */
-export declare const API_REVISION = 1;
+export declare const API_REVISION = 2;
 export interface Manifest {
     id: string;
     name: string;
@@ -191,12 +191,10 @@ export interface HttpRequest {
     body?: string;
     /** Default 10 000, max 60 000. */
     timeoutMs?: number;
-    /** Allow self-signed TLS certificates (common on homelab services). Default false. */
-    insecureTls?: boolean;
     /**
      * PEM certificates to trust for this request, besides the usual public CAs: a homelab
      * service's own CA (Caddy's `tls internal` root, an internal CA) or its self-signed
-     * certificate. Unlike `insecureTls` the certificate is still verified, name included.
+     * certificate. The certificate is always verified, name included; nothing turns that off.
      */
     caCert?: string;
 }

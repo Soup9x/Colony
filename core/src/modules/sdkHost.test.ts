@@ -1,7 +1,9 @@
 import { createServer, type Server } from 'node:http';
+import { createServer as createTlsServer } from 'node:https';
 import type { AddressInfo } from 'node:net';
 import { and, eq } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { createSelfSigned } from '../agents/cert.js';
 import { secrets } from '../db/schema/index.js';
 import { createModuleHarness } from '../test/modules.js';
 import { TEST_DB_URL } from '../test/db.js';
@@ -73,7 +75,7 @@ describe.runIf(TEST_DB_URL)('SDK host (integration, real sandboxed workers)', ()
     // "sneaky.example" resolves to loopback: a DNS-rebinding style attempt.
     h = await createModuleHarness({
       resolver: (host, cb) =>
-        host === 'sneaky.example'
+        host === 'sneaky.example' || host === 'localhost'
           ? cb(null, [{ address: '127.0.0.1', family: 4 }])
           : cb(Object.assign(new Error('ENOTFOUND'), { code: 'ENOTFOUND' }), []),
     });
@@ -177,6 +179,43 @@ describe.runIf(TEST_DB_URL)('SDK host (integration, real sandboxed workers)', ()
         code: 'ERR_PERMISSION',
         error: expect.stringContaining('"network"'),
       });
+    });
+
+    it("checks the certificate whatever the module asks for, and trusts only the admin's", async () => {
+      const own = createSelfSigned(new Date(), { dnsNames: ['localhost'] });
+      const auth: (string | undefined)[] = [];
+      const tls = createTlsServer({ key: own.key, cert: own.cert }, (req, res) => {
+        auth.push(req.headers.authorization);
+        res.end('hi');
+      });
+      await new Promise<void>((done) => tls.listen(0, '127.0.0.1', done));
+      try {
+        const run = await h.start(
+          'careless',
+          backend(`return (await sdk.http.fetch(opts.url, opts.init)).body;`),
+          { network: ['localhost'] },
+        );
+        const url = `https://localhost:${(tls.address() as AddressInfo).port}/`;
+        const headers = { authorization: 'Bearer s3cret' };
+        // The option of older module APIs: refused like any other, and it says why.
+        expect(await run({ url, init: { headers, insecureTls: true } })).toMatchObject({
+          ok: false,
+          code: 'ERR_HTTP',
+          error: expect.stringContaining('insecureTls was removed'),
+        });
+        expect(await run({ url, init: { headers } })).toMatchObject({
+          ok: false,
+          error: expect.stringMatching(/SELF_SIGNED_CERT$/),
+        });
+        // The secret never left.
+        expect(auth).toEqual([]);
+        expect(await run({ url, init: { headers, caCert: own.cert } })).toEqual({
+          ok: true,
+          value: 'hi',
+        });
+      } finally {
+        tls.close();
+      }
     });
 
     it('allows approved hosts only, re-checking redirects', async () => {
