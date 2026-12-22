@@ -1,23 +1,18 @@
-import http from 'node:http';
-import https from 'node:https';
-import { connect } from 'node:net';
+import { parseCheckUrl } from '@colony/sdk';
 import { and, asc, eq, lt, sql } from 'drizzle-orm';
 import type { Db } from '../db/client.js';
 import { checks } from '../db/schema/index.js';
 import type { EventBus } from './events.js';
+import { probe, type Probe } from './probe.js';
+
+export { probe, type Probe };
 
 /**
- * HTTP checks run by the core (SPEC: Apps "status dot (simple HTTP check run by the core)
- * and optional ping time"). A module with the `checks` permission names a URL; the core
- * requests it on an interval and keeps state, HTTP status and timings. The module only
- * ever gets those results, never the response, so the permission can't be used to read
- * from hosts it wasn't allowed to fetch from.
- *
- * - up: any HTTP answer below 500 (a login page or 401 still means the app is alive);
- *   down: 5xx, timeout, refused, DNS failure.
- * - TLS certificates aren't verified: homelab apps often have self-signed ones, and nothing
- *   is read from the response.
- * - "ping" is the TCP connect time to the URL's host and port.
+ * Checks run by the core (SPEC: Apps "status dot (simple HTTP check run by the core) and
+ * optional ping time"; Pulse). A module with the `checks` permission names an address; the
+ * core checks it on an interval and keeps state, HTTP status and timings. The module only
+ * ever gets those results, never the response, so the permission can't be used to read from
+ * hosts it wasn't allowed to fetch from. What is checked, and how: probe.ts.
  */
 
 export const CHECK_LIMITS = {
@@ -25,7 +20,6 @@ export const CHECK_LIMITS = {
   minIntervalSec: 30,
   maxIntervalSec: 3600,
   defaultIntervalSec: 60,
-  timeoutMs: 8000,
   /** Probes running at once, whoever asked for them (the tick or a new check). */
   concurrency: 16,
   tickMs: 5000,
@@ -74,110 +68,13 @@ const toResult = (r: Row): CheckResult => ({
   checkedAt: r.checkedAt?.toISOString() ?? null,
 });
 
-export function checkUrl(url: string): URL {
-  let u: URL;
-  try {
-    u = new URL(url);
-  } catch {
-    throw new CheckError('invalid', `"${url.slice(0, 100)}" is not a URL.`);
-  }
-  if (u.protocol !== 'http:' && u.protocol !== 'https:')
+/** The normalized address of a check; throws when it can't be checked. */
+export function checkUrl(url: string, webOnly = false): string {
+  const target = parseCheckUrl(url);
+  if ('error' in target) throw new CheckError('invalid', target.error);
+  if (webOnly && target.kind !== 'http')
     throw new CheckError('invalid', 'Only http(s) URLs can be checked.');
-  if (u.username || u.password)
-    throw new CheckError('invalid', "Checked URLs can't carry a user name or password.");
-  return u;
-}
-
-export interface Probe {
-  state: 'up' | 'down';
-  httpStatus: number | null;
-  responseMs: number | null;
-  connectMs: number | null;
-  reason: string | null;
-}
-
-/** One check: TCP connect time, then a GET whose headers decide up or down. */
-export async function probe(url: string, timeoutMs = CHECK_LIMITS.timeoutMs): Promise<Probe> {
-  const u = new URL(url);
-  const port = Number(u.port || (u.protocol === 'https:' ? 443 : 80));
-  const host = u.hostname.replace(/^\[|\]$/g, '');
-  const connectMs = await tcpConnect(host, port, timeoutMs).catch(() => null);
-  const started = performance.now();
-  try {
-    const status = await headersOf(u, timeoutMs);
-    const responseMs = Math.round(performance.now() - started);
-    return {
-      state: status < 500 ? 'up' : 'down',
-      httpStatus: status,
-      responseMs,
-      connectMs,
-      reason: status < 500 ? null : `HTTP ${status}`,
-    };
-  } catch (err) {
-    return {
-      state: 'down',
-      httpStatus: null,
-      responseMs: null,
-      connectMs,
-      reason: describe(err),
-    };
-  }
-}
-
-function tcpConnect(host: string, port: number, timeoutMs: number): Promise<number> {
-  return new Promise((resolve, reject) => {
-    const started = performance.now();
-    const s = connect({ host, port, timeout: timeoutMs });
-    s.once('connect', () => {
-      resolve(Math.max(0, Math.round(performance.now() - started)));
-      s.destroy();
-    });
-    s.once('timeout', () => {
-      s.destroy();
-      reject(new Error('timeout'));
-    });
-    s.once('error', reject);
-  });
-}
-
-function headersOf(u: URL, timeoutMs: number): Promise<number> {
-  return new Promise((resolve, reject) => {
-    const lib = u.protocol === 'https:' ? https : http;
-    const req = lib.request(
-      u,
-      {
-        method: 'GET',
-        headers: { 'user-agent': 'Colony-check/1', accept: '*/*' },
-        rejectUnauthorized: false,
-        timeout: timeoutMs,
-      },
-      (res) => {
-        resolve(res.statusCode ?? 0);
-        res.destroy(); // the body is never read
-      },
-    );
-    req.once('timeout', () => req.destroy(new Error('Timed out')));
-    req.once('error', reject);
-    req.end();
-  });
-}
-
-function describe(err: unknown): string {
-  const e = err as NodeJS.ErrnoException;
-  switch (e.code) {
-    case 'ECONNREFUSED':
-      return 'Connection refused';
-    case 'ENOTFOUND':
-    case 'EAI_AGAIN':
-      return 'Host not found';
-    case 'EHOSTUNREACH':
-    case 'ENETUNREACH':
-      return 'Host unreachable';
-    case 'ECONNRESET':
-      return 'Connection reset';
-    default:
-      return (e.message || 'Check failed').slice(0, 200);
-  }
+  return target.url;
 }
 
 /**
@@ -260,7 +157,7 @@ export class CheckService {
     input: { url: string; intervalSec?: number },
   ): Promise<CheckResult> {
     const owner = `module:${moduleId}`;
-    const url = checkUrl(input.url).toString();
+    const url = checkUrl(input.url);
     const intervalSec = Math.min(
       CHECK_LIMITS.maxIntervalSec,
       Math.max(CHECK_LIMITS.minIntervalSec, input.intervalSec ?? CHECK_LIMITS.defaultIntervalSec),

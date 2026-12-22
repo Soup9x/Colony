@@ -299,8 +299,14 @@
     },
     "picker": {
       "search": "Search widgets",
-      "size": "Size",
+      "sizeOf": "Size of {{name}}",
+      "sizeHint": "Columns × rows. You can resize it on the board.",
       "addSize": "Add {{name}} at {{w}}×{{h}}",
+      "addSection": "Add a section",
+      "count_one": "{{count}} widget",
+      "count_other": "{{count}} widgets",
+      "expandAll": "Expand all",
+      "collapseAll": "Collapse all",
       "noMatch": "No widgets match."
     },
     "itemSettings": {
@@ -452,6 +458,15 @@
     "activity": "Activity",
     "mod": {
       "installed": "Installed modules",
+      "group": {
+        "attention": "Needs your attention",
+        "enabled": "Enabled",
+        "disabled": "Disabled",
+        "collapseAll": "Collapse all",
+        "expandAll": "Expand all",
+        "problems_one": "{{count}} with a problem",
+        "problems_other": "{{count}} with a problem"
+      },
       "noneInstalled": "No modules installed yet. Add one below.",
       "add": "Add a module",
       "upload": "Upload a module (.zip)",
@@ -528,6 +543,11 @@
       "search": "Search modules",
       "refresh": "Check for new modules",
       "none": "No module matches.",
+      "group": {
+        "updates": "Updates available",
+        "available": "Not installed",
+        "installed": "Installed"
+      },
       "installed": "Installed",
       "view": "View",
       "manage": "Manage this module",

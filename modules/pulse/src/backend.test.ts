@@ -3,7 +3,17 @@ import type { Json, Manifest } from '@colony/sdk';
 import { createFakeCore } from '@colony/sdk/testing';
 import { describe, expect, it } from 'vitest';
 import module, { type MonitorData, type PageData } from './backend.ts';
-import { NEW_HEALTH, newId, parseUrl, percent, step, uptimeOf } from './monitors.ts';
+import {
+  describeUrl,
+  fieldsOf,
+  NEW_HEALTH,
+  newId,
+  parseUrl,
+  percent,
+  step,
+  uptimeOf,
+  urlOf,
+} from './monitors.ts';
 
 const manifest = JSON.parse(
   readFileSync(new URL('../manifest.json', import.meta.url), 'utf8'),
@@ -13,6 +23,7 @@ const manifest = JSON.parse(
 function setup(settings: Record<string, Json> = {}) {
   let clock = Date.now() - 20 * 60_000;
   const down = new Set<string>();
+  const cannot = new Set<string>();
   const core = createFakeCore(module, {
     manifest,
     settings,
@@ -20,7 +31,9 @@ function setup(settings: Record<string, Json> = {}) {
     checks: (url) =>
       down.has(url)
         ? { state: 'down', httpStatus: null, responseMs: null, reason: 'Connection refused' }
-        : { state: 'up', httpStatus: 200, responseMs: 40 },
+        : cannot.has(url)
+          ? { state: 'unknown', httpStatus: null, responseMs: null, reason: 'Not allowed to ping' }
+          : { state: 'up', responseMs: 40 },
   });
   const tick = async (times = 1) => {
     for (let i = 0; i < times; i++) {
@@ -28,7 +41,7 @@ function setup(settings: Record<string, Json> = {}) {
       await core.runSchedules('tick');
     }
   };
-  return { core, down, tick };
+  return { core, down, cannot, tick };
 }
 
 const page = (core: ReturnType<typeof setup>['core']) => core.page('overview') as Promise<PageData>;
@@ -102,6 +115,62 @@ describe('pulse', () => {
     expect(ups.map((m) => m.value)).toEqual([1, 1, 0, 0, 0, 0, 1, 1]);
     expect(ups.every((m) => m.tags?.monitor === 'wiki')).toBe(true);
     expect(core.metrics.filter((m) => m.key === 'pulse.response_ms')).toHaveLength(4);
+  });
+
+  it('watches by ping, port and DNS too, and names them in words', async () => {
+    const { core, down, tick } = setup({ failures: 1 });
+    await core.start();
+    for (const [name, url] of [
+      ['Router', 'ping://192.168.1.1'],
+      ['SSH', 'tcp://NAS.lan:22'],
+      ['Pi-hole', 'dns://192.168.1.2/example.com'],
+    ])
+      expect(await core.action('add', null, { name: name!, url: url! })).toMatchObject({
+        ok: true,
+      });
+    for (const url of ['tcp://nas.lan', 'ping://nas.lan:80', 'dns://192.168.1.2'])
+      expect(await core.action('add', null, { name: 'Bad', url })).toMatchObject({ ok: false });
+    await tick();
+    expect((await page(core)).monitors.map((m) => [m.id, m.url, m.state])).toEqual([
+      ['pi-hole', 'dns://192.168.1.2/example.com?type=A', 'up'],
+      ['router', 'ping://192.168.1.1', 'up'],
+      ['ssh', 'tcp://nas.lan:22', 'up'],
+    ]);
+    down.add('tcp://nas.lan:22');
+    await tick();
+    expect(core.notifications[0]).toMatchObject({
+      title: 'SSH is down',
+      body: 'Port 22 on nas.lan: Connection refused',
+    });
+    expect(await core.lookup('monitors', 'port 22')).toMatchObject([
+      { label: 'SSH', detail: 'Port 22 on nas.lan' },
+    ]);
+  });
+
+  it('claims nothing when Colony cannot do the check', async () => {
+    const { core, down, cannot, tick } = setup({ failures: 1 });
+    await core.start();
+    await core.action('add', null, { name: 'Router', url: 'ping://192.168.1.1' });
+    cannot.add('ping://192.168.1.1');
+    await tick(3);
+    expect((await page(core)).monitors[0]).toMatchObject({
+      state: 'unknown',
+      reason: 'Not allowed to ping',
+    });
+    expect(core.metrics).toEqual([]);
+    expect(core.notifications).toEqual([]);
+
+    // An outage that was already open stays open until a check says otherwise.
+    cannot.clear();
+    down.add('ping://192.168.1.1');
+    await tick();
+    down.clear();
+    cannot.add('ping://192.168.1.1');
+    await tick();
+    expect((await page(core)).monitors[0]!.state).toBe('down');
+    cannot.clear();
+    await tick();
+    expect(core.published.map((e) => e.type)).toEqual(['monitor.down', 'monitor.recovered']);
   });
 
   it('reads a result once, keeps its state over a restart, and can stay quiet', async () => {
@@ -182,6 +251,34 @@ describe('the pure parts', () => {
     expect(parseUrl(' nas.lan:5000/status ')).toEqual({ url: 'http://nas.lan:5000/status' });
     expect(parseUrl('HTTPS://Example.com')).toEqual({ url: 'https://example.com/' });
     expect(parseUrl('file:///etc/passwd')).toHaveProperty('error');
+    expect(parseUrl('PING://nas.lan')).toEqual({ url: 'ping://nas.lan' });
+  });
+
+  it('turns the form into an address and back', () => {
+    const none = { port: '', record: 'A', server: '' };
+    for (const [fields, url, words] of [
+      [{ ...none, kind: 'http', address: 'https://a.lan/x' }, 'https://a.lan/x', 'https://a.lan/x'],
+      [{ ...none, kind: 'ping', address: 'fe80::1' }, 'ping://[fe80::1]', 'Ping fe80::1'],
+      [
+        { ...none, kind: 'tcp', address: 'nas.lan', port: '22' },
+        'tcp://nas.lan:22',
+        'Port 22 on nas.lan',
+      ],
+      [
+        { ...none, kind: 'dns', address: 'example.com' },
+        'dns:///example.com?type=A',
+        'DNS A record of example.com',
+      ],
+      [
+        { ...none, kind: 'dns', address: 'example.com', record: 'MX', server: '10.0.0.2:5353' },
+        'dns://10.0.0.2:5353/example.com?type=MX',
+        'DNS MX record of example.com, asking 10.0.0.2:5353',
+      ],
+    ] as const) {
+      expect(urlOf(fields)).toBe(url);
+      expect(fieldsOf(url)).toEqual(fields);
+      expect(describeUrl(url)).toBe(words);
+    }
   });
 
   it('needs as many failures in a row as asked', () => {
