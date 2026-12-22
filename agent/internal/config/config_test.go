@@ -85,3 +85,33 @@ func TestEffective(t *testing.T) {
 		}
 	}
 }
+
+func TestPolicyOf(t *testing.T) {
+	off, on := false, true
+	for _, c := range []struct {
+		set  *bool
+		dc   bool
+		want Policy
+	}{{nil, false, Auto}, {&on, false, Allowed}, {&off, false, Refused}, {nil, true, Refused}, {&on, true, Allowed}} {
+		if got := PolicyOf(c.set, c.dc); got != c.want {
+			t.Errorf("PolicyOf(%v, %v) = %v, want %v", c.set, c.dc, got, c.want)
+		}
+	}
+}
+
+// Installing again (a new config) must not undo what the host chose.
+func TestKeepCollectors(t *testing.T) {
+	off, on := false, true
+	prev := &Config{Server: "https://a", Speedtest: &on, UPS: &on, Disks: &off}
+	same := &Config{Server: "https://a"}
+	same.KeepCollectors(prev)
+	if same.Speedtest != &on || same.UPS != &on || same.Disks != &off {
+		t.Errorf("same Colony: %+v", same)
+	}
+	other := &Config{Server: "https://b"}
+	other.KeepCollectors(prev)
+	if other.Speedtest != nil || other.UPS != nil || other.Disks != &off {
+		t.Errorf("another Colony: only the refusal holds, got %+v", other)
+	}
+	same.KeepCollectors(nil)
+}

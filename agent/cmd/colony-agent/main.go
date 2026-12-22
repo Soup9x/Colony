@@ -56,14 +56,14 @@ const usage = `colony-agent %s — reports this host to Colony.
 Usage:
   colony-agent install --server URL --token TOKEN [--fingerprint SHA256] [--allow-actions] [--no-self-update]
       Enroll with Colony, install the agent as a system service and start it.
-  colony-agent settings [--self-update on|off] [--actions on|off] [--speedtest on|off] [--ups on|off] [--disks on|off]
-      Show or change what Colony may do on this host (only here, never from Colony).
+  colony-agent settings [--self-update on|off] [--actions on|off] [--speedtest on|off|auto] [--ups on|off|auto] [--disks on|off|auto]
+      Show or change what Colony may do on this host. Colony can't change these.
       On a domain controller the first two are off unless set with this command.
-      --speedtest on lets the Speed test module measure this host's internet connection
-      (it moves up to 350 MB a run).
-      --ups on lets the UPS module read the UPS daemon (NUT or apcupsd) on this host.
-      --disks on lets the Disks module read drive health (smartctl) and storage pools
-      (zpool, /proc/mdstat) on this host.
+      --speedtest is about measuring this host's internet connection (up to 350 MB a run),
+      --ups about reading a UPS daemon (NUT or apcupsd), and --disks about reading drive
+      health (smartctl) and storage pools (zpool, /proc/mdstat). auto, the default, leaves them to Colony: disks is read while the
+      Disks module is installed, the speed test has a switch on the device's page. off
+      refuses it, whatever Colony asks. On a domain controller auto means off.
   colony-agent uninstall [--purge]
       Stop and remove the service. --purge also deletes the saved credentials.
   colony-agent run [--config PATH]
@@ -143,6 +143,7 @@ func enroll(f *enrollFlags) error {
 	if err != nil {
 		return err
 	}
+	cfg.KeepCollectors(prev)
 	if f.noSelfUpdate {
 		off := false
 		cfg.SelfUpdate = &off
@@ -346,20 +347,25 @@ func cmdRun(args []string) error {
 	if isDC {
 		log.Info("domain controller detected", "how", why, "selfUpdate", selfUpdate, "actions", actions)
 	}
-	speedtestOn := cfg.Speedtest || truthy(os.Getenv(envSpeedtest))
-	upsOn := cfg.UPS || truthy(os.Getenv(envUPS))
-	disksOn := cfg.Disks || truthy(os.Getenv(envDisks))
-	optIn := []protocol.OptInCollector{{Name: "speedtest", On: speedtestOn}, {Name: "ups", On: upsOn}}
+	speedtest := config.PolicyOf(envOr(envSpeedtest, cfg.Speedtest), isDC)
+	ups := config.PolicyOf(envOr(envUPS, cfg.UPS), isDC)
+	disks := config.PolicyOf(envOr(envDisks, cfg.Disks), isDC)
+	optIn := []protocol.OptInCollector{
+		hostSays(&collectors.Speedtest{}, speedtest),
+		hostSays(&collectors.UPS{}, ups),
+	}
 	// The Docker agent has no smartctl and can't see the host's drives.
-	if !container || disksOn {
-		optIn = append(optIn, protocol.OptInCollector{Name: "disks", On: disksOn})
+	if container && disks == config.Auto {
+		disks = config.Refused
+	} else {
+		optIn = append(optIn, hostSays(&collectors.Disks{}, disks))
 	}
 	runner := &agent.Runner{
 		Config:           cfg,
 		Version:          version,
 		Platform:         platform,
 		Container:        container,
-		Collectors:       agentCollectors(container, speedtestOn, upsOn, disksOn),
+		Collectors:       agentCollectors(container, speedtest, ups, disks),
 		OptIn:            optIn,
 		Updater:          updater,
 		UpdatesOff:       updatesOff,
@@ -479,6 +485,17 @@ func onOff(b bool) string {
 	return "off"
 }
 
+// choice describes a setting that can be left to Colony.
+func choice(set *bool, isDC bool) string {
+	switch {
+	case set != nil && !*set:
+		return "off (Colony can't turn it on)"
+	case config.PolicyOf(set, isDC) == config.Auto:
+		return "auto (Colony decides)"
+	}
+	return onOff(set != nil)
+}
+
 func printSettings(cfg *config.Config) {
 	isDC, why := dc.Detect()
 	selfUpdate, actions := cfg.Effective(isDC)
@@ -487,9 +504,9 @@ func printSettings(cfg *config.Config) {
 	}
 	fmt.Println("self-update:", onOff(selfUpdate))
 	fmt.Println("actions:", onOff(actions))
-	fmt.Println("speedtest:", onOff(cfg.Speedtest))
-	fmt.Println("ups:", onOff(cfg.UPS))
-	fmt.Println("disks:", onOff(cfg.Disks))
+	fmt.Println("speedtest:", choice(cfg.Speedtest, isDC))
+	fmt.Println("ups:", choice(cfg.UPS, isDC))
+	fmt.Println("disks:", choice(cfg.Disks, isDC))
 	if isDC && !cfg.SetOnHost {
 		fmt.Println("(off because this is a domain controller; colony-agent settings changes that)")
 	}
@@ -502,9 +519,9 @@ func cmdSettings(args []string) error {
 	cfgPath := fs.String("config", config.DefaultPath(), "config file")
 	selfUpdate := fs.String("self-update", "", "on or off: let Colony update this agent (signed releases only)")
 	actions := fs.String("actions", "", "on or off: let Colony run actions here after you confirm them")
-	speedtest := fs.String("speedtest", "", "on or off: measure this host's internet connection for the Speed test module")
-	ups := fs.String("ups", "", "on or off: read this host's UPS daemon (NUT or apcupsd) for the UPS module")
-	disks := fs.String("disks", "", "on or off: read this host's drive health and storage pools for the Disks module")
+	speedtest := fs.String("speedtest", "", "on, off (Colony can't turn it on) or auto: measure this host's internet connection for the Speed test module")
+	ups := fs.String("ups", "", "on, off (Colony can't turn it on) or auto: read this host's UPS daemon (NUT or apcupsd) for the UPS module")
+	disks := fs.String("disks", "", "on, off (Colony can't turn it on) or auto: read this host's drive health and storage pools for the Disks module")
 	if err := fs.Parse(args); err != nil {
 		return err
 	}
@@ -537,26 +554,29 @@ func cmdSettings(args []string) error {
 	if err != nil {
 		return err
 	}
-	st, err := parse("speedtest", *speedtest)
-	if err != nil {
+	// These can also go back to Colony's choice.
+	leave := func(name, v string, to **bool) error {
+		if strings.EqualFold(v, "auto") {
+			*to = nil
+			return nil
+		}
+		b, err := parse(name, v)
+		if err != nil {
+			return fmt.Errorf("--%s takes on, off or auto, not %q", name, v)
+		}
+		if b != nil {
+			*to = b
+		}
+		return nil
+	}
+	if err := leave("speedtest", *speedtest, &cfg.Speedtest); err != nil {
 		return err
 	}
-	if st != nil {
-		cfg.Speedtest = *st
-	}
-	up, err := parse("ups", *ups)
-	if err != nil {
+	if err := leave("ups", *ups, &cfg.UPS); err != nil {
 		return err
 	}
-	if up != nil {
-		cfg.UPS = *up
-	}
-	dk, err := parse("disks", *disks)
-	if err != nil {
+	if err := leave("disks", *disks, &cfg.Disks); err != nil {
 		return err
-	}
-	if dk != nil {
-		cfg.Disks = *dk
 	}
 	if su == nil && ac == nil {
 		// Only collectors changed: self-update and actions stay as they were chosen.
@@ -595,10 +615,29 @@ func appliedSettings(cfg *config.Config, cfgPath string) error {
 	return nil
 }
 
+// hostSays is what the hello tells Colony about a collector the host has a say in.
+func hostSays(col collectors.Collector, p config.Policy) protocol.OptInCollector {
+	o := protocol.OptInCollector{Name: col.Name(), On: p == config.Allowed, Locked: p == config.Refused}
+	if p == config.Auto {
+		o.Version = col.Version()
+	}
+	return o
+}
+
+// envOr is the Docker agent's variable (1 or 0) when it is set, else the saved setting.
+func envOr(name string, saved *bool) *bool {
+	v := strings.ToLower(strings.TrimSpace(os.Getenv(name)))
+	on := truthy(v)
+	if on || v == "0" || v == "false" || v == "no" || v == "off" {
+		return &on
+	}
+	return saved
+}
+
 // agentCollectors are the collectors compiled into this build. Colony turns them on when an
 // installed module needs them. Docker is left out on Windows (Docker Desktop's API is on a
 // named pipe there).
-func agentCollectors(container, speedtest, ups, disks bool) []collectors.Collector {
+func agentCollectors(container bool, speedtest, ups, disks config.Policy) []collectors.Collector {
 	cs := []collectors.Collector{
 		&collectors.Heartbeat{AgentVersion: version, Started: time.Now(), Container: container},
 		&collectors.System{Container: container},
@@ -606,14 +645,14 @@ func agentCollectors(container, speedtest, ups, disks bool) []collectors.Collect
 	if runtime.GOOS != "windows" {
 		cs = append(cs, &collectors.Docker{})
 	}
-	if speedtest {
+	if speedtest != config.Refused {
 		cs = append(cs, &collectors.Speedtest{BaseURL: os.Getenv(envSpeedtestURL)})
 	}
-	if ups {
+	if ups != config.Refused {
 		cs = append(cs, &collectors.UPS{NUT: os.Getenv(envUPSNUT), Apcupsd: os.Getenv(envUPSApcupsd)})
 	}
-	if disks {
-		cs = append(cs, &collectors.Disks{})
+	if disks != config.Refused {
+		cs = append(cs, &collectors.Disks{Auto: disks == config.Auto})
 	}
 	return cs
 }

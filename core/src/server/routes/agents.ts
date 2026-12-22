@@ -197,7 +197,7 @@ export const agentApiRoutes: FastifyPluginAsyncZod<AppDeps> = async (app, deps) 
     (req) => hub.agents.rename(req.params.id, req.body.name, actor(req)).catch(mapError),
   );
 
-  // Pause or schedule the speed test on a host that has it turned on.
+  // Turn the speed test on or off and schedule it, on a host that allows it.
   app.put(
     '/agents/:id/speedtest',
     { config: { access: 'admin' }, schema: { params: Id, body: SpeedtestInput } },

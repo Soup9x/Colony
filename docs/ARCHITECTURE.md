@@ -948,6 +948,9 @@ topic. Messages are capped at 1 MiB.
 - `heartbeat`: online, OS, version, uptime. `docker`: containers (state, image, ports, health,
   CPU/mem) through the Engine API on the local socket. Collectors are compiled in, and modules
   can't send code. There's no shell or exec, now or later.
+- **The host has the last word** on `speedtest`, `ups` and `disks` (`colony-agent settings`):
+  `off` locks a collector out of the agent. Otherwise (`auto`) Colony turns `disks` on with its
+  module and `speedtest` with a switch per host; `ups` is only turned on on the host.
 - **Read-only by default (Q3)**: the agent refuses every action unless it was installed with
   `--allow-actions` (a checkbox in the UI's install-command generator). Even then, an action
   only reaches the agent after the core checks the module's `actions` permission and the user

@@ -111,10 +111,18 @@ const Hello = z.object({
   failedUpdate: z
     .object({ version: z.string().max(64), error: z.string().max(2000).optional() })
     .optional(),
-  // Collectors the host's admin turns on or off on the host itself (speedtest, ups, disks),
-  // and whether each is on. Older agents don't send it.
+  // Collectors the host has a say in (speedtest, ups, disks), and whether each was turned on
+  // there. `version`: the host leaves it to Colony; `locked`: the host refuses it. Older
+  // agents send neither, or no list at all.
   optIn: z
-    .array(z.object({ name: z.string().regex(/^[a-z][a-z0-9-]{0,31}$/), on: z.boolean() }))
+    .array(
+      z.object({
+        name: z.string().regex(/^[a-z][a-z0-9-]{0,31}$/),
+        on: z.boolean(),
+        version: z.number().int().min(1).max(1000).optional(),
+        locked: z.boolean().optional(),
+      }),
+    )
     .max(20)
     .optional(),
 });
@@ -141,14 +149,45 @@ const ActionResult = z.object({
   data: z.unknown().optional(),
 });
 
-/** Collectors that are turned on on the host itself, never from Colony. */
+/** Collectors the host has a say in (`colony-agent settings`). */
 export const OPT_IN_COLLECTORS = ['speedtest', 'ups', 'disks'];
+/**
+ * Those of them Colony turns on when the host leaves it to Colony. Not `ups`: most hosts have
+ * no UPS to read, so it stays off until it is turned on for a host.
+ */
+const COLONY_COLLECTORS = ['speedtest', 'disks'];
+
+type Collectors = AgentRow['collectors'];
+
+/** What the agent can run: what it announced, and what its host leaves to Colony (`auto`). */
+function collectorsOf(h: Hello): Collectors {
+  const auto = (h.optIn ?? []).flatMap((c) =>
+    c.version &&
+    !c.locked &&
+    COLONY_COLLECTORS.includes(c.name) &&
+    !h.collectors.some((x) => x.name === c.name)
+      ? [{ name: c.name, version: c.version, auto: true }]
+      : [],
+  );
+  return [...h.collectors, ...auto];
+}
+
+/** The saved schedule, or the default: on only where the host itself turned the test on. */
+function speedtestOf(
+  row: Pick<AgentRow, 'speedtest'>,
+  collectors: Collectors | null,
+): SpeedtestSchedule {
+  if (row.speedtest) return row.speedtest;
+  const auto = collectors?.some((c) => c.name === 'speedtest' && c.auto);
+  return { ...DEFAULT_SPEEDTEST, enabled: !auto };
+}
 
 /**
  * One thing an agent reads, or could read, and where it stands:
  * - `on`: Colony asked for it, because an enabled module uses it.
  * - `idle`: the agent can read it, but no enabled module uses it.
- * - `off`: it has to be turned on on the host first (`unsure`: an older agent that doesn't
+ * - `off`: it has to be turned on on the host first (`locked`: the host refuses it;
+ *   `tooOld`: a newer agent would leave it to Colony; `unsure`: an older agent that doesn't
  *   say which of these it has, so the command may not exist there yet).
  * - `outdated`: the agent has it, in a version older than a module needs.
  * - `missing`: this agent doesn't have it (too old, the Docker agent, or the wrong system).
@@ -158,6 +197,8 @@ export interface AgentReading {
   state: 'on' | 'idle' | 'off' | 'outdated' | 'missing';
   optIn: boolean;
   unsure?: boolean;
+  locked?: boolean;
+  tooOld?: boolean;
   /** Names of the enabled modules that use it. */
   modules: string[];
   /** The last sample since the agent connected, and its error if it failed. */
@@ -183,7 +224,7 @@ export interface AgentView {
   domainController: boolean;
   compatible: boolean;
   online: boolean;
-  collectors: { name: string; version: number; actions?: string[] }[];
+  collectors: { name: string; version: number; actions?: string[]; auto?: boolean }[];
   /** Everything it reads or could read (see AgentReading); heartbeat left out. */
   reads: AgentReading[];
   uptimeSec: number | null;
@@ -203,7 +244,7 @@ export interface AgentView {
    */
   updateBlocked: 'self_update_off' | 'unsigned' | 'reinstall' | null;
   /**
-   * When the internet speed test runs; null where the host hasn't turned it on. `nextAt` is
+   * When the internet speed test runs; null where the host doesn't allow it. `nextAt` is
    * null while it is paused, not used by a module, or the agent is offline; `running` means
    * the agent has been asked for a run now.
    */
@@ -454,7 +495,7 @@ export class AgentService {
       samples: new Map(),
       timers: [],
       speedtest: {
-        schedule: agent.speedtest ?? DEFAULT_SPEEDTEST,
+        schedule: speedtestOf(agent, agent.collectors),
         lastAt: agent.speedtestAt?.getTime() ?? null,
         asked: false,
       },
@@ -514,6 +555,7 @@ export class AgentService {
 
   private async onHello(s: Session, h: Hello, ip: string | null) {
     if (s.hello) return;
+    h.collectors = collectorsOf(h);
     s.hello = h;
     s.compatible = h.protocol >= AGENT_PROTOCOL.min && h.protocol <= AGENT_PROTOCOL.max;
     const now = new Date(this.now());
@@ -548,6 +590,7 @@ export class AgentService {
       })
       .where(eq(agents.id, s.agentId))
       .returning();
+    s.speedtest.schedule = speedtestOf(row!, h.collectors);
     this.send(s, this.configFor(s));
     await this.reportStatus(
       row!,
@@ -725,13 +768,13 @@ export class AgentService {
     this.publish('agent.updated', s.agentId);
   }
 
-  /** Pause, resume or reschedule a host's speed test. It can't turn it on on the host. */
+  /** Turn a host's speed test on or off, or reschedule it, unless the host refuses it. */
   async setSpeedtest(id: string, input: z.infer<typeof SpeedtestInput>, actor: Actor) {
     const row = await this.row(id);
     if (row.revokedAt || !row.collectors.some((c) => c.name === 'speedtest')) {
       throw new AgentError(
         'invalid',
-        'The speed test is off on this host. Turn it on there first: colony-agent settings --speedtest on',
+        'This host refuses the speed test, or its agent is too old. Allow it there first: colony-agent settings --speedtest on',
       );
     }
     const schedule = { ...input, since: new Date(this.now()).toISOString() };
@@ -900,6 +943,7 @@ export class AgentService {
       }
     }
     const optIn = s?.hello?.optIn;
+    const locked = (name: string) => Boolean(optIn?.find((c) => c.name === name)?.locked);
     const names = new Set([
       ...row.collectors.map((c) => c.name),
       ...(optIn ?? []).map((c) => c.name),
@@ -930,6 +974,10 @@ export class AgentService {
         state,
         optIn: isOptIn,
         ...(unsure ? { unsure } : {}),
+        ...(state === 'off' && locked(name) ? { locked: true } : {}),
+        ...(state === 'off' && s?.hello && !locked(name) && COLONY_COLLECTORS.includes(name)
+          ? { tooOld: true }
+          : {}),
         modules: want?.modules ?? [],
         lastAt: last?.at ?? null,
         error: last?.error ?? null,
@@ -959,7 +1007,10 @@ export class AgentService {
         row.protocol == null ||
         (row.protocol >= AGENT_PROTOCOL.min && row.protocol <= AGENT_PROTOCOL.max),
       online: Boolean(s?.hello),
-      collectors: row.collectors,
+      // Modules see it here: a speed test nobody turned on isn't something the host reads.
+      collectors: row.collectors.filter(
+        (c) => !(c.auto && c.name === 'speedtest' && !row.speedtest),
+      ),
       reads: row.revokedAt ? [] : this.reads(row, s),
       uptimeSec: typeof uptime === 'number' ? uptime : null,
       deviceId,
@@ -976,7 +1027,7 @@ export class AgentService {
 
   private speedtestView(row: AgentRow, s: Session | undefined): AgentView['speedtest'] {
     if (row.revokedAt || !row.collectors.some((c) => c.name === 'speedtest')) return null;
-    const { enabled, mode, everyHours, times } = row.speedtest ?? DEFAULT_SPEEDTEST;
+    const { enabled, mode, everyHours, times } = speedtestOf(row, row.collectors);
     const next = s?.hello ? this.nextSpeedtest(s) : null;
     return {
       enabled,

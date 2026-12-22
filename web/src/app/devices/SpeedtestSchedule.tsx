@@ -32,8 +32,8 @@ const input = ({ enabled, mode, everyHours, times }: SpeedtestSchedule) => ({
 });
 
 /**
- * When this host's speed test runs, and for admins the buttons to pause and reschedule it.
- * Only for a host that has it turned on: that part happens on the host itself.
+ * When this host's speed test runs, and for admins the buttons to turn it on or off and reschedule
+ * it. Only for a host that allows it.
  */
 export function SpeedtestControls({
   agent,

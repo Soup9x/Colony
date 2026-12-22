@@ -31,9 +31,12 @@ export const agents = core.table('agents', {
   selfUpdate: boolean('self_update').notNull().default(true),
   /** The host is a domain controller: self-update and actions default to off there. */
   domainController: boolean('domain_controller').notNull().default(false),
-  /** Collectors the agent has: `[{name, version, actions?}]`. */
+  /**
+   * Collectors the agent has: `[{name, version, actions?, auto?}]`. `auto`: its host leaves
+   * turning it on to Colony.
+   */
   collectors: jsonb('collectors')
-    .$type<{ name: string; version: number; actions?: string[] }[]>()
+    .$type<{ name: string; version: number; actions?: string[]; auto?: boolean }[]>()
     .notNull()
     .default(sql`'[]'::jsonb`),
   /** The last heartbeat reading. */

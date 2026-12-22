@@ -23,12 +23,11 @@ arrays, with a notification when any of them gets worse.
 
 ## Turning it on
 
-A Colony agent reads the drives of the host it runs on. Turn it on on that host (it can't be
-turned on from Colony):
-
-```
-sudo colony-agent settings --disks on
-```
+While this module is installed, every Colony agent installed on a host reads that host's drives
+and pools. A host can refuse: run `sudo colony-agent settings --disks off` on it (`auto` leaves
+it to Colony again). Domain controllers only do it after `--disks on` there. Colony 1.0.0 and
+older agents don't turn it on by themselves; run `sudo colony-agent settings --disks on` on
+those hosts.
 
 It needs an agent with the `disks` collector (the agent that comes with this version of
 Colony, or later), and for drive health **smartmontools 7 or later** on the host:

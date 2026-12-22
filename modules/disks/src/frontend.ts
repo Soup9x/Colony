@@ -40,8 +40,6 @@ const CSS = `
   .list { flex: 1; min-height: 0; overflow-y: auto; display: flex; flex-direction: column; }
   .section .list { flex: none; overflow: visible; }
   .empty { color: var(--colony-color-text-muted); padding: var(--colony-space-3); margin: 0; }
-  .empty code { display: block; margin-top: var(--colony-space-2); font-family: var(--colony-font-mono, monospace);
-    font-size: var(--colony-text-xs); color: var(--colony-color-text); white-space: nowrap; overflow-x: auto; }
   .row { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center;
     column-gap: var(--colony-space-2); padding: var(--colony-space-2) 0; }
   .row + .row { border-top: 1px solid var(--colony-color-border); }
@@ -71,15 +69,6 @@ const CSS = `
   h4 { margin: 0; font-size: var(--colony-text-xs); font-weight: var(--colony-weight-medium);
     color: var(--colony-color-text-muted); text-transform: uppercase; letter-spacing: 0.04em; }
 `;
-
-const COMMAND = 'sudo colony-agent settings --disks on';
-
-/** A message with the command to run on the host, kept on one line so it can be copied. */
-function turnOn(text: string) {
-  const box = el('div', 'empty');
-  box.append(el('span', '', text), el('code', '', COMMAND));
-  return box;
-}
 
 const DRIVE_DOT: Record<Health, string> = {
   ok: 'up',
@@ -268,7 +257,13 @@ abstract class Base<D> extends HTMLElement {
 /** Nothing to list: say why, or how to turn the collector on. */
 function nothing(list: Note[], what: string): Node[] {
   if (!list.length)
-    return [turnOn(`No ${what} yet. On a host with a Colony agent, turn the reading on:`)];
+    return [
+      el(
+        'p',
+        'empty',
+        `No ${what} yet: no agent reads its host's disks. A device's page says why, under "What this agent reads".`,
+      ),
+    ];
   const pad = el('div', 'pad');
   pad.append(...notes(list));
   return [pad];
@@ -323,10 +318,12 @@ class Device extends Base<DeviceData> {
     if (!d.drives.length && !d.pools.length) {
       if (d.notes.length) return nothing(d.notes, 'drives');
       return [
-        turnOn(
+        el(
+          'p',
+          'empty',
           d.reading
-            ? 'Waiting for the first reading. If nothing comes, check the command was run on this host:'
-            : "This device's agent doesn't read its disks. To turn that on, run on it:",
+            ? 'Waiting for the first reading…'
+            : `This device's agent doesn't read its disks. "What this agent reads" on this page says why.`,
         ),
       ];
     }

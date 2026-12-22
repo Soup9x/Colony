@@ -10,25 +10,18 @@ history.
 
 ## Turning it on
 
-The test runs on a host with a Colony agent, and only where you turn it on, on that host
-(it can't be turned on from Colony):
+The test is off until you turn it on for a host that has a Colony agent: open the device's page
+and use **Turn on** next to **Internet speed**, under **What this agent reads**.
 
-```
-sudo colony-agent settings --speedtest on
-```
-
-On Windows, in an administrator PowerShell:
-
-```powershell
-& "$env:ProgramFiles\Colony Agent\colony-agent.exe" settings --speedtest on
-```
-
-For the Docker image of the agent, start it with `-e COLONY_SPEEDTEST=1`. It needs an agent
-with the `speedtest` collector (the agent that comes with this version of Colony, or later).
+A host can refuse it, whatever Colony asks: `sudo colony-agent settings --speedtest off` there
+(`auto` leaves it to Colony again), or `-e COLONY_SPEEDTEST=0` for the Docker agent. Colony
+1.0.0 and older agents can't turn it on; run `sudo colony-agent settings --speedtest on` on the
+host instead (Windows: `& "$env:ProgramFiles\Colony Agent\colony-agent.exe" settings --speedtest on`
+in an administrator PowerShell; Docker agent: `-e COLONY_SPEEDTEST=1`).
 
 ## When it runs
 
-On the device's page, under **What this agent reads**, an admin can pause the test, change how
+On the device's page, under **What this agent reads**, an admin can turn the test on or off, change how
 often it runs (every hour to every 7 days), or pick times of day instead. This needs a Colony
 newer than 1.0.0; before that it always runs every three hours.
 

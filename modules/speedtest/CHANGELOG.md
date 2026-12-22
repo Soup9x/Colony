@@ -3,7 +3,8 @@
 ## 1.0.2
 
 - Texts no longer say every three hours: newer versions of Colony let you change the schedule
-  and pause the test on the device's page.
+  and turn the test on or off on the device's page.
+- The hints for turning it on point to the device's page instead of a command.
 
 ## 1.0.1
 

@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.0.1
+
+- Newer agents read disks as soon as this module is installed, unless their host refuses. The
+  hints no longer show a command to run.
+
 ## 1.0.0
 
 - First version: drive health from SMART (verdict, temperature, wear, bad sectors), ZFS
