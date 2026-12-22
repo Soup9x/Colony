@@ -290,6 +290,24 @@ disconnects. Its device shows that status (and any problems below it), the agent
 (system, uptime, version, service type, whether actions are allowed), sections that modules add
 to device pages, and a timeline of what happened to the device and its agent.
 
+### What an agent reads
+
+A device's page is where a host is run from: its Agent card has **Update**, **Reinstall or
+change options** and **Revoke**, and next to it **What this agent reads** lists every
+collector with where it stands:
+
+- **On:** an installed module uses it, with the time of the last reading and its error if it
+  failed (for example "smartctl isn't installed").
+- **Available:** the agent can read it, but no installed module uses it.
+- **Off on the host:** speedtest, ups and disks are switched on from the host itself, never
+  from Colony. The panel shows the command to run there (`colony-agent settings --<name> on`,
+  or `-e COLONY_<NAME>=1` for the Docker agent).
+- **Agent too old** / **Not available:** update or reinstall the agent, or use the agent on
+  the host instead of the Docker one.
+
+A host has one name, its device's. Admin → Agents is the list of all of them: state,
+version, what each reads, and what an installed module is still waiting for.
+
 ## Revoke and uninstall
 
 - **Revoke** (Admin → Agents): the agent is disconnected and its credential stops working. It
