@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.0.1
+
+- A virtual machine's disk is shown as virtual instead of being given a verdict it can't
+  have, and no longer sets a status or writes history.
+- A host without smartmontools gets the command that installs it.
+
 ## 1.0.0
 
 - First version: drive health from SMART (verdict, temperature, wear, bad sectors), ZFS

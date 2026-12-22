@@ -16,6 +16,12 @@ created on 2026-12-22 (`agent/internal/update/keys/release-2026.pem`).
 
 ### After v1 (2026-12-19)
 
+- **Disks says what is missing** (2026-12-22, for after v1.0.0): turning `disks` on without
+  smartmontools now says so on the host, and the error in Colony names the install command.
+  Disks 1.0.1 lists a virtual machine's disks as virtual instead of judging them. They are
+  recognised by the model the hypervisor gives them, in the module, so it works with agents
+  that are already installed. The reading on a VMware disk hasn't been tried with root.
+
 - **Release preparation for v1.0.0** (2026-12-22): the release workflow checks the agent
   signing key, and that its public half is committed, before any job publishes (it used to
   stop only the core image, after the agent image and draft release could already be out).
