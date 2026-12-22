@@ -1,4 +1,4 @@
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { API_KEY_ACTIONS, API_KEY_DENIED } from '../../auth/apiKeys.js';
 import type { ColonyEvent } from '@colony/sdk';
 import { createTestApp, TestClient } from '../../test/app.js';
@@ -77,12 +77,15 @@ describe.runIf(TEST_DB_URL)('API keys, OpenAPI and incoming webhooks (integratio
     const restore = await call('POST', '/api/v1/backups/x/restore', token, { password: 'x' });
     expect(restore.body.error).toBe('api_key_not_allowed');
 
-    const activity = await admin.get('/api/v1/activity?action=api.request');
-    const rows = activity.body.items as { action: string; details: Record<string, unknown> }[];
-    const logged = rows.filter((r) => r.action === 'api.request').map((r) => r.details);
-    expect(logged).toContainEqual(
-      expect.objectContaining({ key: 'Script', method: 'POST', route: '/api/v1/devices' }),
-    );
+    // Logged after the response is sent, so it can arrive a moment later.
+    await vi.waitFor(async () => {
+      const activity = await admin.get('/api/v1/activity?action=api.request');
+      const rows = activity.body.items as { action: string; details: Record<string, unknown> }[];
+      const logged = rows.filter((r) => r.action === 'api.request').map((r) => r.details);
+      expect(logged).toContainEqual(
+        expect.objectContaining({ key: 'Script', method: 'POST', route: '/api/v1/devices' }),
+      );
+    });
   });
 
   it('expires keys', async () => {
