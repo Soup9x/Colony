@@ -11,9 +11,8 @@ observability, scheduled backups + restore from the UI (PR #17); 3) API keys, we
 YAML export/import (PR #18); 4) passkeys, test hardening, README, v1 checklist. **Stopped for
 review.** The v1 acceptance checklist is in `docs/V1_CHECKLIST.md`: everything that can be
 automated passes; rebuilding the real Homarr board and the wall display are the
-maintainer's. **Maintainer to do:** run `deploy/agent-signing-key.sh` (see
-"Signed agent updates" below); until then agents refuse every self-update and the release
-workflow stops at the signing check.
+maintainer's. The agent signing key was
+created on 2026-12-22 (`agent/internal/update/keys/release-2026.pem`).
 
 ### After v1 (2026-12-19)
 
@@ -22,8 +21,8 @@ workflow stops at the signing check.
   stop only the core image, after the agent image and draft release could already be out).
   Notes come from `docs/releases/<tag>.md` when there is one. New `release-rehearsal.yml`
   runs the release builds without publishing on pull requests that touch them. The steps are
-  in `docs/V1_CHECKLIST.md` ("Releasing v1.0.0"). **Maintainer to do:** the signing key, the
-  tag, making the three images public if GitHub creates them private, publishing the draft.
+  in `docs/V1_CHECKLIST.md` ("Releasing v1.0.0"). The signing key exists
+  (`release-2026.pem`). **Maintainer to do:** the tag, making the three images public if GitHub creates them private, publishing the draft.
 
 - **No module can skip certificate checks** (branch `remove-insecure-tls`, 2026-12-22):
   `insecureTls` is gone from `sdk.http.fetch` (API revision 2). `colonyApi: 1` is otherwise
