@@ -9,6 +9,7 @@ import { IntegrationsPage } from './pages/admin/IntegrationsPage.js';
 import { AdminLayout } from './pages/admin/AdminLayout.js';
 import { JobsPage } from './pages/admin/JobsPage.js';
 import { ModulePage } from './pages/admin/ModulePage.js';
+import { MarketplacePage } from './pages/admin/MarketplacePage.js';
 import { ModulesPage } from './pages/admin/ModulesPage.js';
 import { UsersPage } from './pages/admin/UsersPage.js';
 import { AgentsPage } from './pages/admin/AgentsPage.js';
@@ -68,6 +69,7 @@ export const router = createBrowserRouter([
               { index: true, element: <Navigate to="/admin/modules" replace /> },
               { path: 'modules', Component: ModulesPage },
               { path: 'modules/:id', Component: ModulePage },
+              { path: 'marketplace', Component: MarketplacePage },
               { path: 'm/:moduleId/:pageId', element: <ModuleRoutePage embedded /> },
               { path: 'jobs', Component: JobsPage },
               { path: 'integrations', Component: IntegrationsPage },

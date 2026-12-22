@@ -2,17 +2,9 @@ import { useQuery } from '@tanstack/react-query';
 import { useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Link } from 'react-router';
-import {
-  get,
-  post,
-  upload,
-  type CatalogEntry,
-  type MarketplaceStatus,
-  type ModuleView,
-} from '../../api.js';
+import { get, upload, type ModuleView } from '../../api.js';
 import { ErrorNote } from '../../components/ErrorNote.js';
-import { useFormat } from '../../useFormat.js';
-import { ApprovalModal, runStatus, useModuleMutation } from './modules-common.js';
+import { ApprovalModal, runStatus, useCatalog, useModuleMutation } from './modules-common.js';
 
 export function ModulesPage() {
   const { t } = useTranslation();
@@ -21,31 +13,19 @@ export function ModulesPage() {
     queryFn: () => get<{ items: ModuleView[] }>('/modules'),
     refetchInterval: 5000,
   });
-  const catalog = useQuery({
-    queryKey: ['catalog'],
-    queryFn: () =>
-      get<{ items: CatalogEntry[]; marketplace: MarketplaceStatus }>('/modules/catalog'),
-  });
+  const catalog = useCatalog();
   const [review, setReview] = useState<string | null>(null);
   const fileInput = useRef<HTMLInputElement>(null);
 
   const afterChange = (m: ModuleView) => {
     if (m.state === 'pending_approval' || m.pendingVersion) setReview(m.id);
   };
-  const install = useModuleMutation((id: string) =>
-    post<ModuleView>('/modules/install', { id }).then((m) => (afterChange(m), m)),
-  );
-  const update = useModuleMutation((id: string) =>
-    post<ModuleView>(`/modules/${id}/upgrade`, {}).then((m) => (afterChange(m), m)),
-  );
   const send = useModuleMutation((file: File) =>
     upload<ModuleView>('/modules/upload', file).then((m) => (afterChange(m), m)),
   );
-  const refresh = useModuleMutation(() => get('/modules/catalog?refresh=1'));
 
   const installed = modules.data?.items ?? [];
   const reviewing = installed.find((m) => m.id === review) ?? null;
-  const available = (catalog.data?.items ?? []).filter((c) => !c.installedVersion);
   const updates = new Map(
     (catalog.data?.items ?? []).filter((c) => c.updateAvailable).map((c) => [c.id, c.latest]),
   );
@@ -54,7 +34,7 @@ export function ModulesPage() {
     <div className="colony-stack">
       <colony-card heading={t('admin.mod.installed')}>
         <div className="colony-stack">
-          <ErrorNote error={modules.error ?? update.error} />
+          <ErrorNote error={modules.error} />
           {modules.data && installed.length === 0 ? (
             <p className="colony-muted">{t('admin.mod.noneInstalled')}</p>
           ) : null}
@@ -85,13 +65,9 @@ export function ModulesPage() {
                       {t('admin.mod.review')}
                     </colony-button>
                   ) : updates.has(m.id) ? (
-                    <colony-button
-                      size="sm"
-                      loading={(update.isPending && update.variables === m.id) || undefined}
-                      onClick={() => update.mutate(m.id)}
-                    >
+                    <Link to={`/admin/marketplace?module=${m.id}`}>
                       {t('admin.mod.updateTo', { version: updates.get(m.id) })}
-                    </colony-button>
+                    </Link>
                   ) : null}
                 </div>
               </li>
@@ -103,6 +79,7 @@ export function ModulesPage() {
       <colony-card heading={t('admin.mod.add')}>
         <div className="colony-stack">
           <div className="colony-row">
+            <Link to="/admin/marketplace">{t('admin.mod.openMarket')}</Link>
             <colony-button
               onClick={() => fileInput.current?.click()}
               loading={send.isPending || undefined}
@@ -121,76 +98,14 @@ export function ModulesPage() {
                 if (f) send.mutate(f);
               }}
             />
-            <colony-button
-              variant="ghost"
-              onClick={() => refresh.mutate()}
-              loading={refresh.isPending || undefined}
-            >
-              <colony-icon name="refresh" size={14}></colony-icon>
-              {t('admin.mod.refreshCatalog')}
-            </colony-button>
           </div>
-          <ErrorNote error={send.error ?? install.error ?? catalog.error ?? refresh.error} />
-          {catalog.data ? <MarketplaceNote status={catalog.data.marketplace} /> : null}
-          {catalog.data && available.length === 0 ? (
-            <p className="colony-muted">{t('admin.mod.catalogEmpty')}</p>
-          ) : null}
-          <ul className="module-list">
-            {available.map((c) => (
-              <li key={c.id}>
-                <colony-icon name="box" size={20}></colony-icon>
-                <div className="module-main">
-                  <span className="module-name">{c.name}</span>
-                  <span className="colony-muted"> {c.latest}</span>
-                  {c.official ? (
-                    <colony-badge tone="accent">{t('admin.mod.official')}</colony-badge>
-                  ) : null}
-                  <div className="colony-hint">{c.description}</div>
-                </div>
-                <colony-button
-                  size="sm"
-                  variant="primary"
-                  loading={(install.isPending && install.variables === c.id) || undefined}
-                  onClick={() => install.mutate(c.id)}
-                >
-                  {t('admin.mod.install')}
-                </colony-button>
-              </li>
-            ))}
-          </ul>
+          <p className="colony-hint">{t('admin.mod.uploadHint')}</p>
+          <ErrorNote error={send.error} />
         </div>
       </colony-card>
 
       <ApprovalModal module={reviewing} onClose={() => setReview(null)} />
     </div>
-  );
-}
-
-/** Where the list below comes from, and what's wrong when newer modules can't be had. */
-export function MarketplaceNote({ status }: { status: MarketplaceStatus }) {
-  const { t } = useTranslation();
-  const fmt = useFormat();
-  if (status.state === 'ok') {
-    return (
-      <p className="colony-hint">
-        {t('admin.mod.market.ok', { when: status.checkedAt ? fmt.relative(status.checkedAt) : '' })}
-      </p>
-    );
-  }
-  const problem = status.state === 'refused' || status.state === 'unavailable';
-  return (
-    <p className="colony-hint" role={problem ? 'status' : undefined}>
-      {problem ? (
-        <>
-          <colony-badge tone={status.state === 'refused' ? 'down' : 'degraded'}>
-            {t(`admin.mod.market.${status.state}`)}
-          </colony-badge>{' '}
-          {status.detail} {t('admin.mod.market.stillWorks')}
-        </>
-      ) : (
-        t(`admin.mod.market.${status.state}`)
-      )}
-    </p>
   );
 }
 

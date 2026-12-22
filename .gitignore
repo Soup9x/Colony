@@ -11,6 +11,7 @@ coverage/
 playwright-report/
 test-results/
 *.zip
+*.zip.sha256
 !e2e/**/*.zip
 e2e/.auth/
 /dist-modules/

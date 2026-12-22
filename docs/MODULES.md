@@ -425,8 +425,16 @@ without updating Colony. Raise `version` in `manifest.json`, add a `## <version>
 signs the catalog and pushes both to the `marketplace` branch. A published version is final; a
 change without a new version isn't published (the workflow warns).
 
-A module that needs something new in Colony must say so in `requires.core`; one that needs an
-agent collector, in `requires.collectors`.
+A module that uses something added to the module API must say so with
+`requires.apiRevision`: the `API_REVISION` (`sdk/src/manifest.ts`) that brought it. A Colony
+that's too old then keeps offering the newest version it can run and says what the newer one
+needs. (`requires.core` compares release versions; a build from a clone has none.) A module
+that needs an agent collector says so in `requires.collectors`. Changing the module API means
+raising `API_REVISION`; the contract test insists.
+
+Admin → Marketplace shows a version's permissions and changes before anything is downloaded.
+Installing there approves exactly those; if the package asks for anything else, it waits for
+a separate approval.
 
 Colony uses the catalog only when it's signed by a key in `registry/keys/`. **Setting it up
 (once, by the maintainer, on their own machine):** run `deploy/marketplace-signing-key.sh`,

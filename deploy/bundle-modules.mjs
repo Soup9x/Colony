@@ -69,7 +69,7 @@ for (const id of ids.length ? ids : [...DEFAULT_MODULES, ...OPTIONAL_MODULES]) {
         url: `packages/${file}`,
         sha256: createHash('sha256').update(bytes).digest('hex'),
         colonyApi: manifest.colonyApi,
-        ...(manifest.requires?.core ? { requiresCore: manifest.requires.core } : {}),
+        ...(manifest.requires ? { requires: manifest.requires } : {}),
         permissions: manifest.permissions ?? {},
         changes: changesOf(dir, manifest.version),
       },

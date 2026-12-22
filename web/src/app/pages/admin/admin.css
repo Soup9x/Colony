@@ -27,6 +27,22 @@
 .module-name {
   font-weight: var(--colony-weight-medium);
 }
+.module-open {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--colony-color-accent-text);
+  font: inherit;
+  font-weight: var(--colony-weight-medium);
+  cursor: pointer;
+}
+.module-open:hover {
+  text-decoration: underline;
+}
+.market-search {
+  flex: 1;
+  min-width: 12rem;
+}
 .module-side {
   flex-wrap: nowrap;
 }

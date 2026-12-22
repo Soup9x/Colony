@@ -1,6 +1,7 @@
 import { useTranslation } from 'react-i18next';
 import { Navigate, NavLink, Outlet } from 'react-router';
 import { useMe } from '../../auth.js';
+import { useCatalog } from './modules-common.js';
 import { usePages } from '../ModuleRoutePage.js';
 import './admin.css';
 
@@ -9,6 +10,9 @@ export function AdminLayout() {
   const me = useMe();
   // Modules' admin-only tools (e.g. Apps → Add apps) live here, not in the top bar.
   const tools = (usePages().data?.items ?? []).filter((p) => p.nav && p.admin);
+  const updates = useCatalog(me.data?.user.role === 'admin').data?.items.filter(
+    (c) => c.updateAvailable,
+  ).length;
   if (me.data && me.data.user.role !== 'admin') return <Navigate to="/" replace />;
   return (
     <main className="page admin-page">
@@ -18,6 +22,15 @@ export function AdminLayout() {
           <NavLink to="/admin/modules">
             <colony-icon name="box" size={16}></colony-icon>
             {t('admin.modules')}
+          </NavLink>
+          <NavLink to="/admin/marketplace">
+            <colony-icon name="plus" size={16}></colony-icon>
+            {t('admin.marketplace')}
+            {updates ? (
+              <colony-badge tone="accent" title={t('admin.market.updates', { count: updates })}>
+                {updates}
+              </colony-badge>
+            ) : null}
           </NavLink>
           <NavLink to="/admin/integrations">
             <colony-icon name="link" size={16}></colony-icon>

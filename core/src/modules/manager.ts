@@ -6,7 +6,14 @@ import { and, eq, like } from 'drizzle-orm';
 import type pg from 'pg';
 import semver from 'semver';
 import { z } from 'zod';
-import type { FormatPrefs, Json, Manifest, ManifestPermissions, StatusState } from '@colony/sdk';
+import {
+  API_REVISION,
+  type FormatPrefs,
+  type Json,
+  type Manifest,
+  type ManifestPermissions,
+  type StatusState,
+} from '@colony/sdk';
 import { RpcError } from '@colony/sdk/ipc';
 import { recordActivity, type ActivityEntry } from '../activity/activity.js';
 import type { AgentView } from '../agents/service.js';
@@ -927,7 +934,7 @@ export class ModuleManager {
    * Soft requirements: consumed services nobody provides yet, and agent collectors (which
    * only exist on agents). The module installs and runs; affected features report degraded.
    */
-  warnings(m: Manifest): string[] {
+  warnings(m: Pick<Manifest, 'id' | 'consumes' | 'requires'>): string[] {
     const out: string[] = [];
     for (const ref of m.consumes ?? []) {
       if (!this.findProvider(ref, m.id))
@@ -1002,8 +1009,14 @@ export class ModuleManager {
   }
 
   /** Reasons a manifest can't be installed here, in plain language. Empty = OK. */
-  unmetRequirements(m: Manifest): string[] {
+  unmetRequirements(m: Pick<Manifest, 'requires'>): string[] {
     const out: string[] = [];
+    const revision = m.requires?.apiRevision ?? 1;
+    if (revision > API_REVISION) {
+      out.push(
+        `Needs a newer Colony (module API revision ${revision}; this one has ${API_REVISION}). Update Colony first.`,
+      );
+    }
     const core = m.requires?.core;
     if (
       core &&
