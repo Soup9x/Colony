@@ -20,9 +20,22 @@ Add each one under **Admin → Integrations**, with its address and API key:
 | Overseerr or Jellyseerr | Settings → General → API Key                                     | Requests             |
 
 The address is where the Colony server reaches the service (for example
-`http://192.168.1.20:8989`); a URL base (`/sonarr`) is fine. Tick _Accept a self-signed
-certificate_ for https with a certificate of your own. "Test connection" shows the server's
+`http://192.168.1.20:8989`); a URL base (`/sonarr`) is fine. "Test connection" shows the server's
 name and version, and tells you when the address belongs to a different app.
+
+### https with a certificate of your own
+
+Colony always checks the certificate; there is no way to turn that off. For one that isn't
+from a public CA, paste it (PEM) under **Certificate to trust**: the certificate of the CA
+that signed it, or the service's own self-signed certificate. To see the certificate a service
+uses, from a machine you trust:
+
+```sh
+openssl s_client -connect 192.168.1.20:8920 -showcerts </dev/null
+```
+
+The certificate must name the address you use (`192.168.1.20` or `jellyfin.home.lan`); if it
+doesn't, make one that does, or use a reverse proxy such as Caddy.
 
 ## Widgets
 

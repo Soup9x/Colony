@@ -497,4 +497,52 @@ describe('media', () => {
       expect(await core.widget(w.data!.provider), w.id).toBeTruthy();
     }
   });
+
+  describe('certificates', () => {
+    const PEM = '-----BEGIN CERTIFICATE-----\nMIIB\n-----END CERTIFICATE-----';
+    const services = Object.keys(HOSTS) as Service[];
+    const url = (s: Service) => `https://${HOSTS[s]}/base`;
+
+    it('passes on the certificate to trust and never skips the check, also with the old setting', async () => {
+      for (const s of services) {
+        const seen: FakeHttpRequest[] = [];
+        const core = setup((req) => void seen.push(req));
+        // `insecureTls` is what 1.0.0 saved.
+        const saved: Record<string, Json>[] = [{ caCert: PEM }, { insecureTls: true }];
+        for (const extra of saved) {
+          seen.length = 0;
+          const r = await core.integrationTest(s, { url: url(s), ...extra }, { apiKey: KEY });
+          expect(r.state, s).toBe('up');
+          expect(seen.length).toBeGreaterThan(0);
+          for (const req of seen) {
+            expect(req.insecureTls).toBeUndefined();
+            expect(req.caCert).toBe('caCert' in extra ? PEM : undefined);
+          }
+        }
+      }
+    });
+
+    it('offers no setting that skips the check', () => {
+      for (const t of manifest.integrationTypes!) {
+        const keys = Object.keys(t.configSchema.properties ?? {});
+        expect(keys, t.id).toEqual(['url', 'apiKey', 'caCert']);
+      }
+    });
+
+    it('says what to do about a refused certificate', async () => {
+      const test = (code: string, extra: Record<string, Json> = {}) =>
+        setup(() => {
+          throw Object.assign(new Error(`Request to x failed: ${code}`), { code: 'ERR_HTTP' });
+        }).integrationTest('plex', { url: url('plex'), ...extra }, { apiKey: KEY });
+      expect((await test('DEPTH_ZERO_SELF_SIGNED_CERT')).reason).toMatch(
+        /doesn't trust Plex's certificate.*Certificate to trust/,
+      );
+      expect((await test('DEPTH_ZERO_SELF_SIGNED_CERT', { caCert: PEM })).reason).toMatch(
+        /isn't the one you gave/,
+      );
+      expect((await test('ERR_TLS_CERT_ALTNAME_INVALID')).reason).toMatch(/another name/);
+      expect((await test('CERT_HAS_EXPIRED')).reason).toMatch(/expired/);
+      expect((await test('ECONNREFUSED')).reason).toMatch(/did not answer/);
+    });
+  });
 });
