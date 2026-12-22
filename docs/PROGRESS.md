@@ -16,12 +16,29 @@ created on 2026-12-22 (`agent/internal/update/keys/release-2026.pem`).
 
 ### After v1 (2026-12-19)
 
+- **Agent features turned on from Colony** (branch `claude/project-thread-nfghvj`, 2026-12-22,
+  for after v1.0.0, on top of the speed test schedule): the owner didn't want to run a command
+  on every host.
+  - **Decision (owner): Colony may turn these on, and a host can refuse.** This replaces
+    "Colony still can't switch these on" below. Disks are read while the Disks module is
+    installed; the speed test has its switch on the device's page, off by default. UPS stays
+    off: only one host usually has one, and its redesign is separate work.
+  - The host's settings are now `on`, `off` (a lock) or `auto` (default), for speedtest, ups
+    and disks. On a domain controller `auto` counts as `off`. Older agents didn't save an
+    `off`, so it can't be told apart from never set: it becomes `auto` on update.
+  - Hello: an `optIn` entry has `version` (left to Colony) or `locked`. What is left to Colony
+    isn't in `collectors`, so an older core (after a rollback) doesn't start it. No protocol
+    bump; older agents keep needing the command, and the panel says to update them.
+  - Fixed: installing an agent again dropped its speedtest, ups and disks settings.
+  - Disks 1.0.2 and Speed test 1.0.3: hints point to the device's page, not to a command.
+  - Tests: agent (policy, reinstall, hello, empty disks reading) and core unit tests. Not run
+    against a real agent or seen in a browser.
+
 - **Speed test schedule** (branch `claude/project-thread-4lrhk9`, 2026-12-22, for after
   v1.0.0): the owner wanted to choose when speed tests run and to switch them off per host.
   On the device page, "What this agent reads" → Internet speed now has Pause/Resume and
   "Change schedule": every N hours (default 3, as before) or set times of day in Colony's
   time zone, at least an hour apart. `PUT /api/v1/agents/:id/speedtest`, admins only.
-  - **Turning it on stays on the host.** Colony can only pause and time what the host allowed.
   - The core decides when a run is due (`core/src/agents/speedtest.ts`) and lists `speedtest`
     in the agent's config only then, so agents already installed follow it without an update.
     The last run's time is stored (`agents.speedtest_at`): restarts and reconnects no longer

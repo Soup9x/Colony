@@ -40,7 +40,8 @@ type Runner struct {
 	Platform   string
 	Container  bool
 	Collectors []collectors.Collector
-	// OptIn: the collectors the host turns on itself, and whether each is on (for the hello).
+	// OptIn: the collectors the host has a say in (for the hello). One that is left to Colony
+	// (Version set) must be in Collectors too, so that it can run.
 	OptIn   []protocol.OptInCollector
 	Updater Updater
 	// UpdatesOff says why self-update is turned off on this host (empty: on, though Docker
@@ -156,7 +157,14 @@ func (r *Runner) session(ctx context.Context) error {
 
 func (r *Runner) hello() protocol.Hello {
 	infos := make([]protocol.CollectorInfo, 0, len(r.Collectors))
+	left := map[string]bool{}
+	for _, o := range r.OptIn {
+		left[o.Name] = o.Version > 0
+	}
 	for _, col := range r.Collectors {
+		if left[col.Name()] {
+			continue
+		}
 		info := protocol.CollectorInfo{Name: col.Name(), Version: col.Version()}
 		if a, ok := col.(collectors.Actor); ok {
 			info.Actions = a.Actions()

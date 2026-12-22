@@ -2,8 +2,8 @@ import { Cron } from 'croner';
 import { z } from 'zod';
 
 /**
- * When a host's internet speed test runs. The host decides whether it may run at all
- * (`colony-agent settings --speedtest on`); this can only pause it there and pick the times.
+ * Whether and when a host's internet speed test runs. It is off until an admin turns it on
+ * here or on the host, and the host can refuse it (`colony-agent settings --speedtest off`).
  *
  * The agent runs a collector as soon as its config lists it. So the core lists `speedtest`
  * only while a run is due and takes it out again once the result is in: the times hold on

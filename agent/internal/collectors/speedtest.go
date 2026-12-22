@@ -20,8 +20,8 @@ import (
 const SpeedtestURL = "https://speed.cloudflare.com"
 
 // Speedtest measures this host's internet connection: latency, then download, then upload.
-// It is off unless turned on on the host (colony-agent settings --speedtest on), because
-// every run moves real data: at most MaxDown + MaxUp bytes, and less on a slow line, where
+// It is off unless turned on in Colony or on the host, which can also refuse it (colony-agent
+// settings --speedtest off), because every run moves real data: at most MaxDown + MaxUp bytes, and less on a slow line, where
 // Duration ends each half first.
 type Speedtest struct {
 	// BaseURL has the two endpoints; empty means SpeedtestURL.

@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.0.2
+
+- Newer agents read disks as soon as this module is installed, unless their host refuses. The
+  hints no longer show a command to run.
+
 ## 1.0.1
 
 - A virtual machine's disk is shown as virtual instead of being given a verdict it can't

@@ -41,6 +41,10 @@ export interface AgentReading {
   optIn: boolean;
   /** An older agent: it may not have the command to turn this on yet. */
   unsure?: boolean;
+  /** The host refuses it. */
+  locked?: boolean;
+  /** An older agent; a newer one leaves this to Colony. */
+  tooOld?: boolean;
   modules: string[];
   lastAt: string | null;
   error: string | null;
@@ -48,7 +52,7 @@ export interface AgentReading {
 
 /** When a host's internet speed test runs (core: AgentView.speedtest). */
 export interface SpeedtestSchedule {
-  /** Off: paused from Colony. Whether it may run at all is the host's setting. */
+  /** The switch on the device's page. The host can still refuse the test altogether. */
   enabled: boolean;
   mode: 'interval' | 'times';
   everyHours: number;
@@ -88,7 +92,7 @@ export interface Agent {
   updateAvailable: string | null;
   /** A newer build exists but isn't offered: turned off on the host, or not signed. */
   updateBlocked: 'self_update_off' | 'unsigned' | 'reinstall' | null;
-  /** Null where the host hasn't turned the speed test on. */
+  /** Null where the host doesn't allow the speed test. */
   speedtest: SpeedtestSchedule | null;
 }
 

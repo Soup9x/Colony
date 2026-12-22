@@ -45,18 +45,17 @@ Collectors in v1:
   and network is the container's own unless it runs with `--network host`. Agents older
   than this collector keep working; their hosts just don't show up in Host stats until
   they're updated.
-- `speedtest` (only on hosts where it was turned on with `colony-agent settings --speedtest
-on`, or `COLONY_SPEEDTEST=1` for the Docker agent; used while the Speed test module is
+- `speedtest` (on for the hosts where you turned it on, in Colony or on the host; off by
+  default; used while the Speed test module is
   installed): every three hours, or on the schedule set in Colony (below), the internet connection's ping and jitter (a few empty
   requests), download and upload (four connections, each half for up to 8 seconds or 250 MB
   down and 100 MB up, whichever comes first), against Cloudflare's public speed test
-  (`speed.cloudflare.com`, or the server in `COLONY_SPEEDTEST_URL` on the host). It is opt-in
-  because every run moves real data. A reconnect reports the last run again (if it is under
+  (`speed.cloudflare.com`, or the server in `COLONY_SPEEDTEST_URL` on the host). It is off by
+  default because every run moves real data. A reconnect reports the last run again (if it is under
   30 minutes old) instead of measuring again.
-  An admin can pause it, change the interval (1 hour to 7 days) or pick times of day on the
+  An admin can turn it on or off, change the interval (1 hour to 7 days) or pick times of day on the
   device's page, under **What this agent reads**. That works with every agent that has the
-  collector: Colony lists `speedtest` in the agent's config only while a run is due. It can't
-  turn the test on where the host has it off. A set time missed while the host was offline is
+  collector: Colony lists `speedtest` in the agent's config only while a run is due. A set time missed while the host was offline is
   caught up within the hour, or skipped.
 - `ups` (only on hosts where it was turned on with `colony-agent settings --ups on`, or
   `COLONY_UPS=1` for the Docker agent; used while the UPS module is installed): every 30
@@ -65,8 +64,7 @@ on`, or `COLONY_SPEEDTEST=1` for the Docker agent; used while the Speed test mod
   whichever answer. `COLONY_UPS_NUT` and `COLONY_UPS_APCUPSD` on the host give another
   `host:port`. It only reads: it never logs in to the daemon, sets a variable or sends a UPS
   command, and UPS names from the daemon are checked before they are used in a request.
-- `disks` (only on hosts where it was turned on with `colony-agent settings --disks on`; used
-  while the Disks module is installed): every five minutes, the health of the host's drives
+- `disks` (on while the Disks module is installed, unless the host refuses it): every five minutes, the health of the host's drives
   and storage pools. Drives come from smartmontools 7 or later (`smartctl --scan -j`, then
   `smartctl -j -n standby,255 -i -H -A -d <type> <device>` per drive: verdict, temperature,
   power-on hours, bad-sector counts, wear); ZFS pools from
@@ -75,8 +73,9 @@ on`, or `COLONY_SPEEDTEST=1` for the Docker agent; used while the Speed test mod
   system folders, with these arguments: nothing Colony sends reaches a command line, and
   the device names from smartctl's scan are checked before they are passed back to it. It
   only reads: no self-tests, no settings, no pool commands, and a drive that is spun down is
-  not woken (`-n standby`). Without smartctl it still reports pools, and turning
-  the collector on says that it is missing and how to install it. Not in the Docker agent.
+  not woken (`-n standby`). Without smartctl it still reports pools; a host with neither
+  reports an empty reading, or an error if disks was turned on there. Turning the collector
+  on at the host says when smartctl is missing and how to install it. Not in the Docker agent.
 
 ## Install
 
@@ -274,14 +273,28 @@ Change them later on the host (as root/Administrator); the service restarts:
 ```
 colony-agent settings                              # show them
 colony-agent settings --self-update off --actions off
-colony-agent settings --speedtest on                # measure the connection (Speed test module)
+colony-agent settings --speedtest off               # never measure the connection here
 colony-agent settings --ups on                      # read NUT or apcupsd on this host (UPS module)
-colony-agent settings --disks on                    # read drive health and pools on this host (Disks module)
+colony-agent settings --disks off                   # never read drive health and pools here
 ```
+
+- **Speed test, UPS and disks** take `auto`, `on` or `off`. `auto`, the default, leaves it to
+  Colony: disks are read while the Disks module is installed, the speed test runs where an
+  admin turned it on (device page, **What this agent reads**), and UPS stays off. `off` is a
+  lock: the agent doesn't have the collector at all, whatever Colony asks. `on` turns it on
+  from the host. The Docker agent takes `COLONY_SPEEDTEST` and `COLONY_UPS` as `1` or `0`.
+  Installing the agent again keeps these choices. An agent from before `auto` existed didn't
+  record an `off`, so set it again after the update on a host that must refuse.
+
+What this allows someone who takes over Colony: reading drive health and running speed tests
+(at most one every 30 minutes) on hosts that don't refuse. Not running commands: the programs
+and arguments stay fixed in the agent.
 
 **Domain controllers**: an agent that finds itself on a domain controller (Windows Server
 with the AD DS role, or a Samba AD DC) turns both off, whatever the install command said.
-Only `colony-agent settings` on that host turns them back on. The device page shows the
+Speed test, UPS and
+disks count as refused there until they are set to `on`.
+Only `colony-agent settings` on that host turns any of these on. The device page shows the
 role and both settings.
 
 The Docker agent doesn't update itself: pull the new image and recreate the container.
@@ -305,8 +318,10 @@ collector with where it stands:
 - **On:** an installed module uses it, with the time of the last reading and its error if it
   failed (for example "smartctl isn't installed").
 - **Available:** the agent can read it, but no installed module uses it.
-- **Off on the host:** speedtest, ups and disks are switched on from the host itself, never
-  from Colony. The panel shows the command to run there (`colony-agent settings --<name> on`,
+- **Refused by the host:** the host has it turned off, and Colony can't change that. The panel
+  shows the command that allows it.
+- **Off on the host:** ups, and on agents older than this change also speedtest and disks, are
+  switched on from the host itself. The panel shows the command to run there (`colony-agent settings --<name> on`,
   or `-e COLONY_<NAME>=1` for the Docker agent).
 - **Agent too old** / **Not available:** update or reinstall the agent, or use the agent on
   the host instead of the Docker one.

@@ -316,3 +316,73 @@ describe('the speed test schedule', () => {
     expect(view.speedtest).toBeNull();
   });
 });
+
+describe('collectors the host leaves to Colony', () => {
+  const disks = { name: 'Disks', requires: { collectors: { disks: '>=1' } } };
+  const ups = { name: 'UPS', requires: { collectors: { ups: '>=1' } } };
+  const speedtest = { name: 'Speed test', requires: { collectors: { speedtest: '>=1' } } };
+  const manifests = [disks, ups, speedtest];
+  const every3h = { enabled: true, mode: 'interval' as const, everyHours: 3, times: [] };
+  const actor = { actorType: 'user' as const, actorId: 'u1', ip: null };
+  const auto = ['speedtest', 'ups', 'disks'].map((name) => ({ name, on: false, version: 1 }));
+  const asked = (sent: Record<string, unknown>[]) =>
+    sent.filter((m) => m.type === 'config').map((m) => Object.keys(m.collectors as object));
+
+  it('reads disks with its module; the speed test and UPS stay off', async () => {
+    const { sent, view } = await connected({ version: '2.0.0', optIn: auto }, { manifests });
+    expect(asked(sent)).toEqual([['disks']]);
+    expect(view.speedtest).toMatchObject({ enabled: false, nextAt: null });
+    expect(view.reads.map((r) => [r.name, r.state])).toEqual([
+      ['disks', 'on'],
+      ['speedtest', 'on'],
+      ['ups', 'off'],
+    ]);
+    // Modules don't hear of a speed test nobody turned on.
+    expect(view.collectors.map((c) => c.name)).toEqual(['disks']);
+  });
+
+  it('reads no disks without the module', async () => {
+    const { sent } = await connected({ version: '2.0.0', optIn: auto }, {});
+    expect(asked(sent)).toEqual([[]]);
+  });
+
+  it('runs the speed test once it is turned on in Colony', async () => {
+    const { sent, view } = await connected(
+      { version: '2.0.0', optIn: auto },
+      {
+        manifests: [speedtest],
+        during: (svc) => svc.setSpeedtest('ag_0000000000000001', every3h, actor),
+      },
+    );
+    expect(asked(sent)).toEqual([[], ['speedtest']]);
+    expect(view.speedtest).toMatchObject({ enabled: true, running: true });
+    expect(view.collectors.map((c) => c.name)).toContain('speedtest');
+  });
+
+  it("can't turn on what the host refuses", async () => {
+    let error: unknown;
+    const { sent, view } = await connected(
+      { version: '2.0.0', optIn: auto.map(({ name }) => ({ name, on: false, locked: true })) },
+      {
+        manifests,
+        during: (svc) =>
+          svc.setSpeedtest('ag_0000000000000001', every3h, actor).catch((e) => (error = e)),
+      },
+    );
+    expect(error).toMatchObject({ code: 'invalid' });
+    expect(asked(sent)).toEqual([[]]);
+    expect(view.reads.every((r) => r.state === 'off' && r.locked && !r.tooOld)).toBe(true);
+  });
+
+  it('says when a newer agent would leave it to Colony', async () => {
+    const { view } = await connected(
+      { version: '2.0.0', optIn: auto.map(({ name }) => ({ name, on: false })) },
+      { manifests },
+    );
+    expect(view.reads.map((r) => [r.name, Boolean(r.tooOld)])).toEqual([
+      ['disks', true],
+      ['speedtest', true],
+      ['ups', false],
+    ]);
+  });
+});

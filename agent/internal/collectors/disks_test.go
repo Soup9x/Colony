@@ -199,6 +199,18 @@ func TestDisksWithoutAnything(t *testing.T) {
 	}
 }
 
+// Left to Colony, a host with nothing to read says so without an error.
+func TestDisksAutoWithoutAnything(t *testing.T) {
+	d := &Disks{Auto: true, find: func(string) string { return "" }, mdstat: filepath.Join(t.TempDir(), "none")}
+	got, err := d.Collect(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if data := got.(DisksData); data.Smartctl || len(data.Drives) != 0 || len(data.Pools) != 0 {
+		t.Fatalf("data = %+v", data)
+	}
+}
+
 func TestDisksNeeds(t *testing.T) {
 	if got := disksNeeds(func(string) string { return "/usr/sbin/smartctl" }); got != "" {
 		t.Fatalf("nothing is missing, got %q", got)
