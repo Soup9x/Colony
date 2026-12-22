@@ -19,9 +19,15 @@ export function versionLabel(
   return v.commitDate ? t('about.buildOf', { date: date(v.commitDate) }) : t('about.devBuild');
 }
 
-/** An agent's version; agents built from a clone (like Colony) all say `0.0.0-dev`. */
+/**
+ * An agent's version. Agents built from a clone are numbered `0.0.0-dev.<n>` (n grows when
+ * the agent's code changes): shown as "Build n". A plain `0.0.0-dev` is a build from before
+ * that, or an unsigned one, which can't update itself.
+ */
 export function agentVersion(v: string | null | undefined, t: TFunction): string {
   if (!v) return '—';
+  const build = /^0\.0\.0-dev\.(\d+)$/.exec(v);
+  if (build) return t('agents.build', { number: build[1] });
   return isDevVersion(v) ? t('agents.devBuild') : v;
 }
 

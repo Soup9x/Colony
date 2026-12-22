@@ -13,7 +13,7 @@ import {
   type Agent,
   type AgentConnection,
 } from '../../devices/data.js';
-import { agentVersion } from '../../updates.js';
+import { agentVersion, isDevVersion } from '../../updates.js';
 import { useFormat } from '../../useFormat.js';
 
 export const useAgentConnection = () =>
@@ -214,11 +214,13 @@ export function AgentsPage() {
                     ) : null}
                   </td>
                   <td>
-                    {agentVersion(a.version, t)}
+                    <span title={isDevVersion(a.version) ? t('agents.devBuildHint') : undefined}>
+                      {agentVersion(a.version, t)}
+                    </span>
                     {a.update?.state === 'failed' ? (
                       <div>
                         <small className="colony-error">
-                          {t('agents.updateFailed', { version: a.update.version })}
+                          {t('agents.updateFailed', { version: agentVersion(a.update.version, t) })}
                         </small>
                       </div>
                     ) : null}
@@ -245,7 +247,7 @@ export function AgentsPage() {
                           loading={(update.isPending && update.variables === a.id) || undefined}
                           onClick={() => update.mutate(a.id)}
                         >
-                          {t('agents.updateTo', { version: a.updateAvailable })}
+                          {t('agents.updateTo', { version: agentVersion(a.updateAvailable, t) })}
                         </colony-button>
                       ) : null}
                       {!a.revokedAt ? (

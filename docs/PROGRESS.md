@@ -17,6 +17,11 @@ workflow stops at the signing check.
 
 ### After v1 (2026-12-19)
 
+- **Agent versions on screen** (2026-12-22): every agent built from a clone used to read
+  "Built from a clone", which says nothing about whether it is current. Numbered builds
+  (`0.0.0-dev.<n>`) now read "Build n", also on the Update button; a plain `0.0.0-dev`
+  reads "Unnumbered build" with a hint that it can't update itself and needs one reinstall.
+
 - **Disks module** (branch `claude/eager-archimedes-mq7blr`, 2026-12-22): drive health
   (SMART), ZFS pools and Linux RAID, with warnings before a drive dies.
   - New agent collector `disks` (`agent/internal/collectors/disks.go`), opt-in on the host
