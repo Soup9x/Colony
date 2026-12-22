@@ -73,8 +73,9 @@ Collectors in v1:
   system folders, with these arguments: nothing Colony sends reaches a command line, and
   the device names from smartctl's scan are checked before they are passed back to it. It
   only reads: no self-tests, no settings, no pool commands, and a drive that is spun down is
-  not woken (`-n standby`). Without smartctl it still reports pools; a host
-  with neither reports an empty reading, or an error if disks was turned on there. Not in the Docker agent.
+  not woken (`-n standby`). Without smartctl it still reports pools; a host with neither
+  reports an empty reading, or an error if disks was turned on there. Turning the collector
+  on at the host says when smartctl is missing and how to install it. Not in the Docker agent.
 
 ## Install
 

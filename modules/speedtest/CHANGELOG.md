@@ -1,10 +1,14 @@
 # Changelog
 
+## 1.0.3
+
+- The hints for turning the test on point to the device's page instead of a command: newer
+  versions of Colony turn it on and off there.
+
 ## 1.0.2
 
 - Texts no longer say every three hours: newer versions of Colony let you change the schedule
-  and turn the test on or off on the device's page.
-- The hints for turning it on point to the device's page instead of a command.
+  and pause the test on the device's page.
 
 ## 1.0.1
 
