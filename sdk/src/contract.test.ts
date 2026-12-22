@@ -6,7 +6,8 @@
  *   COLONY_UPDATE_CONTRACT=1 ./dev sh -c 'cd sdk && pnpm vitest run src/contract'
  *
  * Within colonyApi 1 we only ADD (new optional fields, new methods). Removing or changing
- * anything is a new colonyApi version. Reviewers: read the report diff with that in mind.
+ * anything is a new colonyApi version. Every change raises API_REVISION (manifest.ts), so a
+ * module can say which Colony it needs (`requires.apiRevision`). Reviewers: read the report diff with that in mind.
  */
 import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
@@ -69,9 +70,15 @@ function report(): string {
   ].join('\n');
 }
 
+const revisionOf = (text: string) => Number(/API_REVISION = (\d+)/.exec(text)?.[1] ?? 0);
+
 it('the colonyApi 1 surface matches the committed report', () => {
   const now = report();
   if (process.env.COLONY_UPDATE_CONTRACT === '1' || !existsSync(reportPath)) {
+    const before = existsSync(reportPath) ? readFileSync(reportPath, 'utf8') : '';
+    if (before !== now && revisionOf(now) <= revisionOf(before)) {
+      expect.fail('The module API changed: raise API_REVISION in sdk/src/manifest.ts first.');
+    }
     writeFileSync(reportPath, now);
     return;
   }
@@ -79,7 +86,8 @@ it('the colonyApi 1 surface matches the committed report', () => {
   if (committed !== now) {
     expect.fail(
       'The module API changed (sdk/contract/colony-api-1.d.ts). Within colonyApi 1 only ' +
-        'additions are allowed. If that is all this is, update the report: ' +
+        'additions are allowed. If that is all this is, ' +
+        'raise API_REVISION in sdk/src/manifest.ts and update the report: ' +
         "COLONY_UPDATE_CONTRACT=1 ./dev sh -c 'cd sdk && pnpm vitest run src/contract'",
     );
   }

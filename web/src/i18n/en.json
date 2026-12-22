@@ -447,6 +447,7 @@
   "admin": {
     "title": "Admin",
     "modules": "Modules",
+    "marketplace": "Marketplace",
     "jobs": "Jobs",
     "activity": "Activity",
     "mod": {
@@ -454,16 +455,6 @@
       "noneInstalled": "No modules installed yet. Add one below.",
       "add": "Add a module",
       "upload": "Upload a module (.zip)",
-      "refreshCatalog": "Check for new modules",
-      "market": {
-        "ok": "Includes the marketplace, checked {{when}}. Its list is signed, and Colony verified the signature.",
-        "off": "The marketplace is turned off, so these are the modules that came with this Colony.",
-        "no_key": "These modules came with this Colony. The online marketplace isn't open yet.",
-        "unavailable": "Marketplace unavailable",
-        "refused": "Marketplace refused",
-        "stillWorks": "The modules below can still be installed."
-      },
-      "catalogEmpty": "No more modules in the catalog. Upload a zip to add your own.",
       "official": "Official",
       "install": "Install",
       "review": "Review permissions",
@@ -529,6 +520,33 @@
         "uninstallBody": "This removes the module, its settings, its stored secrets and its data.",
         "uninstallAction": "Uninstall",
         "export": "First save a copy of its data in Colony's data folder"
+      },
+      "openMarket": "Open the marketplace",
+      "uploadHint": "Colony's own modules are in the marketplace. Upload a zip to add one from somewhere else; only do that if you trust who made it."
+    },
+    "market": {
+      "search": "Search modules",
+      "refresh": "Check for new modules",
+      "none": "No module matches.",
+      "installed": "Installed",
+      "view": "View",
+      "manage": "Manage this module",
+      "newerBlocked": "Version {{version}} doesn't run on this Colony.",
+      "permissions": "What it may do",
+      "permissionsLater": "You'll see its permissions after the download, before it runs.",
+      "newPermissions": "New in this version: {{list}}.",
+      "whatsNew": "What's new",
+      "allowInstall": "Allow and install",
+      "updates_one": "{{count}} module update",
+      "updates_other": "{{count}} module updates",
+      "state": {
+        "ok": "Includes the marketplace, checked {{when}}. Its list is signed, and Colony verified the signature.",
+        "off": "The marketplace is turned off. These modules came with this Colony.",
+        "no_key": "These modules came with this Colony. The online marketplace isn't open yet.",
+        "unavailable": "Marketplace unavailable",
+        "refused": "Marketplace refused",
+        "stillWorks": "The modules below can still be installed.",
+        "checking": "Checking the marketplace… Showing the modules that came with this Colony."
       }
     },
     "job": {

@@ -315,6 +315,20 @@ describe('marketplace', () => {
     expect((await service().list())[0]!.latest).toBe('1.0.0');
   });
 
+  it("doesn't hold the page up while the marketplace is slow", async () => {
+    let answer!: (r: Response) => void;
+    const reg = service({
+      waitMs: 10,
+      fetch: (() => new Promise<Response>((done) => (answer = done))) as unknown as typeof fetch,
+    });
+    expect((await reg.list())[0]!.latest).toBe('1.0.0');
+    expect(reg.marketplace().state).toBe('checking');
+    answer(Response.json(key.seal(catalog(1))));
+    // Joins the check that's under way instead of starting another.
+    expect((await reg.list({ refresh: true }))[0]!.latest).toBe('1.1.0');
+    expect(reg.marketplace().state).toBe('ok');
+  });
+
   it('sends the GitHub token only to GitHub, and only when it is needed', async () => {
     served[MARKET] = () => Response.json(key.seal(catalog(1)));
     await service({ githubToken: 'tok' }).list();

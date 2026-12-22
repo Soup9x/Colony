@@ -78,6 +78,12 @@ export interface ManifestAction {
   paramsSchema?: JsonSchemaObject;
 }
 
+/**
+ * Counts the additions within `colonyApi: 1`. Raise it with every change to the module API
+ * (contract.test.ts insists). A build from a clone has no version, but it always has this.
+ */
+export const API_REVISION = 1;
+
 export interface Manifest {
   id: string;
   name: string;
@@ -91,6 +97,11 @@ export interface Manifest {
   permissions?: ManifestPermissions;
   requires?: {
     core?: string;
+    /**
+     * The lowest API_REVISION this module works with. Set it when you use something added to
+     * the module API: an older Colony then says it's too old instead of failing.
+     */
+    apiRevision?: number;
     modules?: Record<string, string>;
     collectors?: Record<string, string>;
   };

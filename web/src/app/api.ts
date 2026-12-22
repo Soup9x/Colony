@@ -219,12 +219,22 @@ export type CatalogEntry = {
   repo?: string;
   official: boolean;
   latest: string;
+  /** Newest first. */
+  versions: { version: string; changes?: string; publishedAt?: string }[];
+  /** False: no version of it runs on this Colony (`blocked` says why). */
+  installable: boolean;
+  /** The newest version, when this Colony can't run it. */
+  blocked: { version: string; reasons: string[] } | null;
+  /** What `latest` may do; null when the list doesn't say. */
+  permissions: PermissionItem[] | null;
+  newPermissions: PermissionItem[];
+  notes: string[];
   installedVersion: string | null;
   updateAvailable: boolean;
 };
 /** How the module marketplace is doing (GET /modules/catalog). */
 export type MarketplaceStatus = {
-  state: 'off' | 'no_key' | 'ok' | 'unavailable' | 'refused';
+  state: 'checking' | 'off' | 'no_key' | 'ok' | 'unavailable' | 'refused';
   detail: string | null;
   checkedAt: string | null;
 };

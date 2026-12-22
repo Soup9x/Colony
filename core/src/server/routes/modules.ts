@@ -1,4 +1,6 @@
 import type { FastifyPluginAsyncZod } from '@fastify/type-provider-zod';
+import { isDeepStrictEqual } from 'node:util';
+import type { ManifestPermissions } from '@colony/sdk';
 import type { FastifyRequest } from 'fastify';
 import { and, desc, eq, gte, lt, type SQL } from 'drizzle-orm';
 import semver from 'semver';
@@ -6,7 +8,12 @@ import { z } from 'zod';
 import { moduleLogs } from '../../db/schema/index.js';
 import { ModuleError, type ModuleView } from '../../modules/manager.js';
 import { PACKAGE_LIMITS, PackageError, readPackage } from '../../modules/package.js';
-import { RegistryError } from '../../modules/registry.js';
+import { addedPermissions, describePermissions } from '../../modules/permissions.js';
+import {
+  RegistryError,
+  type RegistryModule,
+  type RegistryVersion,
+} from '../../modules/registry.js';
 import type { AppDeps } from '../app.js';
 import { HttpError } from '../errors.js';
 
@@ -60,6 +67,40 @@ export const moduleRoutes: FastifyPluginAsyncZod<AppDeps> = async (app, { hub, d
     }
   });
 
+  /**
+   * What the marketplace offers of a module here: its newest version that this Colony can
+   * run, and what's in the way of a newer one.
+   */
+  const offer = (m: RegistryModule) => {
+    const unmet = (v: RegistryVersion) => [
+      ...(v.colonyApi === 1 ? [] : ['Needs a newer Colony. Update Colony first.']),
+      ...hub.modules.unmetRequirements({ requires: v.requires }),
+    ];
+    // Newest first (RegistryService sorts them).
+    const newest = m.versions[0]!;
+    const fits = m.versions.find((v) => unmet(v).length === 0);
+    return {
+      version: fits ?? newest,
+      fits: fits !== undefined,
+      blocked: fits === newest ? null : { version: newest.version, reasons: unmet(newest) },
+    };
+  };
+
+  /**
+   * Install or upgrade from the registry. `approve` covers the permissions the registry
+   * lists, which is what the admin was shown: if the package asks for anything else, it waits
+   * for approval like any other.
+   */
+  const fromRegistry = async (id: string, wanted: string | undefined, approve: boolean) => {
+    const module = (await hub.registry.list()).find((m) => m.id === id);
+    if (!module) throw new RegistryError('not_found', `No module "${id}" in the registry.`);
+    const version = wanted ?? offer(module).version.version;
+    const pkg = await hub.registry.fetchPackage(id, version);
+    const shown = module.versions.find((v) => v.version === version)?.permissions;
+    const asShown = shown === undefined || isDeepStrictEqual(shown, pkg.manifest.permissions ?? {});
+    return { pkg, approve: approve && asShown };
+  };
+
   /** The registry, with what's installed and whether an update is available. */
   app.get(
     '/modules/catalog',
@@ -70,10 +111,24 @@ export const moduleRoutes: FastifyPluginAsyncZod<AppDeps> = async (app, { hub, d
         marketplace: hub.registry.marketplace(),
         items: items.map((m) => {
           const installed = hub.modules.get(m.id);
+          const o = offer(m);
+          const permissions = o.version.permissions as ManifestPermissions | undefined;
           return {
             ...m,
+            latest: o.version.version,
+            installable: o.fits,
+            blocked: o.blocked,
+            /** null: this entry doesn't say; the approval screen follows the download. */
+            permissions: permissions ? describePermissions(permissions) : null,
+            /** What an update asks for beyond what was approved. */
+            newPermissions:
+              installed && permissions
+                ? addedPermissions(installed.approvedPermissions, permissions)
+                : [],
+            notes: hub.modules.warnings({ id: m.id, requires: o.version.requires }),
             installedVersion: installed?.version ?? null,
-            updateAvailable: installed ? semver.gt(m.latest, installed.version) : false,
+            updateAvailable:
+              installed !== undefined && o.fits && semver.gt(o.version.version, installed.version),
           };
         }),
       };
@@ -93,9 +148,13 @@ export const moduleRoutes: FastifyPluginAsyncZod<AppDeps> = async (app, { hub, d
       },
     },
     async (req) => {
-      const pkg = await hub.registry.fetchPackage(req.body.id, req.body.version).catch(mapError);
+      const { pkg, approve } = await fromRegistry(
+        req.body.id,
+        req.body.version,
+        req.body.approve,
+      ).catch(mapError);
       return hub.modules
-        .install(pkg, { source: 'registry', approve: req.body.approve, actor: actor(req) })
+        .install(pkg, { source: 'registry', approve, actor: actor(req) })
         .catch(mapError);
     },
   );
@@ -140,9 +199,13 @@ export const moduleRoutes: FastifyPluginAsyncZod<AppDeps> = async (app, { hub, d
       },
     },
     async (req) => {
-      const pkg = await hub.registry.fetchPackage(req.params.id, req.body.version).catch(mapError);
+      const { pkg, approve } = await fromRegistry(
+        req.params.id,
+        req.body.version,
+        req.body.approve,
+      ).catch(mapError);
       return hub.modules
-        .upgrade(pkg, { source: 'registry', approve: req.body.approve, actor: actor(req) })
+        .upgrade(pkg, { source: 'registry', approve, actor: actor(req) })
         .catch(mapError);
     },
   );

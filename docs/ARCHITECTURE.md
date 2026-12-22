@@ -628,9 +628,12 @@ repo, latest, colonyApi: "^1", versions: [{ version, url, sha256, colonyApi }] }
   is no way to skip that, also not for a mirror. The catalog holds each package's sha256, so
   the signature covers the packages. Its `sequence` only goes up: an older signed copy is
   refused. The copy in `/data/cache` is verified again on every read. No key in the image: no
-  request at all. Fetched when Admin → Modules is opened (at most every 6 h, 5 min after a
-  failure) or on "Check for new modules"; the state is in `GET /modules/catalog`
-  (`marketplace`). First start installs the bundled modules without asking it.
+  request at all.
+  Fetched when an admin page is opened (at most every 6 h, 5 min after a failure) or on "Check
+  for new modules"; a page waits at most 3 s for it, the check goes on. `GET /modules/catalog`
+  has its state (`marketplace`) and, per module, what this Colony can run: `latest` is the
+  newest version that fits, `blocked` why a newer one doesn't. `approve` on an install from it
+  covers the listed permissions only. First start installs the bundled modules without asking.
 - Publishing (`.github/workflows/marketplace.yml`, `deploy/publish-marketplace.mjs`): on a push
   to `main` that touches modules, one job packs them (it runs dependencies, so no secret), a
   second signs and pushes to the `marketplace` branch (only Node's built-ins run next to the

@@ -35,6 +35,13 @@ export const PAGES: PageLink[] = [
   { id: 'security', title: 'search.pages.security', href: '/settings/security', icon: 'shield' },
   { id: 'modules', title: 'admin.modules', href: '/admin/modules', icon: 'box', admin: true },
   {
+    id: 'marketplace',
+    title: 'admin.marketplace',
+    href: '/admin/marketplace',
+    icon: 'plus',
+    admin: true,
+  },
+  {
     id: 'integrations',
     title: 'admin.integrations',
     href: '/admin/integrations',

@@ -17,6 +17,13 @@ workflow stops at the signing check.
 
 ### After v1 (2026-12-19)
 
+- **Module marketplace, part 2: the page** (branch `marketplace-page`, 2026-12-22): Admin →
+  Marketplace lists every module with updates first, a search, and a dialog with permissions,
+  what's new since the installed version and what's missing; the nav shows how many updates
+  there are. Admin → Modules keeps the installed ones and the zip upload. Installing approves
+  the permissions shown, and only those. A build from a clone has no version, so modules state
+  the module API revision they need (`requires.apiRevision`, `API_REVISION` = 1 now); Colony
+  offers the newest version that fits. Checked end to end with a signed HTTPS marketplace.
 - **Module marketplace, part 1: signed publishing** (branch `marketplace-signed-registry`,
   2026-12-22): the owner wants modules to live on GitHub and be installed from a marketplace.
   Decided: official modules only, code stays in this repository, the current modules still
@@ -27,9 +34,6 @@ workflow stops at the signing check.
   waits for the network. Admin → Modules says how the marketplace is doing.
   **Maintainer to do:** run `deploy/marketplace-signing-key.sh` and commit the public key;
   nothing is published before that.
-  **Next (part 2):** the Marketplace page (what's new, permissions before installing,
-  updates). **Open:** a build from a clone has no version (0.0.0-dev), so `requires.core`
-  can't tell what it supports; needs an answer before a module relies on it.
 
 - **"Update to Build n" did nothing** (2026-12-22): an agent from an unsigned build has no
   key to check a signature with, refused the offer ("rejected"), and the page showed neither

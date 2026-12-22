@@ -19,7 +19,15 @@ const versionEntry = z.object({
   url: z.string().min(1),
   sha256: z.string().regex(/^[a-f0-9]{64}$/),
   colonyApi: z.number().int().positive(),
-  requiresCore: z.string().optional(),
+  /** manifest.requires, to say what's missing before downloading. */
+  requires: z
+    .object({
+      core: z.string().optional(),
+      apiRevision: z.number().int().positive().optional(),
+      modules: z.record(z.string(), z.string()).optional(),
+      collectors: z.record(z.string(), z.string()).optional(),
+    })
+    .optional(),
   /** This version's part of the module's CHANGELOG.md (Markdown). */
   changes: z.string().max(20_000).optional(),
   /** manifest.permissions, to show before downloading; the package's own are what's approved. */
@@ -83,12 +91,12 @@ export function parseRegistry(json: unknown): Registry {
 /** How the marketplace is doing, for Admin → Modules. */
 export interface MarketplaceStatus {
   /**
-   * `off`: turned off (COLONY_REGISTRY_URL=off). `no_key`: this build trusts no signing key,
+   * `checking`: the first answer is still on its way. `off`: turned off (COLONY_REGISTRY_URL=off). `no_key`: this build trusts no signing key,
    * so nothing is fetched. `ok`: a signed catalog is in use. `unavailable`: couldn't be
    * fetched. `refused`: fetched, but not signed by a trusted key, older than the one
    * already seen, or invalid.
    */
-  state: 'off' | 'no_key' | 'ok' | 'unavailable' | 'refused';
+  state: 'checking' | 'off' | 'no_key' | 'ok' | 'unavailable' | 'refused';
   detail: string | null;
   /** When it was last fetched (or confirmed unchanged) successfully. */
   checkedAt: string | null;
@@ -96,6 +104,8 @@ export interface MarketplaceStatus {
 
 /** Retry a marketplace that failed after this long (or when the admin asks). */
 const RETRY_MS = 5 * 60_000;
+/** How long a page waits for the marketplace; the check goes on without it. */
+const WAIT_MS = 3000;
 const MAX_CATALOG_BYTES = 5 * 1024 * 1024;
 
 const GITHUB_HOSTS = new Set([
@@ -113,6 +123,7 @@ export interface RegistryOptions {
   cacheDir: string;
   /** Re-check the remote registry at most this often. */
   refreshMs?: number;
+  waitMs?: number;
   fetch?: typeof fetch;
 }
 
@@ -123,11 +134,16 @@ export class RegistryService {
   private remoteFailed = false;
   private keys: TrustedKey[] | null = null;
   private loading: Promise<void> | null = null;
-  private state: MarketplaceStatus = { state: 'off', detail: null, checkedAt: null };
+  private state: MarketplaceStatus;
   private readonly fetchImpl: typeof fetch;
 
   constructor(private readonly opts: RegistryOptions) {
     this.fetchImpl = opts.fetch ?? fetch;
+    this.state = {
+      state: opts.remoteUrl ? 'checking' : 'off',
+      detail: null,
+      checkedAt: null,
+    };
   }
 
   private async loadBundled(): Promise<Registry | null> {
@@ -194,7 +210,14 @@ export class RegistryService {
     if (force || Date.now() - this.remoteCheckedAt >= maxAge) {
       // One fetch at a time, however many ask.
       this.loading ??= this.refreshRemote(url).finally(() => (this.loading = null));
-      await this.loading;
+      if (force) await this.loading;
+      else {
+        let timer: NodeJS.Timeout | undefined;
+        const enough = new Promise<void>((done) => {
+          timer = setTimeout(done, this.opts.waitMs ?? WAIT_MS);
+        });
+        await Promise.race([this.loading, enough]).finally(() => clearTimeout(timer));
+      }
     }
     return this.remote;
   }
@@ -284,7 +307,9 @@ export class RegistryService {
       ['bundled', bundled],
     ] as const) {
       for (const m of reg?.modules ?? []) {
-        const versions = m.versions.map((v) => ({ ...v, source }));
+        const versions = m.versions
+          .map((v) => ({ ...v, source }))
+          .sort((a, b) => semver.rcompare(a.version, b.version));
         const prev = out.get(m.id);
         if (!prev) {
           out.set(m.id, { ...m, source, versions });

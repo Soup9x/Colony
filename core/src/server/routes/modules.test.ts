@@ -1,6 +1,10 @@
+import { mkdir, mkdtemp, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { createTestApp, TestClient } from '../../test/app.js';
 import { TEST_DB_URL } from '../../test/db.js';
+import { sha256Hex } from '../../modules/package.js';
 import { makePackage, testManifest } from '../../test/packages.js';
 
 const backend = `export default {
@@ -128,5 +132,117 @@ describe.runIf(TEST_DB_URL)('modules API (integration)', () => {
     });
     expect((await admin.get('/api/v1/jobs')).body).toEqual({ items: [] });
     expect((await admin.post('/api/v1/jobs/nope/cancel')).status).toBe(409);
+  });
+});
+
+describe.runIf(TEST_DB_URL)('marketplace API (integration)', () => {
+  let t: Awaited<ReturnType<typeof createTestApp>>;
+  let admin: TestClient;
+
+  /** A registry folder; `listed` overrides what the list says about a version. */
+  async function registry(pkgs: { manifest: Record<string, unknown>; listed?: object }[]) {
+    const dir = await mkdtemp(join(tmpdir(), 'colony-market-'));
+    await mkdir(join(dir, 'packages'));
+    const modules = new Map<string, { id: string; versions: object[] } & Record<string, unknown>>();
+    for (const p of pkgs) {
+      const m = testManifest(p.manifest);
+      const bytes = makePackage(m, { 'backend.js': backend });
+      const file = `packages/${m.id}-${m.version}.zip`;
+      await writeFile(join(dir, file), bytes);
+      const entry = modules.get(m.id) ?? {
+        id: m.id,
+        name: m.name,
+        latest: m.version,
+        versions: [],
+      };
+      entry.versions.push({
+        version: m.version,
+        url: file,
+        sha256: sha256Hex(bytes),
+        colonyApi: 1,
+        permissions: m.permissions ?? {},
+        ...(m.requires ? { requires: m.requires } : {}),
+        ...p.listed,
+      });
+      modules.set(m.id, entry);
+    }
+    await writeFile(
+      join(dir, 'registry.json'),
+      JSON.stringify({ schemaVersion: 1, modules: [...modules.values()] }),
+    );
+    return dir;
+  }
+
+  beforeAll(async () => {
+    const net = (...network: string[]) => ({ permissions: { network } });
+    const dir = await registry([
+      { manifest: { id: 'plain', version: '1.0.0', ...net('api.example.com') } },
+      { manifest: { id: 'plain', version: '1.1.0', ...net('api.example.com', 'b.example.com') } },
+      // Needs a module API this Colony doesn't have.
+      { manifest: { id: 'plain', version: '2.0.0', requires: { apiRevision: 999 } } },
+      { manifest: { id: 'future', version: '1.0.0', requires: { apiRevision: 999 } } },
+      // Says it needs nothing, but the package asks for secrets.
+      {
+        manifest: { id: 'liar', version: '1.0.0', permissions: { secrets: true } },
+        listed: { permissions: {} },
+      },
+    ]);
+    t = await createTestApp({ COLONY_REGISTRY_DIR: dir });
+    await t.startHub();
+    admin = new TestClient(t.app);
+    await admin.post('/api/v1/setup/verify-code', { code: t.setupCode });
+    await admin.post('/api/v1/setup/admin', {
+      code: t.setupCode,
+      username: 'admin',
+      password: 'correct horse battery staple 9',
+    });
+  });
+  afterAll(async () => t?.close());
+
+  const item = async (id: string) =>
+    (await admin.get('/api/v1/modules/catalog')).body.items.find(
+      (i: { id: string }) => i.id === id,
+    );
+
+  it('offers the newest version that runs here, and says why not the newest', async () => {
+    expect(await item('plain')).toMatchObject({
+      latest: '1.1.0',
+      installable: true,
+      blocked: { version: '2.0.0', reasons: [expect.stringMatching(/Needs a newer Colony/)] },
+      installedVersion: null,
+      updateAvailable: false,
+    });
+    expect((await item('plain')).permissions.map((p: { key: string }) => p.key)).toEqual([
+      'network:api.example.com',
+      'network:b.example.com',
+    ]);
+    expect(await item('future')).toMatchObject({ installable: false, latest: '1.0.0' });
+    const r = await admin.post('/api/v1/modules/install', { id: 'future', approve: true });
+    expect(r).toMatchObject({ status: 409, body: { error: 'module_requires_unmet' } });
+  });
+
+  it('installs with the permissions shown, then updates, naming what is new', async () => {
+    const r = await admin.post('/api/v1/modules/install', {
+      id: 'plain',
+      version: '1.0.0',
+      approve: true,
+    });
+    expect(r.body).toMatchObject({ version: '1.0.0', state: 'enabled' });
+    const now = await item('plain');
+    expect(now).toMatchObject({ installedVersion: '1.0.0', updateAvailable: true });
+    expect(now.newPermissions.map((p: { key: string }) => p.key)).toEqual([
+      'network:b.example.com',
+    ]);
+    // Without a version: the newest that fits, not the newest there is.
+    const up = await admin.post('/api/v1/modules/plain/upgrade', { approve: true });
+    expect(up.body).toMatchObject({ version: '1.1.0', pendingVersion: null });
+    expect(await item('plain')).toMatchObject({ updateAvailable: false });
+  });
+
+  it("doesn't take approval of the list for a package that asks for more", async () => {
+    expect((await item('liar')).permissions).toEqual([]);
+    const r = await admin.post('/api/v1/modules/install', { id: 'liar', approve: true });
+    expect(r.body).toMatchObject({ state: 'pending_approval' });
+    expect(r.body.pendingPermissions.map((p: { key: string }) => p.key)).toEqual(['secrets']);
   });
 });

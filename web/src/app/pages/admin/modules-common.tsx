@@ -1,8 +1,11 @@
-import { useMutation, useQueryClient } from '@tanstack/react-query';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
 import {
+  get,
   post,
   del,
+  type CatalogEntry,
+  type MarketplaceStatus,
   type ModuleRunState,
   type ModuleView,
   type PermissionItem,
@@ -14,6 +17,17 @@ export const runStatus = (s: ModuleRunState): Status =>
   ({ running: 'up', starting: 'unknown', backoff: 'degraded', failed: 'down', stopped: 'unknown' })[
     s
   ] as Status;
+
+/** What can be installed. Asks again shortly while the marketplace is still answering. */
+export const useCatalog = (enabled = true) =>
+  useQuery({
+    queryKey: ['catalog'],
+    queryFn: () =>
+      get<{ items: CatalogEntry[]; marketplace: MarketplaceStatus }>('/modules/catalog'),
+    refetchInterval: (q) => (q.state.data?.marketplace.state === 'checking' ? 3000 : false),
+    staleTime: 60_000,
+    enabled,
+  });
 
 /** Update the cached module (list and detail) after a change. */
 export function useModuleMutation<V = void>(fn: (v: V) => Promise<ModuleView | unknown>) {
