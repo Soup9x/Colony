@@ -16,6 +16,19 @@ created on 2026-12-22 (`agent/internal/update/keys/release-2026.pem`).
 
 ### After v1 (2026-12-19)
 
+- **Speed test schedule** (branch `claude/project-thread-4lrhk9`, 2026-12-22, for after
+  v1.0.0): the owner wanted to choose when speed tests run and to switch them off per host.
+  On the device page, "What this agent reads" → Internet speed now has Pause/Resume and
+  "Change schedule": every N hours (default 3, as before) or set times of day in Colony's
+  time zone, at least an hour apart. `PUT /api/v1/agents/:id/speedtest`, admins only.
+  - **Turning it on stays on the host.** Colony can only pause and time what the host allowed.
+  - The core decides when a run is due (`core/src/agents/speedtest.ts`) and lists `speedtest`
+    in the agent's config only then, so agents already installed follow it without an update.
+    The last run's time is stored (`agents.speedtest_at`): restarts and reconnects no longer
+    start an extra run.
+  - Tests: core unit tests (schedule, time zones, the config sent to a connected agent) and a
+    route test; web tests for the time helpers. Not run against a real agent.
+
 - **Release preparation for v1.0.0** (2026-12-22): the release workflow checks the agent
   signing key, and that its public half is committed, before any job publishes (it used to
   stop only the core image, after the agent image and draft release could already be out).

@@ -54,7 +54,7 @@ function lastRun(h: HostView, ctx: ElementContext | null): HTMLElement[] {
         'p',
         'note',
         h.online
-          ? 'Waiting for the first run (it takes about 20 seconds after the agent connects)…'
+          ? 'Waiting for the first run. It takes about 20 seconds once it starts.'
           : 'The agent is offline, and it has not measured yet.',
       ),
     );
@@ -78,7 +78,7 @@ function lastRun(h: HostView, ctx: ElementContext | null): HTMLElement[] {
 
 function chart(hist: History | null, height?: number): HTMLElement {
   if (!hist || hist.x.length < 2) {
-    return el('p', 'note', 'History builds up as the host measures (a run every three hours).');
+    return el('p', 'note', 'History builds up as the host measures on its schedule.');
   }
   const c = document.createElement('colony-chart') as HTMLElement & { data: unknown };
   if (height) c.setAttribute('height', String(height));
