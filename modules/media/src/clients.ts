@@ -24,7 +24,8 @@ export interface Conn {
   /** Without a trailing slash; may have a path (a URL base behind a reverse proxy). */
   base: string;
   key: string;
-  insecureTls: boolean;
+  /** PEM: a CA or self-signed certificate to trust besides the public ones. */
+  caCert?: string;
 }
 
 /** A problem worth showing as it is (the widget's error line, an integration's reason). */
@@ -39,7 +40,8 @@ export function connOf(
   if (!/^https?:\/\//i.test(url)) throw new MediaError('The address must start with http(s)://.');
   const key = secrets.apiKey ?? '';
   if (!key) throw new MediaError('The API key is missing.');
-  return { service, base: url.replace(/\/+$/, ''), key, insecureTls: config.insecureTls === true };
+  const caCert = typeof config.caCert === 'string' ? config.caCert.trim() : '';
+  return { service, base: url.replace(/\/+$/, ''), key, ...(caCert ? { caCert } : {}) };
 }
 
 /** The connection of the integration a widget is bound to, if it is one of `allowed`. */
@@ -77,6 +79,23 @@ function headers(c: Conn): Record<string, string> {
   return h;
 }
 
+/** What to do about a certificate Colony refused; null when that wasn't the problem. */
+function certificateProblem(c: Conn, message: string): string | null {
+  const name = SERVICE_NAMES[c.service];
+  if (/SELF_SIGNED|UNABLE_TO_VERIFY|UNABLE_TO_GET_ISSUER|CERT_UNTRUSTED/.test(message)) {
+    return c.caCert
+      ? `${name}'s certificate isn't the one you gave, or isn't signed by it. Paste it again under Certificate to trust.`
+      : `Colony doesn't trust ${name}'s certificate. Edit the integration and paste the certificate under Certificate to trust.`;
+  }
+  if (/ALTNAME/.test(message)) {
+    return `${name}'s certificate is for another name. Use the address the certificate was made for.`;
+  }
+  if (/CERT_HAS_EXPIRED|CERT_NOT_YET_VALID/.test(message)) {
+    return `${name}'s certificate has expired, or isn't valid yet.`;
+  }
+  return null;
+}
+
 /** GET a JSON answer. `path` starts with a slash and never carries the key (errors name it). */
 export async function get(sdk: Sdk, c: Conn, path: string, timeoutMs = 10_000): Promise<unknown> {
   const name = SERVICE_NAMES[c.service];
@@ -87,10 +106,16 @@ export async function get(sdk: Sdk, c: Conn, path: string, timeoutMs = 10_000): 
       : `${c.base}${path}`;
   let res;
   try {
-    res = await sdk.http.fetch(url, { headers: headers(c), timeoutMs, insecureTls: c.insecureTls });
+    res = await sdk.http.fetch(url, {
+      headers: headers(c),
+      timeoutMs,
+      ...(c.caCert ? { caCert: c.caCert } : {}),
+    });
   } catch (err) {
     const e = err as Error & { code?: string };
     if (e.code === 'ERR_PERMISSION') throw err;
+    const certificate = certificateProblem(c, e.message);
+    if (certificate) throw new MediaError(certificate);
     throw new MediaError(`${name} did not answer: ${clip(e.message.replace(c.key, '…'), 160)}`);
   }
   if (res.status === 401 || res.status === 403)
