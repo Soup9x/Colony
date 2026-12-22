@@ -950,7 +950,14 @@ topic. Messages are capped at 1 MiB.
   can't send code. There's no shell or exec, now or later.
 - **The host has the last word** on `speedtest`, `ups` and `disks` (`colony-agent settings`):
   `off` locks a collector out of the agent. Otherwise (`auto`) Colony turns `disks` on with its
-  module and `speedtest` with a switch per host; `ups` is only turned on on the host.
+  module, `speedtest` with a switch per host, and `ups` on the agents its module chose.
+- **Targets**: the `ups` collector reads what its module chooses per agent
+  (`sdk.agents.setTargets`, `AgentService.setTargets`). The core checks the list
+  (`targetsProblem` in the SDK, shared with the fake core), keeps it in memory only (the module
+  sets it at every start) and sends it as `collectors.ups.targets` in `config`; an agent
+  without targets isn't asked at all, unless its host turned `ups` on itself. The agent
+  (collector version 2) checks each target again before it connects. A sample carries `target`
+  on each unit, and `failed` for the ones that didn't answer.
 - **Read-only by default (Q3)**: the agent refuses every action unless it was installed with
   `--allow-actions` (a checkbox in the UI's install-command generator). Even then, an action
   only reaches the agent after the core checks the module's `actions` permission and the user

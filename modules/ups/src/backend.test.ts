@@ -1,9 +1,14 @@
 import { readFileSync } from 'node:fs';
-import type { AgentInfo, Json, Manifest } from '@colony/sdk';
+import type { AgentInfo, Device, Json, Manifest } from '@colony/sdk';
 import { createFakeCore } from '@colony/sdk/testing';
 import { describe, expect, it } from 'vitest';
-import module, { type DeviceData, type HistoryData, type StatusData } from './backend.ts';
-import { newsOf, parseUnits, runtime } from './units.ts';
+import module, {
+  type DeviceData,
+  type HistoryData,
+  type PageData,
+  type StatusData,
+} from './backend.ts';
+import { newId, newsOf, parseAddress, parseUnits, runtime } from './units.ts';
 
 const manifest = JSON.parse(
   readFileSync(new URL('../manifest.json', import.meta.url), 'utf8'),
@@ -65,23 +70,17 @@ function setup(settings: Record<string, Json> = {}) {
 }
 
 describe('ups', () => {
-  it('shows a UPS with its numbers, and says how to turn it on when there is none', async () => {
+  it('shows a UPS with its numbers, and says why a host found none', async () => {
     const { core, sample } = setup();
     await core.start();
-    expect(await core.widget('status')).toEqual({
-      unit: null,
-      waiting: [
-        { host: 'rack-01', error: null },
-        { host: 'closet-pi', error: null },
-      ],
-    });
+    expect(await core.widget('status')).toEqual({ unit: null, waiting: [] });
     await sample(
       'closet',
       null,
       'no UPS daemon answered: NUT (127.0.0.1:3493): connection refused',
     );
     const w = (await core.widget('status')) as StatusData;
-    expect(w.waiting[1]!.error).toContain('no UPS daemon answered');
+    expect(w.waiting[0]!.error).toContain('no UPS daemon answered');
 
     await sample('rack', [unit()]);
     const s = (await core.widget('status')) as StatusData;
@@ -125,7 +124,7 @@ describe('ups', () => {
     expect(core.notifications).toHaveLength(1);
     expect(core.notifications[0]).toMatchObject({
       title: 'ups on rack-01 is on battery',
-      body: '96% charge, 38 min left',
+      body: '96% charge, 38 min left.',
       severity: 'warning',
     });
     expect(core.statuses.at(-1)).toMatchObject({ state: 'degraded' });
@@ -136,7 +135,7 @@ describe('ups', () => {
     expect(core.published.map((e) => e.type)).toEqual(['power.lost', 'battery.depleted']);
     expect(core.notifications[1]).toMatchObject({
       severity: 'critical',
-      body: '9% charge, 2 min left',
+      body: '9% charge, 2 min left.',
     });
     expect(core.statuses.at(-1)).toMatchObject({
       state: 'down',
@@ -268,7 +267,189 @@ describe('ups', () => {
   });
 });
 
+describe('UPSes added in Colony', () => {
+  const READERS = [
+    agent({ id: 'jump', name: 'jump-1', deviceId: 1, collectors: [], targets: { ups: 'ready' } }),
+    agent({ id: 'pi', name: 'pi', deviceId: 2, collectors: [], targets: { ups: 'ready' } }),
+    agent({ id: 'lock', name: 'vault', deviceId: 3, collectors: [], targets: { ups: 'refused' } }),
+    agent({ id: 'old', name: 'old', deviceId: 4, collectors: [], targets: { ups: 'outdated' } }),
+  ];
+  const device = (id: number, name: string): Device => ({
+    id,
+    name,
+    address: null,
+    icon: null,
+    tags: [],
+    parentId: null,
+    typeId: null,
+    fields: {},
+  });
+  const DEVICES = [device(1, 'jump-1'), device(10, 'nas'), device(11, 'pve-01')];
+  const RACK = { name: 'Rack UPS', agentId: 'jump', source: 'nut', address: 'nas', unit: 'rack' };
+
+  function added() {
+    let clock = Date.now() - 30 * 60_000;
+    const core = createFakeCore(module, {
+      manifest,
+      agents: READERS,
+      devices: DEVICES,
+      now: () => clock,
+    });
+    const sample = (agentId: string, data: unknown) => {
+      clock += 60_000;
+      return core.emit({
+        type: 'agent.sample',
+        subject: `agent:${agentId}`,
+        time: new Date(clock).toISOString(),
+        payload: {
+          agentId,
+          collector: 'ups',
+          at: new Date(clock).toISOString(),
+          data: data as Json,
+        },
+      });
+    };
+    const page = async () => (await core.page('overview')) as PageData;
+    const act = (id: string, params: Record<string, Json>) =>
+      core.action(id, null, params) as Promise<{ ok: boolean; message: string }>;
+    return { core, sample, page, act };
+  }
+
+  it('asks only the chosen device, and again after a restart', async () => {
+    const { core, page, act } = added();
+    await core.start();
+    expect(core.agentTargets.get('ups')).toEqual({});
+    expect(await act('add', { ...RACK, powers: [10, 11, 10] })).toMatchObject({ ok: true });
+    const targets = {
+      jump: [{ id: 'rack-ups', source: 'nut', address: 'nas:3493', unit: 'rack' }],
+    };
+    expect(core.agentTargets.get('ups')).toEqual(targets);
+    expect((await page()).entries).toEqual([
+      expect.objectContaining({ id: 'rack-ups', reader: 'jump-1', powers: [10, 11], view: null }),
+    ]);
+    expect(await core.widget('status')).toEqual({
+      unit: null,
+      waiting: [{ id: 'rack-ups', name: 'Rack UPS', error: null }],
+    });
+
+    core.agentTargets.clear();
+    await core.stop();
+    await core.start({ installed: true });
+    expect(core.agentTargets.get('ups')).toEqual(targets);
+  });
+
+  it('says what a power cut affects, and shows it on the devices it powers', async () => {
+    const { core, sample, act } = added();
+    await core.start();
+    await act('add', { ...RACK, powers: [10, 11, 99] });
+    const rack = (over: Record<string, Json> = {}) => ({
+      units: [unit({ name: 'rack', target: 'rack-ups', ...over })],
+    });
+    await sample('jump', rack());
+    await sample('jump', rack({ state: 'onBattery', chargePct: 96, runtimeSec: 2300 }));
+    expect(core.notifications).toEqual([
+      expect.objectContaining({
+        title: 'Rack UPS is on battery',
+        body: '96% charge, 38 min left. It powers nas, pve-01.',
+        subject: 'ups:rack-ups',
+      }),
+    ]);
+    expect(core.published[0]).toMatchObject({
+      type: 'power.lost',
+      payload: { unit: 'rack-ups', name: 'Rack UPS', host: 'jump-1', powers: ['nas', 'pve-01'] },
+    });
+    expect(core.metrics.every((m) => m.tags!.ups === 'rack-ups' && !m.deviceId)).toBe(true);
+    const on = async (id: number, agentId: string | null) =>
+      ((await core.deviceSection('device', { id, agentId })) as DeviceData).units.map((u) => u.id);
+    expect(await on(10, null)).toEqual(['rack-ups']);
+    expect(await on(1, 'jump')).toEqual(['rack-ups']);
+    expect(await on(2, 'pi')).toEqual([]);
+  });
+
+  it('keeps an added UPS that stops answering, with the reason', async () => {
+    const { core, sample, page, act } = added();
+    await core.start();
+    await act('add', RACK);
+    await act('add', { name: 'Desk', agentId: 'jump', source: 'apcupsd' });
+    await sample('jump', {
+      units: [unit({ name: 'rack', target: 'rack-ups' }), unit({ name: 'ups', target: 'desk' })],
+    });
+    await sample('jump', {
+      units: [unit({ name: 'ups', target: 'desk' })],
+      failed: [{ target: 'rack-ups', error: 'NUT (nas:3493): connection refused' }],
+    });
+    const [desk, rack] = (await page()).entries;
+    expect(desk).toMatchObject({ id: 'desk', problem: null });
+    expect(rack).toMatchObject({ problem: 'NUT (nas:3493): connection refused' });
+    expect(rack!.view).toMatchObject({ state: 'online', title: 'Rack UPS' });
+  });
+
+  it('moves to another device, and ignores what the old one still sends', async () => {
+    const { core, sample, page, act } = added();
+    await core.start();
+    await act('add', RACK);
+    await sample('jump', { units: [unit({ target: 'rack-ups' })] });
+    expect(await act('update', { id: 'rack-ups', agentId: 'pi' })).toMatchObject({ ok: true });
+    expect(Object.keys(core.agentTargets.get('ups')!)).toEqual(['pi']);
+    await sample('jump', { units: [unit({ target: 'rack-ups', chargePct: 1 })] });
+    expect((await page()).entries[0]).toMatchObject({ reader: 'pi', view: null });
+    await sample('pi', { units: [unit({ target: 'rack-ups' })] });
+    expect((await page()).entries[0]!.view).toMatchObject({ host: 'pi', chargePct: 100 });
+
+    // A new name alone keeps the reading.
+    await act('update', { id: 'rack-ups', name: 'Basement' });
+    expect((await page()).entries[0]).toMatchObject({ name: 'Basement', address: 'nas:3493' });
+    expect((await page()).entries[0]!.view).toMatchObject({ title: 'Basement' });
+  });
+
+  it('removes one', async () => {
+    const { core, sample, page, act } = added();
+    await core.start();
+    await act('add', RACK);
+    await sample('jump', { units: [unit({ target: 'rack-ups' })] });
+    expect(await act('remove', { id: 'rack-ups' })).toMatchObject({ ok: true });
+    expect(core.agentTargets.get('ups')).toEqual({});
+    expect((await page()).entries).toEqual([]);
+    expect([...core.kv.keys()]).toEqual([]);
+    expect(core.statuses.at(-1)).toEqual({ subject: 'ups:rack-ups', state: 'unknown' });
+  });
+
+  it('says why one cannot be added', async () => {
+    const { core, act } = added();
+    await core.start();
+    await act('add', RACK);
+    const why = async (over: Record<string, Json>) =>
+      (await act('add', { ...RACK, unit: 'other', ...over })).message;
+    expect(await why({ unit: 'rack' })).toMatch(/already added, as Rack UPS/);
+    expect(await why({ agentId: 'lock' })).toMatch(/vault refuses to read a UPS/);
+    expect(await why({ agentId: 'old' })).toMatch(/too old/);
+    expect(await why({ agentId: 'nobody' })).toMatch(/Choose the device/);
+    expect(await why({ address: 'http://nas' })).toMatch(/isn't an address/);
+    expect(await why({ name: ' ' })).toMatch(/name/);
+    expect(await why({ unit: 'a b' })).toMatch(/only letters/);
+    expect(core.agentTargets.get('ups')!.jump).toHaveLength(1);
+  });
+});
+
 describe('the pure parts', () => {
+  it('reads addresses the way people type them', () => {
+    const at = (s: string) => parseAddress(s, 'nut');
+    expect(at(' ')).toEqual({ address: '' });
+    expect(at('nas')).toEqual({ address: 'nas:3493' });
+    expect(parseAddress('10.0.0.5', 'apcupsd')).toEqual({ address: '10.0.0.5:3551' });
+    expect(at('nas.lan:1234')).toEqual({ address: 'nas.lan:1234' });
+    expect(at('fd00::5')).toEqual({ address: '[fd00::5]:3493' });
+    expect(at('[fd00::5]:99')).toEqual({ address: '[fd00::5]:99' });
+    for (const bad of ['nas:0', 'nas:99999', 'nas/x', 'tcp://nas', 'a b', '-nas'])
+      expect(at(bad)).toHaveProperty('error');
+  });
+
+  it('makes ids from names', () => {
+    expect(newId('Rack UPS', [])).toBe('rack-ups');
+    expect(newId('Rack UPS', ['rack-ups'])).toBe('rack-ups-2');
+    expect(newId('电源', [])).toBe('ups');
+  });
+
   it('reads only what is a UPS reading', () => {
     expect(parseUnits(null)).toEqual([]);
     expect(parseUnits({ units: 'none' })).toEqual([]);

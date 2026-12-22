@@ -133,7 +133,9 @@ asks for more. Ask for as little as you can.
   `agent.sample` events, and `sdk.agents.list()` lists the agents. Add the collector to
   `requires.collectors` too, so Colony turns it on in agents while your module is enabled.
   With **actions** as well, your action handlers can run the collector's actions on an agent
-  (`ctx.agents.act`, below).
+  (`ctx.agents.act`, below). A collector that reads what you choose (only `ups` today) runs on
+  no agent until `sdk.agents.setTargets('ups', { [agentId]: [...] })` names it; each agent's
+  `targets.ups` in `list()` says whether it can (`ready`, `refused`, `outdated`).
 
 ### Settings
 
@@ -195,26 +197,26 @@ its migrations.
 
 ### The `sdk`
 
-| Area                     | Calls                                                                                      |
-| ------------------------ | ------------------------------------------------------------------------------------------ |
-| `sdk.log`                | `debug/info/warn/error(msg, data?)`, shown on the module's page                            |
-| `sdk.settings`           | `get()`, `onChange(fn)`                                                                    |
-| `sdk.kv`                 | `get/set(key, value, {ttlSec?})/delete/list(prefix)`: small JSON values                    |
-| `sdk.db`                 | `query(sql, params)` in your schema, created by `migrations/`                              |
-| `sdk.secrets`            | `get/set/delete(name)`: encrypted at rest                                                  |
-| `sdk.http`               | `fetch(url, {method, headers, body, timeoutMs, caCert})`                                   |
-| `sdk.schedule`           | `every('5m', fn)` (or milliseconds), `cron('0 3 * * *', fn)`; overlapping runs are skipped |
-| `sdk.status`             | `set({state, reason, subject?})`: `up`, `degraded`, `down`, `unknown`                      |
-| `sdk.events`             | `publish(type, payload)` for declared types; `subscribe('device.*', fn)`                   |
-| `sdk.metrics`            | `write([{key, value, deviceId?, tags?}])`, `query({key, from, ...})`                       |
-| `sdk.devices`            | `list({tag?, typeId?})`, `get(id)`                                                         |
-| `sdk.checks`             | `http(key, {url, intervalSec?})`, `get(key)`, `list()`, `remove(key)`: core-run up/down    |
-| `sdk.jobs`               | `enqueue(type, data)` for durable work; handlers in `jobs:` get `progress`                 |
-| `sdk.notify`             | `notify({title, body, severity, subject?, dedupKey?})`: sent to the admin's channels       |
-| `sdk.services`           | `call('other-service@1', method, args)`                                                    |
-| `sdk.agents`             | `list()`: agents with `online`, `allowActions`, `deviceId` and the collectors you may read |
-| `sdk.format`             | dates, times, relative time, bytes, temperatures in the user's settings                    |
-| `sdk.mock`, `sdk.module` | whether mock mode is on; your id and version                                               |
+| Area                     | Calls                                                                                                      |
+| ------------------------ | ---------------------------------------------------------------------------------------------------------- |
+| `sdk.log`                | `debug/info/warn/error(msg, data?)`, shown on the module's page                                            |
+| `sdk.settings`           | `get()`, `onChange(fn)`                                                                                    |
+| `sdk.kv`                 | `get/set(key, value, {ttlSec?})/delete/list(prefix)`: small JSON values                                    |
+| `sdk.db`                 | `query(sql, params)` in your schema, created by `migrations/`                                              |
+| `sdk.secrets`            | `get/set/delete(name)`: encrypted at rest                                                                  |
+| `sdk.http`               | `fetch(url, {method, headers, body, timeoutMs, caCert})`                                                   |
+| `sdk.schedule`           | `every('5m', fn)` (or milliseconds), `cron('0 3 * * *', fn)`; overlapping runs are skipped                 |
+| `sdk.status`             | `set({state, reason, subject?})`: `up`, `degraded`, `down`, `unknown`                                      |
+| `sdk.events`             | `publish(type, payload)` for declared types; `subscribe('device.*', fn)`                                   |
+| `sdk.metrics`            | `write([{key, value, deviceId?, tags?}])`, `query({key, from, ...})`                                       |
+| `sdk.devices`            | `list({tag?, typeId?})`, `get(id)`                                                                         |
+| `sdk.checks`             | `http(key, {url, intervalSec?})`, `get(key)`, `list()`, `remove(key)`: core-run up/down                    |
+| `sdk.jobs`               | `enqueue(type, data)` for durable work; handlers in `jobs:` get `progress`                                 |
+| `sdk.notify`             | `notify({title, body, severity, subject?, dedupKey?})`: sent to the admin's channels                       |
+| `sdk.services`           | `call('other-service@1', method, args)`                                                                    |
+| `sdk.agents`             | `list()`: agents with `online`, `allowActions`, `deviceId` and the collectors you may read; `setTargets()` |
+| `sdk.format`             | dates, times, relative time, bytes, temperatures in the user's settings                                    |
+| `sdk.mock`, `sdk.module` | whether mock mode is on; your id and version                                                               |
 
 Every call goes to the core and is checked against your manifest. Errors carry a `code`:
 `ERR_PERMISSION` (not allowed), `ERR_INVALID` (bad input, undeclared event or job),
@@ -414,7 +416,7 @@ jobs, services) and records what the module did: `statuses`, `published`, `metri
 `deviceSection()`, `action()`, `search()`, `lookup()`, `job()`, `service()`,
 `integrationTest()`, `setSettings()`, `emit(event)` and `runSchedules()`. For agents, pass
 `agents` (what `sdk.agents.list()` returns) and `agentAct` (answers `ctx.agents.act`; it
-records them in `agentActs`), and `emit()` `agent.sample` events. For SQL, pass a `db` function, or test
+records them in `agentActs`; `setTargets` calls are in `agentTargets`), and `emit()` `agent.sample` events. For SQL, pass a `db` function, or test
 against a real Colony as the contract suite does.
 
 ## The marketplace

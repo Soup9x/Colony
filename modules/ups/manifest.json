@@ -1,15 +1,18 @@
 {
   "id": "ups",
   "name": "UPS",
-  "version": "1.0.0",
-  "description": "Your uninterruptible power supplies: on mains or on battery, charge, runtime and load, read by an agent from NUT or apcupsd.",
+  "version": "1.1.0",
+  "description": "Your uninterruptible power supplies: on mains or on battery, charge, runtime and load, read from NUT or apcupsd by the one device you choose.",
   "author": "Colony",
   "license": "MIT",
   "colonyApi": 1,
   "permissions": {
-    "agentCollectors": ["ups"]
+    "agentCollectors": ["ups"],
+    "actions": true,
+    "devices": "read"
   },
   "requires": {
+    "apiRevision": 3,
     "collectors": {
       "ups": ">=1"
     }
@@ -89,12 +92,34 @@
             "title": "Period",
             "default": "24h",
             "oneOf": [
-              { "const": "24h", "title": "Last 24 hours" },
-              { "const": "7d", "title": "Last 7 days" },
-              { "const": "30d", "title": "Last 30 days" }
+              {
+                "const": "24h",
+                "title": "Last 24 hours"
+              },
+              {
+                "const": "7d",
+                "title": "Last 7 days"
+              },
+              {
+                "const": "30d",
+                "title": "Last 30 days"
+              }
             ]
           }
         }
+      }
+    }
+  ],
+  "pages": [
+    {
+      "id": "overview",
+      "title": "UPS",
+      "element": "colony-ups-page",
+      "icon": "activity",
+      "nav": true,
+      "data": {
+        "provider": "overview",
+        "intervalSec": 15
       }
     }
   ],
@@ -106,11 +131,27 @@
         "type": "object",
         "required": ["unit", "name", "host"],
         "properties": {
-          "unit": { "type": "string" },
-          "name": { "type": "string" },
-          "host": { "type": "string" },
-          "chargePct": { "type": ["number", "null"] },
-          "runtimeSec": { "type": ["number", "null"] }
+          "unit": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "host": {
+            "type": "string"
+          },
+          "chargePct": {
+            "type": ["number", "null"]
+          },
+          "runtimeSec": {
+            "type": ["number", "null"]
+          },
+          "powers": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
         }
       }
     },
@@ -121,11 +162,27 @@
         "type": "object",
         "required": ["unit", "name", "host"],
         "properties": {
-          "unit": { "type": "string" },
-          "name": { "type": "string" },
-          "host": { "type": "string" },
-          "chargePct": { "type": ["number", "null"] },
-          "runtimeSec": { "type": ["number", "null"] }
+          "unit": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "host": {
+            "type": "string"
+          },
+          "chargePct": {
+            "type": ["number", "null"]
+          },
+          "runtimeSec": {
+            "type": ["number", "null"]
+          },
+          "powers": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
         }
       }
     },
@@ -136,10 +193,133 @@
         "type": "object",
         "required": ["unit", "name", "host"],
         "properties": {
-          "unit": { "type": "string" },
-          "name": { "type": "string" },
-          "host": { "type": "string" },
-          "onBatterySec": { "type": "integer" }
+          "unit": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "host": {
+            "type": "string"
+          },
+          "onBatterySec": {
+            "type": "integer"
+          },
+          "powers": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        }
+      }
+    }
+  ],
+  "actions": [
+    {
+      "id": "add",
+      "name": "Add a UPS",
+      "description": "Choose a device to read a UPS",
+      "target": "none",
+      "paramsSchema": {
+        "type": "object",
+        "required": ["name", "agentId", "source"],
+        "properties": {
+          "name": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 60
+          },
+          "agentId": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 64
+          },
+          "source": {
+            "type": "string",
+            "enum": ["nut", "apcupsd"]
+          },
+          "address": {
+            "type": "string",
+            "maxLength": 260
+          },
+          "unit": {
+            "type": "string",
+            "maxLength": 64
+          },
+          "powers": {
+            "type": "array",
+            "maxItems": 100,
+            "items": {
+              "type": "integer",
+              "minimum": 1
+            }
+          }
+        }
+      }
+    },
+    {
+      "id": "update",
+      "name": "Change a UPS",
+      "description": "Change a UPS's name, where it is read, or what it powers",
+      "target": "none",
+      "paramsSchema": {
+        "type": "object",
+        "required": ["id"],
+        "properties": {
+          "id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 64
+          },
+          "name": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 60
+          },
+          "agentId": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 64
+          },
+          "source": {
+            "type": "string",
+            "enum": ["nut", "apcupsd"]
+          },
+          "address": {
+            "type": "string",
+            "maxLength": 260
+          },
+          "unit": {
+            "type": "string",
+            "maxLength": 64
+          },
+          "powers": {
+            "type": "array",
+            "maxItems": 100,
+            "items": {
+              "type": "integer",
+              "minimum": 1
+            }
+          }
+        }
+      }
+    },
+    {
+      "id": "remove",
+      "name": "Remove a UPS",
+      "description": "Stop reading a UPS",
+      "target": "none",
+      "confirm": true,
+      "paramsSchema": {
+        "type": "object",
+        "required": ["id"],
+        "properties": {
+          "id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 64
+          }
         }
       }
     }

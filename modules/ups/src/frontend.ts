@@ -1,10 +1,17 @@
-import type { ElementContext } from '@colony/sdk';
-import type { DeviceData, History, HistoryData, StatusData } from './backend.ts';
+import type { ElementContext, PageElementContext } from '@colony/sdk';
+import type {
+  DeviceData,
+  EntryView,
+  History,
+  HistoryData,
+  PageData,
+  StatusData,
+} from './backend.ts';
 import { STATE_LABEL, runtime, type UnitView } from './units.ts';
 
 /**
- * UPS in the browser: one UPS's state and numbers, a history chart, and a device section
- * with every UPS of a host. Built from design-system elements (<colony-status>,
+ * UPS in the browser: one UPS's state and numbers, a history chart, a device section with
+ * the UPSes a device reads or runs on, and the page where an admin adds them. Built from design-system elements (<colony-status>,
  * <colony-chart>) and tokens; text goes in through textContent.
  */
 
@@ -38,22 +45,30 @@ const CSS = `
   .note.warn { color: var(--colony-color-degraded); }
   .note.error { color: var(--colony-color-down); }
   .chart { display: block; }
-  .empty code { display: block; margin-top: var(--colony-space-2); font-family: var(--colony-font-mono, monospace); font-size: var(--colony-text-xs);
-    color: var(--colony-color-text); white-space: nowrap; overflow-x: auto; }
   .unit { display: flex; flex-direction: column; gap: var(--colony-space-2); }
   .unit + .unit { border-top: 1px solid var(--colony-color-border); padding-top: var(--colony-space-3); }
   h4 { margin: 0; font-size: var(--colony-text-xs); font-weight: var(--colony-weight-medium);
     color: var(--colony-color-text-muted); text-transform: uppercase; letter-spacing: 0.04em; }
+  h2 { margin: 0; font-size: var(--colony-text-xl); font-weight: var(--colony-weight-medium); }
+  h3 { margin: 0; font-size: var(--colony-text-md); font-weight: var(--colony-weight-medium); }
+  .page { display: flex; flex-direction: column; gap: var(--colony-space-3); padding: var(--colony-space-4); max-width: 960px; }
+  .card { border: 1px solid var(--colony-color-border); border-radius: var(--colony-radius); background: var(--colony-color-surface);
+    padding: var(--colony-space-3); display: flex; flex-direction: column; gap: var(--colony-space-2); }
+  .list { display: flex; flex-direction: column; gap: var(--colony-space-3); }
+  .buttons { display: flex; gap: var(--colony-space-2); align-items: center; }
+  .fields { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(240px, 100%), 1fr)); gap: var(--colony-space-3); }
+  .field { display: flex; flex-direction: column; gap: var(--colony-space-1); font-size: var(--colony-text-xs);
+    color: var(--colony-color-text-muted); min-width: 0; }
+  [hidden] { display: none !important; }
+  input:not([type=checkbox]), select { font: inherit; font-size: var(--colony-text-sm); color: var(--colony-color-text); background: var(--colony-color-bg);
+    border: 1px solid var(--colony-color-border); border-radius: var(--colony-radius); padding: var(--colony-space-2) var(--colony-space-3); min-width: 0; }
+  input:focus-visible, select:focus-visible { outline: 2px solid var(--colony-color-focus); outline-offset: 1px; }
+  fieldset { border: 0; margin: 0; padding: 0; min-width: 0; }
+  legend { padding: 0; margin-bottom: var(--colony-space-1); font-size: var(--colony-text-xs); color: var(--colony-color-text-muted); }
+  .checks { display: flex; flex-wrap: wrap; gap: var(--colony-space-1) var(--colony-space-4); max-height: 160px; overflow-y: auto; }
+  .checks label { display: flex; align-items: center; gap: var(--colony-space-2); }
+  .checks input { accent-color: var(--colony-color-accent); }
 `;
-
-const COMMAND = 'sudo colony-agent settings --ups on';
-
-/** A message with the command to run on the host, kept on one line so it can be copied. */
-function turnOn(text: string) {
-  const box = el('div', 'empty');
-  box.append(el('span', '', text), el('code', '', COMMAND));
-  return box;
-}
 
 const fixed = (v: number | null, unit: string, digits = 0) =>
   v === null ? '—' : `${v.toFixed(digits)}${unit}`;
@@ -81,7 +96,7 @@ function head(u: UnitView) {
   if (u.state !== 'online') dot.setAttribute('reason', STATE_LABEL[u.state]);
   box.append(
     dot,
-    el('span', 'name', `${u.name} · ${u.host}`),
+    el('span', 'name', u.title),
     el('span', `state ${u.state}`, STATE_LABEL[u.state]),
   );
   box.title = [u.model, u.flags.join(' ')].filter(Boolean).join(' — ');
@@ -126,9 +141,10 @@ function body(u: UnitView, ctx: ElementContext | null): HTMLElement[] {
   if (u.state === 'unknown')
     out.push(el('p', 'note warn', 'The UPS daemon has lost contact with this UPS.'));
   if (u.replaceBattery) out.push(el('p', 'note warn', 'The UPS asks for a new battery.'));
-  if (!u.online)
+  if (u.error) out.push(el('p', 'note error', `This is the last reading. ${u.error}`));
+  else if (!u.online)
     out.push(el('p', 'note warn', `The agent on ${u.host} is offline; this is the last reading.`));
-  else if (u.error) out.push(el('p', 'note error', `The last reading failed: ${u.error}`));
+  if (u.powers.length) out.push(el('p', 'note', `Powers ${u.powers.join(', ')}`));
   return out;
 }
 
@@ -148,23 +164,17 @@ function chart(hist: History | null, height: number): HTMLElement {
 }
 
 function nothing(d: StatusData, wanted: unknown): HTMLElement {
-  if (wanted) return el('p', 'empty', 'That UPS is gone.');
   const w = d.waiting[0];
-  if (!w) return turnOn('No UPS yet. On a host with a Colony agent and NUT or apcupsd, run:');
-  return el(
-    'p',
-    'empty',
-    w.error
-      ? `${w.host} found no UPS: ${w.error}`
-      : `Waiting for the first reading from ${w.host}…`,
-  );
+  if (!w)
+    return el('p', 'empty', wanted ? 'That UPS is gone.' : 'No UPS yet. Add one on the UPS page.');
+  return el('p', 'empty', w.error ? `${w.name}: ${w.error}` : `${w.name}: waiting for a reading…`);
 }
 
 /** Shared plumbing: the shell sets these properties; render once per task. */
-abstract class Base<D> extends HTMLElement {
+abstract class Base<D, C extends ElementContext = ElementContext> extends HTMLElement {
   #data: D | null = null;
   #options: Record<string, unknown> = {};
-  #context: ElementContext | null = null;
+  #context: C | null = null;
   #queued = false;
   protected readonly root = this.attachShadow({ mode: 'open' });
 
@@ -182,10 +192,10 @@ abstract class Base<D> extends HTMLElement {
     this.#options = v ?? {};
     this.queue();
   }
-  get context(): ElementContext | null {
+  get context(): C | null {
     return this.#context;
   }
-  set context(v: ElementContext | null) {
+  set context(v: C | null) {
     this.#context = v;
     this.queue();
   }
@@ -200,16 +210,21 @@ abstract class Base<D> extends HTMLElement {
     this.#queued = true;
     queueMicrotask(() => {
       this.#queued = false;
-      const style = el('style');
-      style.textContent = CSS;
-      this.root.replaceChildren(style, ...(this.data ? this.view(this.data) : []));
+      this.render();
     });
   }
-  protected abstract view(d: D): Node[];
+  protected render() {
+    const style = el('style');
+    style.textContent = CSS;
+    this.root.replaceChildren(style, ...(this.data ? this.view(this.data) : []));
+  }
+  protected view(_d: D): Node[] {
+    return [];
+  }
 }
 
 class Status extends Base<StatusData> {
-  protected view(d: StatusData) {
+  protected override view(d: StatusData) {
     if (!d.unit) return [nothing(d, this.options.unit)];
     const pad = el('div', 'pad');
     pad.append(head(d.unit), ...body(d.unit, this.context));
@@ -218,7 +233,7 @@ class Status extends Base<StatusData> {
 }
 
 class HistoryChart extends Base<HistoryData> {
-  protected view(d: HistoryData) {
+  protected override view(d: HistoryData) {
     if (!d.unit) return [nothing(d, this.options.unit)];
     const pad = el('div', 'pad');
     // What the widget has left under its header; the chart's legend sits below the plot.
@@ -228,16 +243,14 @@ class HistoryChart extends Base<HistoryData> {
   }
 }
 
-/** On a device page: every UPS of this host, then the first one's last 24 hours. */
+/** On a device page: the UPSes it reads or runs on, then the first one's last 24 hours. */
 class Device extends Base<DeviceData> {
-  protected view(d: DeviceData) {
+  protected override view(d: DeviceData) {
     if (!d.units.length) {
       return [
         d.error
           ? el('p', 'empty', `The agent found no UPS: ${d.error}`)
-          : turnOn(
-              "This device's agent doesn't read a UPS. If NUT or apcupsd runs on it, turn it on there:",
-            ),
+          : el('p', 'empty', 'No UPS is set to power or be read by this device. See the UPS page.'),
       ];
     }
     const pad = el('div', 'pad');
@@ -253,7 +266,299 @@ class Device extends Base<DeviceData> {
   }
 }
 
+const SOURCE = { nut: 'NUT', apcupsd: 'apcupsd' } as const;
+const PORT = { nut: 3493, apcupsd: 3551 } as const;
+
+/** "Read by jump-1 from NUT at nas:3493 (rack)". */
+function where(e: EntryView): string {
+  const at = e.address ? ` at ${e.address}` : ' on that device';
+  return `Read by ${e.reader} from ${SOURCE[e.source]}${at}${e.unit ? ` (${e.unit})` : ''}`;
+}
+
+function button(text: string, variant: string, onClick?: () => void) {
+  const b = el('colony-button' as 'button', '', text);
+  b.setAttribute('variant', variant);
+  b.setAttribute('type', onClick ? 'button' : 'submit');
+  if (onClick) b.addEventListener('click', onClick);
+  return b;
+}
+
+function field(label: string, input: HTMLElement) {
+  const l = el('label', 'field', label);
+  l.append(input);
+  return l;
+}
+
+/**
+ * The UPS page. Its form is built once and kept: the list below it is redrawn whenever new
+ * data arrives, and that mustn't wipe what someone is typing.
+ */
+class Page extends Base<PageData, PageElementContext> {
+  #built = false;
+  #open = false;
+  #editing: string | null = null;
+  /** Ticked devices, kept apart from the boxes: those are redrawn with new data. */
+  #powers = new Set<number>();
+  #list = el('div', 'list');
+  #add = button('Add UPS', 'primary', () => this.#edit(null));
+  #form = el('form', 'card');
+  #heading = el('h3');
+  #name = el('input');
+  #reader = el('select');
+  #source = el('select');
+  #address = el('input');
+  #unit = el('input');
+  #unitField = field('Name on the NUT server', this.#unit);
+  #checks = el('div', 'checks');
+  #blocked = el('p', 'note warn');
+  #submit = button('Add', 'primary');
+  #message = el('p', 'note');
+  #shown = '';
+
+  protected override render() {
+    if (!this.#built) this.#build();
+    const admin = !!this.context?.runAction && !this.context.readOnly;
+    this.#add.hidden = !admin || this.#open;
+    this.#form.hidden = !admin || !this.#open;
+    this.#choices();
+    this.#list.replaceChildren(...this.#content(admin));
+  }
+
+  #build() {
+    this.#built = true;
+    const style = el('style');
+    style.textContent = CSS;
+    const page = el('div', 'page');
+    const top = el('div', 'head');
+    const title = el('h2', 'name', 'UPS');
+    title.style.flex = '1';
+    top.append(title, this.#add);
+
+    this.#name.required = true;
+    this.#name.maxLength = 60;
+    this.#name.placeholder = 'Rack UPS';
+    this.#reader.required = true;
+    for (const s of ['nut', 'apcupsd'] as const) {
+      const o = el('option', '', SOURCE[s]);
+      o.value = s;
+      this.#source.append(o);
+    }
+    this.#address.maxLength = 260;
+    this.#address.setAttribute('autocapitalize', 'off');
+    this.#unit.maxLength = 64;
+    this.#unit.placeholder = 'Only if it has several';
+    this.#unit.setAttribute('autocapitalize', 'off');
+    this.#source.addEventListener('change', () => this.#adapt());
+    this.#reader.addEventListener('change', () => this.#adapt());
+    const powers = el('fieldset');
+    powers.append(el('legend', '', 'Devices it powers (named in alerts)'), this.#checks);
+    const fields = el('div', 'fields');
+    fields.append(
+      field('Name', this.#name),
+      field('Read by', this.#reader),
+      field('Program that watches it', this.#source),
+      field('Address of that program', this.#address),
+      this.#unitField,
+    );
+    const buttons = el('div', 'buttons');
+    buttons.append(
+      this.#submit,
+      button('Cancel', 'ghost', () => this.#close()),
+    );
+    this.#form.append(
+      this.#heading,
+      fields,
+      this.#blocked,
+      el(
+        'p',
+        'note',
+        'Leave the address empty if NUT or apcupsd runs on the device that reads it. One device can read several UPSes.',
+      ),
+      powers,
+      buttons,
+    );
+    this.#form.addEventListener('submit', (e) => {
+      e.preventDefault();
+      void this.#save();
+    });
+    page.append(
+      top,
+      el(
+        'p',
+        'note',
+        'Add each UPS once and choose one device to read it from NUT or apcupsd. No other device is involved.',
+      ),
+      this.#form,
+      this.#message,
+      this.#list,
+    );
+    this.root.replaceChildren(style, page);
+  }
+
+  /** Devices to choose from. Redrawn only when they change, so an open list stays open. */
+  #choices() {
+    const d = this.data;
+    if (!d) return;
+    const key = JSON.stringify([d.readers, d.devices]);
+    if (key === this.#shown) return;
+    this.#shown = key;
+    const chosen = this.#reader.value;
+    const none = el('option', '', d.readers.length ? 'Choose a device' : 'No device has an agent');
+    none.value = '';
+    this.#reader.replaceChildren(
+      none,
+      ...d.readers.map((r) => {
+        const o = el('option', '', r.online ? r.name : `${r.name} (offline)`);
+        o.value = r.id;
+        return o;
+      }),
+    );
+    this.#reader.value = d.readers.some((r) => r.id === chosen) ? chosen : '';
+    this.#checks.replaceChildren(
+      ...d.devices.map((dev) => {
+        const l = el('label');
+        const box = el('input');
+        box.type = 'checkbox';
+        box.checked = this.#powers.has(dev.id);
+        box.addEventListener('change', () => {
+          if (box.checked) this.#powers.add(dev.id);
+          else this.#powers.delete(dev.id);
+        });
+        l.append(box, el('span', '', dev.name));
+        return l;
+      }),
+    );
+    if (!d.devices.length) this.#checks.append(el('span', 'note', 'No devices yet.'));
+    this.#adapt();
+  }
+
+  /** What depends on the chosen program and device. */
+  #adapt() {
+    const source = this.#source.value as keyof typeof PORT;
+    this.#unitField.hidden = source !== 'nut';
+    this.#address.placeholder = `Empty, or like nas:${PORT[source]}`;
+    const r = this.data?.readers.find((x) => x.id === this.#reader.value);
+    this.#blocked.textContent = r?.blocked ?? '';
+    this.#blocked.hidden = !r?.blocked;
+  }
+
+  #edit(e: EntryView | null) {
+    this.#open = true;
+    this.#editing = e?.id ?? null;
+    this.#powers = new Set(e?.powers ?? []);
+    this.#shown = '';
+    this.#choices();
+    this.#heading.textContent = e ? `Change ${e.name}` : 'Add a UPS';
+    this.#name.value = e?.name ?? '';
+    this.#reader.value = e?.agentId ?? '';
+    this.#source.value = e?.source ?? 'nut';
+    this.#address.value = e?.address ?? '';
+    this.#unit.value = e?.unit ?? '';
+    this.#submit.textContent = e ? 'Save' : 'Add';
+    // Replacing its text took out the hidden button that makes Enter submit: put it back.
+    this.#submit.setAttribute('type', 'submit');
+    this.#say('');
+    this.#adapt();
+    this.render();
+    this.#name.focus();
+  }
+
+  #close() {
+    this.#open = false;
+    this.#editing = null;
+    this.render();
+  }
+
+  #say(text: string, error = false) {
+    this.#message.className = error ? 'note error' : 'note';
+    this.#message.setAttribute('role', error ? 'alert' : 'status');
+    this.#message.textContent = text;
+  }
+
+  async #run(action: string, params: Record<string, unknown>): Promise<boolean> {
+    const run = this.context?.runAction;
+    if (!run) return false;
+    try {
+      const r = await run(`ups.${action}`, null, params);
+      if (r.status === 'cancelled') return false;
+      this.#say(r.message ?? 'Done.');
+      this.context?.refresh?.();
+      return true;
+    } catch (err) {
+      this.#say((err as Error).message, true);
+      return false;
+    }
+  }
+
+  async #save() {
+    const params = {
+      name: this.#name.value.trim(),
+      agentId: this.#reader.value,
+      source: this.#source.value,
+      address: this.#address.value.trim(),
+      unit: this.#source.value === 'nut' ? this.#unit.value.trim() : '',
+      powers: [...this.#powers],
+    };
+    if (!params.name || !params.agentId) return;
+    this.#submit.setAttribute('loading', '');
+    const ok = this.#editing
+      ? await this.#run('update', { id: this.#editing, ...params })
+      : await this.#run('add', params);
+    this.#submit.removeAttribute('loading');
+    if (ok) this.#close();
+  }
+
+  #content(admin: boolean): Node[] {
+    const d = this.data;
+    if (!d) return [el('p', 'empty', 'Loading…')];
+    const out: Node[] = d.entries.map((e) => this.#card(e, admin));
+    for (const u of d.found) {
+      const card = el('div', 'card');
+      card.append(
+        head(u),
+        ...body(u, this.context),
+        el('p', 'note', `Found by ${u.host}, where reading its own UPS was turned on.`),
+      );
+      out.push(card);
+    }
+    if (!out.length)
+      out.push(
+        el(
+          'p',
+          'empty',
+          admin ? 'No UPS yet. Add the first one.' : 'No UPS yet. An admin can add one here.',
+        ),
+      );
+    return out;
+  }
+
+  #card(e: EntryView, admin: boolean) {
+    const card = el('div', 'card');
+    if (e.view) card.append(head(e.view), ...body(e.view, this.context));
+    else {
+      card.append(
+        el('span', 'name', e.name),
+        e.problem ? el('p', 'note error', e.problem) : el('p', 'note', 'Waiting for a reading…'),
+      );
+    }
+    card.append(el('p', 'note', [e.view?.model, where(e)].filter(Boolean).join(' · ')));
+    if (admin) {
+      const buttons = el('div', 'buttons');
+      const edit = button('Edit', 'ghost', () => this.#edit(e));
+      const remove = button('Remove', 'danger', () => {
+        if (this.#editing === e.id) this.#close();
+        void this.#run('remove', { id: e.id });
+      });
+      for (const b of [edit, remove]) b.setAttribute('size', 'sm');
+      buttons.append(edit, remove);
+      card.append(buttons);
+    }
+    return card;
+  }
+}
+
 export function register() {
+  customElements.define('colony-ups-page', Page);
   customElements.define('colony-ups-status', Status);
   customElements.define('colony-ups-history', HistoryChart);
   customElements.define('colony-ups-device', Device);
