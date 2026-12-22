@@ -1,0 +1,222 @@
+{
+  "id": "disks",
+  "name": "Disks",
+  "version": "1.0.0",
+  "description": "Drive health before a drive dies: SMART verdict, temperature, wear and failing sectors, plus ZFS pools and Linux RAID arrays, read by an agent.",
+  "author": "Colony",
+  "license": "MIT",
+  "colonyApi": 1,
+  "permissions": {
+    "agentCollectors": ["disks"]
+  },
+  "requires": {
+    "collectors": {
+      "disks": ">=1"
+    }
+  },
+  "resources": {
+    "memoryMb": 64
+  },
+  "settingsSchema": {
+    "type": "object",
+    "properties": {
+      "notify": {
+        "type": "boolean",
+        "title": "Notify when a drive or a pool gets worse, goes missing or recovers",
+        "description": "Sent to your notification channels. Turn it off if you use alert rules for this instead.",
+        "default": true
+      },
+      "hotC": {
+        "type": "integer",
+        "title": "Too hot for a hard disk or SATA SSD (°C)",
+        "default": 55,
+        "minimum": 30,
+        "maximum": 90
+      },
+      "hotNvmeC": {
+        "type": "integer",
+        "title": "Too hot for an NVMe drive (°C)",
+        "default": 70,
+        "minimum": 30,
+        "maximum": 110
+      }
+    }
+  },
+  "deviceSections": [
+    {
+      "id": "disks",
+      "title": "Disks",
+      "element": "colony-disks-device",
+      "icon": "hard-drive",
+      "agentOnly": true,
+      "provider": "device"
+    }
+  ],
+  "widgets": [
+    {
+      "id": "drives",
+      "name": "Drives",
+      "description": "Every drive's health, temperature and wear, worst first.",
+      "element": "colony-disks-drives",
+      "sizes": ["3x2", "3x3", "4x2", "4x3", "4x4", "6x3", "6x4"],
+      "data": {
+        "provider": "drives",
+        "intervalSec": 60,
+        "staleAfterSec": 900
+      },
+      "optionsSchema": {
+        "type": "object",
+        "properties": {
+          "host": {
+            "type": "string",
+            "title": "Host",
+            "description": "Type to pick a host. Empty: every host.",
+            "maxLength": 200,
+            "x-colony-lookup": "hosts"
+          }
+        }
+      }
+    },
+    {
+      "id": "pools",
+      "name": "Storage pools",
+      "description": "ZFS pools and Linux RAID arrays: healthy, degraded or rebuilding, and how full.",
+      "element": "colony-disks-pools",
+      "sizes": ["3x1", "3x2", "4x2", "4x3", "6x2"],
+      "data": {
+        "provider": "pools",
+        "intervalSec": 60,
+        "staleAfterSec": 900
+      },
+      "optionsSchema": {
+        "type": "object",
+        "properties": {
+          "host": {
+            "type": "string",
+            "title": "Host",
+            "description": "Type to pick a host. Empty: every host.",
+            "maxLength": 200,
+            "x-colony-lookup": "hosts"
+          }
+        }
+      }
+    },
+    {
+      "id": "temperature",
+      "name": "Drive temperature",
+      "description": "The temperature of a host's drives over time.",
+      "element": "colony-disks-temperature",
+      "sizes": ["4x2", "4x3", "6x2", "6x3", "8x3", "12x3"],
+      "data": {
+        "provider": "temperature",
+        "intervalSec": 300,
+        "staleAfterSec": 1800
+      },
+      "optionsSchema": {
+        "type": "object",
+        "properties": {
+          "host": {
+            "type": "string",
+            "title": "Host",
+            "description": "Type to pick a host. Empty: the first one.",
+            "maxLength": 200,
+            "x-colony-lookup": "hosts"
+          },
+          "range": {
+            "type": "string",
+            "title": "Period",
+            "default": "24h",
+            "oneOf": [
+              { "const": "24h", "title": "Last 24 hours" },
+              { "const": "7d", "title": "Last 7 days" },
+              { "const": "30d", "title": "Last 30 days" }
+            ]
+          }
+        }
+      }
+    }
+  ],
+  "events": [
+    {
+      "type": "drive.failed",
+      "description": "A drive's own SMART check says it is failing",
+      "schema": {
+        "type": "object",
+        "required": ["drive", "name", "host"],
+        "properties": {
+          "drive": { "type": "string" },
+          "name": { "type": "string" },
+          "host": { "type": "string" },
+          "problems": { "type": "array", "items": { "type": "string" } }
+        }
+      }
+    },
+    {
+      "type": "drive.degraded",
+      "description": "A drive shows a warning sign: bad sectors, heat or wear",
+      "schema": {
+        "type": "object",
+        "required": ["drive", "name", "host"],
+        "properties": {
+          "drive": { "type": "string" },
+          "name": { "type": "string" },
+          "host": { "type": "string" },
+          "problems": { "type": "array", "items": { "type": "string" } }
+        }
+      }
+    },
+    {
+      "type": "drive.recovered",
+      "description": "A drive shows no warning sign any more",
+      "schema": {
+        "type": "object",
+        "required": ["drive", "name", "host"],
+        "properties": {
+          "drive": { "type": "string" },
+          "name": { "type": "string" },
+          "host": { "type": "string" }
+        }
+      }
+    },
+    {
+      "type": "drive.removed",
+      "description": "A drive the host had is no longer there",
+      "schema": {
+        "type": "object",
+        "required": ["drive", "name", "host"],
+        "properties": {
+          "drive": { "type": "string" },
+          "name": { "type": "string" },
+          "host": { "type": "string" }
+        }
+      }
+    },
+    {
+      "type": "pool.degraded",
+      "description": "A storage pool or RAID array lost a member or failed",
+      "schema": {
+        "type": "object",
+        "required": ["pool", "name", "host", "state"],
+        "properties": {
+          "pool": { "type": "string" },
+          "name": { "type": "string" },
+          "host": { "type": "string" },
+          "state": { "type": "string" }
+        }
+      }
+    },
+    {
+      "type": "pool.recovered",
+      "description": "A storage pool or RAID array is whole again",
+      "schema": {
+        "type": "object",
+        "required": ["pool", "name", "host"],
+        "properties": {
+          "pool": { "type": "string" },
+          "name": { "type": "string" },
+          "host": { "type": "string" }
+        }
+      }
+    }
+  ]
+}
