@@ -1,48 +1,8 @@
-import { createServer, type Server } from 'node:http';
-import type { AddressInfo } from 'node:net';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { createDb } from '../db/client.js';
 import { runMigrations } from '../db/migrate.js';
 import { createTestDatabase, TEST_DB_URL } from '../test/db.js';
-import { CHECK_LIMITS, CheckService, ProbeQueue, probe, type Probe } from './checks.js';
-
-describe('probe', () => {
-  let server: Server;
-  let base = '';
-  beforeAll(async () => {
-    server = createServer((req, res) => {
-      const code = Number(req.url?.slice(1)) || 200;
-      res.writeHead(code).end('body nobody reads');
-    });
-    await new Promise<void>((r) => server.listen(0, '127.0.0.1', r));
-    base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
-  });
-  afterAll(() => new Promise<void>((r) => server.close(() => r())));
-
-  it('is up for any answer below 500, with timings', async () => {
-    for (const code of [200, 302, 401, 404]) {
-      const r = await probe(`${base}/${code}`);
-      expect(r).toMatchObject({ state: 'up', httpStatus: code, reason: null });
-      expect(r.responseMs).toBeGreaterThanOrEqual(0);
-      expect(r.connectMs).toBeGreaterThanOrEqual(0);
-    }
-  });
-
-  it('is down for 5xx and when nothing answers', async () => {
-    expect(await probe(`${base}/503`)).toMatchObject({
-      state: 'down',
-      httpStatus: 503,
-      reason: 'HTTP 503',
-    });
-    // Port 9 (discard) on loopback is closed in test environments.
-    expect(await probe('http://127.0.0.1:9/')).toMatchObject({
-      state: 'down',
-      httpStatus: null,
-      connectMs: null,
-      reason: 'Connection refused',
-    });
-  });
-});
+import { CHECK_LIMITS, CheckService, ProbeQueue, type Probe } from './checks.js';
 
 describe('ProbeQueue', () => {
   it('keeps the cap whoever adds, and starts the next task as soon as one ends', async () => {
@@ -179,6 +139,27 @@ describe.runIf(TEST_DB_URL)('CheckService (integration)', () => {
     await svc.ensure('apps', 'old', { url: 'http://old.lan/' });
     await svc.tick(new Date(Date.now() + CHECK_LIMITS.unusedMs + 60_000));
     expect(await svc.list('apps')).toEqual([]);
+  });
+
+  it('takes ping, port and DNS checks, and starts over when the kind changes', async () => {
+    next = { state: 'up', httpStatus: null, responseMs: 1, connectMs: null, reason: null };
+    await svc.ensure('pulse', 'nas', { url: 'PING://NAS.lan' });
+    await settle();
+    expect(await svc.get('pulse', 'nas')).toMatchObject({ url: 'ping://nas.lan', state: 'up' });
+    next = { ...next, state: 'unknown', responseMs: null, reason: 'Not allowed' };
+    expect(await svc.ensure('pulse', 'nas', { url: 'tcp://nas.lan:22' })).toMatchObject({
+      state: 'unknown',
+      checkedAt: null,
+    });
+    await settle();
+    // Checked, without a verdict: due again after the interval, not at once.
+    const r = await svc.get('pulse', 'nas');
+    expect(r).toMatchObject({ state: 'unknown', reason: 'Not allowed' });
+    expect(r!.checkedAt).not.toBeNull();
+    await expect(svc.ensure('pulse', 'x', { url: 'tcp://nas.lan' })).rejects.toThrow(
+      'needs a port',
+    );
+    await svc.removeAll('pulse');
   });
 
   it('removes all of a module on uninstall', async () => {

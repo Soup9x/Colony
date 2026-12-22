@@ -8,7 +8,7 @@
   disk) instead of up to the highest reading, so a line's height is the share in use.
 - The last hour, 24 hours or 7 days. On a host with several disks each has its own line (the
   fullest four); that history starts with this version.
-- Needs a Colony with module API revision 3.
+- Needs a Colony with module API revision 4.
 
 ## 1.1.1
 

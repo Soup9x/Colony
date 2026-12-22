@@ -10,6 +10,12 @@ import type { DeviceService } from '../hub/devices.js';
 import type { EventBus } from '../hub/events.js';
 import type { StatusService } from '../hub/status.js';
 import type { AgentBuilds } from './builds.js';
+import {
+  DEFAULT_SPEEDTEST,
+  nextRun,
+  type SpeedtestInput,
+  type SpeedtestSchedule,
+} from './speedtest.js';
 
 /**
  * The agent gateway (ARCHITECTURE §8): enrollment tokens, credentials, live sessions,
@@ -25,18 +31,20 @@ export const AGENT_PROTOCOL = { min: 1, max: 1 } as const;
 export const TOKEN_TTL_MS = 15 * 60_000;
 const HEARTBEAT_SEC = 30;
 /** Default sampling interval for collectors modules ask for. */
-// The speed test moves real data on every run (up to 350 MB), so it runs every three hours.
+// The speed test isn't sampled on an interval: it has a schedule per host (speedtest.ts).
 // A UPS is asked twice a minute: a power cut should show up quickly.
 // Drive health changes slowly, and every reading runs smartctl once per drive.
 const COLLECTOR_INTERVAL_SEC: Record<string, number> = {
   docker: 15,
   system: 15,
-  speedtest: 3 * 3600,
+  speedtest: 3600,
   ups: 30,
   disks: 300,
 };
 const HELLO_TIMEOUT_MS = 10_000;
 const PING_MS = 30_000;
+/** How often to look whether a speed test is due. */
+const SPEEDTEST_TICK_MS = 30_000;
 /** Don't offer the same version again for this long after a failed update. */
 const UPDATE_RETRY_MS = 3600_000;
 export const AGENT_MAX_MESSAGE = 1024 * 1024;
@@ -103,10 +111,18 @@ const Hello = z.object({
   failedUpdate: z
     .object({ version: z.string().max(64), error: z.string().max(2000).optional() })
     .optional(),
-  // Collectors the host's admin turns on or off on the host itself (speedtest, ups, disks),
-  // and whether each is on. Older agents don't send it.
+  // Collectors the host has a say in (speedtest, ups, disks), and whether each was turned on
+  // there. `version`: the host leaves it to Colony; `locked`: the host refuses it. Older
+  // agents send neither, or no list at all.
   optIn: z
-    .array(z.object({ name: z.string().regex(/^[a-z][a-z0-9-]{0,31}$/), on: z.boolean() }))
+    .array(
+      z.object({
+        name: z.string().regex(/^[a-z][a-z0-9-]{0,31}$/),
+        on: z.boolean(),
+        version: z.number().int().min(1).max(1000).optional(),
+        locked: z.boolean().optional(),
+      }),
+    )
     .max(20)
     .optional(),
 });
@@ -133,14 +149,45 @@ const ActionResult = z.object({
   data: z.unknown().optional(),
 });
 
-/** Collectors that are turned on on the host itself, never from Colony. */
+/** Collectors the host has a say in (`colony-agent settings`). */
 export const OPT_IN_COLLECTORS = ['speedtest', 'ups', 'disks'];
+/**
+ * Those of them Colony turns on when the host leaves it to Colony. Not `ups`: most hosts have
+ * no UPS to read, so it stays off until it is turned on for a host.
+ */
+const COLONY_COLLECTORS = ['speedtest', 'disks'];
+
+type Collectors = AgentRow['collectors'];
+
+/** What the agent can run: what it announced, and what its host leaves to Colony (`auto`). */
+function collectorsOf(h: Hello): Collectors {
+  const auto = (h.optIn ?? []).flatMap((c) =>
+    c.version &&
+    !c.locked &&
+    COLONY_COLLECTORS.includes(c.name) &&
+    !h.collectors.some((x) => x.name === c.name)
+      ? [{ name: c.name, version: c.version, auto: true }]
+      : [],
+  );
+  return [...h.collectors, ...auto];
+}
+
+/** The saved schedule, or the default: on only where the host itself turned the test on. */
+function speedtestOf(
+  row: Pick<AgentRow, 'speedtest'>,
+  collectors: Collectors | null,
+): SpeedtestSchedule {
+  if (row.speedtest) return row.speedtest;
+  const auto = collectors?.some((c) => c.name === 'speedtest' && c.auto);
+  return { ...DEFAULT_SPEEDTEST, enabled: !auto };
+}
 
 /**
  * One thing an agent reads, or could read, and where it stands:
  * - `on`: Colony asked for it, because an enabled module uses it.
  * - `idle`: the agent can read it, but no enabled module uses it.
- * - `off`: it has to be turned on on the host first (`unsure`: an older agent that doesn't
+ * - `off`: it has to be turned on on the host first (`locked`: the host refuses it;
+ *   `tooOld`: a newer agent would leave it to Colony; `unsure`: an older agent that doesn't
  *   say which of these it has, so the command may not exist there yet).
  * - `outdated`: the agent has it, in a version older than a module needs.
  * - `missing`: this agent doesn't have it (too old, the Docker agent, or the wrong system).
@@ -150,6 +197,8 @@ export interface AgentReading {
   state: 'on' | 'idle' | 'off' | 'outdated' | 'missing';
   optIn: boolean;
   unsure?: boolean;
+  locked?: boolean;
+  tooOld?: boolean;
   /** Names of the enabled modules that use it. */
   modules: string[];
   /** The last sample since the agent connected, and its error if it failed. */
@@ -175,7 +224,7 @@ export interface AgentView {
   domainController: boolean;
   compatible: boolean;
   online: boolean;
-  collectors: { name: string; version: number; actions?: string[] }[];
+  collectors: { name: string; version: number; actions?: string[]; auto?: boolean }[];
   /** Everything it reads or could read (see AgentReading); heartbeat left out. */
   reads: AgentReading[];
   uptimeSec: number | null;
@@ -194,6 +243,18 @@ export interface AgentView {
    * updates it.
    */
   updateBlocked: 'self_update_off' | 'unsigned' | 'reinstall' | null;
+  /**
+   * When the internet speed test runs; null where the host doesn't allow it. `nextAt` is
+   * null while it is paused, not used by a module, or the agent is offline; `running` means
+   * the agent has been asked for a run now.
+   */
+  speedtest:
+    | (Omit<SpeedtestSchedule, 'since'> & {
+        nextAt: string | null;
+        running: boolean;
+        timezone: string;
+      })
+    | null;
 }
 
 interface Session {
@@ -205,6 +266,8 @@ interface Session {
   /** The last sample of each collector on this connection. */
   samples: Map<string, { at: string; error: string | null }>;
   timers: NodeJS.Timeout[];
+  /** The host's speed test schedule, its last run, and whether one is asked for now. */
+  speedtest: { schedule: SpeedtestSchedule; lastAt: number | null; asked: boolean };
   pending: Map<
     string,
     { resolve: (r: z.infer<typeof ActionResult>) => void; timer: NodeJS.Timeout }
@@ -225,6 +288,8 @@ export class AgentService {
       enabledManifests: () => Manifest[];
       builds: () => AgentBuilds | null;
       autoUpdate: () => Promise<boolean>;
+      /** Colony's time zone (for speed tests at set times). */
+      timezone: () => string;
       log: Log;
       now?: () => number;
     },
@@ -429,6 +494,11 @@ export class AgentService {
       alive: true,
       samples: new Map(),
       timers: [],
+      speedtest: {
+        schedule: speedtestOf(agent, agent.collectors),
+        lastAt: agent.speedtestAt?.getTime() ?? null,
+        asked: false,
+      },
       pending: new Map(),
     };
     this.sessions.set(agent.id, s);
@@ -439,6 +509,7 @@ export class AgentService {
         s.alive = false;
         socket.ping?.();
       }, PING_MS),
+      setInterval(() => this.checkSpeedtest(s), SPEEDTEST_TICK_MS),
     );
     socket.on('pong', () => (s.alive = true));
     socket.on('message', (raw) => {
@@ -484,6 +555,7 @@ export class AgentService {
 
   private async onHello(s: Session, h: Hello, ip: string | null) {
     if (s.hello) return;
+    h.collectors = collectorsOf(h);
     s.hello = h;
     s.compatible = h.protocol >= AGENT_PROTOCOL.min && h.protocol <= AGENT_PROTOCOL.max;
     const now = new Date(this.now());
@@ -518,6 +590,7 @@ export class AgentService {
       })
       .where(eq(agents.id, s.agentId))
       .returning();
+    s.speedtest.schedule = speedtestOf(row!, h.collectors);
     this.send(s, this.configFor(s));
     await this.reportStatus(
       row!,
@@ -568,7 +641,17 @@ export class AgentService {
       this.publish('agent.updated', s.agentId);
       return;
     }
-    await this.deps.db.update(agents).set({ lastSeenAt: now }).where(eq(agents.id, s.agentId));
+    const isSpeedtest = m.collector === 'speedtest';
+    if (isSpeedtest) {
+      // The run is in (or failed): stop asking until the next one is due.
+      s.speedtest.lastAt = now.getTime();
+      this.checkSpeedtest(s);
+    }
+    await this.deps.db
+      .update(agents)
+      .set({ lastSeenAt: now, ...(isSpeedtest ? { speedtestAt: now } : {}) })
+      .where(eq(agents.id, s.agentId));
+    if (isSpeedtest) this.publish('agent.updated', s.agentId);
     // Other collectors (docker, Phase 6) go to the modules that asked for them.
     this.deps.bus.publish({
       type: 'agent.sample',
@@ -656,6 +739,62 @@ export class AgentService {
     return [...names].sort();
   }
 
+  /** Whether an enabled module uses a collector this agent has, in a version that fits. */
+  private wants(s: Session, name: string): boolean {
+    const have = s.hello?.collectors.find((c) => c.name === name);
+    if (!have || !s.compatible) return false;
+    return this.deps.enabledManifests().some((m) => {
+      const range = m.requires?.collectors?.[name];
+      return range !== undefined && semver.satisfies(`${have.version}.0.0`, range);
+    });
+  }
+
+  /** When this agent's next speed test is due (ms), or null when none is coming. */
+  private nextSpeedtest(s: Session): number | null {
+    if (!this.wants(s, 'speedtest')) return null;
+    const { schedule, lastAt } = s.speedtest;
+    return nextRun(schedule, lastAt, this.now(), this.deps.timezone());
+  }
+
+  private speedtestDue(s: Session): boolean {
+    const next = this.nextSpeedtest(s);
+    return next !== null && next <= this.now();
+  }
+
+  /** Ask for a speed test when one is due, and stop asking when it isn't any more. */
+  private checkSpeedtest(s: Session) {
+    if (!s.hello || this.speedtestDue(s) === s.speedtest.asked) return;
+    this.send(s, this.configFor(s));
+    this.publish('agent.updated', s.agentId);
+  }
+
+  /** Turn a host's speed test on or off, or reschedule it, unless the host refuses it. */
+  async setSpeedtest(id: string, input: z.infer<typeof SpeedtestInput>, actor: Actor) {
+    const row = await this.row(id);
+    if (row.revokedAt || !row.collectors.some((c) => c.name === 'speedtest')) {
+      throw new AgentError(
+        'invalid',
+        'This host refuses the speed test, or its agent is too old. Allow it there first: colony-agent settings --speedtest on',
+      );
+    }
+    const schedule = { ...input, since: new Date(this.now()).toISOString() };
+    await this.deps.db.update(agents).set({ speedtest: schedule }).where(eq(agents.id, id));
+    const s = this.sessions.get(id);
+    if (s) {
+      s.speedtest.schedule = schedule;
+      this.checkSpeedtest(s);
+    }
+    await recordActivity(this.deps.db, {
+      ...actor,
+      action: 'agent.speedtest',
+      subject: `agent:${id}`,
+      result: 'ok',
+      details: { ...input },
+    });
+    this.publish('agent.updated', id);
+    return this.get(id);
+  }
+
   /** Heartbeat always; other collectors when an enabled module requires them. */
   private configFor(s: Session) {
     const have = new Set(s.hello?.collectors.map((c) => c.name));
@@ -671,6 +810,9 @@ export class AgentService {
         }
       }
     }
+    // Listed only while a run is due (speedtest.ts).
+    s.speedtest.asked = this.speedtestDue(s);
+    if (!s.speedtest.asked) delete collectors.speedtest;
     return { type: 'config', agentId: s.agentId, compatible: s.compatible, collectors };
   }
 
@@ -801,6 +943,7 @@ export class AgentService {
       }
     }
     const optIn = s?.hello?.optIn;
+    const locked = (name: string) => Boolean(optIn?.find((c) => c.name === name)?.locked);
     const names = new Set([
       ...row.collectors.map((c) => c.name),
       ...(optIn ?? []).map((c) => c.name),
@@ -831,6 +974,10 @@ export class AgentService {
         state,
         optIn: isOptIn,
         ...(unsure ? { unsure } : {}),
+        ...(state === 'off' && locked(name) ? { locked: true } : {}),
+        ...(state === 'off' && s?.hello && !locked(name) && COLONY_COLLECTORS.includes(name)
+          ? { tooOld: true }
+          : {}),
         modules: want?.modules ?? [],
         lastAt: last?.at ?? null,
         error: last?.error ?? null,
@@ -860,7 +1007,10 @@ export class AgentService {
         row.protocol == null ||
         (row.protocol >= AGENT_PROTOCOL.min && row.protocol <= AGENT_PROTOCOL.max),
       online: Boolean(s?.hello),
-      collectors: row.collectors,
+      // Modules see it here: a speed test nobody turned on isn't something the host reads.
+      collectors: row.collectors.filter(
+        (c) => !(c.auto && c.name === 'speedtest' && !row.speedtest),
+      ),
       reads: row.revokedAt ? [] : this.reads(row, s),
       uptimeSec: typeof uptime === 'number' ? uptime : null,
       deviceId,
@@ -871,6 +1021,22 @@ export class AgentService {
       update: row.update,
       updateAvailable: row.revokedAt ? null : this.updateFor(row),
       updateBlocked: row.revokedAt ? null : this.updateBlocked(row),
+      speedtest: this.speedtestView(row, s),
+    };
+  }
+
+  private speedtestView(row: AgentRow, s: Session | undefined): AgentView['speedtest'] {
+    if (row.revokedAt || !row.collectors.some((c) => c.name === 'speedtest')) return null;
+    const { enabled, mode, everyHours, times } = speedtestOf(row, row.collectors);
+    const next = s?.hello ? this.nextSpeedtest(s) : null;
+    return {
+      enabled,
+      mode,
+      everyHours,
+      times,
+      nextAt: next === null ? null : new Date(Math.max(next, this.now())).toISOString(),
+      running: Boolean(s?.speedtest.asked),
+      timezone: this.deps.timezone(),
     };
   }
 

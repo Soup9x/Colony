@@ -99,12 +99,3 @@ export function speed(mbps: number | null): string {
   if (mbps >= 1000) return `${(mbps / 1000).toFixed(mbps >= 10_000 ? 0 : 2)} Gbit/s`;
   return `${mbps.toFixed(mbps >= 100 ? 0 : mbps >= 10 ? 1 : 2)} Mbit/s`;
 }
-
-/** How to turn the test on, on a host with this OS (the agent reports `windows`, `linux`, …). */
-export function turnOnCommand(os: string | null): string {
-  if (os === 'windows')
-    return 'in an administrator PowerShell: & "$env:ProgramFiles\\Colony Agent\\colony-agent.exe" settings --speedtest on';
-  if (os === 'freebsd' || os === 'linux' || os === 'darwin')
-    return 'sudo colony-agent settings --speedtest on (Docker agent: start it with -e COLONY_SPEEDTEST=1)';
-  return 'sudo colony-agent settings --speedtest on (Windows: run colony-agent.exe from "C:\\Program Files\\Colony Agent" in an administrator PowerShell; Docker agent: -e COLONY_SPEEDTEST=1)';
-}

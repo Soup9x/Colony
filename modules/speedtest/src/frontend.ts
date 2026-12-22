@@ -1,6 +1,6 @@
 import type { ElementContext } from '@colony/sdk';
 import type { History } from './backend.ts';
-import { speed, turnOnCommand, type HostView } from './speed.ts';
+import { speed, type HostView } from './speed.ts';
 
 /**
  * Speed test in the browser: the last run of a host, a history chart, and a device section
@@ -35,7 +35,8 @@ const CSS = `
     color: var(--colony-color-text-muted); text-transform: uppercase; letter-spacing: 0.04em; }
 `;
 
-const NO_HOSTS = `No host measures the connection yet. On a host with a Colony agent, run ${turnOnCommand(null)}.`;
+const NO_HOSTS =
+  'No host measures the connection yet. Turn it on for one on its device page, under "What this agent reads".';
 
 const ms = (v: number | null) => (v === null ? '—' : `${v.toFixed(v < 10 ? 1 : 0)} ms`);
 
@@ -54,7 +55,7 @@ function lastRun(h: HostView, ctx: ElementContext | null): HTMLElement[] {
         'p',
         'note',
         h.online
-          ? 'Waiting for the first run (it takes about 20 seconds after the agent connects)…'
+          ? 'Waiting for the first run. It takes about 20 seconds once it starts.'
           : 'The agent is offline, and it has not measured yet.',
       ),
     );
@@ -78,7 +79,7 @@ function lastRun(h: HostView, ctx: ElementContext | null): HTMLElement[] {
 
 function chart(hist: History | null, height?: number): HTMLElement {
   if (!hist || hist.x.length < 2) {
-    return el('p', 'note', 'History builds up as the host measures (a run every three hours).');
+    return el('p', 'note', 'History builds up as the host measures on its schedule.');
   }
   const c = document.createElement('colony-chart') as HTMLElement & { data: unknown };
   if (height) c.setAttribute('height', String(height));
@@ -180,7 +181,7 @@ class HistoryChart extends Base<{ host: HostView | null; history: History | null
 }
 
 /** On a device page: the last run, then the last 7 days. */
-class Device extends Base<{ host: HostView | null; history: History | null; os?: string | null }> {
+class Device extends Base<{ host: HostView | null; history: History | null }> {
   protected view() {
     if (!this.data) return [el('p', 'empty', 'Loading…')];
     const h = this.data.host;
@@ -189,7 +190,7 @@ class Device extends Base<{ host: HostView | null; history: History | null; os?:
         el(
           'p',
           'empty',
-          `This device's agent doesn't measure the connection. To turn it on, run on the host ${turnOnCommand(this.data.os ?? null)}.`,
+          `This device's agent doesn't measure the connection. Turn it on under "What this agent reads" on this page.`,
         ),
       ];
     }

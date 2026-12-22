@@ -10,7 +10,7 @@
     "agentCollectors": ["system"]
   },
   "requires": {
-    "apiRevision": 3,
+    "apiRevision": 4,
     "collectors": {
       "system": ">=1"
     }

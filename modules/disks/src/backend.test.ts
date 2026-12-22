@@ -8,7 +8,15 @@ import module, {
   type PoolsData,
   type TemperatureData,
 } from './backend.ts';
-import { DEFAULT_LIMITS, age, judge, parseSample, size, type DriveReading } from './drives.ts';
+import {
+  DEFAULT_LIMITS,
+  age,
+  isVirtual,
+  judge,
+  parseSample,
+  size,
+  type DriveReading,
+} from './drives.ts';
 
 const manifest = JSON.parse(
   readFileSync(new URL('../manifest.json', import.meta.url), 'utf8'),
@@ -133,9 +141,7 @@ describe('disks', () => {
       ['nas/WD-A1', 'ok', []],
     ]);
     expect(w.drives[0]).toMatchObject({ host: 'nas-01', online: true, kind: 'hdd', tempC: 36 });
-    expect(w.notes).toEqual([
-      { host: 'pve-01', kind: 'error', detail: expect.stringContaining("isn't installed") },
-    ]);
+    expect(w.notes).toEqual([{ host: 'pve-01', kind: 'smartctl', detail: '' }]);
     expect(core.statuses).toEqual([
       { subject: 'disks:nas:WD-A1', state: 'up' },
       {
@@ -310,6 +316,37 @@ describe('disks', () => {
     expect(core.statuses.at(-1)).toEqual({ subject: 'disks:nas:WD-B2', state: 'unknown' });
   });
 
+  it('gives a virtual disk no verdict, whatever it reports', async () => {
+    const { core, sample } = setup();
+    await core.start();
+    const vm = { type: 'scsi', kind: 'unknown', model: 'VMware Virtual disk', serial: '' };
+    await sample('nas', [
+      hdd({ ...vm, passed: true, tempC: 0 }),
+      hdd({ ...vm, name: '/dev/sdb', error: "smartctl couldn't read this drive" }),
+      hdd({ name: '/dev/sdc' }),
+    ]);
+    const w = (await core.widget('drives')) as DrivesData;
+    expect(w.drives.filter((d) => d.virtual)).toEqual([
+      expect.objectContaining({ name: '/dev/sda', health: 'unknown', tempC: null, error: '' }),
+      expect.objectContaining({ name: '/dev/sdb', health: 'unknown', tempC: null, error: '' }),
+    ]);
+    // Only the real drive has a status and history.
+    expect(core.statuses).toEqual([{ subject: 'disks:nas:WD-A1', state: 'up' }]);
+    expect(core.published).toEqual([]);
+    expect(core.notifications).toEqual([]);
+
+    for (const m of [
+      'QEMU HARDDISK',
+      'QEMU QEMU HARDDISK',
+      'VBOX HARDDISK',
+      'Msft Virtual Disk',
+      'VMware Virtual NVMe Disk',
+    ])
+      expect(isVirtual(m), m).toBe(true);
+    for (const m of ['Example Red 8TB', 'Samsung SSD 990 PRO', ''])
+      expect(isVirtual(m), m).toBe(false);
+  });
+
   it('keeps two drives apart that report the same serial', async () => {
     const { core, sample } = setup();
     await core.start();
@@ -409,6 +446,20 @@ describe('disks', () => {
       'up',
       'up',
     ]);
+  });
+
+  it('mentions a host with nothing to read only when asked about that host', async () => {
+    const { core, sample } = setup();
+    await core.start();
+    await sample('nas', [hdd()]);
+    await sample('pve', [], [], { smartctl: false });
+    expect(((await core.widget('drives')) as DrivesData).notes).toEqual([]);
+    const d = (await core.deviceSection('device', {
+      id: 2,
+      typeId: null,
+      agentId: 'pve',
+    })) as DeviceData;
+    expect(d.notes).toMatchObject([{ host: 'pve-01', kind: 'smartctl' }]);
   });
 
   it('shows pools on a host without smartctl, and says smartctl is missing', async () => {

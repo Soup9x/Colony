@@ -21,6 +21,9 @@ export interface WidgetType extends ManifestWidget {
   /** `<moduleId>.<widgetId>`. */
   key: string;
   moduleId: string;
+  /** What the widget picker calls the module, and says it's for. */
+  moduleName: string;
+  moduleDescription?: string;
   /** The module's frontend bundle that defines `element`. */
   script: string;
 }
@@ -147,6 +150,8 @@ export class ContributionService {
         ...w,
         key: `${m.id}.${w.id}`,
         moduleId: m.id,
+        moduleName: m.manifest.name,
+        ...(m.manifest.description ? { moduleDescription: m.manifest.description } : {}),
         script: this.script(m.id, m.version),
       })),
     );

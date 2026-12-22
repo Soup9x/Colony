@@ -172,6 +172,8 @@ export async function onSample(sdk: Sdk, event: ColonyEvent) {
           : {}),
       });
     }
+    // Judged by an earlier version, before virtual disks were told apart.
+    if (next.virtual && prev?.readAt) await sdk.status.set({ subject, state: 'unknown' });
     const news = driveNews(prev, next);
     if (!news) continue;
     const base = { drive: driveId(s.agentId, next.key), name: label, host };
@@ -324,9 +326,13 @@ async function notes(sdk: Sdk, only: string | null): Promise<Note[]> {
     if (!a.collectors.includes('disks') || (only && a.id !== only)) continue;
     const k = kept.get(a.id);
     const error = errors.get(a.id);
-    if (error) out.push({ host: a.name, kind: 'error', detail: error });
+    if (error?.startsWith("smartctl isn't installed"))
+      out.push({ host: a.name, kind: 'smartctl', detail: '' });
+    else if (error) out.push({ host: a.name, kind: 'error', detail: error });
     else if (!k) out.push({ host: a.name, kind: 'waiting', detail: '' });
-    else if (!k.smartctl) out.push({ host: a.name, kind: 'smartctl', detail: '' });
+    // A host with nothing to read (a virtual machine, say) only says so when it is asked about.
+    else if (!k.smartctl && (only || k.pools.length))
+      out.push({ host: a.name, kind: 'smartctl', detail: '' });
   }
   return out;
 }

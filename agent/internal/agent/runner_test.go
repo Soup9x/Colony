@@ -280,3 +280,17 @@ func TestSelfUpdateOffOnHost(t *testing.T) {
 		t.Fatalf("status = %v", st)
 	}
 }
+
+// A collector the host leaves to Colony is offered in optIn, not among the collectors: a
+// Colony from before that must not take it as turned on.
+func TestHelloKeepsAutoCollectorsApart(t *testing.T) {
+	r := &Runner{
+		Config:     &config.Config{},
+		Collectors: []collectors.Collector{&collectors.Speedtest{}, &collectors.Disks{}},
+		OptIn:      []protocol.OptInCollector{{Name: "speedtest", Version: 1}, {Name: "disks", On: true}},
+	}
+	h := r.hello()
+	if len(h.Collectors) != 1 || h.Collectors[0].Name != "disks" || len(h.OptIn) != 2 {
+		t.Fatalf("hello = %+v", h)
+	}
+}

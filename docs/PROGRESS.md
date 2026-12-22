@@ -23,9 +23,70 @@ created on 2026-12-22 (`agent/internal/update/keys/release-2026.pem`).
   has none). Docker 1.2.0: selecting a container opens its details, with history kept as
   `container.*` metrics once a minute. The agent's docker collector also reports network and
   block I/O rates, networks, restart policy and CPU count (additive, no protocol bump; never
-  a container's environment). Module API revision 3: `context.load(params)` with
+  a container's environment). Module API revision 4: `context.load(params)` with
   `ctx.params`, and `deviceSections[].wide`. `<colony-chart>` data gained `max`, `zero`,
   `format`, `binary` and a series `fill`.
+- **Agent features turned on from Colony** (branch `claude/project-thread-nfghvj`, 2026-12-22,
+  for after v1.0.0, on top of the speed test schedule): the owner didn't want to run a command
+  on every host.
+  - **Decision (owner): Colony may turn these on, and a host can refuse.** This replaces
+    "Colony still can't switch these on" below. Disks are read while the Disks module is
+    installed; the speed test has its switch on the device's page, off by default. UPS stays
+    off: only one host usually has one, and its redesign is separate work.
+  - The host's settings are now `on`, `off` (a lock) or `auto` (default), for speedtest, ups
+    and disks. On a domain controller `auto` counts as `off`. Older agents didn't save an
+    `off`, so it can't be told apart from never set: it becomes `auto` on update.
+  - Hello: an `optIn` entry has `version` (left to Colony) or `locked`. What is left to Colony
+    isn't in `collectors`, so an older core (after a rollback) doesn't start it. No protocol
+    bump; older agents keep needing the command, and the panel says to update them.
+  - Fixed: installing an agent again dropped its speedtest, ups and disks settings.
+  - Disks 1.0.2 and Speed test 1.0.3: hints point to the device's page, not to a command.
+  - Tests: agent (policy, reinstall, hello, empty disks reading) and core unit tests. Not run
+    against a real agent or seen in a browser.
+
+- **Speed test schedule** (branch `claude/project-thread-4lrhk9`, 2026-12-22, for after
+  v1.0.0): the owner wanted to choose when speed tests run and to switch them off per host.
+  On the device page, "What this agent reads" → Internet speed now has Pause/Resume and
+  "Change schedule": every N hours (default 3, as before) or set times of day in Colony's
+  time zone, at least an hour apart. `PUT /api/v1/agents/:id/speedtest`, admins only.
+  - The core decides when a run is due (`core/src/agents/speedtest.ts`) and lists `speedtest`
+    in the agent's config only then, so agents already installed follow it without an update.
+    The last run's time is stored (`agents.speedtest_at`): restarts and reconnects no longer
+    start an extra run.
+  - Tests: core unit tests (schedule, time zones, the config sent to a connected agent) and a
+    route test; web tests for the time helpers. Not run against a real agent.
+- **Disks says what is missing** (2026-12-22, for after v1.0.0): turning `disks` on without
+  smartmontools now says so on the host, and the error in Colony names the install command.
+  Disks 1.0.1 lists a virtual machine's disks as virtual instead of judging them. They are
+  recognised by the model the hypervisor gives them, in the module, so it works with agents
+  that are already installed. The reading on a VMware disk hasn't been tried with root.
+- **Pulse checks more than web addresses** (branch `claude/project-thread-2cdzxo`,
+  2026-12-22; Pulse 1.1.0): ping (ICMP), TCP ports and DNS. The owner asked for "more ways to
+  ping things"; which ones was our choice.
+  - `sdk.checks.watch` (API revision 3) takes any address `parseCheckUrl` reads; the kind is the
+    scheme, so `core.checks` and stored monitors needed no migration. `sdk.checks.http`
+    stays web-only. No new permission: a web check already told a module whether a port
+    answers. The permission's text now names all four.
+  - **Decision: ping runs the image's busybox `ping`**, because Node has no ICMP and a native
+    package would be a dependency for one socket. It needs no capability or root: Docker opens
+    `net.ipv4.ping_group_range` in containers. Only an IP address the core resolved reaches the
+    command line. This replaces the 2026-12-18 view that ICMP needs privileges a container
+    shouldn't have; app tiles still show the TCP connect time.
+  - A check Colony can't do is `unknown` with a reason and counts neither way.
+  - Not done: UDP, keyword and certificate-expiry checks; comparing a DNS answer.
+- **A roomier widget picker** (branch `claude/project-thread-9s9yq2`, 2026-12-22): the board's
+  Add dialog is wider, with one folding group per module (name, what it's for, how many
+  widgets; remembered per browser) and a card per widget with its own icon, a size menu and
+  Add. A search looks inside folded groups. More than three modules start folded. `GET
+/widgets` now also gives `moduleName` and `moduleDescription`. The icons are a list in the
+  web app (`web/src/app/board/widgetIcons.ts`), not a manifest field: a field would need a new
+  module API revision and a release of every module. A new official module adds its glyphs
+  there; others get a generic one.
+- **Module lists collapse** (branch `claude/project-thread-nan8wg`, 2026-12-22, for after
+  v1.0.0): Admin → Marketplace is grouped into updates, not installed and installed; Admin →
+  Modules into needs attention, enabled and disabled. Groups collapse one by one or all at
+  once, remembered per browser. A collapsed group still says how many modules it holds and
+  whether any has a problem or an update, and a marketplace search opens every group.
 
 - **Release preparation for v1.0.0** (2026-12-22): the release workflow checks the agent
   signing key, and that its public half is committed, before any job publishes (it used to

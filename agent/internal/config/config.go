@@ -32,15 +32,56 @@ type Config struct {
 	// SetOnHost: the settings were set with `colony-agent settings` on this host. Only then do
 	// they apply on a domain controller, where both default to off.
 	SetOnHost bool `json:"setOnHost,omitempty"`
-	// Speedtest: set on the host only. On, the agent has the speedtest collector, which
-	// uses real bandwidth on every run.
-	Speedtest bool `json:"speedtest,omitempty"`
-	// UPS: set on the host only. On, the agent has the ups collector, which reads the UPS
-	// daemon (NUT or apcupsd) on this host.
-	UPS bool `json:"ups,omitempty"`
-	// Disks: set on the host only. On, the agent has the disks collector, which runs
-	// smartctl and zpool on this host to read drive health and storage pools.
-	Disks bool `json:"disks,omitempty"`
+	// Speedtest: nil means Colony decides (its switch for this host, off by default). true:
+	// allowed and on unless Colony pauses it. false: refused, whatever Colony asks.
+	Speedtest *bool `json:"speedtest,omitempty"`
+	// UPS: nil means Colony decides. false: refused. The ups collector reads a UPS daemon
+	// (NUT or apcupsd).
+	UPS *bool `json:"ups,omitempty"`
+	// Disks: nil means Colony decides (on while the Disks module is installed). false:
+	// refused. The collector runs smartctl and zpool to read drive health and pools.
+	Disks *bool `json:"disks,omitempty"`
+}
+
+// Policy is what this host says about a collector Colony may turn on.
+type Policy int
+
+const (
+	// Auto: the host leaves it to Colony.
+	Auto Policy = iota
+	// Allowed: turned on on the host.
+	Allowed
+	// Refused: turned off on the host. Colony can't turn it on.
+	Refused
+)
+
+// PolicyOf turns a saved setting into a Policy. A domain controller leaves nothing to
+// Colony: there, only what was turned on on the host is on.
+func PolicyOf(set *bool, domainController bool) Policy {
+	switch {
+	case set != nil && *set:
+		return Allowed
+	case set != nil || domainController:
+		return Refused
+	}
+	return Auto
+}
+
+// KeepCollectors carries what this host chose about its collectors over from an earlier
+// enrollment, so installing again doesn't undo it. A refusal always holds; what was turned
+// on was turned on for the Colony it was enrolled with.
+func (c *Config) KeepCollectors(prev *Config) {
+	if prev == nil {
+		return
+	}
+	same := prev.Server == c.Server
+	keep := func(set *bool) *bool {
+		if set != nil && (same || !*set) {
+			return set
+		}
+		return nil
+	}
+	c.Speedtest, c.UPS, c.Disks = keep(prev.Speedtest), keep(prev.UPS), keep(prev.Disks)
 }
 
 // Effective returns the self-update and actions settings in force. On a domain controller

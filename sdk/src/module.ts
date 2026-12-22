@@ -109,17 +109,21 @@ export interface Notification {
 }
 
 /** What a module's backend can do. Each call is checked against the manifest's permissions. */
-/** The latest result of an HTTP check (`sdk.checks`). */
+/** The latest result of a check (`sdk.checks`). */
 export interface CheckResult {
   key: string;
   url: string;
   intervalSec: number;
-  /** `unknown` until the first check has run. */
+  /**
+   * `unknown` until the first check has run, and with a `reason` when Colony itself can't do
+   * this kind of check (it isn't allowed to send pings, say).
+   */
   state: 'up' | 'down' | 'unknown';
+  /** Web checks only. */
   httpStatus: number | null;
-  /** Time to the response headers. */
+  /** Time to the response headers, the ping's reply, the connection or the DNS answer. */
   responseMs: number | null;
-  /** TCP connect time to the host and port ("ping"). */
+  /** TCP connect time to the host and port; null for ping and DNS checks. */
   connectMs: number | null;
   reason: string | null;
   checkedAt: string | null;
@@ -212,12 +216,18 @@ export interface Sdk {
   };
   notify(n: Notification): Promise<void>;
   /**
-   * HTTP checks the core runs (permission `checks`): up for any answer below 500, timings
-   * included. Call `http` again with the same key to keep using a check; checks not asked
-   * about for a day are dropped.
+   * Checks the core runs (permission `checks`), timings included. Call `http` or `watch`
+   * again with the same key to keep using a check; checks not asked about for a day are
+   * dropped.
    */
   checks: {
+    /** A web address: up for any answer below 500. */
     http(key: string, check: { url: string; intervalSec?: number }): Promise<CheckResult>;
+    /**
+     * Any address `parseCheckUrl` reads: http(s), `ping://host`, `tcp://host:port` or
+     * `dns://server/name?type=A` (API revision 3).
+     */
+    watch(key: string, check: { url: string; intervalSec?: number }): Promise<CheckResult>;
     get(key: string): Promise<CheckResult | undefined>;
     list(): Promise<CheckResult[]>;
     remove(key: string): Promise<void>;

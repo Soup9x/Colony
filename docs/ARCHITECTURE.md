@@ -669,10 +669,16 @@ All outbound HTTP goes through `sdk.http.fetch()`, which the core runs after che
 caps. Verified in Phase 2: the IPC channel works under `--permission` without
 `--allow-child-process`.
 
-**HTTP checks** (`sdk.checks`, permission `checks`, Phase 4) are the other way a module learns
-about a URL: the core requests it on an interval (30 s to 1 h; up to 500 per module) and
-stores state, HTTP status, time to headers and TCP connect time in `core.checks`. Up is any
-answer below 500; TLS isn't verified (self-signed homelab apps; nothing is read). The module
+**Checks** (`sdk.checks`, permission `checks`, Phase 4) are the other way a module learns
+about an address: the core checks it on an interval (30 s to 1 h; up to 500 per module) and
+stores state, HTTP status, response time and TCP connect time in `core.checks`. The kind is
+the address's scheme (`parseCheckUrl` in the SDK, shared with the fake core; the probes are in
+`core/src/hub/probe.ts`): `http(s)://` is up for any answer below 500, and TLS isn't verified
+(self-signed homelab apps; nothing is read); `tcp://host:port` when the port accepts a
+connection; `dns://server/name?type=A` when the record exists; `ping://host` on an ICMP reply.
+Ping runs the image's `ping` with fixed arguments and an IP address the core resolved. The core
+is not root and has no raw sockets; it works because Docker opens `net.ipv4.ping_group_range`
+in containers. Where that isn't so the result is `unknown` with a reason, never `down`. The module
 gets only those results, never the response, so the permission can't be used to read from
 hosts outside its `network` list. A state change publishes `check.updated`, which refreshes
 the module's widgets; checks not asked about for a day are dropped. All probes, the due ones
@@ -948,6 +954,9 @@ topic. Messages are capped at 1 MiB.
 - `heartbeat`: online, OS, version, uptime. `docker`: containers (state, image, ports, health,
   CPU/mem) through the Engine API on the local socket. Collectors are compiled in, and modules
   can't send code. There's no shell or exec, now or later.
+- **The host has the last word** on `speedtest`, `ups` and `disks` (`colony-agent settings`):
+  `off` locks a collector out of the agent. Otherwise (`auto`) Colony turns `disks` on with its
+  module and `speedtest` with a switch per host; `ups` is only turned on on the host.
 - **Read-only by default (Q3)**: the agent refuses every action unless it was installed with
   `--allow-actions` (a checkbox in the UI's install-command generator). Even then, an action
   only reaches the agent after the core checks the module's `actions` permission and the user

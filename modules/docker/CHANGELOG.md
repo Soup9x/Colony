@@ -9,7 +9,7 @@
 - Network and disk activity, networks, restart policy and the number of CPUs need an agent of
   this release; the rest works with older ones.
 - The Containers section takes the full width of a device's page.
-- Needs a Colony with module API revision 3.
+- Needs a Colony with module API revision 4.
 
 ## 1.1.1
 

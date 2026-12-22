@@ -21,8 +21,8 @@ const (
 
 // UPS reads the uninterruptible power supplies a daemon on this host already watches:
 // NUT's upsd (LIST UPS / LIST VAR) and apcupsd's network information server (status). It
-// only reads: it never logs in, sets a variable or sends a UPS command. It is off unless
-// turned on on the host (colony-agent settings --ups on).
+// only reads: it never logs in, sets a variable or sends a UPS command. The host can
+// refuse it (colony-agent settings --ups off).
 type UPS struct {
 	// NUT and Apcupsd are host:port; empty means the defaults on this host.
 	NUT, Apcupsd string

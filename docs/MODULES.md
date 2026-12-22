@@ -78,7 +78,7 @@ accepted. Packages are at most 20 MB.
     "secrets": true, // sdk.secrets
     "actions": true, // offer actions
     "devices": "read", // sdk.devices
-    "checks": true, // sdk.checks: the core checks URLs (results only)
+    "checks": true, // sdk.checks: the core checks addresses (results only)
     "agentCollectors": ["docker"], // agent readings (agent.sample), sdk.agents
   },
   "requires": {
@@ -195,26 +195,31 @@ its migrations.
 
 ### The `sdk`
 
-| Area                     | Calls                                                                                      |
-| ------------------------ | ------------------------------------------------------------------------------------------ |
-| `sdk.log`                | `debug/info/warn/error(msg, data?)`, shown on the module's page                            |
-| `sdk.settings`           | `get()`, `onChange(fn)`                                                                    |
-| `sdk.kv`                 | `get/set(key, value, {ttlSec?})/delete/list(prefix)`: small JSON values                    |
-| `sdk.db`                 | `query(sql, params)` in your schema, created by `migrations/`                              |
-| `sdk.secrets`            | `get/set/delete(name)`: encrypted at rest                                                  |
-| `sdk.http`               | `fetch(url, {method, headers, body, timeoutMs, caCert})`                                   |
-| `sdk.schedule`           | `every('5m', fn)` (or milliseconds), `cron('0 3 * * *', fn)`; overlapping runs are skipped |
-| `sdk.status`             | `set({state, reason, subject?})`: `up`, `degraded`, `down`, `unknown`                      |
-| `sdk.events`             | `publish(type, payload)` for declared types; `subscribe('device.*', fn)`                   |
-| `sdk.metrics`            | `write([{key, value, deviceId?, tags?}])`, `query({key, from, ...})`                       |
-| `sdk.devices`            | `list({tag?, typeId?})`, `get(id)`                                                         |
-| `sdk.checks`             | `http(key, {url, intervalSec?})`, `get(key)`, `list()`, `remove(key)`: core-run up/down    |
-| `sdk.jobs`               | `enqueue(type, data)` for durable work; handlers in `jobs:` get `progress`                 |
-| `sdk.notify`             | `notify({title, body, severity, subject?, dedupKey?})`: sent to the admin's channels       |
-| `sdk.services`           | `call('other-service@1', method, args)`                                                    |
-| `sdk.agents`             | `list()`: agents with `online`, `allowActions`, `deviceId` and the collectors you may read |
-| `sdk.format`             | dates, times, relative time, bytes, temperatures in the user's settings                    |
-| `sdk.mock`, `sdk.module` | whether mock mode is on; your id and version                                               |
+| Area                     | Calls                                                                                       |
+| ------------------------ | ------------------------------------------------------------------------------------------- |
+| `sdk.log`                | `debug/info/warn/error(msg, data?)`, shown on the module's page                             |
+| `sdk.settings`           | `get()`, `onChange(fn)`                                                                     |
+| `sdk.kv`                 | `get/set(key, value, {ttlSec?})/delete/list(prefix)`: small JSON values                     |
+| `sdk.db`                 | `query(sql, params)` in your schema, created by `migrations/`                               |
+| `sdk.secrets`            | `get/set/delete(name)`: encrypted at rest                                                   |
+| `sdk.http`               | `fetch(url, {method, headers, body, timeoutMs, caCert})`                                    |
+| `sdk.schedule`           | `every('5m', fn)` (or milliseconds), `cron('0 3 * * *', fn)`; overlapping runs are skipped  |
+| `sdk.status`             | `set({state, reason, subject?})`: `up`, `degraded`, `down`, `unknown`                       |
+| `sdk.events`             | `publish(type, payload)` for declared types; `subscribe('device.*', fn)`                    |
+| `sdk.metrics`            | `write([{key, value, deviceId?, tags?}])`, `query({key, from, ...})`                        |
+| `sdk.devices`            | `list({tag?, typeId?})`, `get(id)`                                                          |
+| `sdk.checks`             | `http` or `watch(key, {url, intervalSec?})`, `get(key)`, `list()`, `remove(key)`: see below |
+| `sdk.jobs`               | `enqueue(type, data)` for durable work; handlers in `jobs:` get `progress`                  |
+| `sdk.notify`             | `notify({title, body, severity, subject?, dedupKey?})`: sent to the admin's channels        |
+| `sdk.services`           | `call('other-service@1', method, args)`                                                     |
+| `sdk.agents`             | `list()`: agents with `online`, `allowActions`, `deviceId` and the collectors you may read  |
+| `sdk.format`             | dates, times, relative time, bytes, temperatures in the user's settings                     |
+| `sdk.mock`, `sdk.module` | whether mock mode is on; your id and version                                                |
+
+`sdk.checks` has the core check addresses on an interval; you get up or down and timings.
+`http` takes web addresses. `watch` (API revision 3) also takes `ping://host`,
+`tcp://host:port` and `dns://server/name?type=A` (`dns:///name` asks Colony's own DNS server);
+`parseCheckUrl` from `@colony/sdk` tells you beforehand whether an address is fine.
 
 Every call goes to the core and is checked against your manifest. Errors carry a `code`:
 `ERR_PERMISSION` (not allowed), `ERR_INVALID` (bad input, undeclared event or job),
@@ -346,7 +351,7 @@ module backends still can't touch boards). The SDK exports the types
 ```
 
 `deviceTypes` limits it to some device types and `agentOnly` to devices with an agent;
-`wide: true` gives it the page's full width (API revision 3). The
+`wide: true` gives it the page's full width (API revision 4). The
 backend answers for one device at a time:
 
 ```ts

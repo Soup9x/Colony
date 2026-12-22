@@ -3,6 +3,7 @@ import { boolean, index, integer, jsonb, serial, text, timestamp, uuid } from 'd
 import { users } from './auth.js';
 import { devices } from './devices.js';
 import { core } from './core.js';
+import type { SpeedtestSchedule } from '../../agents/speedtest.js';
 
 /**
  * Enrolled agents (ARCHITECTURE §8). The credential is 256 random bits; only its SHA-256 is
@@ -30,9 +31,12 @@ export const agents = core.table('agents', {
   selfUpdate: boolean('self_update').notNull().default(true),
   /** The host is a domain controller: self-update and actions default to off there. */
   domainController: boolean('domain_controller').notNull().default(false),
-  /** Collectors the agent has: `[{name, version, actions?}]`. */
+  /**
+   * Collectors the agent has: `[{name, version, actions?, auto?}]`. `auto`: its host leaves
+   * turning it on to Colony.
+   */
   collectors: jsonb('collectors')
-    .$type<{ name: string; version: number; actions?: string[] }[]>()
+    .$type<{ name: string; version: number; actions?: string[]; auto?: boolean }[]>()
     .notNull()
     .default(sql`'[]'::jsonb`),
   /** The last heartbeat reading. */
@@ -44,6 +48,10 @@ export const agents = core.table('agents', {
     error?: string;
     at: string;
   } | null>(),
+  /** When the speed test runs on this host; null: the default (agents/speedtest.ts). */
+  speedtest: jsonb('speedtest').$type<SpeedtestSchedule | null>(),
+  /** When the last speed test came in, also a failed one. */
+  speedtestAt: timestamp('speedtest_at', { withTimezone: true }),
   createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
   connectedAt: timestamp('connected_at', { withTimezone: true }),
   lastSeenAt: timestamp('last_seen_at', { withTimezone: true }),

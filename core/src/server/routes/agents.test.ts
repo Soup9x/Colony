@@ -190,6 +190,24 @@ describe.runIf(TEST_DB_URL)('agent gateway (integration)', () => {
     await c.closed;
   });
 
+  it('saves a speed test schedule, only for a host that has the test turned on', async () => {
+    const url = `/api/v1/agents/${agentId}/speedtest`;
+    const schedule = { enabled: true, mode: 'times', everyHours: 3, times: ['20:00', '03:00'] };
+    expect((await admin.req('PUT', url, schedule)).status).toBe(400);
+
+    const c = await connect(base, `${agentId}.${credential}`);
+    c.send({ ...hello, collectors: [...hello.collectors, { name: 'speedtest', version: 1 }] });
+    await c.next(); // config
+    const r = await admin.req('PUT', url, schedule);
+    expect(r.status).toBe(200);
+    expect(r.body.speedtest).toMatchObject({ mode: 'times', times: ['03:00', '20:00'] });
+    expect((await admin.req('PUT', url, { ...schedule, times: [] })).status).toBe(400);
+    const again = await admin.get(`/api/v1/agents/${agentId}`);
+    expect(again.body.speedtest).toMatchObject({ enabled: true, times: ['03:00', '20:00'] });
+    c.close();
+    await c.closed;
+  });
+
   it('revoking drops the connection and refuses the credential', async () => {
     const c = await connect(base, `${agentId}.${credential}`);
     c.send(hello);

@@ -31,7 +31,12 @@ describe('AgentService.requiredCollectors', () => {
  */
 function connected(
   hello: Record<string, unknown>,
-  opts: { manifests?: Partial<Manifest>[]; then?: Record<string, unknown>[] } = {},
+  opts: {
+    manifests?: Partial<Manifest>[];
+    then?: Record<string, unknown>[];
+    row?: Record<string, unknown>;
+    during?: (svc: AgentService) => Promise<unknown>;
+  } = {},
 ) {
   const row: Record<string, unknown> = {
     id: 'ag_0000000000000001',
@@ -40,11 +45,13 @@ function connected(
     update: null,
     info: {},
     createdAt: new Date('2026-05-01T00:00:00Z'),
+    ...opts.row,
   };
   const activity: Record<string, unknown>[] = [];
   const chain = (rows: () => unknown[]) => {
     const q = {
       from: () => q,
+      leftJoin: () => q,
       where: () => q,
       returning: () => Promise.resolve(rows()),
       then: (ok: (v: unknown[]) => unknown) => Promise.resolve(rows()).then(ok),
@@ -53,7 +60,9 @@ function connected(
   };
   const db = {
     update: () => ({ set: (v: object) => (Object.assign(row, v), chain(() => [row])) }),
-    select: () => chain(() => []),
+    // An agent's own row, or (joined, by list and get) the row with its device.
+    select: (cols?: object) =>
+      chain(() => (!cols ? [row] : 'a' in cols ? [{ a: row, deviceId: 7, deviceName: null }] : [])),
     insert: () => ({ values: (v: Record<string, unknown>) => (activity.push(v), chain(() => [])) }),
   };
   const sent: Record<string, unknown>[] = [];
@@ -79,6 +88,7 @@ function connected(
       ],
     }),
     autoUpdate: async () => true,
+    timezone: () => 'UTC',
     log: { info: () => {}, warn: () => {} },
     now: () => Date.parse('2026-06-01T00:00:00Z'),
   } as unknown as ConstructorParameters<typeof AgentService>[0]);
@@ -100,6 +110,7 @@ function connected(
     for (let i = 0; i < 20; i++) await new Promise((r) => setImmediate(r));
     for (const m of opts.then ?? []) onMessage(JSON.stringify(m));
     for (let i = 0; i < 20; i++) await new Promise((r) => setImmediate(r));
+    await opts.during?.(svc);
     // What the API would say about this agent while it is connected.
     const view = (
       svc as unknown as { view(r: unknown, d: number | null, n?: string | null): AgentView }
@@ -235,6 +246,143 @@ describe('what an agent reads', () => {
         lastAt: '2026-06-01T00:00:00.000Z',
         error: "smartctl isn't installed",
       }),
+    ]);
+  });
+});
+
+describe('the speed test schedule', () => {
+  const speedtest = { name: 'Speed test', requires: { collectors: { speedtest: '>=1' } } };
+  const hello = {
+    version: '2.0.0',
+    collectors: [
+      { name: 'heartbeat', version: 1 },
+      { name: 'speedtest', version: 1 },
+    ],
+  };
+  const every3h = { enabled: true, mode: 'interval' as const, everyHours: 3, times: [] };
+  const actor = { actorType: 'user' as const, actorId: 'u1', ip: null };
+  const asked = (sent: Record<string, unknown>[]) =>
+    sent
+      .filter((m) => m.type === 'config')
+      .map((m) => 'speedtest' in (m.collectors as Record<string, unknown>));
+
+  it('asks for a run when one is due, and stops asking once it is in', async () => {
+    const { sent, row, view } = await connected(hello, {
+      manifests: [speedtest],
+      then: [{ type: 'sample', collector: 'speedtest', at: '2026-06-01T00:00:00Z', data: {} }],
+    });
+    expect(asked(sent)).toEqual([true, false]);
+    expect(row.speedtestAt).toEqual(new Date('2026-06-01T00:00:00Z'));
+    expect(view.speedtest).toEqual({
+      ...every3h,
+      nextAt: '2026-06-01T03:00:00.000Z',
+      running: false,
+      timezone: 'UTC',
+    });
+  });
+
+  it("doesn't start an extra run on a reconnect", async () => {
+    const { sent } = await connected(hello, {
+      manifests: [speedtest],
+      row: { speedtestAt: new Date('2026-05-31T23:00:00Z') },
+    });
+    expect(asked(sent)).toEqual([false]);
+  });
+
+  it('stops a run when it is paused, and runs again when it is resumed', async () => {
+    const { sent, view } = await connected(hello, {
+      manifests: [speedtest],
+      during: async (svc) => {
+        await svc.setSpeedtest('ag_0000000000000001', { ...every3h, enabled: false }, actor);
+        await svc.setSpeedtest('ag_0000000000000001', every3h, actor);
+      },
+    });
+    expect(asked(sent)).toEqual([true, false, true]);
+    expect(view.speedtest).toMatchObject({ enabled: true, running: true });
+  });
+
+  it("can't turn it on where the host has it off", async () => {
+    let error: unknown;
+    const { sent, view } = await connected(
+      { version: '2.0.0', optIn: [{ name: 'speedtest', on: false }] },
+      {
+        manifests: [speedtest],
+        during: (svc) =>
+          svc.setSpeedtest('ag_0000000000000001', every3h, actor).catch((e) => (error = e)),
+      },
+    );
+    expect(error).toMatchObject({ code: 'invalid' });
+    expect(asked(sent)).toEqual([false]);
+    expect(view.speedtest).toBeNull();
+  });
+});
+
+describe('collectors the host leaves to Colony', () => {
+  const disks = { name: 'Disks', requires: { collectors: { disks: '>=1' } } };
+  const ups = { name: 'UPS', requires: { collectors: { ups: '>=1' } } };
+  const speedtest = { name: 'Speed test', requires: { collectors: { speedtest: '>=1' } } };
+  const manifests = [disks, ups, speedtest];
+  const every3h = { enabled: true, mode: 'interval' as const, everyHours: 3, times: [] };
+  const actor = { actorType: 'user' as const, actorId: 'u1', ip: null };
+  const auto = ['speedtest', 'ups', 'disks'].map((name) => ({ name, on: false, version: 1 }));
+  const asked = (sent: Record<string, unknown>[]) =>
+    sent.filter((m) => m.type === 'config').map((m) => Object.keys(m.collectors as object));
+
+  it('reads disks with its module; the speed test and UPS stay off', async () => {
+    const { sent, view } = await connected({ version: '2.0.0', optIn: auto }, { manifests });
+    expect(asked(sent)).toEqual([['disks']]);
+    expect(view.speedtest).toMatchObject({ enabled: false, nextAt: null });
+    expect(view.reads.map((r) => [r.name, r.state])).toEqual([
+      ['disks', 'on'],
+      ['speedtest', 'on'],
+      ['ups', 'off'],
+    ]);
+    // Modules don't hear of a speed test nobody turned on.
+    expect(view.collectors.map((c) => c.name)).toEqual(['disks']);
+  });
+
+  it('reads no disks without the module', async () => {
+    const { sent } = await connected({ version: '2.0.0', optIn: auto }, {});
+    expect(asked(sent)).toEqual([[]]);
+  });
+
+  it('runs the speed test once it is turned on in Colony', async () => {
+    const { sent, view } = await connected(
+      { version: '2.0.0', optIn: auto },
+      {
+        manifests: [speedtest],
+        during: (svc) => svc.setSpeedtest('ag_0000000000000001', every3h, actor),
+      },
+    );
+    expect(asked(sent)).toEqual([[], ['speedtest']]);
+    expect(view.speedtest).toMatchObject({ enabled: true, running: true });
+    expect(view.collectors.map((c) => c.name)).toContain('speedtest');
+  });
+
+  it("can't turn on what the host refuses", async () => {
+    let error: unknown;
+    const { sent, view } = await connected(
+      { version: '2.0.0', optIn: auto.map(({ name }) => ({ name, on: false, locked: true })) },
+      {
+        manifests,
+        during: (svc) =>
+          svc.setSpeedtest('ag_0000000000000001', every3h, actor).catch((e) => (error = e)),
+      },
+    );
+    expect(error).toMatchObject({ code: 'invalid' });
+    expect(asked(sent)).toEqual([[]]);
+    expect(view.reads.every((r) => r.state === 'off' && r.locked && !r.tooOld)).toBe(true);
+  });
+
+  it('says when a newer agent would leave it to Colony', async () => {
+    const { view } = await connected(
+      { version: '2.0.0', optIn: auto.map(({ name }) => ({ name, on: false })) },
+      { manifests },
+    );
+    expect(view.reads.map((r) => [r.name, Boolean(r.tooOld)])).toEqual([
+      ['disks', true],
+      ['speedtest', true],
+      ['ups', false],
     ]);
   });
 });

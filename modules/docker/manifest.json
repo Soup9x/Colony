@@ -11,7 +11,7 @@
     "agentCollectors": ["docker"]
   },
   "requires": {
-    "apiRevision": 3,
+    "apiRevision": 4,
     "collectors": {
       "docker": ">=1"
     }

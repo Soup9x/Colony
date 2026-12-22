@@ -3,7 +3,7 @@ import type { AgentInfo, Json, Manifest } from '@colony/sdk';
 import { createFakeCore } from '@colony/sdk/testing';
 import { describe, expect, it } from 'vitest';
 import module, { type History } from './backend.ts';
-import { parseRun, speed, turnOnCommand, type HostView } from './speed.ts';
+import { parseRun, speed, type HostView } from './speed.ts';
 
 const manifest = JSON.parse(
   readFileSync(new URL('../manifest.json', import.meta.url), 'utf8'),
@@ -122,22 +122,12 @@ describe('speed test', () => {
     expect(await core.deviceSection('device', { id: 9, typeId: null, agentId: null })).toEqual({
       host: null,
       history: null,
-      os: null,
     });
-    // Not measuring: the page shows how to turn it on, with this host's command.
+    // Not measuring.
     expect(await core.deviceSection('device', { id: 3, typeId: null, agentId: 'dc' })).toEqual({
       host: null,
       history: null,
-      os: 'windows',
     });
-  });
-
-  it("gives the host's own command to turn the test on", () => {
-    expect(turnOnCommand('windows')).toContain('administrator PowerShell');
-    expect(turnOnCommand('windows')).toContain('colony-agent.exe" settings --speedtest on');
-    expect(turnOnCommand('windows')).not.toContain('sudo');
-    expect(turnOnCommand('linux')).toMatch(/^sudo colony-agent settings --speedtest on/);
-    expect(turnOnCommand(null)).toContain('Windows');
   });
 
   it('keeps the last good run on show when an attempt fails, and remembers it', async () => {

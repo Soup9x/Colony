@@ -360,8 +360,11 @@ function ReadsSummary({ agent }: { agent: Agent }) {
   const { t } = useTranslation();
   if (agent.revokedAt) return <>—</>;
   const name = (n: string) => t(`agents.reads.names.${n}`, { defaultValue: n });
-  const on = agent.reads.filter((r) => r.state === 'on');
-  const waiting = agent.reads.filter((r) => r.state !== 'on' && r.modules.length > 0);
+  // A speed test that is switched off here isn't read, and isn't waiting for anything either.
+  const on = agent.reads.filter(
+    (r) => r.state === 'on' && !(r.name === 'speedtest' && agent.speedtest?.enabled === false),
+  );
+  const waiting = agent.reads.filter((r) => r.state !== 'on' && !r.locked && r.modules.length > 0);
   return (
     <>
       {on.length ? on.map((r) => name(r.name)).join(', ') : '—'}

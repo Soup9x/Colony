@@ -3,6 +3,7 @@ import path from 'node:path';
 import type { FastifyPluginAsyncZod } from '@fastify/type-provider-zod';
 import { z } from 'zod';
 import { AgentError, EnrollInput } from '../../agents/service.js';
+import { SpeedtestInput } from '../../agents/speedtest.js';
 import { findBuild } from '../../agents/builds.js';
 import { checkAddress } from '../../agents/address.js';
 import { installPs1, installSh } from '../../agents/install.js';
@@ -194,6 +195,13 @@ export const agentApiRoutes: FastifyPluginAsyncZod<AppDeps> = async (app, deps) 
       schema: { params: Id, body: z.object({ name: z.string().trim().min(1).max(100) }) },
     },
     (req) => hub.agents.rename(req.params.id, req.body.name, actor(req)).catch(mapError),
+  );
+
+  // Turn the speed test on or off and schedule it, on a host that allows it.
+  app.put(
+    '/agents/:id/speedtest',
+    { config: { access: 'admin' }, schema: { params: Id, body: SpeedtestInput } },
+    (req) => hub.agents.setSpeedtest(req.params.id, req.body, actor(req)).catch(mapError),
   );
 
   app.post(

@@ -6,6 +6,7 @@ export declare const SDK_API_VERSION = 1;
 export * from './manifest.ts';
 export * from './module.ts';
 export * from './format.ts';
+export * from './checks.ts';
 export type * from './frontend.ts';
 export { hostAllowed, integrationHosts } from './network.ts';
 
@@ -22,7 +23,7 @@ export interface ManifestPermissions {
     actions?: boolean;
     devices?: 'read' | 'write';
     agentCollectors?: string[];
-    /** `sdk.checks`: the core checks URLs for you (up/down, timings; never the response). */
+    /** `sdk.checks`: the core checks addresses for you (up/down, timings; never the response). */
     checks?: boolean;
 }
 export interface ManifestWidget {
@@ -102,7 +103,7 @@ export interface ManifestAction {
  * Counts the additions within `colonyApi: 1`. Raise it with every change to the module API
  * (contract.test.ts insists). A build from a clone has no version, but it always has this.
  */
-export declare const API_REVISION = 3;
+export declare const API_REVISION = 4;
 export interface Manifest {
     id: string;
     name: string;
@@ -268,17 +269,21 @@ export interface Notification {
     dedupKey?: string;
 }
 /** What a module's backend can do. Each call is checked against the manifest's permissions. */
-/** The latest result of an HTTP check (`sdk.checks`). */
+/** The latest result of a check (`sdk.checks`). */
 export interface CheckResult {
     key: string;
     url: string;
     intervalSec: number;
-    /** `unknown` until the first check has run. */
+    /**
+     * `unknown` until the first check has run, and with a `reason` when Colony itself can't do
+     * this kind of check (it isn't allowed to send pings, say).
+     */
     state: 'up' | 'down' | 'unknown';
+    /** Web checks only. */
     httpStatus: number | null;
-    /** Time to the response headers. */
+    /** Time to the response headers, the ping's reply, the connection or the DNS answer. */
     responseMs: number | null;
-    /** TCP connect time to the host and port ("ping"). */
+    /** TCP connect time to the host and port; null for ping and DNS checks. */
     connectMs: number | null;
     reason: string | null;
     checkedAt: string | null;
@@ -396,12 +401,21 @@ export interface Sdk {
     };
     notify(n: Notification): Promise<void>;
     /**
-     * HTTP checks the core runs (permission `checks`): up for any answer below 500, timings
-     * included. Call `http` again with the same key to keep using a check; checks not asked
-     * about for a day are dropped.
+     * Checks the core runs (permission `checks`), timings included. Call `http` or `watch`
+     * again with the same key to keep using a check; checks not asked about for a day are
+     * dropped.
      */
     checks: {
+        /** A web address: up for any answer below 500. */
         http(key: string, check: {
+            url: string;
+            intervalSec?: number;
+        }): Promise<CheckResult>;
+        /**
+         * Any address `parseCheckUrl` reads: http(s), `ping://host`, `tcp://host:port` or
+         * `dns://server/name?type=A` (API revision 3).
+         */
+        watch(key: string, check: {
             url: string;
             intervalSec?: number;
         }): Promise<CheckResult>;
@@ -602,6 +616,47 @@ export declare const DEFAULT_FORMAT_PREFS: FormatPrefs;
 /** The single implementation of time zone, 12/24h, date order and unit formatting. */
 export declare function createFormat(prefs: FormatPrefs, now?: () => number): Format;
 
+// ==== checks.ts ====
+/** What `sdk.checks.watch` can check. Shared by the core, the fake core and modules. */
+export declare const DNS_RECORD_TYPES: readonly ["A", "AAAA", "CNAME", "MX", "NS", "TXT"];
+export type DnsRecordType = (typeof DNS_RECORD_TYPES)[number];
+/** A check's address, taken apart. `url` is the normalized address. */
+export type CheckTarget = {
+    kind: 'http';
+    url: string;
+} | {
+    kind: 'ping';
+    url: string;
+    host: string;
+} | {
+    kind: 'tcp';
+    url: string;
+    host: string;
+    port: number;
+} | {
+    kind: 'dns';
+    url: string;
+    name: string;
+    type: DnsRecordType;
+    /** The DNS server to ask; null: the one Colony itself uses. */
+    server: {
+        host: string;
+        port: number;
+    } | null;
+};
+/**
+ * Read a check's address:
+ *
+ * - `http://…`, `https://…`: a web request
+ * - `ping://host`: an ICMP echo
+ * - `tcp://host:port`: does the port accept a connection?
+ * - `dns://server/name?type=A`: does the name resolve? `dns:///name` asks Colony's own
+ *   DNS server; the type is A when left out.
+ */
+export declare function parseCheckUrl(input: string): CheckTarget | {
+    error: string;
+};
+
 // ==== network.ts ====
 /** Does `allow` (manifest permissions.network + integration hosts) permit this URL? Shared by
  * the core's HTTP proxy and the fake core, so tests and production agree. */
@@ -613,17 +668,6 @@ export declare function integrationHosts(config: Record<string, unknown>): strin
 export declare function hostAllowed(url: URL, allow: string[]): boolean;
 
 // ==== testing.ts ====
-/**
- * A fake core for module unit tests: runs a module definition in-process with an in-memory
- * SDK, so tests don't need Colony, a database or a network. It checks the same permissions
- * the real core does (network allowlist, secrets, devices, declared events and jobs) and
- * throws the same error codes, so a module that passes here behaves the same when installed.
- *
- *   import { createFakeCore } from '@colony/sdk/testing';
- *   const core = createFakeCore(module, { manifest, settings: { host: 'nas' } });
- *   await core.start();                       // onInstall + onEnable
- *   expect(await core.widget('summary')).toEqual(...);
- */
 import { type FormatPrefs } from './format.ts';
 import type { Manifest } from './manifest.ts';
 import type { AgentInfo, ColonyEvent, Device, DeviceColumnCells, DeviceSectionTarget, HttpRequest, HttpResponse, Json, CheckResult, MetricSample, ModuleDefinition, Notification, Sdk, Status, WidgetIntegration } from './module.ts';
@@ -659,7 +703,7 @@ export interface FakeCoreOptions {
      * `widget()` (as in Colony: URLs in this module's widget options on boards).
      */
     widgetHosts?: string[];
-    /** Results for sdk.checks by URL. Default: up, HTTP 200, 12 ms, ping 1 ms. */
+    /** Results for sdk.checks by URL. Default: up in 12 ms (web: HTTP 200, connected in 1 ms). */
     checks?: (url: string) => Partial<Omit<CheckResult, 'key' | 'url' | 'intervalSec'>>;
     /** Agents for sdk.agents.list (permissions.agentCollectors). */
     agents?: AgentInfo[];

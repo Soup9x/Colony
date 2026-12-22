@@ -64,6 +64,27 @@ export const ICONS: Record<string, string> = {
   redo: '<path d="M15 14l5-5-5-5"/><path d="M20 9H9.5a5.5 5.5 0 000 11H13"/>',
   section:
     '<rect x="3" y="4" width="18" height="16" rx="2"/><path d="M3 9h18"/><path d="M7 6.5h4"/>',
+  film: '<rect x="3" y="4" width="18" height="16" rx="2"/><path d="M8 4v16M16 4v16M3 9h5M3 15h5M16 9h5M16 15h5"/>',
+  play: '<circle cx="12" cy="12" r="9"/><path d="M10 8.5l5.5 3.5-5.5 3.5z"/>',
+  gauge: '<path d="M5 18.5a9 9 0 1114 0"/><path d="M12 14l4-5"/><circle cx="12" cy="14" r="1.25"/>',
+  battery:
+    '<rect x="2.5" y="7" width="16" height="10" rx="2"/><path d="M21.5 11v2M11 9.5L8.5 12.5h4L10 15.5"/>',
+  thermometer:
+    '<path d="M14 14.2V5.5a2.5 2.5 0 00-5 0v8.7a4.5 4.5 0 105 0z"/><path d="M11.5 9v8"/>',
+  chart: '<path d="M4 4v16h16"/><path d="M7.5 15l4-5 3 3 5-6.5"/>',
+  hash: '<path d="M9.5 4L7.5 20M16.5 4l-2 16M4.5 9h16M3.5 15h16"/>',
+  bookmark: '<path d="M6 4h12v16l-6-4.5L6 20z"/>',
+  calendar:
+    '<rect x="4" y="5" width="16" height="15" rx="2"/><path d="M4 10h16M8.5 3v4M15.5 3v4"/>',
+  globe:
+    '<circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3c2.5 2.6 3.8 5.6 3.8 9s-1.3 6.4-3.8 9c-2.5-2.6-3.8-5.6-3.8-9S9.5 5.6 12 3z"/>',
+  image:
+    '<rect x="3" y="4" width="18" height="16" rx="2"/><circle cx="8.5" cy="9.5" r="1.75"/><path d="M4 18l5.5-5 3.5 3 3-2.5 5 4"/>',
+  note: '<path d="M6 3h8l5 5v13H6z"/><path d="M14 3v5h5M9 12.5h7M9 16.5h5"/>',
+  rss: '<path d="M5 5a14 14 0 0114 14M5 11a8 8 0 018 8"/><circle cx="6" cy="18" r="1.25"/>',
+  cloud: '<path d="M7 18.5a4.25 4.25 0 01-.3-8.5 5.75 5.75 0 0111-.2A4.4 4.4 0 0117.5 18.5z"/>',
+  inbox: '<path d="M3 13l3-8h12l3 8v6H3z"/><path d="M3 13h5.5l1.5 2.5h4l1.5-2.5H21"/>',
+  spacer: '<path d="M4 12h16M7.5 8.5L4 12l3.5 3.5M16.5 8.5L20 12l-3.5 3.5"/>',
   'chevron-up': '<path d="M6 15l6-6 6 6"/>',
 };
 
