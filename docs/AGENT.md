@@ -24,7 +24,8 @@ Collectors in v1:
 - `heartbeat` (always on): online, OS, agent version, uptime.
 - `docker` (on while the Docker module is installed; Linux, FreeBSD and the Docker agent, not
   Windows): every 15 seconds, the containers with their state, health, image, start time,
-  restart count, published ports, Compose project and service, CPU and memory, and (measured
+  restart count and policy, ports, networks, Compose project and service, CPU, memory, network
+  and block I/O rates (never the environment or the command), and (measured
   in the background every 10 minutes, since Docker walks the files to do it) the size of each
   container's own layer and of its image, from the
   Docker Engine API on `/var/run/docker.sock` (or `$DOCKER_HOST` when it's `unix://`). On a

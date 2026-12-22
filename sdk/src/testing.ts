@@ -454,14 +454,21 @@ export function createFakeCore(def: ModuleDefinition, opts: FakeCoreOptions = {}
         }),
       );
     },
-    /** Run a device section's data provider (manifest deviceSections[].provider). */
+    /**
+     * Run a device section's data provider (manifest deviceSections[].provider); `params` is
+     * what the element passes to `context.load`.
+     */
     deviceSection(
       provider: string,
       device: Partial<DeviceSectionTarget> & { id: number } = { id: 1 },
+      params: Record<string, string> = {},
     ) {
       const fn = need(def.deviceSections?.[provider], `device section provider "${provider}"`);
       return Promise.resolve(
-        fn({ typeId: null, agentId: null, ...device }, ctx({ type: 'user', id: 'test-user' })),
+        fn(
+          { typeId: null, agentId: null, ...device },
+          { ...ctx({ type: 'user', id: 'test-user' }), params },
+        ),
       );
     },
     /** Run a Devices list column provider (manifest deviceColumns[].provider). */
@@ -477,10 +484,10 @@ export function createFakeCore(def: ModuleDefinition, opts: FakeCoreOptions = {}
         ),
       );
     },
-    /** Run a page's data provider (manifest pages[].data.provider). */
-    page(provider: string) {
+    /** Run a page's data provider (manifest pages[].data.provider), as for deviceSection. */
+    page(provider: string, params: Record<string, string> = {}) {
       const fn = need(def.pages?.[provider], `page data provider "${provider}"`);
-      return Promise.resolve(fn(ctx({ type: 'user', id: 'test-user' })));
+      return Promise.resolve(fn({ ...ctx({ type: 'user', id: 'test-user' }), params }));
     },
     /** Run an action as a confirmed user would (ctx.agents works while it runs). */
     action(actionId: string, target: string | null = null, params: Record<string, Json> = {}) {

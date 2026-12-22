@@ -19,10 +19,10 @@ let leaked = null;
 export default {
   onEnable(sdk) { sdk.events.subscribe('agent.*', (e) => void seen.push(e.payload.collector)); },
   pages: {
-    all: async ({ sdk }) => {
+    all: async ({ sdk, params }) => {
       let agents;
       try { agents = await sdk.agents.list(); } catch (e) { agents = e.code; }
-      return { seen, agents };
+      return { seen, agents, params };
     },
   },
   actions: {
@@ -196,6 +196,11 @@ describe.runIf(TEST_DB_URL)('modules and agents (integration)', () => {
 
   it('gives pages their data and hides admin pages from viewers', async () => {
     expect(await page('dock')).toMatchObject({ seen: ['docker', 'docker'] });
+    // What the element asks for with context.load reaches the provider.
+    expect(await page('dock')).toMatchObject({ params: {} });
+    expect(
+      await h.contributions.pageData('dock.p', { role: 'viewer' }, { range: '7d' }),
+    ).toMatchObject({ params: { range: '7d' } });
     await expect(h.contributions.pageData('dock.nope', { role: 'admin' })).rejects.toMatchObject({
       code: 'not_found',
     });

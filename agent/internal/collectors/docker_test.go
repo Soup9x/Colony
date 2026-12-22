@@ -53,8 +53,9 @@ func (f *fakeEngine) handler() http.Handler {
 		}
 		_ = json.NewEncoder(w).Encode([]map[string]any{
 			{"Id": "aaaaaaaaaaaaaaaa", "Names": []string{"/web"}, "Image": "nginx:1.27", "State": ws, "Status": wst, "Created": 1700000000,
-				"Ports":  []map[string]any{{"IP": "0.0.0.0", "PrivatePort": 80, "PublicPort": 8080, "Type": "tcp"}, {"IP": "::", "PrivatePort": 80, "PublicPort": 8080, "Type": "tcp"}},
-				"Labels": map[string]string{"com.docker.compose.project": "site", "com.docker.compose.service": "web"}},
+				"Ports":           []map[string]any{{"IP": "0.0.0.0", "PrivatePort": 80, "PublicPort": 8080, "Type": "tcp"}, {"IP": "::", "PrivatePort": 80, "PublicPort": 8080, "Type": "tcp"}},
+				"Labels":          map[string]string{"com.docker.compose.project": "site", "com.docker.compose.service": "web"},
+				"NetworkSettings": map[string]any{"Networks": map[string]any{"site_default": map[string]any{"IPAddress": "172.18.0.2"}, "proxy": map[string]any{}}}},
 			{"Id": "bbbbbbbbbbbbbbbb", "Names": []string{"/db"}, "Image": "postgres:18", "State": ds, "Status": dst, "Created": 1700000001},
 		})
 	})
@@ -73,7 +74,9 @@ func (f *fakeEngine) handler() http.Handler {
 			st = "running"
 		}
 		_ = json.NewEncoder(w).Encode(map[string]any{"Id": full, "RestartCount": 2,
-			"State": map[string]any{"Status": st, "StartedAt": "2026-12-18T10:00:00.123456789Z", "Health": map[string]any{"Status": "healthy"}}})
+			"Config":     map[string]any{"Env": []string{"DB_PASSWORD=hunter2"}},
+			"HostConfig": map[string]any{"RestartPolicy": map[string]any{"Name": "unless-stopped"}},
+			"State":      map[string]any{"Status": st, "StartedAt": "2026-12-18T10:00:00.123456789Z", "Health": map[string]any{"Status": "healthy"}}})
 	})
 	mux.HandleFunc("GET /containers/{id}/stats", func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Query().Get("one-shot") != "true" || r.URL.Query().Get("stream") != "false" {
@@ -86,7 +89,12 @@ func (f *fakeEngine) handler() http.Handler {
 		cpu, sys := f.cpu, f.system
 		f.mu.Unlock()
 		_ = json.NewEncoder(w).Encode(map[string]any{
-			"cpu_stats":    map[string]any{"cpu_usage": map[string]any{"total_usage": cpu}, "system_cpu_usage": sys, "online_cpus": 4},
+			"cpu_stats": map[string]any{"cpu_usage": map[string]any{"total_usage": cpu}, "system_cpu_usage": sys, "online_cpus": 4},
+			"networks": map[string]any{
+				"eth0": map[string]any{"rx_bytes": cpu * 1000, "tx_bytes": cpu * 10},
+				"eth1": map[string]any{"rx_bytes": cpu * 1000, "tx_bytes": 0}},
+			"blkio_stats": map[string]any{"io_service_bytes_recursive": []map[string]any{
+				{"op": "read", "value": 4096}, {"op": "write", "value": cpu * 100}}},
 			"memory_stats": map[string]any{"usage": 300 << 20, "limit": 1 << 30, "stats": map[string]any{"inactive_file": 100 << 20}},
 		})
 	})
@@ -166,6 +174,38 @@ func TestDockerCollect(t *testing.T) {
 	// 50 of 1000 system ticks on 4 CPUs = 20% of one CPU.
 	if web.CPUPercent == nil || *web.CPUPercent != 20 {
 		t.Fatalf("cpu: %v", web.CPUPercent)
+	}
+}
+
+func TestDockerRates(t *testing.T) {
+	_, sock := startEngine(t)
+	now := time.Unix(1_800_000_000, 0)
+	d := &Docker{Socket: sock, now: func() time.Time { return now }}
+	first, _ := d.Collect(context.Background())
+	if web := first.(DockerData).Containers[1]; web.NetRxBps != nil || web.DiskReadBps != nil {
+		t.Fatalf("no rates on the first reading: %+v", web)
+	}
+	now = now.Add(10 * time.Second)
+	second, _ := d.Collect(context.Background())
+	db, web := second.(DockerData).Containers[0], second.(DockerData).Containers[1]
+	// The counters grow by 50 a reading: 2 × 50 000 bytes received in 10 s, both interfaces.
+	if web.NetRxBps == nil || *web.NetRxBps != 10000 || *web.NetTxBps != 50 {
+		t.Fatalf("network: %v %v", web.NetRxBps, web.NetTxBps)
+	}
+	if web.DiskReadBps == nil || *web.DiskReadBps != 0 || *web.DiskWriteBps != 500 {
+		t.Fatalf("disk: %v %v", web.DiskReadBps, web.DiskWriteBps)
+	}
+	if web.CPUs != 4 || web.RestartPolicy != "unless-stopped" || strings.Join(web.Networks, ",") != "proxy,site_default" {
+		t.Fatalf("details: %+v", web)
+	}
+	if db.NetRxBps != nil || db.CPUs != 0 {
+		t.Fatalf("a stopped container has no rates: %+v", db)
+	}
+	if b, _ := json.Marshal(second); strings.Contains(string(b), "hunter2") {
+		t.Fatal("a container's environment left the host")
+	}
+	if perSecond(10, 5, 1) != nil || perSecond(1, 2, 0) != nil {
+		t.Fatal("a rate from a counter that went back, or no time")
 	}
 }
 

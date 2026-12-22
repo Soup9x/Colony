@@ -19,6 +19,7 @@
 
 .device-page {
   display: grid;
+  max-width: 1400px;
   gap: var(--colony-space-5);
 }
 .crumbs a {
@@ -55,6 +56,9 @@
   display: grid;
   gap: var(--colony-space-4);
   grid-template-columns: repeat(auto-fit, minmax(min(100%, 22rem), 1fr));
+}
+.device-sections > .wide {
+  grid-column: 1 / -1;
 }
 .device-notes {
   white-space: pre-wrap;

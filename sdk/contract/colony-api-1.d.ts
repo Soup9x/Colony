@@ -75,6 +75,8 @@ export interface ManifestDeviceSection {
     agentOnly?: boolean;
     /** Key in the backend's `deviceSections`: its result is the element's `data`. */
     provider?: string;
+    /** Takes the page's full width instead of sharing a row with other sections. */
+    wide?: boolean;
 }
 /**
  * A column in the Devices list. The core draws the cells (text, with an optional bar) from
@@ -101,7 +103,7 @@ export interface ManifestAction {
  * Counts the additions within `colonyApi: 1`. Raise it with every change to the module API
  * (contract.test.ts insists). A build from a clone has no version, but it always has this.
  */
-export declare const API_REVISION = 3;
+export declare const API_REVISION = 4;
 export interface Manifest {
     id: string;
     name: string;
@@ -450,6 +452,14 @@ export interface HandlerContext {
         id?: string;
     };
 }
+/** What a page's or device section's data provider gets. */
+export interface ViewContext extends HandlerContext {
+    /**
+     * What the element asked for with `context.load(params)`; empty for the element's regular
+     * `data`. It comes from the browser: check it before using it.
+     */
+    params: Record<string, string>;
+}
 /** The device a device section's data provider is asked about. */
 export interface DeviceSectionTarget {
     id: number;
@@ -557,14 +567,14 @@ export interface ModuleDefinition {
     /** Widget data providers, keyed by manifest widgets[].data.provider. */
     widgets?: Record<string, (options: Record<string, Json>, ctx: WidgetContext) => unknown>;
     /** Device section data providers, keyed by manifest deviceSections[].provider. */
-    deviceSections?: Record<string, (device: DeviceSectionTarget, ctx: HandlerContext) => unknown>;
+    deviceSections?: Record<string, (device: DeviceSectionTarget, ctx: ViewContext) => unknown>;
     /**
      * Devices list cell providers, keyed by manifest deviceColumns[].provider: given the listed
      * devices, the cells of every column that names this provider.
      */
     deviceColumns?: Record<string, (devices: DeviceSectionTarget[], ctx: HandlerContext) => DeviceColumnCells | Promise<DeviceColumnCells>>;
     /** Page data providers, keyed by manifest pages[].data.provider. */
-    pages?: Record<string, (ctx: HandlerContext) => unknown>;
+    pages?: Record<string, (ctx: ViewContext) => unknown>;
     /** Action handlers, keyed by manifest actions[].id. */
     actions?: Record<string, (target: string | null, params: Record<string, Json>, ctx: ActionContext) => unknown>;
     search?(query: string, ctx: HandlerContext): SearchResult[] | Promise<SearchResult[]>;
@@ -720,16 +730,19 @@ export declare function createFakeCore(def: ModuleDefinition, opts?: FakeCoreOpt
     upgrade: (from: string, to: string) => unknown;
     /** Run a data provider; pass `integration` to test a bound widget. */
     widget(provider: string, options?: Record<string, Json>, integration?: WidgetIntegration): Promise<unknown>;
-    /** Run a device section's data provider (manifest deviceSections[].provider). */
+    /**
+     * Run a device section's data provider (manifest deviceSections[].provider); `params` is
+     * what the element passes to `context.load`.
+     */
     deviceSection(provider: string, device?: Partial<DeviceSectionTarget> & {
         id: number;
-    }): Promise<unknown>;
+    }, params?: Record<string, string>): Promise<unknown>;
     /** Run a Devices list column provider (manifest deviceColumns[].provider). */
     deviceColumns(provider: string, devices?: (Partial<DeviceSectionTarget> & {
         id: number;
     })[]): Promise<DeviceColumnCells>;
-    /** Run a page's data provider (manifest pages[].data.provider). */
-    page(provider: string): Promise<unknown>;
+    /** Run a page's data provider (manifest pages[].data.provider), as for deviceSection. */
+    page(provider: string, params?: Record<string, string>): Promise<unknown>;
     /** Run an action as a confirmed user would (ctx.agents works while it runs). */
     action(actionId: string, target?: string | null, params?: Record<string, Json>): Promise<unknown>;
     search: (query: string) => Promise<import("./module.ts").SearchResult[]>;
@@ -1024,6 +1037,10 @@ export declare class RpcPeer {
             "maxLength": 60,
             "minLength": 1,
             "type": "string"
+          },
+          "wide": {
+            "description": "Takes the page's full width instead of sharing a row with other sections.",
+            "type": "boolean"
           }
         },
         "required": [

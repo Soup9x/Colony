@@ -16,6 +16,16 @@ created on 2026-12-22 (`agent/internal/update/keys/release-2026.pem`).
 
 ### After v1 (2026-12-19)
 
+- **Device graphs and container details** (branch `claude/project-thread-cohauf`, 2026-12-22,
+  for after v1.0.0): the owner couldn't tell what the System graphs were for, and wanted them
+  larger and scaled to the total. Host stats 1.2.0: full width, one graph each for CPU,
+  memory, disk and network, each with a sentence; the axis ends at the host's total (network
+  has none). Docker 1.2.0: selecting a container opens its details, with history kept as
+  `container.*` metrics once a minute. The agent's docker collector also reports network and
+  block I/O rates, networks, restart policy and CPU count (additive, no protocol bump; never
+  a container's environment). Module API revision 4: `context.load(params)` with
+  `ctx.params`, and `deviceSections[].wide`. `<colony-chart>` data gained `max`, `zero`,
+  `format`, `binary` and a series `fill`.
 - **Agent features turned on from Colony** (branch `claude/project-thread-nfghvj`, 2026-12-22,
   for after v1.0.0, on top of the speed test schedule): the owner didn't want to run a command
   on every host.

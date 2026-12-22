@@ -300,6 +300,10 @@
           "agentOnly": {
             "description": "Only on devices that have an agent.",
             "type": "boolean"
+          },
+          "wide": {
+            "description": "Takes the page's full width instead of sharing a row with other sections.",
+            "type": "boolean"
           }
         }
       }

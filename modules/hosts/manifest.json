@@ -1,7 +1,7 @@
 {
   "id": "hosts",
   "name": "Host stats",
-  "version": "1.1.1",
+  "version": "1.2.0",
   "description": "CPU, memory, disk and network of every host with an agent: bars in the Devices list, widgets, and history on each device's page.",
   "author": "Colony",
   "license": "MIT",
@@ -10,6 +10,7 @@
     "agentCollectors": ["system"]
   },
   "requires": {
+    "apiRevision": 4,
     "collectors": {
       "system": ">=1"
     }
@@ -47,6 +48,7 @@
       "element": "colony-hosts-device",
       "icon": "server",
       "agentOnly": true,
+      "wide": true,
       "provider": "device"
     }
   ],

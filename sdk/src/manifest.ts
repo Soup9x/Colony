@@ -53,6 +53,8 @@ export interface ManifestDeviceSection {
   agentOnly?: boolean;
   /** Key in the backend's `deviceSections`: its result is the element's `data`. */
   provider?: string;
+  /** Takes the page's full width instead of sharing a row with other sections. */
+  wide?: boolean;
 }
 
 /**
@@ -82,7 +84,7 @@ export interface ManifestAction {
  * Counts the additions within `colonyApi: 1`. Raise it with every change to the module API
  * (contract.test.ts insists). A build from a clone has no version, but it always has this.
  */
-export const API_REVISION = 3;
+export const API_REVISION = 4;
 
 export interface Manifest {
   id: string;

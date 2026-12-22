@@ -1,7 +1,7 @@
 {
   "id": "docker",
   "name": "Docker",
-  "version": "1.1.1",
+  "version": "1.2.0",
   "description": "Containers on every host with an agent: state, image, uptime, CPU and memory, grouped by host, with start, stop and restart after you confirm.",
   "author": "Colony",
   "license": "MIT",
@@ -11,6 +11,7 @@
     "agentCollectors": ["docker"]
   },
   "requires": {
+    "apiRevision": 4,
     "collectors": {
       "docker": ">=1"
     }
@@ -93,6 +94,7 @@
       "element": "colony-docker-device",
       "icon": "box",
       "agentOnly": true,
+      "wide": true,
       "provider": "device"
     }
   ],
