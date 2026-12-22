@@ -45,6 +45,8 @@ export interface AgentReading {
   locked?: boolean;
   /** An older agent; a newer one leaves this to Colony. */
   tooOld?: boolean;
+  /** `idle` because this host wasn't chosen to read any (UPS). */
+  unassigned?: boolean;
   modules: string[];
   lastAt: string | null;
   error: string | null;

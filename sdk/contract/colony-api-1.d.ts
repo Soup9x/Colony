@@ -7,7 +7,7 @@ export * from './manifest.ts';
 export * from './module.ts';
 export * from './format.ts';
 export type * from './frontend.ts';
-export { hostAllowed, integrationHosts } from './network.ts';
+export { hostAllowed, integrationHosts, targetsProblem } from './network.ts';
 
 // ==== manifest.ts ====
 /** Types for manifest.json. Must stay in sync with ../schema/manifest.schema.json. */
@@ -100,7 +100,7 @@ export interface ManifestAction {
  * Counts the additions within `colonyApi: 1`. Raise it with every change to the module API
  * (contract.test.ts insists). A build from a clone has no version, but it always has this.
  */
-export declare const API_REVISION = 2;
+export declare const API_REVISION = 3;
 export interface Manifest {
     id: string;
     name: string;
@@ -297,6 +297,22 @@ export interface AgentInfo {
     deviceId: number | null;
     /** Collectors compiled into this agent (only the ones this module may read). */
     collectors: string[];
+    /**
+     * For the collectors that read things you choose (`sdk.agents.setTargets`): `ready`,
+     * `refused` (the host doesn't allow it) or `outdated` (the agent has to be updated first).
+     */
+    targets?: Record<string, 'ready' | 'refused' | 'outdated'>;
+}
+/** A UPS for the `ups` collector to read (`sdk.agents.setTargets`). */
+export interface AgentTarget {
+    /** Yours: lowercase letters, digits and `-`. The reading carries it as `target`. */
+    id: string;
+    /** The program that watches the UPS. */
+    source: 'nut' | 'apcupsd';
+    /** `host:port`, as the agent reaches it. Empty: on the agent's own host. */
+    address?: string;
+    /** The UPS's name on a NUT server. Empty: its only one. */
+    unit?: string;
 }
 /** An agent collector's reading, the payload of an `agent.sample` event. */
 export interface AgentSample<T = Json> {
@@ -418,6 +434,12 @@ export interface Sdk {
      */
     agents: {
         list(): Promise<AgentInfo[]>;
+        /**
+         * Choose what each agent's collector reads, by agent id: this replaces what you set
+         * before, and agents you leave out read nothing for you. Only for `ups`, at most 16 per
+         * agent. Colony doesn't keep it over a restart: call it in `onEnable` too.
+         */
+        setTargets(collector: string, targets: Record<string, AgentTarget[]>): Promise<void>;
     };
 }
 export interface ColonyEvent {
@@ -601,6 +623,11 @@ export declare function createFormat(prefs: FormatPrefs, now?: () => number): Fo
  */
 export declare function integrationHosts(config: Record<string, unknown>): string[];
 export declare function hostAllowed(url: URL, allow: string[]): boolean;
+/**
+ * What is wrong with an `sdk.agents.setTargets` call, or null. Shared by the core and the
+ * fake core; the agent checks each target again before it connects anywhere.
+ */
+export declare function targetsProblem(collector: string, targets: unknown): string | null;
 
 // ==== testing.ts ====
 /**
@@ -616,7 +643,7 @@ export declare function hostAllowed(url: URL, allow: string[]): boolean;
  */
 import { type FormatPrefs } from './format.ts';
 import type { Manifest } from './manifest.ts';
-import type { AgentInfo, ColonyEvent, Device, DeviceColumnCells, DeviceSectionTarget, HttpRequest, HttpResponse, Json, CheckResult, MetricSample, ModuleDefinition, Notification, Sdk, Status, WidgetIntegration } from './module.ts';
+import type { AgentInfo, AgentTarget, ColonyEvent, Device, DeviceColumnCells, DeviceSectionTarget, HttpRequest, HttpResponse, Json, CheckResult, MetricSample, ModuleDefinition, Notification, Sdk, Status, WidgetIntegration } from './module.ts';
 export interface FakeHttpRequest extends HttpRequest {
     url: string;
 }
@@ -742,6 +769,8 @@ export declare function createFakeCore(def: ModuleDefinition, opts?: FakeCoreOpt
         action: string;
         params: Json;
     }[];
+    /** The last sdk.agents.setTargets per collector. */
+    agentTargets: Map<string, Record<string, AgentTarget[]>>;
     sdk: Sdk;
 };
 export type FakeCore = ReturnType<typeof createFakeCore>;

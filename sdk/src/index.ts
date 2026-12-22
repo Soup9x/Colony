@@ -4,4 +4,4 @@ export * from './manifest.ts';
 export * from './module.ts';
 export * from './format.ts';
 export type * from './frontend.ts';
-export { hostAllowed, integrationHosts } from './network.ts';
+export { hostAllowed, integrationHosts, targetsProblem } from './network.ts';

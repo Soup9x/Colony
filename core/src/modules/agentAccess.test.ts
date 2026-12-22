@@ -19,6 +19,14 @@ let leaked = null;
 export default {
   onEnable(sdk) { sdk.events.subscribe('agent.*', (e) => void seen.push(e.payload.collector)); },
   pages: {
+    target: async ({ sdk }) => {
+      const out = [];
+      for (const address of ['nas:3493', 'nas/x']) {
+        try { await sdk.agents.setTargets('ups', { a1: [{ id: 'u', source: 'nut', address }] }); out.push('ok'); }
+        catch (e) { out.push(e.code); }
+      }
+      return out;
+    },
     all: async ({ sdk }) => {
       let agents;
       try { agents = await sdk.agents.list(); } catch (e) { agents = e.code; }
@@ -50,6 +58,7 @@ const agent = (over: Partial<AgentView>): AgentView =>
     allowActions: true,
     deviceId: 7,
     revokedAt: null,
+    targets: { ups: 'ready' },
     collectors: [
       { name: 'heartbeat', version: 1 },
       { name: 'docker', version: 1, actions: ['start', 'stop', 'restart'] },
@@ -68,6 +77,7 @@ const until = async (fn: () => Promise<boolean>) => {
 describe.runIf(TEST_DB_URL)('modules and agents (integration)', () => {
   let h: Awaited<ReturnType<typeof createManagerHarness>>;
   const acts: unknown[][] = [];
+  const chosen: unknown[][] = [];
 
   beforeAll(async () => {
     h = await createManagerHarness();
@@ -79,6 +89,7 @@ describe.runIf(TEST_DB_URL)('modules and agents (integration)', () => {
         agent({ id: 'a4', name: 'gone', revokedAt: '2026-12-01T00:00:00.000Z' }),
         agent({ id: 'a5', name: 'win', collectors: [{ name: 'heartbeat', version: 1 }] }),
       ],
+      setTargets: (...args) => void chosen.push(args),
       act: async (...args) => {
         acts.push(args);
         return args[2] === 'stop'
@@ -95,6 +106,7 @@ describe.runIf(TEST_DB_URL)('modules and agents (integration)', () => {
               permissions,
               pages: [
                 { id: 'p', title: 'P', element: `colony-${id}-p`, data: { provider: 'all' } },
+                { id: 't', title: 'T', element: `colony-${id}-t`, data: { provider: 'target' } },
               ],
               actions: [
                 { id: 'act', name: 'Act', target: 'none' },
@@ -108,6 +120,7 @@ describe.runIf(TEST_DB_URL)('modules and agents (integration)', () => {
       );
     await install('dock', { actions: true, agentCollectors: ['docker'] });
     await install('nosy', { actions: true });
+    await install('power', { actions: true, agentCollectors: ['ups'] });
   }, 30_000);
   afterAll(async () => h?.close());
 
@@ -146,12 +159,25 @@ describe.runIf(TEST_DB_URL)('modules and agents (integration)', () => {
         allowActions: true,
         deviceId: 7,
         collectors: ['docker'],
+        targets: {},
       },
       expect.objectContaining({ id: 'a2', allowActions: false }),
       expect.objectContaining({ id: 'a3', online: false }),
       expect.objectContaining({ id: 'a5', collectors: [] }),
     ]);
     expect((await page('nosy')).agents).toBe('ERR_PERMISSION');
+  });
+
+  it('lets a module choose what a collector it may read reads, once checked', async () => {
+    const t = (id: string) => h.contributions.pageData(`${id}.t`, { role: 'admin' });
+    expect(await t('power')).toEqual(['ok', 'ERR_INVALID']);
+    expect(await t('dock')).toEqual(['ERR_PERMISSION', 'ERR_PERMISSION']);
+    expect(chosen).toEqual([
+      ['power', 'ups', { a1: [{ id: 'u', source: 'nut', address: 'nas:3493' }] }],
+    ]);
+    expect((await page('power')).agents).toContainEqual(
+      expect.objectContaining({ id: 'a1', targets: { ups: 'ready' } }),
+    );
   });
 
   it('acts on agents only within a running action, with every check', async () => {

@@ -805,6 +805,7 @@
       "usedBy": "Used by {{modules}}",
       "last": "last reading {{when}}",
       "idle": "No installed module uses it, so it isn't read.",
+      "unassigned": "This host doesn't read any. To choose what it reads, open the module's page.",
       "off": "This is switched on from the host itself, never from Colony. Run this there:",
       "offDocker": "This is switched on from the host itself, never from Colony. Add this to the docker run command and recreate the container:",
       "locked": "This host refuses it, so Colony can't turn it on. To allow it, run this there:",

@@ -2,7 +2,7 @@ import { createHash, randomBytes, timingSafeEqual } from 'node:crypto';
 import { and, eq, gt, isNull, lt, ne } from 'drizzle-orm';
 import semver from 'semver';
 import { z } from 'zod';
-import type { Manifest } from '@colony/sdk';
+import type { AgentTarget, Manifest } from '@colony/sdk';
 import { recordActivity, type ActivityEntry } from '../activity/activity.js';
 import type { Db } from '../db/client.js';
 import { agents, agentTokens, devices } from '../db/schema/index.js';
@@ -151,11 +151,13 @@ const ActionResult = z.object({
 
 /** Collectors the host has a say in (`colony-agent settings`). */
 export const OPT_IN_COLLECTORS = ['speedtest', 'ups', 'disks'];
+/** Those of them Colony turns on when the host leaves it to Colony. */
+const COLONY_COLLECTORS = ['speedtest', 'ups', 'disks'];
 /**
- * Those of them Colony turns on when the host leaves it to Colony. Not `ups`: most hosts have
- * no UPS to read, so it stays off until it is turned on for a host.
+ * Collectors that read what a module chose for this agent (`sdk.agents.setTargets`), and the
+ * version that can. Left to Colony, an agent nothing was chosen for doesn't run them.
  */
-const COLONY_COLLECTORS = ['speedtest', 'disks'];
+const TARGET_COLLECTORS: Record<string, number> = { ups: 2 };
 
 type Collectors = AgentRow['collectors'];
 
@@ -198,6 +200,8 @@ export interface AgentReading {
   optIn: boolean;
   unsure?: boolean;
   locked?: boolean;
+  /** `idle` because nothing was chosen for this agent to read (`ups`). */
+  unassigned?: boolean;
   tooOld?: boolean;
   /** Names of the enabled modules that use it. */
   modules: string[];
@@ -243,6 +247,8 @@ export interface AgentView {
    * updates it.
    */
   updateBlocked: 'self_update_off' | 'unsigned' | 'reinstall' | null;
+  /** Whether it can read what a module chooses, per collector that works that way. */
+  targets: Record<string, 'ready' | 'refused' | 'outdated'>;
   /**
    * When the internet speed test runs; null where the host doesn't allow it. `nextAt` is
    * null while it is paused, not used by a module, or the agent is offline; `running` means
@@ -277,6 +283,8 @@ interface Session {
 export class AgentService {
   private readonly sessions = new Map<string, Session>();
   private stopped = false;
+  /** What modules chose for agents to read: module → collector → agent → targets. */
+  private readonly targets = new Map<string, Map<string, Record<string, AgentTarget[]>>>();
 
   constructor(
     private readonly deps: {
@@ -798,14 +806,22 @@ export class AgentService {
   /** Heartbeat always; other collectors when an enabled module requires them. */
   private configFor(s: Session) {
     const have = new Set(s.hello?.collectors.map((c) => c.name));
-    const collectors: Record<string, { intervalSec: number }> = {};
+    const collectors: Record<string, { intervalSec: number; targets?: AgentTarget[] }> = {};
     if (have.has('heartbeat')) collectors.heartbeat = { intervalSec: HEARTBEAT_SEC };
     if (s.compatible) {
       for (const m of this.deps.enabledManifests()) {
         for (const [name, range] of Object.entries(m.requires?.collectors ?? {})) {
-          const c = s.hello?.collectors.find((x) => x.name === name);
+          const c = (s.hello?.collectors as Collectors | undefined)?.find((x) => x.name === name);
           if (c && semver.satisfies(`${c.version}.0.0`, range)) {
-            collectors[name] = { intervalSec: COLLECTOR_INTERVAL_SEC[name] ?? 30 };
+            const targets =
+              c.version >= (TARGET_COLLECTORS[name] ?? Infinity)
+                ? this.targetsFor(s.agentId, name)
+                : [];
+            if (name in TARGET_COLLECTORS && c.auto && !targets.length) continue;
+            collectors[name] = {
+              intervalSec: COLLECTOR_INTERVAL_SEC[name] ?? 30,
+              ...(targets.length ? { targets } : {}),
+            };
           }
         }
       }
@@ -814,6 +830,43 @@ export class AgentService {
     s.speedtest.asked = this.speedtestDue(s);
     if (!s.speedtest.asked) delete collectors.speedtest;
     return { type: 'config', agentId: s.agentId, compatible: s.compatible, collectors };
+  }
+
+  /** What enabled modules chose for this agent's collector to read. */
+  private targetsFor(agentId: string, collector: string): AgentTarget[] {
+    return this.deps
+      .enabledManifests()
+      .flatMap((m) => this.targets.get(m.id)?.get(collector)?.[agentId] ?? []);
+  }
+
+  /**
+   * sdk.agents.setTargets: replaces what this module chose for the collector, and tells the
+   * connected agents whose list changed. Kept in memory: the module sets it when it starts.
+   */
+  setTargets(moduleId: string, collector: string, next: Record<string, AgentTarget[]>) {
+    const mine = this.targets.get(moduleId) ?? new Map<string, Record<string, AgentTarget[]>>();
+    const before = mine.get(collector) ?? {};
+    mine.set(collector, next);
+    this.targets.set(moduleId, mine);
+    for (const s of this.sessions.values()) {
+      const same =
+        JSON.stringify(before[s.agentId] ?? []) === JSON.stringify(next[s.agentId] ?? []);
+      if (same || !s.hello) continue;
+      this.send(s, this.configFor(s));
+      this.publish('agent.updated', s.agentId);
+    }
+  }
+
+  private targetStates(row: AgentRow, s: Session | undefined): AgentView['targets'] {
+    const out: AgentView['targets'] = {};
+    for (const [name, version] of Object.entries(TARGET_COLLECTORS)) {
+      const have = row.collectors.find((c) => c.name === name);
+      if (have && have.version >= version) out[name] = 'ready';
+      else if (s?.hello?.optIn?.find((c) => c.name === name)?.locked) out[name] = 'refused';
+      // An offline agent without it may be either: say nothing.
+      else if (have || s?.hello) out[name] = 'outdated';
+    }
+    return out;
   }
 
   private reconfigureAll() {
@@ -958,6 +1011,14 @@ export class AgentService {
       const last = s?.samples.get(name);
       let state: AgentReading['state'];
       let unsure = false;
+      // Nobody chose this host to read one (a UPS): nothing is missing, whatever its agent has.
+      const unassigned = Boolean(
+        want &&
+        name in TARGET_COLLECTORS &&
+        (!have || have.auto) &&
+        !locked(name) &&
+        !this.targetsFor(row.id, name).length,
+      );
       if (have) {
         const fits = (want?.ranges ?? []).every((r) => semver.satisfies(`${have.version}.0.0`, r));
         state = !want ? 'idle' : fits ? 'on' : 'outdated';
@@ -969,11 +1030,13 @@ export class AgentService {
       } else {
         state = 'missing';
       }
+      if (unassigned) [state, unsure] = ['idle', false];
       return {
         name,
         state,
         optIn: isOptIn,
         ...(unsure ? { unsure } : {}),
+        ...(unassigned ? { unassigned } : {}),
         ...(state === 'off' && locked(name) ? { locked: true } : {}),
         ...(state === 'off' && s?.hello && !locked(name) && COLONY_COLLECTORS.includes(name)
           ? { tooOld: true }
@@ -1007,10 +1070,17 @@ export class AgentService {
         row.protocol == null ||
         (row.protocol >= AGENT_PROTOCOL.min && row.protocol <= AGENT_PROTOCOL.max),
       online: Boolean(s?.hello),
-      // Modules see it here: a speed test nobody turned on isn't something the host reads.
+      // Modules see it here: a speed test nobody turned on, or a UPS nobody chose this host
+      // for, isn't something the host reads.
       collectors: row.collectors.filter(
-        (c) => !(c.auto && c.name === 'speedtest' && !row.speedtest),
+        (c) =>
+          !c.auto ||
+          !(
+            (c.name === 'speedtest' && !row.speedtest) ||
+            (c.name in TARGET_COLLECTORS && !this.targetsFor(row.id, c.name).length)
+          ),
       ),
+      targets: row.revokedAt ? {} : this.targetStates(row, s),
       reads: row.revokedAt ? [] : this.reads(row, s),
       uptimeSec: typeof uptime === 'number' ? uptime : null,
       deviceId,

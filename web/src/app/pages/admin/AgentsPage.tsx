@@ -364,7 +364,9 @@ function ReadsSummary({ agent }: { agent: Agent }) {
   const on = agent.reads.filter(
     (r) => r.state === 'on' && !(r.name === 'speedtest' && agent.speedtest?.enabled === false),
   );
-  const waiting = agent.reads.filter((r) => r.state !== 'on' && !r.locked && r.modules.length > 0);
+  const waiting = agent.reads.filter(
+    (r) => r.state !== 'on' && !r.locked && !r.unassigned && r.modules.length > 0,
+  );
   return (
     <>
       {on.length ? on.map((r) => name(r.name)).join(', ') : '—'}

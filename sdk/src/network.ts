@@ -29,3 +29,43 @@ export function hostAllowed(url: URL, allow: string[]): boolean {
     return host === h;
   });
 }
+
+/** Collectors that read what a module chooses (`sdk.agents.setTargets`). */
+const TARGET_COLLECTORS = ['ups'];
+const MAX_TARGETS = 16;
+
+/**
+ * What is wrong with an `sdk.agents.setTargets` call, or null. Shared by the core and the
+ * fake core; the agent checks each target again before it connects anywhere.
+ */
+export function targetsProblem(collector: string, targets: unknown): string | null {
+  if (!TARGET_COLLECTORS.includes(collector)) return `"${collector}" doesn't take targets.`;
+  if (!targets || typeof targets !== 'object' || Array.isArray(targets))
+    return 'Targets must be lists by agent id.';
+  for (const list of Object.values(targets)) {
+    if (!Array.isArray(list)) return 'Targets must be lists by agent id.';
+    if (list.length > MAX_TARGETS) return `At most ${MAX_TARGETS} per agent.`;
+    const ids = new Set<unknown>();
+    for (const t of list as Record<string, unknown>[]) {
+      if (typeof t?.id !== 'string' || !/^[a-z0-9][a-z0-9-]{0,63}$/.test(t.id) || ids.has(t.id))
+        return 'Every target needs an id of its own: lowercase letters, digits and "-".';
+      ids.add(t.id);
+      if (t.source !== 'nut' && t.source !== 'apcupsd') return 'source must be nut or apcupsd.';
+      if (t.unit !== undefined && !/^[A-Za-z0-9._-]{0,64}$/.test(String(t.unit)))
+        return `"${String(t.unit)}" can't be a UPS name.`;
+      if (t.address !== undefined && t.address !== '' && !validAddress(t.address))
+        return `"${String(t.address)}" isn't a host:port address.`;
+    }
+  }
+  return null;
+}
+
+/** `host:port` or `[IPv6]:port`, and nothing else. */
+function validAddress(v: unknown): boolean {
+  const m =
+    typeof v === 'string' &&
+    /^(?:\[[0-9A-Fa-f:.]{2,45}\]|[A-Za-z0-9](?:[A-Za-z0-9._-]{0,251}[A-Za-z0-9])?):(\d{1,5})$/.exec(
+      v,
+    );
+  return Boolean(m && Number(m[1]) >= 1 && Number(m[1]) <= 65535);
+}

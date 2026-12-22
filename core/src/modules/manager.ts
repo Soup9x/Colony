@@ -8,6 +8,8 @@ import semver from 'semver';
 import { z } from 'zod';
 import {
   API_REVISION,
+  targetsProblem,
+  type AgentTarget,
   type FormatPrefs,
   type Json,
   type Manifest,
@@ -193,6 +195,7 @@ export class ModuleManager {
   /** The agent gateway, for sdk.agents and ctx.agents.act (set by the hub). */
   agentAccess: {
     list(): Promise<AgentView[]>;
+    setTargets(moduleId: string, collector: string, targets: Record<string, AgentTarget[]>): void;
     act(
       id: string,
       collector: string,
@@ -748,8 +751,26 @@ export class ModuleManager {
           allowActions: a.allowActions,
           deviceId: a.deviceId,
           collectors: a.collectors.map((c) => c.name).filter((n) => allowed.includes(n)),
+          targets: Object.fromEntries(
+            Object.entries(a.targets).filter(([name]) => allowed.includes(name)),
+          ),
         }));
     });
+    this.host.register(
+      'agents.setTargets',
+      z.object({
+        collector: z.string().max(32),
+        targets: z.record(z.string().max(64), z.unknown()),
+      }),
+      (ctx, p) => {
+        if (!(ctx.permissions.agentCollectors ?? []).includes(p.collector))
+          throw permissionError(`collector "${p.collector}" is not in permissions.agentCollectors`);
+        const problem = targetsProblem(p.collector, p.targets);
+        if (problem) throw new RpcError(problem, 'ERR_INVALID');
+        agentAccess().setTargets(ctx.id, p.collector, p.targets as Record<string, AgentTarget[]>);
+        return null;
+      },
+    );
     this.host.register(
       'agents.act',
       z.object({

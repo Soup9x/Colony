@@ -141,6 +141,23 @@ export interface AgentInfo {
   deviceId: number | null;
   /** Collectors compiled into this agent (only the ones this module may read). */
   collectors: string[];
+  /**
+   * For the collectors that read things you choose (`sdk.agents.setTargets`): `ready`,
+   * `refused` (the host doesn't allow it) or `outdated` (the agent has to be updated first).
+   */
+  targets?: Record<string, 'ready' | 'refused' | 'outdated'>;
+}
+
+/** A UPS for the `ups` collector to read (`sdk.agents.setTargets`). */
+export interface AgentTarget {
+  /** Yours: lowercase letters, digits and `-`. The reading carries it as `target`. */
+  id: string;
+  /** The program that watches the UPS. */
+  source: 'nut' | 'apcupsd';
+  /** `host:port`, as the agent reaches it. Empty: on the agent's own host. */
+  address?: string;
+  /** The UPS's name on a NUT server. Empty: its only one. */
+  unit?: string;
 }
 
 /** An agent collector's reading, the payload of an `agent.sample` event. */
@@ -229,7 +246,15 @@ export interface Sdk {
    * to them); only collectors this module may read are delivered. To act on an agent, use
    * `ctx.agents.act` in an action handler.
    */
-  agents: { list(): Promise<AgentInfo[]> };
+  agents: {
+    list(): Promise<AgentInfo[]>;
+    /**
+     * Choose what each agent's collector reads, by agent id: this replaces what you set
+     * before, and agents you leave out read nothing for you. Only for `ups`, at most 16 per
+     * agent. Colony doesn't keep it over a restart: call it in `onEnable` too.
+     */
+    setTargets(collector: string, targets: Record<string, AgentTarget[]>): Promise<void>;
+  };
 }
 
 export interface ColonyEvent {
