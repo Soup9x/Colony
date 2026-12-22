@@ -169,3 +169,33 @@
     display: none;
   }
 }
+
+/* What the agent reads: one row per collector, with the command where the host must act. */
+.agent-reads {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: var(--colony-space-3);
+  font-size: var(--colony-text-sm);
+}
+.agent-reads li {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  gap: var(--colony-space-2);
+  align-items: baseline;
+}
+.agent-read-what {
+  display: grid;
+  gap: var(--colony-space-1);
+  min-width: 0;
+}
+.agent-read-command code {
+  min-width: 0;
+  overflow-x: auto;
+  white-space: nowrap;
+  padding: var(--colony-space-1) var(--colony-space-2);
+  border: 1px solid var(--colony-color-border);
+  border-radius: var(--colony-radius-sm);
+  background: var(--colony-color-surface-raised);
+}

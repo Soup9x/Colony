@@ -3,7 +3,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import type { TFunction } from 'i18next';
 import { Link, useNavigate, useParams } from 'react-router';
-import { del, get, type ActivityItem } from '../../api.js';
+import { del, get, post, type ActivityItem } from '../../api.js';
 import { useMe } from '../../auth.js';
 import { loadFrontend, runAction } from '../../board/modules.js';
 import { ErrorNote } from '../../components/ErrorNote.js';
@@ -18,6 +18,7 @@ import {
   type Device,
   type DeviceSection,
 } from '../../devices/data.js';
+import { AgentReads } from '../../devices/AgentReads.js';
 import { agentVersion } from '../../updates.js';
 import { useFormat } from '../../useFormat.js';
 import { AddAgentDialog, AgentState } from '../admin/AgentsPage.js';
@@ -47,6 +48,19 @@ export function DevicePage() {
   const [editing, setEditing] = useState(false);
   const [installing, setInstalling] = useState(false);
   const [removing, setRemoving] = useState(false);
+  const [revoking, setRevoking] = useState(false);
+  const refreshAgents = () => void qc.invalidateQueries({ queryKey: ['agents'] });
+  const update = useMutation({
+    mutationFn: (agentId: string) => post(`/agents/${agentId}/update`),
+    onSuccess: refreshAgents,
+  });
+  const revoke = useMutation({
+    mutationFn: (agentId: string) => post(`/agents/${agentId}/revoke`),
+    onSuccess: () => {
+      setRevoking(false);
+      refreshAgents();
+    },
+  });
   const remove = useMutation({
     mutationFn: () => del(`/devices/${id}`),
     onSuccess: () => {
@@ -120,7 +134,46 @@ export function DevicePage() {
       <div className="device-grid">
         <colony-card heading={t('devices.agentCard')}>
           {agent ? (
-            <AgentDetails agent={agent} />
+            <div className="colony-stack">
+              <AgentDetails agent={agent} />
+              {isAdmin ? (
+                <>
+                  {agent.update?.state === 'failed' ? (
+                    <small className="colony-error">
+                      {t('agents.updateFailed', { version: agentVersion(agent.update.version, t) })}
+                      {agent.update.error ? `: ${agent.update.error}` : ''}
+                    </small>
+                  ) : null}
+                  {agent.updateBlocked && agent.online ? (
+                    <small className="colony-muted">
+                      {t(`agents.updateBlocked.${agent.updateBlocked}`)}
+                    </small>
+                  ) : null}
+                  <ErrorNote error={update.error} />
+                  <div className="colony-row">
+                    {agent.updateAvailable && agent.online ? (
+                      <colony-button
+                        size="sm"
+                        variant="primary"
+                        loading={update.isPending || undefined}
+                        onClick={() => update.mutate(agent.id)}
+                      >
+                        {t('agents.updateTo', { version: agentVersion(agent.updateAvailable, t) })}
+                      </colony-button>
+                    ) : null}
+                    <colony-button size="sm" onClick={() => setInstalling(true)}>
+                      <colony-icon name="terminal" size={14}></colony-icon>
+                      {t('devices.reinstallAgent')}
+                    </colony-button>
+                    {!agent.revokedAt ? (
+                      <colony-button size="sm" variant="ghost" onClick={() => setRevoking(true)}>
+                        {t('agents.revoke')}
+                      </colony-button>
+                    ) : null}
+                  </div>
+                </>
+              ) : null}
+            </div>
           ) : (
             <div className="colony-stack">
               <p className="colony-muted">{t('devices.noAgent')}</p>
@@ -135,6 +188,12 @@ export function DevicePage() {
             </div>
           )}
         </colony-card>
+
+        {agent && !agent.revokedAt ? (
+          <colony-card heading={t('agents.reads.title')}>
+            <AgentReads agent={agent} admin={isAdmin} />
+          </colony-card>
+        ) : null}
 
         {children.length || device.notes ? (
           <colony-card heading={t('devices.details')}>
@@ -166,6 +225,30 @@ export function DevicePage() {
       {editing ? <DeviceDialog device={device} onClose={() => setEditing(false)} /> : null}
       {installing ? (
         <AddAgentDialog deviceId={device.id} onClose={() => setInstalling(false)} />
+      ) : null}
+      {revoking && agent ? (
+        <colony-modal
+          open
+          heading={t('agents.revokeTitle', { name: device.name })}
+          oncolony-close={() => setRevoking(false)}
+        >
+          <div className="colony-stack">
+            <p>{t('agents.revokeBody')}</p>
+            <ErrorNote error={revoke.error} />
+            <div className="colony-row">
+              <colony-button
+                variant="danger"
+                loading={revoke.isPending || undefined}
+                onClick={() => revoke.mutate(agent.id)}
+              >
+                {t('agents.revoke')}
+              </colony-button>
+              <colony-button variant="ghost" onClick={() => setRevoking(false)}>
+                {t('common.cancel')}
+              </colony-button>
+            </div>
+          </div>
+        </colony-modal>
       ) : null}
       {removing ? (
         <colony-modal

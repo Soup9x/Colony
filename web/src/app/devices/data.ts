@@ -33,6 +33,19 @@ export interface DeviceStatus {
   reason: string | null;
 }
 
+/** One thing an agent reads or could read (core: AgentReading). */
+export interface AgentReading {
+  name: string;
+  /** on: a module uses it; idle: nothing uses it; off: turn it on on the host first. */
+  state: 'on' | 'idle' | 'off' | 'outdated' | 'missing';
+  optIn: boolean;
+  /** An older agent: it may not have the command to turn this on yet. */
+  unsure?: boolean;
+  modules: string[];
+  lastAt: string | null;
+  error: string | null;
+}
+
 export interface Agent {
   id: string;
   name: string;
@@ -51,6 +64,7 @@ export interface Agent {
   compatible: boolean;
   online: boolean;
   collectors: { name: string; version: number }[];
+  reads: AgentReading[];
   uptimeSec: number | null;
   deviceId: number | null;
   createdAt: string;
