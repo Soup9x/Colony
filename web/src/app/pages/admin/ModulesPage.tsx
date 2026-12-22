@@ -4,6 +4,7 @@ import { useTranslation } from 'react-i18next';
 import { Link } from 'react-router';
 import { get, upload, type ModuleView } from '../../api.js';
 import { ErrorNote } from '../../components/ErrorNote.js';
+import { ModuleGroups } from './ModuleGroups.js';
 import { ApprovalModal, runStatus, useCatalog, useModuleMutation } from './modules-common.js';
 
 export function ModulesPage() {
@@ -30,6 +31,61 @@ export function ModulesPage() {
     (catalog.data?.items ?? []).filter((c) => c.updateAvailable).map((c) => [c.id, c.latest]),
   );
 
+  const row = (m: ModuleView) => (
+    <li key={m.id}>
+      <colony-status
+        state={m.state === 'enabled' ? runStatus(m.run.state) : 'unknown'}
+        reason={m.run.reason ?? undefined}
+      ></colony-status>
+      <div className="module-main">
+        <Link to={`/admin/modules/${m.id}`} className="module-name">
+          {m.name}
+        </Link>
+        <span className="colony-muted"> {m.version}</span>
+        <div className="colony-hint">{m.manifest.description}</div>
+        {m.warnings.length ? (
+          <div className="colony-hint caution-text">
+            <colony-icon name="alert" size={12}></colony-icon> {m.warnings[0]}
+            {m.warnings.length > 1 ? ` (+${m.warnings.length - 1})` : ''}
+          </div>
+        ) : null}
+      </div>
+      <div className="colony-row module-side">
+        <ModuleStateBadge module={m} />
+        {m.state === 'pending_approval' || m.pendingVersion ? (
+          <colony-button size="sm" variant="primary" onClick={() => setReview(m.id)}>
+            {t('admin.mod.review')}
+          </colony-button>
+        ) : updates.has(m.id) ? (
+          <Link to={`/admin/marketplace?module=${m.id}`}>
+            {t('admin.mod.updateTo', { version: updates.get(m.id) })}
+          </Link>
+        ) : null}
+      </div>
+    </li>
+  );
+  const group = (key: 'attention' | 'enabled' | 'disabled', items: ModuleView[]) => {
+    const problems = items.filter((m) => m.run.state === 'backoff' || m.warnings.length).length;
+    const newer = items.filter((m) => updates.has(m.id)).length;
+    return {
+      key,
+      title: t(`admin.mod.group.${key}`),
+      rows: items.map(row),
+      hidden: (
+        <>
+          {problems ? (
+            <colony-badge tone="degraded">
+              {t('admin.mod.group.problems', { count: problems })}
+            </colony-badge>
+          ) : null}
+          {newer ? (
+            <colony-badge tone="accent">{t('admin.market.updates', { count: newer })}</colony-badge>
+          ) : null}
+        </>
+      ),
+    };
+  };
+
   return (
     <div className="colony-stack">
       <colony-card heading={t('admin.mod.installed')}>
@@ -38,41 +94,20 @@ export function ModulesPage() {
           {modules.data && installed.length === 0 ? (
             <p className="colony-muted">{t('admin.mod.noneInstalled')}</p>
           ) : null}
-          <ul className="module-list">
-            {installed.map((m) => (
-              <li key={m.id}>
-                <colony-status
-                  state={m.state === 'enabled' ? runStatus(m.run.state) : 'unknown'}
-                  reason={m.run.reason ?? undefined}
-                ></colony-status>
-                <div className="module-main">
-                  <Link to={`/admin/modules/${m.id}`} className="module-name">
-                    {m.name}
-                  </Link>
-                  <span className="colony-muted"> {m.version}</span>
-                  <div className="colony-hint">{m.manifest.description}</div>
-                  {m.warnings.length ? (
-                    <div className="colony-hint caution-text">
-                      <colony-icon name="alert" size={12}></colony-icon> {m.warnings[0]}
-                      {m.warnings.length > 1 ? ` (+${m.warnings.length - 1})` : ''}
-                    </div>
-                  ) : null}
-                </div>
-                <div className="colony-row module-side">
-                  <ModuleStateBadge module={m} />
-                  {m.state === 'pending_approval' || m.pendingVersion ? (
-                    <colony-button size="sm" variant="primary" onClick={() => setReview(m.id)}>
-                      {t('admin.mod.review')}
-                    </colony-button>
-                  ) : updates.has(m.id) ? (
-                    <Link to={`/admin/marketplace?module=${m.id}`}>
-                      {t('admin.mod.updateTo', { version: updates.get(m.id) })}
-                    </Link>
-                  ) : null}
-                </div>
-              </li>
-            ))}
-          </ul>
+          <ModuleGroups
+            list="installed"
+            groups={[
+              group('attention', installed.filter(needsAttention)),
+              group(
+                'enabled',
+                installed.filter((m) => m.state === 'enabled' && !needsAttention(m)),
+              ),
+              group(
+                'disabled',
+                installed.filter((m) => m.state === 'disabled' && !needsAttention(m)),
+              ),
+            ]}
+          />
         </div>
       </colony-card>
 
@@ -108,6 +143,15 @@ export function ModulesPage() {
     </div>
   );
 }
+
+/**
+ * Waiting for the owner, or given up on. A module that is restarting isn't here: it would jump
+ * between groups at every try.
+ */
+const needsAttention = (m: ModuleView) =>
+  m.state === 'pending_approval' ||
+  m.pendingVersion !== null ||
+  (m.state === 'enabled' && m.run.state === 'failed');
 
 export function ModuleStateBadge({ module: m }: { module: ModuleView }) {
   const { t } = useTranslation();

@@ -14,16 +14,32 @@ answer?
 
 ## How it checks
 
-A monitor is a name and an http(s) address. Colony itself requests the address on the
-monitor's interval (30 seconds to an hour) and looks at the answer's status only:
+A monitor is a name and something to check. Colony checks it on the monitor's interval
+(30 seconds to an hour), with a timeout of about 8 seconds, in one of four ways:
 
-- **up**: any answer below HTTP 500. A login page or a 401 still means the service is alive.
-- **down**: HTTP 5xx, a timeout (8 seconds), a refused connection, or a name that doesn't
-  resolve. TLS certificates aren't verified, so self-signed ones are fine.
+| Check           | Up when                                                                                         |
+| --------------- | ----------------------------------------------------------------------------------------------- |
+| **Web address** | it answers anything below HTTP 500. A login page or a 401 still means the service is alive.     |
+| **Ping**        | the host answers a ping (ICMP echo). One lost packet is asked again before it counts as failed. |
+| **TCP port**    | the port accepts a connection. Nothing is sent.                                                 |
+| **DNS**         | the name has a record of the type you pick (A, AAAA, CNAME, MX, NS, TXT).                       |
+
+For DNS, enter a server (`192.168.1.2`, or `192.168.1.2:5353`) to check that your own
+Pi-hole or AdGuard answers; without one, Colony asks the DNS server it uses itself.
+
+The response time is what each check waits for: the web answer, the ping's reply, the
+connection, or the DNS answer. For web addresses, TLS certificates aren't verified, so
+self-signed ones are fine.
 
 A monitor counts as down after 2 failed checks in a row, so one missed check isn't an
 outage; the outage is then counted from the first failed check. Change the number in the
 module's settings.
+
+**If a ping monitor says "Can't check this":** Colony isn't allowed to send pings on that
+machine. Docker allows it for containers by default (since 20.10), but not for one that uses
+the host's network. There, allow it on the host:
+`sudo sysctl -w net.ipv4.ping_group_range="0 2147483647"` (in `/etc/sysctl.d/` to keep it).
+Such a monitor counts neither as up nor as down. The other kinds of check aren't affected.
 
 The checks run from the Colony server. "Down" means Colony can't reach the service, which is
 also what happens when the network between them is the problem.
@@ -37,7 +53,8 @@ also what happens when the network between them is the problem.
 
 ## Limits
 
-- HTTP and HTTPS only: no ping (ICMP), bare TCP ports, keyword or certificate-expiry checks.
+- No UDP ports, keyword or certificate-expiry checks, and DNS checks don't compare the answer.
+- IPv6 addresses need IPv6 in Colony's container, which Docker doesn't set up by default.
 - Up to 100 monitors.
 - Uptime comes from Colony's metrics: every check for 14 days, then averages (5 minutes for
   90 days, hourly for 2 years). Removing a monitor keeps its history under its id; a new
