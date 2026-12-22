@@ -16,6 +16,14 @@ created on 2026-12-22 (`agent/internal/update/keys/release-2026.pem`).
 
 ### After v1 (2026-12-19)
 
+- **A roomier widget picker** (branch `claude/project-thread-9s9yq2`, 2026-12-22): the board's
+  Add dialog is wider, with one folding group per module (name, what it's for, how many
+  widgets; remembered per browser) and a card per widget with its own icon, a size menu and
+  Add. A search looks inside folded groups. More than three modules start folded. `GET
+/widgets` now also gives `moduleName` and `moduleDescription`. The icons are a list in the
+  web app (`web/src/app/board/widgetIcons.ts`), not a manifest field: a field would need a new
+  module API revision and a release of every module. A new official module adds its glyphs
+  there; others get a generic one.
 - **Module lists collapse** (branch `claude/project-thread-nan8wg`, 2026-12-22, for after
   v1.0.0): Admin → Marketplace is grouped into updates, not installed and installed; Admin →
   Modules into needs attention, enabled and disabled. Groups collapse one by one or all at

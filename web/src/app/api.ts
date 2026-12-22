@@ -331,6 +331,8 @@ export interface BoardDoc extends BoardSummary {
 export interface WidgetType {
   key: string;
   moduleId: string;
+  moduleName?: string;
+  moduleDescription?: string;
   id: string;
   name: string;
   description?: string;
