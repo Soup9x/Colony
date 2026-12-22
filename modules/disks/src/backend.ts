@@ -326,7 +326,9 @@ async function notes(sdk: Sdk, only: string | null): Promise<Note[]> {
     const error = errors.get(a.id);
     if (error) out.push({ host: a.name, kind: 'error', detail: error });
     else if (!k) out.push({ host: a.name, kind: 'waiting', detail: '' });
-    else if (!k.smartctl) out.push({ host: a.name, kind: 'smartctl', detail: '' });
+    // A host with nothing to read (a virtual machine, say) only says so when it is asked about.
+    else if (!k.smartctl && (only || k.pools.length))
+      out.push({ host: a.name, kind: 'smartctl', detail: '' });
   }
   return out;
 }

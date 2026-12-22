@@ -261,7 +261,7 @@ function nothing(list: Note[], what: string): Node[] {
       el(
         'p',
         'empty',
-        `No ${what} yet: no agent reads its host's disks. A device's page says why, under "What this agent reads".`,
+        `No ${what} found yet. A device's page shows what its agent reads, and why something is missing.`,
       ),
     ];
   const pad = el('div', 'pad');

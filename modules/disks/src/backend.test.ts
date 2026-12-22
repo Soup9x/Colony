@@ -411,6 +411,20 @@ describe('disks', () => {
     ]);
   });
 
+  it('mentions a host with nothing to read only when asked about that host', async () => {
+    const { core, sample } = setup();
+    await core.start();
+    await sample('nas', [hdd()]);
+    await sample('pve', [], [], { smartctl: false });
+    expect(((await core.widget('drives')) as DrivesData).notes).toEqual([]);
+    const d = (await core.deviceSection('device', {
+      id: 2,
+      typeId: null,
+      agentId: 'pve',
+    })) as DeviceData;
+    expect(d.notes).toMatchObject([{ host: 'pve-01', kind: 'smartctl' }]);
+  });
+
   it('shows pools on a host without smartctl, and says smartctl is missing', async () => {
     const { core, sample } = setup();
     await core.start();
