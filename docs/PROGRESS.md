@@ -17,6 +17,12 @@ workflow stops at the signing check.
 
 ### After v1 (2026-12-19)
 
+- **"Update to Build n" did nothing** (2026-12-22): an agent from an unsigned build has no
+  key to check a signature with, refused the offer ("rejected"), and the page showed neither
+  that nor stopped offering. Now `updateBlocked: 'reinstall'` for an unnumbered clone build
+  (`0.0.0-dev`) and for an agent that refused the current build: no offer, no button, and
+  the list and the device page say to reinstall it once. Refusals are shown like failures.
+
 - **One place per host** (branch `claude/eager-archimedes-mq7blr`, 2026-12-22): agents and
   devices had drifted into two lists with two names and two sets of buttons, and nothing
   showed which opt-in collectors a host had on.

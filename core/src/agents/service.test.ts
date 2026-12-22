@@ -139,6 +139,28 @@ describe('AgentService self-update offers', () => {
   });
 });
 
+describe('agents that can only be reinstalled', () => {
+  it("doesn't offer a build to an unnumbered build from a clone", async () => {
+    const { sent, view } = await connected({ version: '0.0.0-dev' });
+    expect(sent.some((m) => m.type === 'update.offer')).toBe(false);
+    expect(view).toMatchObject({ updateAvailable: null, updateBlocked: 'reinstall' });
+  });
+
+  it("doesn't offer a build again that the agent refused", async () => {
+    const { sent, view } = await connected(
+      {},
+      {
+        then: [
+          { type: 'update.status', state: 'rejected', version: '2.0.0', error: 'no key' },
+          { type: 'sample', collector: 'heartbeat', at: '2026-06-01T00:00:00Z', data: {} },
+        ],
+      },
+    );
+    expect(sent.filter((m) => m.type === 'update.offer')).toHaveLength(1);
+    expect(view).toMatchObject({ updateAvailable: null, updateBlocked: 'reinstall' });
+  });
+});
+
 describe('what an agent reads', () => {
   const disks = { name: 'Disks', requires: { collectors: { disks: '>=1' } } };
   const docker = { name: 'Docker', requires: { collectors: { docker: '>=2' } } };

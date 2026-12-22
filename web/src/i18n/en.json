@@ -820,6 +820,7 @@
     "upFor": "Host up {{time}}",
     "updateTo": "Update to {{version}}",
     "updateFailed": "Update to {{version}} failed",
+    "updateRejected": "It refused {{version}}",
     "rename": "Rename",
     "renameTitle": "Rename agent",
     "revoke": "Revoke",
@@ -883,7 +884,8 @@
     "domainController": "Domain controller (self-update and actions are off unless set on the host)",
     "updateBlocked": {
       "self_update_off": "Self-update is off on this host",
-      "unsigned": "This Colony's agent builds aren't signed"
+      "unsigned": "This Colony's agent builds aren't signed",
+      "reinstall": "Can't update itself: reinstall it once with a new install command"
     }
   },
   "devices": {
