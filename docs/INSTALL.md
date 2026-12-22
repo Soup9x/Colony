@@ -24,9 +24,10 @@ To move an install, move its folder (`docker-compose.yml`, `.env` and, for a bui
 clone, `agent-signing.key`) and use `--dir` with
 the new place.
 
-**While the repo is private:** clone it and run `./deploy/install.sh --build` (builds the
-Colony image, and the Docker agent's image `ghcr.io/soup9x/colony-agent:local`, locally), or run `docker login ghcr.io` with a GitHub token that can read packages and then use
-the installer as normal.
+**From a clone:** `./deploy/install.sh --build` builds the images on your machine instead of
+downloading them (the Colony image, the updater's, and the Docker agent's
+`ghcr.io/soup9x/colony-agent:local`). Such an install follows `main` instead of the releases;
+see [Upgrading](#upgrading).
 
 ## Manual (Docker Compose)
 
@@ -61,9 +62,9 @@ top bar tells admins when there is one. The page also shows the exact upgrade co
 your install (with your folders) and the backup command; **Admin → About** shows the commit
 the running image was built from.
 
-While the repository is private, the check needs a **GitHub token**: create a
+The check needs no account. For a **private fork** it needs a **GitHub token**: create a
 [fine-grained personal access token](https://github.com/settings/personal-access-tokens/new)
-with access to only the `Soup9x/Colony` repository and the repository permission
+with access to only that repository and the repository permission
 **Contents: Read-only** (nothing else), and paste it under Admin → Updates. Colony stores it
 encrypted and never shows it again. If a check fails, the page says why (no token, token
 rejected, no access, rate limit, GitHub unreachable).
@@ -164,7 +165,7 @@ request) and, for builds from a clone, the clone (`COLONY_SOURCE_DIR`).
   install folder, add `COMPOSE_PROFILES=updater` and
   `COLONY_UPDATER_TOKEN=<64 random hex characters, e.g. openssl rand -hex 32>` to `.env`,
   then `docker compose up -d`.
-- While the images are **private**, the updater can't download them (the registry login lives
+- If you use **private** images (a fork or a mirror), the updater can't download them (the registry login lives
   in your user's Docker config, not in the container): Update now then stops at step 2 with
   nothing changed, and you upgrade by hand as below.
 - **`docker-compose.yml` is yours**: no update replaces it (neither Update now nor the
