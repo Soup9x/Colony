@@ -87,7 +87,8 @@ e2e/       Playwright tests (incl. the 5-minute first-run test)
   a signing key: releases are signed in CI, a build from a clone with `agent-signing.key` in
   the install folder (`updater/src/agentKey.ts`, passed to the build as a secret only).
 - Collectors are compiled into the agent. Never add a way to run commands or ship code to
-  agents. Actions need the agent's `--allow-actions` opt-in plus the user's confirmation.
+  agents. The `disks` collector is the only one that runs programs (`smartctl`, `zpool`):
+  fixed programs and arguments, nothing from Colony on a command line; keep it that way. Actions need the agent's `--allow-actions` opt-in plus the user's confirmation.
 - Modules reach agents only through the core (`core/src/modules/manager.ts`): `agent.sample`
   per approved `agentCollectors`, `sdk.agents.list()`, and `ctx.agents.act` only with the
   grant `ActionService.run` gives a confirmed run. Keep the fake core (`sdk/src/testing.ts`)
