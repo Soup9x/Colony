@@ -557,6 +557,15 @@ func cmdSettings(args []string) error {
 	}
 	if dk != nil {
 		cfg.Disks = *dk
+		if *dk {
+			// Said last, below the settings. The reading still goes on: pools don't need it, and
+			// the agent finds smartctl by itself once it is installed.
+			defer func() {
+				if needs := collectors.DisksNeeds(); needs != "" {
+					fmt.Printf("\nDrive health can't be read yet: %s.\nThe agent notices within a few minutes once it is installed.\n", needs)
+				}
+			}()
+		}
 	}
 	if su == nil && ac == nil {
 		// Only collectors changed: self-update and actions stay as they were chosen.

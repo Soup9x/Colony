@@ -30,6 +30,8 @@ export interface DriveReading {
   sparePct: number | null;
   spareMinPct: number | null;
   error: string;
+  /** A virtual machine's disk: whatever it says about its health means nothing. */
+  virtual?: boolean;
 }
 
 export interface PoolReading {
@@ -97,6 +99,14 @@ const rec = (v: unknown): Record<string, Json> | null =>
 const KINDS: DriveKind[] = ['hdd', 'ssd', 'nvme', 'unknown'];
 const POOL_STATES: PoolState[] = ['online', 'degraded', 'rebuilding', 'faulted'];
 
+/**
+ * The models hypervisors give their virtual disks: VMware "Virtual disk" and "Virtual SATA
+ * Hard Drive", QEMU/KVM and Proxmox "QEMU HARDDISK", VirtualBox "VBOX HARDDISK", Hyper-V
+ * "Msft Virtual Disk". A real drive passed through to the machine keeps its own model.
+ */
+const VIRTUAL = /^(vmware|qemu|vbox|msft) .*(virtual|harddisk|nvme)/i;
+export const isVirtual = (model: string) => VIRTUAL.test(model);
+
 /** The drives and pools of a sample; what isn't one is dropped. */
 export function parseSample(data: Json | undefined): {
   drives: DriveReading[];
@@ -130,6 +140,7 @@ export function parseSample(data: Json | undefined): {
       sparePct: num(u.sparePct, 0, 100),
       spareMinPct: num(u.spareMinPct, 0, 100),
       error: text(u.error, 300),
+      ...(isVirtual(text(u.model, 200)) ? { virtual: true } : {}),
     });
   }
   const seen = new Set<string>();
@@ -219,6 +230,29 @@ export function keep(
   limits: Limits,
   at: string,
 ): KeptDrive {
+  if (r.virtual)
+    // Hypervisors answer with a made-up verdict, 0 °C or an error: none of it is a reading.
+    return {
+      ...r,
+      key: driveKey(r),
+      passed: null,
+      tempC: null,
+      powerOnHours: null,
+      reallocated: null,
+      pending: null,
+      uncorrectable: null,
+      mediaErrors: null,
+      criticalWarning: null,
+      wearPct: null,
+      sparePct: null,
+      spareMinPct: null,
+      standby: false,
+      error: '',
+      health: 'unknown',
+      problems: [],
+      hot: false,
+      readAt: null,
+    };
   if (r.standby || r.error) {
     if (prev) return { ...prev, name: r.name, standby: r.standby, error: r.error };
     return {

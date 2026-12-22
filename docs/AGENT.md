@@ -70,7 +70,8 @@ on`, or `COLONY_SPEEDTEST=1` for the Docker agent; used while the Speed test mod
   system folders, with these arguments: nothing Colony sends reaches a command line, and
   the device names from smartctl's scan are checked before they are passed back to it. It
   only reads: no self-tests, no settings, no pool commands, and a drive that is spun down is
-  not woken (`-n standby`). Without smartctl it still reports pools. Not in the Docker agent.
+  not woken (`-n standby`). Without smartctl it still reports pools, and turning
+  the collector on says that it is missing and how to install it. Not in the Docker agent.
 
 ## Install
 

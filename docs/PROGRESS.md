@@ -16,6 +16,11 @@ created on 2026-12-22 (`agent/internal/update/keys/release-2026.pem`).
 
 ### After v1 (2026-12-19)
 
+- **Disks says what is missing** (2026-12-22, for after v1.0.0): turning `disks` on without
+  smartmontools now says so on the host, and the error in Colony names the install command.
+  Disks 1.0.1 lists a virtual machine's disks as virtual instead of judging them. They are
+  recognised by the model the hypervisor gives them, in the module, so it works with agents
+  that are already installed. The reading on a VMware disk hasn't been tried with root.
 - **Pulse checks more than web addresses** (branch `claude/project-thread-2cdzxo`,
   2026-12-22; Pulse 1.1.0): ping (ICMP), TCP ports and DNS. The owner asked for "more ways to
   ping things"; which ones was our choice.
