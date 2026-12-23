@@ -15,11 +15,11 @@ cloud, and only reads: it can't start, pause or stop anything.
 
 ## Models
 
-| Models                               | Camera                                    |
-| ------------------------------------ | ----------------------------------------- |
-| A1, A1 mini, A2L, P1P, P1S           | A new picture every 2 seconds             |
-| P2S, P3C, X1, X1 Carbon, X1E, X2D    | Live video, once it's on (see below)      |
-| H2S, H2D, H2D Pro, H2C, H3C          | Live video, once it's on (see below)      |
+| Models                            | Camera                               |
+| --------------------------------- | ------------------------------------ |
+| A1, A1 mini, A2L, P1P, P1S        | A new picture every 2 seconds        |
+| P2S, P3C, X1, X1 Carbon, X1E, X2D | Live video, once it's on (see below) |
+| H2S, H2D, H2D Pro, H2C, H3C       | Live video, once it's on (see below) |
 
 Colony recognizes the model by its serial number. One it doesn't know yet is read all the same and
 shown as "Bambu Lab printer". A P1P has a camera only if you added one.

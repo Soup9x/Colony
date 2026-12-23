@@ -20,6 +20,42 @@ created on 2026-12-22 (`agent/internal/update/keys/release-2026.pem`).
 
 ### After v1 (2026-12-19)
 
+- **Bambu Lab 3D printers** (branch `claude/project-thread-yomd7d`, 2026-12-23): asked for by the
+  owner, for "a good handful of models". New module `bambu` 1.0.0: progress, time left, temperatures,
+  filament and camera for 16 models, told apart by serial number. Module API revision 15, no
+  migration, no new dependency.
+  - **Core: `sdk.tls.connect`**, because printers speak MQTT and send camera pictures over plain TLS
+    connections, not HTTP. Certificates are always checked, and there is no unencrypted variant.
+    `x-colony-host` marks an integration field with a bare address, and live video can sign in and
+    name the certificate it expects.
+  - **Decision: the printer on the local network, not Bambu's cloud.** It needs no Bambu account and
+    works with LAN Only mode off. It only reads: printing commands would need Developer Mode on.
+  - Printers' certificates name the serial number and are signed by Bambu Lab's own CA. Its
+    certificates are in `src/certs.ts`, taken from a copy of the file that Bambu Studio ships
+    (not compared with Bambu Studio's repository itself). Another one can be pasted.
+  - `src/mqtt.ts` is the small part of MQTT 3.1.1 that is needed, instead of a dependency.
+  - A printer that is off is `unknown`, never `down`: people switch printers off.
+  - A canceled print first looks failed, so a failure is reported after 5 seconds.
+  - Tests: unit tests, and a real core in Chromium with two pretend printers (Mosquitto over TLS,
+    port 6000 pictures, MediaMTX for video with a password). **Not tried: a real printer.** Field
+    meanings come from open-source tools; Bambu Lab documents none of it.
+- **Steam** (branch `claude/project-thread-6m3t39`, 2026-12-23): asked for by the owner. New module
+  `steam` 1.0.0: which games friends are playing, and which wishlist games are on sale. One allowed
+  host (`api.steampowered.com`), read-only. No API revision, no migration, no new dependency. The
+  design system gets a `gamepad` icon.
+  - Friends come from the documented `ISteamUser`. The wishlist (`IWishlistService`) and prices
+    (`IStoreBrowseService`) aren't documented by Valve; their fields come from SteamDatabase's
+    Protobufs. If Valve changes them, only the wishlist widget and game art are affected.
+  - Steam answers 401 for a private friends list as for a wrong key: asking for the owner's own
+    profile tells them apart. An empty wishlist can't be told from a private one, so it says both.
+  - **Decision: Steam is asked only while a board shows a widget** (and by the core's check of the
+    integration): friends once a minute, prices every half hour.
+  - Names and pictures of friends can be left out for public boards; then they aren't sent at all.
+  - Game art and avatars load in the browser from Steam's image servers, as Spotify's covers do.
+  - Tests: unit tests, a real core in Chromium with a stand-in for Steam over https (dark, light and
+    phone), and the price lookup against the real Steam store: discounts, prices, end dates and art
+    were the store's own. **Not tried: friends and a filled wishlist of a real account**, which
+    need a key.
 - **Ford car drawing** (branch `claude/project-thread-vkqi3z`, 2026-12-23): asked for by the owner.
   `ford` 1.1.0 draws the car from above in detail and shows open doors, trunk and hood; frontend only.
   The owner's 2019 Fusion now works with 1.0.0 and reports every reading the widget shows. When Ford

@@ -1,0 +1,121 @@
+{
+  "id": "steam",
+  "name": "Steam",
+  "version": "1.0.0",
+  "description": "What your Steam friends are playing right now, and which games on your wishlist are on sale.",
+  "author": "Colony",
+  "license": "MIT",
+  "colonyApi": 1,
+  "permissions": {
+    "network": ["api.steampowered.com"]
+  },
+  "resources": {
+    "memoryMb": 96
+  },
+  "integrationTypes": [
+    {
+      "id": "account",
+      "name": "Steam",
+      "icon": "di:steam.svg",
+      "configSchema": {
+        "type": "object",
+        "description": "Colony only reads: friends, what they play, and the wishlist with its prices.",
+        "required": ["apiKey", "profile"],
+        "properties": {
+          "apiKey": {
+            "type": "string",
+            "title": "Web API key",
+            "description": "From steamcommunity.com/dev/apikey, signed in to Steam. Any domain name will do there.",
+            "format": "password",
+            "minLength": 32,
+            "maxLength": 100
+          },
+          "profile": {
+            "type": "string",
+            "title": "Your Steam profile",
+            "description": "The address of your profile page, or your 17-digit Steam ID. In Steam: your name at the top › View my profile, then right-click the page › Copy page URL.",
+            "minLength": 2,
+            "maxLength": 200
+          },
+          "country": {
+            "type": "string",
+            "title": "Country for prices",
+            "description": "Two letters, such as US, GB or DE. Prices and sales differ per country.",
+            "pattern": "^[A-Za-z]{2}$",
+            "minLength": 2,
+            "maxLength": 2,
+            "default": "US"
+          }
+        }
+      }
+    }
+  ],
+  "widgets": [
+    {
+      "id": "friends",
+      "name": "Steam friends",
+      "description": "Which games your friends are playing right now, and who else is online.",
+      "element": "colony-steam-friends",
+      "sizes": ["4x3", "2x2", "2x3", "3x2", "3x3", "3x4", "4x2", "4x4", "6x2", "6x3", "6x4"],
+      "integrationTypes": ["account"],
+      "data": {
+        "provider": "friends",
+        "intervalSec": 60,
+        "staleAfterSec": 600
+      },
+      "optionsSchema": {
+        "type": "object",
+        "properties": {
+          "names": {
+            "type": "boolean",
+            "title": "Show who it is",
+            "description": "Names and pictures of your friends. Anyone who can open the board sees them; when off, only the games and how many play them.",
+            "default": true
+          },
+          "online": {
+            "type": "boolean",
+            "title": "Show friends who are online but not playing",
+            "default": true
+          }
+        }
+      }
+    },
+    {
+      "id": "wishlist",
+      "name": "Steam wishlist sales",
+      "description": "The games on your wishlist that are on sale, with the price and when the sale ends.",
+      "element": "colony-steam-wishlist",
+      "sizes": ["6x4", "2x2", "2x3", "3x2", "3x3", "3x4", "4x2", "4x3", "4x4", "6x2", "6x3"],
+      "integrationTypes": ["account"],
+      "data": {
+        "provider": "wishlist",
+        "intervalSec": 600,
+        "staleAfterSec": 7200
+      },
+      "optionsSchema": {
+        "type": "object",
+        "properties": {
+          "minDiscount": {
+            "type": "integer",
+            "title": "Smallest discount (%)",
+            "description": "Leaves out sales below this.",
+            "minimum": 0,
+            "maximum": 95,
+            "default": 0
+          },
+          "sort": {
+            "type": "string",
+            "title": "Order",
+            "oneOf": [
+              { "const": "discount", "title": "Biggest discount first" },
+              { "const": "price", "title": "Lowest price first" },
+              { "const": "ending", "title": "Ending soonest first" },
+              { "const": "rank", "title": "As on your wishlist" }
+            ],
+            "default": "discount"
+          }
+        }
+      }
+    }
+  ]
+}

@@ -58,6 +58,7 @@ COPY modules/ford/package.json modules/ford/
 COPY modules/cloudflare/package.json modules/cloudflare/
 COPY modules/home-assistant/package.json modules/home-assistant/
 COPY modules/vms/package.json modules/vms/
+COPY modules/steam/package.json modules/steam/
 COPY modules/bambu/package.json modules/bambu/
 RUN pnpm install --frozen-lockfile --filter @colony/core... --filter @colony/web... \
       --filter @colony/updater... \
@@ -70,7 +71,8 @@ RUN pnpm install --frozen-lockfile --filter @colony/core... --filter @colony/web
       --filter colony-module-stratum... --filter colony-module-local-ai... \
       --filter colony-module-spotify... \
       --filter colony-module-unifi... --filter colony-module-planner... \
-      --filter colony-module-ford... --filter colony-module-cloudflare... --filter colony-module-home-assistant... --filter colony-module-vms... --filter colony-module-bambu...
+      --filter colony-module-ford... --filter colony-module-cloudflare... --filter colony-module-home-assistant... --filter colony-module-vms... \
+      --filter colony-module-steam... --filter colony-module-bambu...
 COPY tsconfig.base.json ./
 COPY sdk sdk
 COPY core core
@@ -97,6 +99,7 @@ COPY modules/ford modules/ford
 COPY modules/cloudflare modules/cloudflare
 COPY modules/home-assistant modules/home-assistant
 COPY modules/vms modules/vms
+COPY modules/steam modules/steam
 COPY modules/bambu modules/bambu
 COPY deploy/bundle-modules.mjs deploy/
 # "@colony/core..." builds core's workspace dependencies (the SDK) first. The official

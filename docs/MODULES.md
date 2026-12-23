@@ -241,8 +241,7 @@ service for a small version: what a widget returns goes to every open board on e
 These requests have a rate limit of their own (10 per second, 40 at once after a pause; the others
 5 and 20).
 
-`sdk.tls.connect({ host, port, serverName?, caCert?, maxVersion? }, { data, close })` (API revision
-15) opens an encrypted connection to a device that doesn't speak HTTP, such as MQTT over TLS. The
+`sdk.tls.connect({ host, port, serverName?, caCert?, maxVersion? }, { data, close })` (API revision 15) opens an encrypted connection to a device that doesn't speak HTTP, such as MQTT over TLS. The
 core holds the socket and checks the host against `permissions.network`, like `fetch`; usually the
 host comes from an integration's `x-colony-host` field. The certificate is always checked:
 `serverName` is the name it has to be for when that isn't the host (devices often use their serial
