@@ -20,6 +20,22 @@ created on 2026-12-22 (`agent/internal/update/keys/release-2026.pem`).
 
 ### After v1 (2026-12-19)
 
+- **GitHub** (branch `claude/project-thread-4zwf36`, 2026-12-23): asked for by the owner. New module
+  `github` 1.0.0: open pull requests with their checks, GitHub Actions on each main branch, and new
+  releases, also of projects of others, in four widgets. A failed main branch goes to Needs attention.
+  Read-only token, two allowed hosts. No API revision, no migration, no new dependency.
+  - **Decision: checks come from GitHub Actions, not GitHub's Checks API**, which refuses fine-grained
+    tokens. The alternative is a classic token, and one that reads private repositories may also
+    write to them. The price: results from other services aren't shown.
+  - **Decision: REST with ETags, polled.** An unchanged answer doesn't count towards GitHub's limit.
+    Quiet repositories are asked about every ten minutes, those with a push in the last day every
+    minute.
+  - Each repository's checks are a status and each new release an event (`release.published`), both from
+    the core's five-minute check, so alert rules work with no board open.
+  - **The core refuses more than 10 requests of a module at the same time, and the fake core doesn't**:
+    unit tests alone don't show it. This module keeps to 8.
+  - Tests: unit tests, GitHub's real answers for this repository, and a real core in Chromium with a
+    stand-in for GitHub over https. **Not tried: the module with a real token, or private repositories.**
 - **iPhone and CarPlay widget** (branch `claude/project-thread-fjiuw5`, 2026-12-23): asked for by
   the owner, who chose Scriptable over an app of our own and these three lines: home status, next
   up, drive time (no gas). `GET /api/v1/glance`, the API key scope `glance`, and the script at

@@ -1,0 +1,216 @@
+{
+  "id": "github",
+  "name": "GitHub",
+  "version": "1.0.0",
+  "description": "Your GitHub projects on a board: open pull requests, failed checks and new releases.",
+  "author": "Colony",
+  "license": "MIT",
+  "colonyApi": 1,
+  "permissions": {
+    "network": ["api.github.com", "avatars.githubusercontent.com"]
+  },
+  "resources": {
+    "memoryMb": 128
+  },
+  "events": [
+    {
+      "type": "release.published",
+      "description": "A project that Colony watches on GitHub has a new release",
+      "schema": {
+        "type": "object",
+        "required": ["repository", "version"],
+        "properties": {
+          "repository": { "type": "string" },
+          "version": { "type": "string" },
+          "prerelease": { "type": "boolean" },
+          "url": { "type": "string" }
+        }
+      }
+    }
+  ],
+  "integrationTypes": [
+    {
+      "id": "account",
+      "name": "GitHub",
+      "icon": "di:github.svg",
+      "configSchema": {
+        "type": "object",
+        "description": "Colony only reads: pull requests, the results of GitHub Actions, and releases.",
+        "required": ["token"],
+        "properties": {
+          "token": {
+            "type": "string",
+            "title": "Access token",
+            "description": "On github.com: your picture › Settings › Developer settings › Personal access tokens › Fine-grained tokens › Generate new token. Choose All repositories, and give it Read-only for Actions, Contents and Pull requests.",
+            "format": "password",
+            "minLength": 20,
+            "maxLength": 500
+          },
+          "repositories": {
+            "type": "array",
+            "title": "Only these repositories",
+            "description": "One per line, such as octocat/hello-world. Empty: the 20 of yours with the latest changes, without forks and archived ones.",
+            "items": {
+              "type": "string",
+              "pattern": "^[A-Za-z0-9-]+/[A-Za-z0-9._-]+$",
+              "maxLength": 140
+            },
+            "maxItems": 25
+          },
+          "follow": {
+            "type": "array",
+            "title": "Also show new releases of",
+            "description": "Public projects of others, one per line, such as home-assistant/core: handy for the software you run yourself.",
+            "items": {
+              "type": "string",
+              "pattern": "^[A-Za-z0-9-]+/[A-Za-z0-9._-]+$",
+              "maxLength": 140
+            },
+            "maxItems": 25
+          }
+        }
+      }
+    }
+  ],
+  "widgets": [
+    {
+      "id": "overview",
+      "name": "GitHub",
+      "description": "Whether the checks pass, how many pull requests are open, and the latest release.",
+      "element": "colony-github-overview",
+      "sizes": ["3x2", "2x2", "2x3", "3x3", "4x2", "4x3", "6x2", "6x3"],
+      "integrationTypes": ["account"],
+      "data": {
+        "provider": "overview",
+        "intervalSec": 60,
+        "staleAfterSec": 900
+      },
+      "optionsSchema": {
+        "type": "object",
+        "properties": {
+          "private": {
+            "type": "boolean",
+            "title": "Include private repositories",
+            "description": "Everyone who can open the board sees their names and titles.",
+            "default": true
+          }
+        }
+      }
+    },
+    {
+      "id": "pulls",
+      "name": "Pull requests",
+      "description": "Open pull requests with the result of their checks.",
+      "element": "colony-github-pulls",
+      "sizes": ["4x4", "2x2", "3x2", "3x3", "3x4", "4x2", "4x3", "4x6", "6x3", "6x4"],
+      "integrationTypes": ["account"],
+      "data": {
+        "provider": "pulls",
+        "intervalSec": 60,
+        "staleAfterSec": 900
+      },
+      "optionsSchema": {
+        "type": "object",
+        "properties": {
+          "repository": {
+            "type": "string",
+            "title": "Repository",
+            "description": "Only this one, such as octocat/hello-world. Empty: all of them.",
+            "maxLength": 140
+          },
+          "drafts": {
+            "type": "boolean",
+            "title": "Show drafts",
+            "default": true
+          },
+          "bots": {
+            "type": "boolean",
+            "title": "Show those opened by bots",
+            "description": "Such as Dependabot and Renovate.",
+            "default": true
+          },
+          "private": {
+            "type": "boolean",
+            "title": "Include private repositories",
+            "description": "Everyone who can open the board sees their names and titles.",
+            "default": true
+          }
+        }
+      }
+    },
+    {
+      "id": "checks",
+      "name": "Checks",
+      "description": "GitHub Actions on the main branch of each repository, with the last runs as bars.",
+      "element": "colony-github-checks",
+      "sizes": ["4x3", "2x2", "2x3", "3x2", "3x3", "3x4", "4x2", "4x4", "6x3", "6x4"],
+      "integrationTypes": ["account"],
+      "data": {
+        "provider": "checks",
+        "intervalSec": 60,
+        "staleAfterSec": 900
+      },
+      "optionsSchema": {
+        "type": "object",
+        "properties": {
+          "repository": {
+            "type": "string",
+            "title": "Repository",
+            "description": "Only this one, such as octocat/hello-world. Empty: all of them.",
+            "maxLength": 140
+          },
+          "failing": {
+            "type": "boolean",
+            "title": "Only show failed ones",
+            "default": false
+          },
+          "private": {
+            "type": "boolean",
+            "title": "Include private repositories",
+            "description": "Everyone who can open the board sees their names and titles.",
+            "default": true
+          }
+        }
+      }
+    },
+    {
+      "id": "releases",
+      "name": "New releases",
+      "description": "The latest release of your projects, and of others that you follow.",
+      "element": "colony-github-releases",
+      "sizes": ["4x3", "2x2", "2x3", "3x2", "3x3", "3x4", "4x2", "4x4", "6x2", "6x3", "6x4"],
+      "integrationTypes": ["account"],
+      "data": {
+        "provider": "releases",
+        "intervalSec": 300,
+        "staleAfterSec": 3600
+      },
+      "optionsSchema": {
+        "type": "object",
+        "properties": {
+          "show": {
+            "type": "string",
+            "title": "Show",
+            "oneOf": [
+              { "const": "all", "title": "Mine and those I follow" },
+              { "const": "own", "title": "Mine" },
+              { "const": "followed", "title": "Those I follow" }
+            ],
+            "default": "all"
+          },
+          "prereleases": {
+            "type": "boolean",
+            "title": "Include pre-releases",
+            "default": false
+          },
+          "private": {
+            "type": "boolean",
+            "title": "Include private repositories",
+            "description": "Everyone who can open the board sees their names and titles.",
+            "default": true
+          }
+        }
+      }
+    }
+  ]
+}
