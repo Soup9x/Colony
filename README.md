@@ -64,11 +64,6 @@ sudo ./deploy/install.sh --build
 Everything else (settings, updates, backups, uninstalling, troubleshooting) is in
 [docs/INSTALL.md](docs/INSTALL.md).
 
-> **Newer than v1.0.0:** this page describes `main`. Until the next release, these need a build
-> from a clone, among others: Needs attention, Calendar and reminders, Local AI, Player for Spotify,
-> several admins and access per board, the sign-in log, signing in with Cloudflare Access, LDAP
-> or RADIUS, and Teams, Slack and ntfy notifications.
-
 ## What it does
 
 - **Boards** you arrange in the browser: drag, resize, sections, per-board themes and

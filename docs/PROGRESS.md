@@ -5,10 +5,10 @@ A new session should read `docs/SPEC.md` (source of truth), this file, `docs/PLA
 
 ## Current state — 2026-12-23
 
-**v1.0.0 is published (2026-12-22)**: the images are public and the one-line installer works.
-`main` is ahead of it (module API revision 13, against 2 in v1.0.0); what was added since is
-under [After v1](#after-v1-2026-12-19). An install from the release gets none of it until the
-next release, apart from module versions that still run on revision 2.
+**v1.1.0 is the release with everything below up to 2026-12-23** (module API revision 13,
+migrations up to 0024); its notes are in `docs/releases/v1.1.0.md`. v1.0.0 was published on
+2026-12-22 and has module API revision 2. The steps for a release are in `docs/V1_CHECKLIST.md`
+("Releasing"); what was added since v1.0.0 is under [After v1](#after-v1-2026-12-19).
 
 **Phases 1–8 are done.** Phase 8 (hardening) went in as four PRs merged once CI passed (the
 maintainer's choice, 2026-12-18): 1) notifications + alert rules (PR #16); 2) self-heartbeat,
