@@ -6,6 +6,8 @@ import type {
   HistoryData,
   IndexersData,
   LibraryData,
+  PopularData,
+  PopularKind,
   QueueData,
   RequestsData,
   StreamsData,
@@ -16,7 +18,8 @@ import type {
 } from './backend.ts';
 
 /**
- * Media's widgets. Each is a short list (or a row of numbers) drawn with design-system tokens;
+ * Media's widgets, drawn with design-system tokens. The colors besides the accent are the accent
+ * turned around the color wheel, so they follow the theme; green, yellow and red mean a state.
  * text goes in through textContent. The shell draws the error and stale states around them.
  */
 
@@ -28,7 +31,15 @@ function el<K extends keyof HTMLElementTagNameMap>(tag: K, cls = '', text?: stri
 }
 
 const CSS = `
-  :host { display: block; height: 100%; color: var(--colony-color-text); font-size: var(--colony-text-sm); }
+  :host { display: block; height: 100%; color: var(--colony-color-text); font-size: var(--colony-text-sm);
+    --c1: var(--colony-color-accent);
+    --c2: oklch(from var(--colony-color-accent) l c calc(h + 190));
+    --c3: oklch(from var(--colony-color-accent) l c calc(h + 250));
+    --c4: oklch(from var(--colony-color-accent) l c calc(h + 145)); }
+  .c1 { --c: var(--c1); } .c2 { --c: var(--c2); } .c3 { --c: var(--c3); } .c4 { --c: var(--c4); }
+  .up { --c: var(--colony-color-up); } .down { --c: var(--colony-color-down); }
+  .degraded { --c: var(--colony-color-degraded); } .muted { --c: var(--colony-color-text-muted); }
+  .frame { container-type: size; height: 100%; }
   .pad { height: 100%; box-sizing: border-box; padding: var(--colony-space-2) var(--colony-space-3);
     display: flex; flex-direction: column; gap: var(--colony-space-2); overflow: hidden; }
   .list { display: flex; flex-direction: column; gap: var(--colony-space-2); overflow-y: auto; min-height: 0; }
@@ -50,10 +61,6 @@ const CSS = `
   .bar.paused i { background: var(--colony-color-text-muted); }
   .bar.bad i { background: var(--colony-color-down); }
   .day { color: var(--colony-color-text-muted); font-size: var(--colony-text-xs); text-transform: uppercase; letter-spacing: 0.04em; flex: none; }
-  .numbers { display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--colony-space-2) var(--colony-space-5);
-    padding: var(--colony-space-2) var(--colony-space-3); font-variant-numeric: tabular-nums; }
-  .n { display: flex; flex-direction: column; }
-  .n .l { color: var(--colony-color-text-muted); font-size: var(--colony-text-xs); text-transform: uppercase; letter-spacing: 0.04em; }
   .fill { flex: 1; }
   .fail { color: var(--colony-color-down); font-size: var(--colony-text-xs); margin: 0; flex: none; }
   .art { flex: none; width: 36px; aspect-ratio: 2 / 3; border-radius: var(--colony-radius-sm); object-fit: cover;
@@ -131,17 +138,167 @@ const CSS = `
     border: 1px solid var(--colony-color-border); border-radius: var(--colony-radius-sm); padding: 2px var(--colony-space-1); }
   .foot b { color: var(--colony-color-text); font-weight: var(--colony-weight-medium); }
 
+  .tabs.icons { container-type: inline-size; }
+  @container (max-width: 340px) { .tabs.icons button span { display: none; } }
+  .rank { display: flex; align-items: center; gap: var(--colony-space-3); min-width: 0; flex: none; }
+  .rank .item { flex: 1; }
+  .rank .place { flex: none; width: 1.4em; text-align: center; font-size: var(--colony-text-lg); font-weight: var(--colony-weight-medium);
+    color: var(--colony-color-text-faint); font-variant-numeric: tabular-nums; }
+  .rank.first .place { color: var(--colony-color-accent); }
+  .rank .bar { margin-top: 2px; }
+  .rank:not(.first) .bar i { opacity: 0.55; }
+  .avatar.big { width: 32px; height: 32px; font-size: var(--colony-text-md); }
+
   .alert { display: flex; align-items: center; gap: var(--colony-space-3); flex: none; }
   .alert .item { flex: 1; }
   .alert.seen .title { color: var(--colony-color-text-muted); }
 
-  .indexer { display: flex; align-items: center; gap: var(--colony-space-2); }
-  .indexer .item { flex: 1; }
-  .indexer .good { color: var(--colony-color-up); } .indexer .bad { color: var(--colony-color-down); }
-  .indexer .off { color: var(--colony-color-text-faint); }
-  .indexer.off .title { color: var(--colony-color-text-muted); }
   .wide-button { flex: none; width: 100%; margin-top: auto; }
-  .n .v { font-size: var(--colony-text-xl); font-weight: var(--colony-weight-medium); line-height: 1.2; }
+
+  /* Nothing to show, said kindly. */
+  .calm { height: 100%; box-sizing: border-box; padding: var(--colony-space-3); display: flex; flex-direction: column;
+    align-items: center; justify-content: center; gap: var(--colony-space-1); text-align: center; color: var(--colony-color-text-muted); }
+  .calm b { color: var(--colony-color-text); font-size: var(--colony-text-md); font-weight: var(--colony-weight-medium); }
+  .calm .chip { width: 44px; height: 44px; margin-bottom: var(--colony-space-1); }
+  @container (max-height: 120px) { .calm .chip { display: none; } }
+
+  /* An icon on a tinted square, a colored pill. */
+  .chip { flex: none; display: grid; place-items: center; width: 34px; height: 34px; border-radius: var(--colony-radius);
+    color: var(--c); background: color-mix(in srgb, var(--c) 16%, transparent); }
+  .pill { flex: none; display: inline-flex; align-items: center; gap: 5px; padding: 1px var(--colony-space-2); border-radius: var(--colony-radius-pill);
+    font-size: var(--colony-text-xs); font-weight: var(--colony-weight-medium); line-height: 1.6; white-space: nowrap;
+    background: color-mix(in srgb, var(--c) 18%, transparent);
+    color: color-mix(in srgb, var(--c) 78%, var(--colony-color-text)); }
+  .head { flex: none; display: flex; align-items: center; flex-wrap: wrap; gap: var(--colony-space-1) var(--colony-space-2); min-width: 0; }
+
+  /* A title on its own picture, which fades into the card where the text is. */
+  .scene { position: relative; isolation: isolate; overflow: hidden; flex: none; min-width: 0; box-sizing: border-box;
+    border: 1px solid color-mix(in srgb, var(--c) 26%, var(--colony-color-border)); border-radius: var(--colony-radius);
+    background: linear-gradient(115deg, color-mix(in srgb, var(--c) 9%, var(--colony-color-surface)),
+      color-mix(in srgb, var(--c) 30%, var(--colony-color-surface))); }
+  .scene > .back { position: absolute; z-index: -2; inset: 0; width: 100%; height: 100%; object-fit: cover; }
+  .scene.lit::before { content: ''; position: absolute; z-index: -1; inset: 0;
+    background: linear-gradient(90deg, color-mix(in srgb, var(--colony-color-surface) 95%, transparent) 25%,
+      color-mix(in srgb, var(--colony-color-surface) 52%, transparent)); }
+  .cover { flex: none; position: relative; overflow: hidden; box-sizing: border-box; aspect-ratio: 2 / 3; width: 46px; border-radius: var(--colony-radius-sm);
+    display: grid; place-items: center; color: color-mix(in srgb, var(--c) 80%, var(--colony-color-text));
+    background: linear-gradient(160deg, color-mix(in srgb, var(--c) 55%, var(--colony-color-surface)),
+      color-mix(in srgb, var(--c) 16%, var(--colony-color-surface)));
+    box-shadow: 0 2px 8px rgb(0 0 0 / 0.28); }
+  .cover img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
+  .cover.square { aspect-ratio: 1; }
+  .words { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 3px; }
+  .words > .title, .words > .sub { flex: none; max-width: 100%; }
+
+  /* Progress that is worth looking at. */
+  .track { position: relative; flex: none; height: 6px; border-radius: 3px; overflow: hidden;
+    background: color-mix(in srgb, var(--colony-color-text) 13%, transparent); }
+  .track i { position: relative; display: block; height: 100%; min-width: 3px; border-radius: 3px; overflow: hidden;
+    background: linear-gradient(90deg, color-mix(in srgb, var(--c) 62%, var(--colony-color-surface)), var(--c)); }
+  .track.live i::after { content: ''; position: absolute; inset: 0; transform: translateX(-100%);
+    background: linear-gradient(90deg, transparent, color-mix(in srgb, white 45%, transparent), transparent);
+    animation: shine 2.6s ease-in-out infinite; }
+  @keyframes shine { 60%, 100% { transform: translateX(100%); } }
+  @keyframes run { to { width: 100%; } }
+  @keyframes bounce { 0%, 100% { transform: scaleY(0.3); } 50% { transform: scaleY(1); } }
+  @keyframes pulse { 50% { opacity: 0.35; } }
+  .eq { display: inline-flex; align-items: flex-end; gap: 2px; width: 12px; height: 11px; }
+  .eq i { flex: 1; height: 100%; border-radius: 1px; background: currentColor; transform-origin: bottom; animation: bounce 0.9s ease-in-out infinite; }
+  .eq i:nth-child(2) { animation-duration: 1.25s; animation-delay: -0.4s; } .eq i:nth-child(3) { animation-duration: 1.05s; animation-delay: -0.7s; }
+  .beat { width: 7px; height: 7px; border-radius: 50%; background: currentColor; animation: pulse 2s ease-in-out infinite; }
+
+  .stream { display: flex; gap: var(--colony-space-3); padding: var(--colony-space-3); flex: 1 0 auto; max-height: 190px; min-height: 104px; }
+  .stream .cover { width: auto; align-self: stretch; }
+  .stream .cover.square { align-self: center; height: 78px; }
+  .stream .words { justify-content: center; }
+  .stream .title { font-size: var(--colony-text-md); font-weight: var(--colony-weight-bold); }
+  .stream .facts { display: flex; align-items: center; gap: var(--colony-space-1) var(--colony-space-3); min-width: 0; overflow: hidden;
+    font-size: var(--colony-text-xs); color: var(--colony-color-text-muted); }
+  .facts > span { display: inline-flex; align-items: center; gap: 5px; min-width: 0; white-space: nowrap; }
+  .facts > span > span { overflow: hidden; text-overflow: ellipsis; }
+  .facts .avatar { background: color-mix(in srgb, var(--c) 40%, var(--colony-color-surface)); color: var(--colony-color-text); font-weight: var(--colony-weight-bold); }
+  .stream .timing { display: flex; align-items: center; gap: var(--colony-space-2); margin-top: 3px; font-size: var(--colony-text-xs);
+    color: var(--colony-color-text-muted); font-variant-numeric: tabular-nums; white-space: nowrap; }
+  .stream .timing .track { flex: 1; }
+  @container (max-width: 330px) { .stream .where { display: none; } .stream { padding: var(--colony-space-2); } }
+  @container (max-height: 150px) { .stream { min-height: 84px; padding: var(--colony-space-2) var(--colony-space-3); } }
+  @container (min-width: 620px) { .list.wide { display: grid; grid-template-columns: 1fr 1fr; align-content: start; } }
+
+  .load { display: flex; align-items: center; gap: var(--colony-space-3); padding: var(--colony-space-2) var(--colony-space-3) var(--colony-space-2) var(--colony-space-2); }
+  .num { flex: none; font-family: var(--colony-font-display); font-size: var(--colony-text-xl); font-weight: var(--colony-weight-bold); line-height: 1.1;
+    font-variant-numeric: tabular-nums; }
+  .num small { font-size: 0.6em; font-weight: var(--colony-weight-medium); color: var(--colony-color-text-muted); margin-inline-start: 1px; }
+  .load .track { margin-top: 3px; }
+  @container (max-width: 270px) { .load .num { font-size: var(--colony-text-lg); } }
+
+  .next { display: flex; align-items: flex-end; gap: var(--colony-space-3); padding: var(--colony-space-3); min-height: 116px; }
+  .next .cover { width: 58px; }
+  .next .title { font-size: var(--colony-text-md); font-weight: var(--colony-weight-bold); }
+  .next .pill { align-self: flex-start; }
+  .agenda { display: grid; grid-template-columns: 40px minmax(0, 1fr); align-items: center; gap: var(--colony-space-2) var(--colony-space-3); flex: none; }
+  .leaf { align-self: start; margin-top: 3px; overflow: hidden; text-align: center; border-radius: var(--colony-radius-sm);
+    border: 1px solid var(--colony-color-border); background: var(--colony-color-surface-raised); }
+  .leaf small { display: block; font-size: 10px; line-height: 1.6; font-weight: var(--colony-weight-bold); text-transform: uppercase; letter-spacing: 0.04em;
+    color: var(--colony-color-text-muted); background: color-mix(in srgb, var(--colony-color-text) 8%, transparent); }
+  .leaf b { display: block; font-family: var(--colony-font-display); font-size: var(--colony-text-lg); line-height: 1.45; }
+  .leaf.today { border-color: var(--colony-color-accent); }
+  .leaf.today small { color: var(--colony-color-accent-contrast); background: var(--colony-color-accent); }
+  .airing { display: flex; align-items: center; gap: var(--colony-space-3); min-width: 0; }
+  .airing .cover { width: 34px; }
+  @container (max-height: 260px) { .next { display: none; } }
+  @container (min-height: 260.01px) { .again { display: none !important; } }
+
+  .shelf { position: relative; height: 100%; box-sizing: border-box; padding: var(--colony-space-2) var(--colony-space-3) var(--colony-space-3);
+    display: flex; flex-direction: column; justify-content: center; gap: var(--colony-space-3); isolation: isolate; }
+  .counts { flex: none; display: flex; flex-wrap: wrap; gap: var(--colony-space-2); }
+  .count { flex: 1 1 110px; min-width: 0; display: flex; align-items: center; gap: var(--colony-space-2); box-sizing: border-box;
+    padding: var(--colony-space-2); border-radius: var(--colony-radius); border: 1px solid color-mix(in srgb, var(--c) 24%, transparent);
+    background: linear-gradient(135deg, color-mix(in srgb, var(--c) 17%, transparent), color-mix(in srgb, var(--c) 5%, transparent)); }
+  .count > div { min-width: 0; }
+  .count .l { display: block; font-size: var(--colony-text-xs); color: var(--colony-color-text-muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .newest { flex: 1; min-height: 0; max-height: 210px; display: flex; flex-direction: column; gap: var(--colony-space-1); }
+  .newest .day { font-size: 11px; }
+  .posters { flex: 1; min-height: 0; display: flex; flex-wrap: wrap; justify-content: space-between; gap: 0 var(--colony-space-2); overflow: hidden; }
+  .posters .cover { width: auto; height: 100%; }
+  @container (max-height: 150px) { .newest { display: none; } }
+  @container (max-height: 74px) { .count { padding: 3px var(--colony-space-2); flex-basis: 80px; } .count .chip { display: none; } .count .num { font-size: var(--colony-text-lg); } }
+  @container (max-width: 300px) { .count { flex-basis: 84px; } .count .chip { display: none; } .count .num { font-size: var(--colony-text-lg); } }
+
+  .speeds { flex: none; display: flex; gap: var(--colony-space-2); padding: 0 var(--colony-space-3) var(--colony-space-2); }
+  .speed { flex: 1; position: relative; isolation: isolate; overflow: hidden; min-width: 0; display: flex; align-items: center; gap: var(--colony-space-2);
+    padding: var(--colony-space-2) var(--colony-space-3) var(--colony-space-2) var(--colony-space-2); border-radius: var(--colony-radius);
+    border: 1px solid color-mix(in srgb, var(--c) 24%, transparent); background: color-mix(in srgb, var(--c) 8%, transparent); }
+  .speed svg { position: absolute; z-index: -1; inset: 0; width: 100%; height: 100%; }
+  .speed path.area { fill: color-mix(in srgb, var(--c) 20%, transparent); }
+  .speed path.line { fill: none; stroke: var(--c); stroke-width: 1.5; vector-effect: non-scaling-stroke; opacity: 0.75; }
+  .speed .l { display: block; font-size: var(--colony-text-xs); color: var(--colony-color-text-muted); white-space: nowrap; }
+  .speed .num { font-size: var(--colony-text-lg); white-space: nowrap; }
+  .speed.small { flex: 0 1 auto; }
+  .torrents.sized { container-type: size; }
+  @container (max-height: 250px) { .speeds { display: none; } }
+  @container (min-height: 250.01px) { .foot .figure { display: none; } }
+  @container (max-width: 520px) { .speed.small { display: none; } }
+  td .pg .track { flex: 1; }
+  td .mark { display: inline-grid; place-items: center; width: 22px; height: 22px; margin-inline-end: var(--colony-space-2); vertical-align: middle;
+    border-radius: var(--colony-radius-sm); color: var(--dot); background: color-mix(in srgb, var(--dot) 16%, transparent); }
+  tbody tr:hover { background: color-mix(in srgb, var(--colony-color-text) 4%, transparent); }
+
+  .health { flex: none; display: flex; align-items: center; gap: var(--colony-space-3); }
+  .health .ring { flex: none; width: 48px; height: 48px; }
+  .ring circle { fill: none; stroke-width: 4; stroke: color-mix(in srgb, var(--colony-color-text) 13%, transparent); }
+  .ring .good { stroke: var(--colony-color-up); } .ring .bad { stroke: var(--colony-color-down); }
+  .ring text { font: 600 13px var(--colony-font-display); fill: var(--colony-color-text); text-anchor: middle; dominant-baseline: central; }
+  .health .title { flex: none; font-size: var(--colony-text-md); font-weight: var(--colony-weight-bold); }
+  .tiles { display: grid; grid-template-columns: repeat(auto-fill, minmax(138px, 1fr)); gap: var(--colony-space-2); align-content: start; overflow-y: auto; min-height: 0; }
+  .tile { min-width: 0; box-sizing: border-box; display: flex; align-items: center; gap: var(--colony-space-2); padding: var(--colony-space-2);
+    border-radius: var(--colony-radius); border: 1px solid color-mix(in srgb, var(--c) 28%, transparent); background: color-mix(in srgb, var(--c) 8%, transparent); }
+  .tile .mark { flex: none; display: grid; place-items: center; width: 22px; height: 22px; border-radius: 50%; color: var(--c);
+    background: color-mix(in srgb, var(--c) 18%, transparent); }
+  .tile.down { grid-column: 1 / -1; }
+  .tile.off { opacity: 0.6; border-style: dashed; }
+  @container (max-height: 190px) { .health .ring { width: 34px; height: 34px; } .tile { padding: 4px var(--colony-space-2); } .tile:not(.down) .sub { display: none; } }
+
+  @media (prefers-reduced-motion: reduce) { .eq i, .beat, .track i, .track.live i::after { animation: none !important; } .eq i:nth-child(2) { height: 60%; } }
 `;
 
 /** A design-system element (`colony-icon`, `colony-badge`, `colony-button`). */
@@ -165,6 +322,72 @@ function bar(fraction: number | null, cls = '') {
   b.setAttribute('aria-valuenow', String(percent));
   b.append(fill);
   return b;
+}
+
+/** A thicker bar in the color of the thing it's in; `live` adds a passing shine. */
+function track(fraction: number | null, live = false) {
+  const b = bar(fraction);
+  b.className = live ? 'track live' : 'track';
+  return b;
+}
+
+const HUES = ['c1', 'c2', 'c3', 'c4'];
+/** The same title always gets the same color, also without a picture. */
+function hue(title: string) {
+  let n = 0;
+  for (const ch of title) n = (n * 31 + ch.codePointAt(0)!) >>> 0;
+  return HUES[n % HUES.length]!;
+}
+
+function chip(glyph: string, cls: string, size = 18) {
+  const c = el('span', `chip ${cls}`);
+  c.append(icon(glyph, size));
+  return c;
+}
+
+function pill(cls: string, text: string, before?: Node) {
+  const p = el('span', `pill ${cls}`);
+  if (before) p.append(before);
+  p.append(text);
+  return p;
+}
+
+function equalizer() {
+  const e = el('span', 'eq');
+  e.append(el('i'), el('i'), el('i'));
+  return e;
+}
+
+/** "<big>4.2</big> MiB/s": the unit smaller than the number. */
+function big(value: string) {
+  const [, n, unit] = /^([\d.,\s\u00a0\u202f]*\d)(.*)$/.exec(value) ?? ['', value, ''];
+  const b = el('span', 'num', n);
+  if (unit) b.append(el('small', '', unit.trim()));
+  return b;
+}
+
+/** "1 h 5 min", "12 min", "under a minute". */
+function span(seconds: number) {
+  const m = Math.round(seconds / 60);
+  if (m < 1) return 'under a minute';
+  if (m < 60) return `${m} min`;
+  if (m >= 2880) return `${Math.round(m / 1440)} days`;
+  return m % 60 ? `${Math.floor(m / 60)} h ${m % 60} min` : `${m / 60} h`;
+}
+
+/** Nothing to show: an icon and a friendly line instead of an empty box. */
+function calm(glyph: string, cls: string, title: string, text: string) {
+  const frame = el('div', 'frame');
+  const box = el('div', 'calm');
+  box.append(chip(glyph, cls, 22), el('b', '', title), el('span', '', text));
+  frame.append(box);
+  return [frame];
+}
+
+function framed(...inside: Node[]) {
+  const frame = el('div', 'frame');
+  frame.append(...inside);
+  return [frame];
 }
 
 function item(title: string, side: string, sub: string, sideCls = '') {
@@ -288,6 +511,27 @@ abstract class Base<D> extends HTMLElement {
     })!;
   }
 
+  /** A poster, or a colored card with an icon in its place. */
+  protected cover(url: string | null, glyph = 'film', cls = '') {
+    const box = el('div', `cover ${cls}`.trim());
+    const img = this.art('', url, () => icon(glyph, 20));
+    if (img) box.append(img);
+    return box;
+  }
+  /** A box with a title's wide picture behind it. */
+  protected scene(cls: string, title: string, backdrop: string | null) {
+    const box = el('div', `scene ${hue(title)} ${cls}`);
+    const back = this.art('back', backdrop, () => {
+      box.classList.remove('lit');
+      return null;
+    });
+    if (back) {
+      box.classList.add('lit');
+      box.append(back);
+    }
+    return box;
+  }
+
   protected failures(list: Failure[]) {
     return list.map((f) => el('p', 'fail', `${f.server}: ${f.message}`));
   }
@@ -299,29 +543,64 @@ abstract class Base<D> extends HTMLElement {
 
 class Streams extends Base<StreamsData> {
   protected view(d: StreamsData) {
-    if (!d.streams.length) return [el('p', 'empty', `Nothing is playing on ${d.server}.`)];
+    if (!d.streams.length)
+      return calm('play', 'c2', 'All quiet', `Nothing is playing on ${d.server}.`);
     const pad = el('div', 'pad');
-    pad.append(
-      summary([
-        [plural(d.streams.length, 'stream', 'streams'), ''],
-        d.transcoding ? `${d.transcoding} converting` : null,
-      ]),
+    const head = el('div', 'head');
+    head.append(
+      pill('up', plural(d.streams.length, 'stream', 'streams'), el('i', 'beat')),
+      ...(d.transcoding ? [pill('degraded', `${d.transcoding} converting`)] : []),
     );
-    const list = el('div', 'list');
-    for (const s of d.streams) {
-      const who = [s.user, s.player].filter(Boolean).join(' on ');
-      const row = item(
-        s.title,
-        s.state === 'playing' ? '' : s.state,
-        [s.subtitle, who, s.from ?? '', s.transcoding ? 'converting' : '']
-          .filter(Boolean)
-          .join(' · '),
-      );
-      row.append(bar(s.progress, s.state === 'paused' ? 'paused' : ''));
-      list.append(row);
+    const list = el('div', d.streams.length > 1 ? 'list wide' : 'list');
+    for (const s of d.streams) list.append(this.#card(s));
+    pad.append(head, list);
+    return framed(pad);
+  }
+
+  #card(s: StreamsData['streams'][number]) {
+    const paused = s.state === 'paused';
+    const music = s.kind === 'music';
+    const card = this.scene('stream', s.title, s.backdrop);
+    const words = el('div', 'words');
+    const top = el('div', 'line');
+    top.append(
+      el('span', 'title', s.title),
+      paused
+        ? pill('muted', 'Paused')
+        : s.state === 'buffering'
+          ? pill('degraded', 'Buffering')
+          : pill('up', 'Playing', equalizer()),
+    );
+    words.append(top);
+    if (s.subtitle) words.append(el('span', 'sub', s.subtitle));
+
+    const facts = el('div', 'facts');
+    const fact = (cls: string, mark: Node, text: string) => {
+      const f = el('span', cls);
+      f.append(mark, el('span', '', text));
+      facts.append(f);
+    };
+    if (s.user) fact('', el('span', 'avatar', [...s.user][0]), s.user);
+    if (s.player) fact('where', icon('monitor', 13), s.player);
+    if (s.from) fact('where', icon('server', 13), s.from);
+    if (s.transcoding) facts.append(pill('degraded', 'Converting'));
+    if (facts.childNodes.length) words.append(facts);
+
+    const timing = el('div', 'timing');
+    const line = track(s.progress);
+    if (s.state === 'playing' && s.left) {
+      // Moves on by itself until the next refresh.
+      (line.firstElementChild as HTMLElement).style.animation = `run ${s.left}s linear forwards`;
     }
-    pad.append(list);
-    return [pad];
+    timing.append(line);
+    if (s.left !== null) timing.append(el('span', '', `${span(s.left)} left`));
+    if (s.progress !== null) words.append(timing);
+
+    card.title = [s.title, s.subtitle, [s.user, s.player].filter(Boolean).join(' on ')]
+      .filter(Boolean)
+      .join(' — ');
+    card.append(this.cover(s.poster, music ? 'music' : 'film', music ? 'square' : ''), words);
+    return card;
   }
 }
 
@@ -369,6 +648,103 @@ class History extends Base<HistoryData> {
   }
 }
 
+const POPULAR: Record<PopularKind, [label: string, icon: string, empty: string]> = {
+  movies: ['Movies', 'film', 'No movies were watched.'],
+  shows: ['Shows', 'monitor', 'No shows were watched.'],
+  people: ['People', 'user', 'Nobody watched anything.'],
+  devices: ['Devices', 'play', 'Nothing was watched.'],
+};
+
+class Popular extends Base<PopularData> {
+  #kind: PopularKind | null = null;
+
+  #select(kind: PopularKind) {
+    this.#kind = kind;
+    this.toTop = true;
+    this.queue();
+  }
+
+  protected view(d: PopularData) {
+    const pad = el('div', 'pad');
+    const current = d.lists.find((l) => l.kind === this.#kind) ?? d.lists[0];
+    if (!current)
+      return [el('p', 'empty', 'Names are switched off in the settings of this widget.')];
+    if (d.lists.length > 1) {
+      const tabs = el('div', 'tabs icons');
+      tabs.setAttribute('role', 'tablist');
+      d.lists.forEach(({ kind }, n) => {
+        const [label, glyph] = POPULAR[kind];
+        const b = el('button');
+        b.type = 'button';
+        b.dataset.key = kind;
+        b.title = label;
+        b.setAttribute('role', 'tab');
+        b.setAttribute('aria-label', label);
+        b.setAttribute('aria-selected', String(kind === current.kind));
+        b.tabIndex = kind === current.kind ? 0 : -1;
+        b.append(icon(glyph, 14), el('span', '', label));
+        b.addEventListener('click', () => this.#select(kind));
+        b.addEventListener('keydown', (e) => {
+          const step = e.key === 'ArrowRight' ? 1 : e.key === 'ArrowLeft' ? -1 : 0;
+          if (!step) return;
+          const next = d.lists[(n + step + d.lists.length) % d.lists.length]!.kind;
+          this.root.querySelector<HTMLElement>(`[data-key="${next}"]`)?.focus();
+          this.#select(next);
+        });
+        tabs.append(b);
+      });
+      pad.append(tabs);
+    }
+    const f = this.context?.format;
+    const n = (v: number) => (f ? f.number(v, { maximumFractionDigits: 0 }) : String(v));
+    const [label, , empty] = POPULAR[current.kind];
+    pad.append(
+      summary([
+        d.lists.length > 1 ? null : [label, ''],
+        `Last ${d.days} days`,
+        d.only ? `the latest ${n(d.only)} plays` : null,
+      ]),
+    );
+    if (!current.items.length) {
+      pad.append(el('p', 'empty', empty));
+      return [pad];
+    }
+    const titles = current.kind === 'movies' || current.kind === 'shows';
+    const most = Math.max(...current.items.map((i) => i.plays));
+    const list = el('div', 'list');
+    if (d.lists.length > 1) list.setAttribute('role', 'tabpanel');
+    current.items.forEach((i, at) => {
+      const row = el('div', `rank ${at === 0 ? 'first' : ''}`.trim());
+      row.append(el('span', 'place', String(at + 1)));
+      if (titles) row.append(this.poster(i.poster));
+      else if (current.kind === 'people') row.append(el('span', 'avatar big', [...i.name][0]));
+      const text = el('div', 'item');
+      const line = el('div', 'line');
+      line.append(
+        el('span', 'title', i.name),
+        el('span', 'side', `${n(i.plays)} ${i.plays === 1 ? 'play' : 'plays'}`),
+      );
+      const sub = [
+        i.detail,
+        i.people ? `${n(i.people)} ${i.people === 1 ? 'person' : 'people'}` : '',
+        i.hours === null ? '' : i.hours < 1 ? 'under an hour' : `${n(i.hours)} h`,
+      ].filter(Boolean);
+      text.append(line);
+      if (sub.length) text.append(el('span', 'sub', sub.join(' · ')));
+      const share = el('div', 'bar');
+      const fill = el('i');
+      fill.style.width = `${(i.plays / most) * 100}%`;
+      share.append(fill);
+      text.append(share);
+      text.title = [i.name, ...sub].join(' — ');
+      row.append(text);
+      list.append(row);
+    });
+    pad.append(list);
+    return [pad];
+  }
+}
+
 const SEVERITY = {
   high: ['High', 'down'],
   warning: ['Warning', 'degraded'],
@@ -409,68 +785,191 @@ class Alerts extends Base<AlertsData> {
   }
 }
 
+const LIBRARY: Record<string, [icon: string, cls: string]> = {
+  Movies: ['film', 'c1'],
+  Series: ['tv', 'c2'],
+  Episodes: ['layers', 'c3'],
+  Artists: ['user', 'c4'],
+  Songs: ['music', 'c2'],
+};
+
 class Library extends Base<LibraryData> {
   protected view(d: LibraryData) {
-    if (!d.counts.length) return [el('p', 'empty', `${d.server} has no libraries yet.`)];
-    const box = el('div', 'numbers');
+    if (!d.counts.length)
+      return calm('film', 'c1', 'Nothing here yet', `${d.server} has no libraries yet.`);
     const f = this.context?.format;
+    const shelf = el('div', 'shelf');
+    const counts = el('div', 'counts');
     for (const c of d.counts) {
-      const n = el('div', 'n');
-      n.append(el('span', 'l', c.label), el('span', 'v', f ? f.number(c.count) : String(c.count)));
-      box.append(n);
+      const [glyph, cls] = LIBRARY[c.label] ?? ['layers', 'c1'];
+      const box = el('div', `count ${cls}`);
+      const text = el('div');
+      text.append(
+        el('span', 'num', f ? f.number(c.count) : String(c.count)),
+        el('span', 'l', c.label),
+      );
+      box.append(chip(glyph, cls), text);
+      counts.append(box);
     }
-    return [box];
+    shelf.append(counts);
+    if (d.recent.length) {
+      const newest = el('div', 'newest');
+      const row = el('div', 'posters');
+      for (const r of d.recent) {
+        const cover = this.cover(r.poster, 'film', hue(r.title));
+        cover.title = r.title;
+        cover.setAttribute('role', 'img');
+        cover.setAttribute('aria-label', r.title);
+        row.append(cover);
+      }
+      newest.append(el('span', 'day', 'Added last'), row);
+      shelf.append(newest);
+    }
+    return framed(shelf);
   }
 }
 
 class Upcoming extends Base<UpcomingData> {
   protected view(d: UpcomingData) {
-    if (!d.items.length) {
-      return [
-        el('p', 'empty', `Nothing in the next ${plural(d.days, 'day', 'days')} on ${d.server}.`),
-      ];
-    }
+    if (!d.items.length)
+      return calm(
+        'calendar',
+        'c3',
+        'Nothing on the way',
+        `Nothing in the next ${plural(d.days, 'day', 'days')} on ${d.server}.`,
+      );
     const pad = el('div', 'pad');
     const list = el('div', 'list');
-    const f = this.context?.format;
+    // The next one that isn't out yet gets the big picture, where there is room for it.
+    const now = Date.now();
+    const next = d.items.find((u) => !u.have && Date.parse(u.at) > now);
+    if (next) list.append(this.#next(next));
+    const agenda = el('div', 'agenda');
     let lastDay = '';
     for (const u of d.items) {
-      const day = f ? f.date(u.at) : u.at.slice(0, 10);
-      if (day !== lastDay) {
-        list.append(el('span', 'day', day));
-        lastDay = day;
-      }
-      // Movies have a date, episodes a time.
-      const time = d.service === 'sonarr' && f ? f.time(u.at) : '';
-      list.append(item(u.title, u.have ? 'downloaded' : time, u.subtitle, u.have ? 'good' : ''));
+      const day = this.#day(d, u.at);
+      const key = day('en-CA', DAY);
+      const again = u === next ? ' again' : '';
+      const leaf = el('div', `leaf${again}`);
+      if (key !== lastDay || u === next) {
+        const today = key === this.#day({ service: 'sonarr' }, now)('en-CA', DAY);
+        if (today) leaf.classList.add('today');
+        leaf.append(
+          el('small', '', day(undefined, { weekday: 'short' })),
+          el('b', '', day('en', { day: 'numeric' })),
+        );
+        leaf.title = day(undefined, { weekday: 'long', day: 'numeric', month: 'long' });
+      } else leaf.style.visibility = 'hidden';
+      // Its day still has to show on the row after it when it's in the big picture.
+      if (u !== next) lastDay = key;
+      agenda.append(leaf, this.#row(d, u, again));
+    }
+    if (d.items.length > 1 || !next) list.append(agenda);
+    else {
+      agenda.classList.add('again');
+      list.append(agenda);
     }
     pad.append(list);
-    return [pad];
+    return framed(pad);
+  }
+
+  /** Format a moment as a day: a movie has a date, an episode a time in your zone. */
+  #day(d: Pick<UpcomingData, 'service'>, at: string | number) {
+    const timeZone = d.service === 'radarr' ? 'UTC' : this.context?.format?.prefs?.timezone;
+    return (locale: string | undefined, opts: Intl.DateTimeFormatOptions) =>
+      new Intl.DateTimeFormat(locale, { ...opts, ...(timeZone ? { timeZone } : {}) }).format(
+        new Date(at),
+      );
+  }
+
+  #next(u: UpcomingData['items'][number]) {
+    const box = this.scene('next', u.title, u.backdrop);
+    const words = el('div', 'words');
+    words.append(
+      pill('c1', ['Next up', this.relative(u.at)].filter(Boolean).join(' · ')),
+      el('span', 'title', u.title),
+      el('span', 'sub', u.subtitle),
+    );
+    box.title = `${u.title} — ${u.subtitle}`;
+    box.append(this.cover(u.poster), words);
+    return box;
+  }
+
+  #row(d: UpcomingData, u: UpcomingData['items'][number], again: string) {
+    const f = this.context?.format;
+    const row = el('div', `airing ${hue(u.title)}${again}`);
+    row.append(this.cover(u.poster), item(u.title, '', u.subtitle));
+    (row.lastElementChild as HTMLElement).style.flex = '1';
+    if (u.have) row.append(pill('up', 'Downloaded', icon('check', 12)));
+    else if (d.service === 'sonarr' && f) row.append(el('span', 'side', f.time(u.at)));
+    return row;
   }
 }
+const DAY = { year: 'numeric', month: '2-digit', day: '2-digit' } as const;
+
+/** Sonarr's and Radarr's "1.02:03:04" or "02:03:04" in seconds. */
+function seconds(timeLeft: string) {
+  const m = /^(?:(\d+)\.)?(\d+):(\d+):(\d+)/.exec(timeLeft);
+  if (!m) return 0;
+  const [d, h, min, s] = m.slice(1).map((x) => Number(x ?? 0)) as [number, number, number, number];
+  return ((d * 24 + h) * 60 + min) * 60 + s;
+}
+
+const QUEUE_STATUS: Record<string, string> = {
+  downloading: 'Downloading',
+  paused: 'Paused',
+  queued: 'Waiting its turn',
+  completed: 'Downloaded',
+  delay: 'Delayed',
+  warning: 'Warning',
+  failed: 'Failed',
+  downloadClientUnavailable: 'Download client unavailable',
+};
 
 class Queue extends Base<QueueData> {
   protected view(d: QueueData) {
-    if (!d.items.length) return [el('p', 'empty', `${d.server} is not downloading anything.`)];
+    if (!d.items.length)
+      return calm('check', 'up', 'All caught up', `${d.server} is not downloading anything.`);
     const pad = el('div', 'pad');
-    pad.append(
-      summary([
-        [plural(d.total, 'download', 'downloads'), ''],
-        d.problems ? [`${d.problems} need a look`, 'bad'] : null,
-      ]),
+    const head = el('div', 'head');
+    head.append(
+      pill('c2', plural(d.total, 'download', 'downloads'), icon('download', 12)),
+      ...(d.problems
+        ? [
+            pill(
+              'down',
+              `${d.problems} ${d.problems === 1 ? 'needs' : 'need'} a look`,
+              icon('alert', 12),
+            ),
+          ]
+        : []),
     );
     const list = el('div', 'list');
     for (const q of d.items) {
-      const percent = q.progress === null ? '' : `${Math.round(q.progress * 100)}%`;
-      const left = q.timeLeft && q.timeLeft !== '00:00:00' ? q.timeLeft : '';
-      const side = q.problem ? q.status : [percent, left].filter(Boolean).join(' · ') || q.status;
-      const row = item(q.title, side, q.problem ?? q.subtitle, q.problem ? 'bad' : '');
-      if (q.problem) row.querySelector('.sub')?.classList.add('bad');
-      row.append(bar(q.progress, q.problem ? 'bad' : ''));
+      const active = !q.problem && q.status === 'downloading';
+      const row = this.scene('load', q.title, q.backdrop);
+      const left = seconds(q.timeLeft);
+      const words = el('div', 'words');
+      const status = active && left ? `${span(left)} left` : (QUEUE_STATUS[q.status] ?? q.status);
+      words.append(
+        el('span', 'title', q.title),
+        el(
+          'span',
+          q.problem ? 'sub bad' : 'sub',
+          q.problem ?? [q.subtitle, status].filter(Boolean).join(' · '),
+        ),
+      );
+      const line = track(q.progress, active);
+      if (q.problem) line.classList.add('down');
+      else if (q.progress === 1) line.classList.add('up');
+      words.append(line);
+      row.title = [q.title, q.subtitle, q.problem ?? status].filter(Boolean).join(' — ');
+      row.append(this.cover(q.poster), words);
+      if (q.progress !== null) row.append(big(`${Math.floor(q.progress * 100)}%`));
       list.append(row);
     }
-    pad.append(list);
-    return [pad];
+    pad.append(head, list);
+    return framed(pad);
   }
 }
 
@@ -728,6 +1227,39 @@ const TORRENT_STATES = {
   error: 'Error',
 };
 
+const TORRENT_ICONS: Record<keyof typeof TORRENT_STATES, string> = {
+  downloading: 'download',
+  stalled: 'clock',
+  seeding: 'upload',
+  paused: 'pause',
+  queued: 'more',
+  checking: 'refresh',
+  error: 'alert',
+};
+
+/** The last minutes as a line behind a number: 100 × 40, the highest at the top. */
+function sparkline(values: number[]) {
+  const ns = 'http://www.w3.org/2000/svg';
+  const svg = document.createElementNS(ns, 'svg');
+  svg.setAttribute('viewBox', '0 0 100 40');
+  svg.setAttribute('preserveAspectRatio', 'none');
+  svg.setAttribute('aria-hidden', 'true');
+  const top = Math.max(...values, 1);
+  const line = values
+    .map((v, n) => `${(n / (values.length - 1)) * 100} ${39 - (v / top) * 32}`)
+    .join(' L');
+  for (const [cls, d] of [
+    ['area', `M${line} L100 40 L0 40 Z`],
+    ['line', `M${line}`],
+  ] as const) {
+    const path = document.createElementNS(ns, 'path');
+    path.setAttribute('class', cls);
+    path.setAttribute('d', d);
+    svg.append(path);
+  }
+  return svg;
+}
+
 /** One unit is enough for a time left: "12 h", "25 d". */
 function eta(seconds: number | null) {
   if (seconds === null) return '∞';
@@ -748,7 +1280,7 @@ class Torrents extends Base<TorrentsData> {
     const f = this.context?.format;
     const speed = (n: number) => (f ? `${f.bytes(n)}/s` : `${n} B/s`);
     const ratio = (n: number) => (f ? f.number(n, { maximumFractionDigits: 2 }) : n.toFixed(2));
-    const box = el('div', 'torrents');
+    const box = el('div', 'torrents sized');
     const shown = d.items.filter((t) => !this.#filter || t.state === this.#filter);
 
     const scroll = el('div', 'scroll');
@@ -776,10 +1308,9 @@ class Torrents extends Base<TorrentsData> {
         const tr = el('tr', `s-${t.state}`);
         const state = TORRENT_STATES[t.state];
         const name = el('td');
-        const dot = el('i', 'dot');
-        dot.setAttribute('role', 'img');
-        dot.setAttribute('aria-label', state);
-        name.append(dot, t.name);
+        const mark = el('span', 'mark');
+        mark.append(icon(TORRENT_ICONS[t.state], 14, state));
+        name.append(mark, t.name);
         name.title = [
           t.name,
           state,
@@ -790,8 +1321,10 @@ class Torrents extends Base<TorrentsData> {
           .join(' — ');
         const progress = el('td', 'c-progress');
         const pg = el('div', 'pg');
+        const line = track(t.progress, t.state === 'downloading' && t.down > 0);
+        line.style.setProperty('--c', 'var(--dot)');
         // Rounded down: 99.9% isn't done.
-        pg.append(el('span', '', `${Math.floor(t.progress * 100)}%`), bar(t.progress, 'state'));
+        pg.append(el('span', '', `${Math.floor(t.progress * 100)}%`), line);
         progress.append(pg);
         const left = el('td', 'c-eta', eta(t.eta));
         left.title =
@@ -835,14 +1368,28 @@ class Torrents extends Base<TorrentsData> {
       this.queue();
     });
     const figure = (label: string, value: string) => {
-      const s = el('span', '', `${label} `);
+      const s = el('span', 'figure', `${label} `);
       s.append(el('b', '', value));
       return s;
     };
     foot.append(select, el('span', 'fill'));
     if (d.ratio !== null) foot.append(figure('Global ratio', ratio(d.ratio)));
     foot.append(figure('↓', speed(d.down)), figure('↑', speed(d.up)));
-    box.append(...this.failures(d.failures), scroll, foot);
+
+    // The same numbers, larger, where there is room; the foot shows them otherwise.
+    const speeds = el('div', 'speeds');
+    const tile = (cls: string, glyph: string, label: string, value: string, line: number[]) => {
+      const t = el('div', `speed ${cls}`);
+      const text = el('div');
+      text.append(el('span', 'l', label), big(value));
+      if (line.length > 1) t.append(sparkline(line));
+      t.append(chip(glyph, cls.split(' ')[0]!), text);
+      speeds.append(t);
+    };
+    tile('c2', 'download', 'Download', speed(d.down), d.history.down);
+    tile('c4', 'upload', 'Upload', speed(d.up), d.history.up);
+    if (d.ratio !== null) tile('c3 small', 'activity', 'Global ratio', ratio(d.ratio), []);
+    box.append(...this.failures(d.failures), speeds, scroll, foot);
     return [box];
   }
 }
@@ -915,6 +1462,39 @@ class Requests extends Base<RequestsData> {
   }
 }
 
+/** How many of all work, as a ring around the number. */
+function ring(good: number, all: number) {
+  const ns = 'http://www.w3.org/2000/svg';
+  const svg = document.createElementNS(ns, 'svg');
+  svg.setAttribute('viewBox', '0 0 48 48');
+  svg.setAttribute('class', 'ring');
+  svg.setAttribute('aria-hidden', 'true');
+  const share = all ? (good / all) * 100 : 0;
+  const arc = (cls: string, from: number, length: number) => {
+    const c = document.createElementNS(ns, 'circle');
+    for (const [k, v] of Object.entries({
+      class: cls,
+      cx: 24,
+      cy: 24,
+      r: 21,
+      pathLength: 100,
+      transform: 'rotate(-90 24 24)',
+      ...(cls ? { 'stroke-dasharray': `${length} 100`, 'stroke-dashoffset': -from } : {}),
+    }))
+      c.setAttribute(k, String(v));
+    svg.append(c);
+  };
+  arc('', 0, 100);
+  if (share > 0) arc('good', 0, share);
+  if (all && share < 100) arc('bad', share, 100 - share);
+  const t = document.createElementNS(ns, 'text');
+  t.setAttribute('x', '24');
+  t.setAttribute('y', '24.5');
+  t.textContent = `${good}/${all}`;
+  svg.append(t);
+  return svg;
+}
+
 class Indexers extends Base<IndexersData> {
   #testing = false;
   #message: { text: string; bad: boolean } | null = null;
@@ -937,47 +1517,75 @@ class Indexers extends Base<IndexersData> {
   }
 
   protected view(d: IndexersData) {
-    if (!d.items.length) return [el('p', 'empty', `${d.server} has no indexers.`)];
+    if (!d.items.length)
+      return calm('search', 'c4', 'No indexers yet', `${d.server} has no indexers.`);
+    const f = this.context?.format;
+    const n = (v: number) => (f ? f.number(v) : String(v));
     const pad = el('div', 'pad');
     const tested = new Map(d.test?.results.map((r) => [r.id, r]));
     const bad = d.items.filter(
       (i) => i.state === 'failing' || (i.state === 'ok' && tested.get(i.id)?.ok === false),
     );
-    pad.append(
-      summary([
-        [plural(d.items.length, 'indexer', 'indexers'), ''],
-        bad.length ? [`${bad.length} failing`, 'bad'] : 'all working',
-      ]),
+    const on = d.items.filter((i) => i.state !== 'off').length;
+    const good = on - bad.length;
+
+    const health = el('div', 'health');
+    const words = el('div', 'words');
+    const total = (k: 'queries' | 'grabs') => d.items.reduce((sum, i) => sum + (i[k] ?? 0), 0);
+    words.append(
+      el(
+        'span',
+        'title',
+        !on
+          ? 'All switched off'
+          : bad.length
+            ? `${bad.length} of ${on} failing`
+            : `All ${on === 1 ? '' : `${on} `}working`,
+      ),
     );
-    const list = el('div', 'list');
+    if (d.items.some((i) => i.queries !== null))
+      words.append(
+        el('span', 'sub', `${n(total('queries'))} searches · ${n(total('grabs'))} grabs`),
+      );
+    health.append(ring(good, on), words);
+    pad.append(health);
+
+    const list = el('div', 'list tiles');
     // Failing ones first, also those that only failed the test.
     for (const i of [...bad, ...d.items.filter((x) => !bad.includes(x))]) {
       const failing = bad.includes(i);
+      const speed = i.responseMs === null ? '' : `${n(i.responseMs)} ms`;
       const stats = [
         i.queries === null ? '' : plural(i.queries, 'query', 'queries'),
         i.grabs === null ? '' : plural(i.grabs, 'grab', 'grabs'),
-        i.responseMs === null ? '' : `${i.responseMs} ms`,
+        speed,
       ].filter(Boolean);
       const failedTest = tested.get(i.id)?.ok === false ? tested.get(i.id)!.message : '';
       const why =
         i.state === 'failing'
           ? `Failing; next try ${this.relative(i.until ?? '') || 'later'}`
           : 'Failed the test';
-      const sub = !failing ? '' : [why, failedTest].filter(Boolean).join(' — ');
-      const row = el('div', `indexer ${i.state === 'off' ? 'off' : ''}`.trim());
+      const sub = failing
+        ? [why, failedTest].filter(Boolean).join(' — ')
+        : i.state === 'off'
+          ? 'Switched off'
+          : speed;
+      const tile = el('div', `tile ${i.state === 'off' ? 'off muted' : failing ? 'down' : 'up'}`);
       const text = item(i.name, '', sub);
-      text.title = [i.name, sub, stats.join(' · ')].filter(Boolean).join(' — ');
+      text.style.flex = '1';
       if (failing) text.querySelector('.sub')?.classList.add('bad');
-      const mark = el('span', i.state === 'off' ? 'off' : failing ? 'bad' : 'good');
+      const mark = el('span', 'mark');
       mark.append(
         i.state === 'off'
-          ? icon('minus', 16, 'Switched off')
+          ? icon('minus', 14, 'Switched off')
           : failing
-            ? icon('alert', 16, 'Failing')
-            : icon('check', 16, 'Working'),
+            ? icon('alert', 14, 'Failing')
+            : icon('check', 14, 'Working'),
       );
-      row.append(text, mark);
-      list.append(row);
+      tile.append(mark, text);
+      tile.title = [i.name, failing ? sub : '', stats.join(' · ')].filter(Boolean).join(' — ');
+      text.removeAttribute('title');
+      list.append(tile);
     }
     pad.append(list);
 
@@ -992,13 +1600,14 @@ class Indexers extends Base<IndexersData> {
       b.addEventListener('click', () => void this.#testAll(d.integrationId));
       pad.append(b);
     }
-    return [pad];
+    return framed(pad);
   }
 }
 
 export function register() {
   customElements.define('colony-media-streams', Streams);
   customElements.define('colony-media-history', History);
+  customElements.define('colony-media-popular', Popular);
   customElements.define('colony-media-alerts', Alerts);
   customElements.define('colony-media-library', Library);
   customElements.define('colony-media-upcoming', Upcoming);

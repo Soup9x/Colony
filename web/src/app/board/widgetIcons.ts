@@ -37,6 +37,7 @@ const WIDGETS: Record<string, string> = {
   'media.history': 'history',
   'media.indexers': 'search',
   'media.library': 'film',
+  'media.popular': 'chart',
   'media.queue': 'download',
   'media.requests': 'inbox',
   'media.streams': 'play',

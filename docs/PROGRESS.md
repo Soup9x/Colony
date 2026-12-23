@@ -18,11 +18,13 @@ created on 2026-12-22 (`agent/internal/update/keys/release-2026.pem`).
 
 - **Tracearr in the Media module** (branch `claude/project-thread-i9hx95`, 2026-12-23): asked for by
   the owner, who runs it. Media 1.3.0, on top of 1.2.0: a Tracearr integration, Tracearr in Now
-  playing, and the widgets Watch history and Rule alerts. No module API change, no migration.
+  playing, and the widgets Watch history, Most watched (also with Tautulli) and Rule alerts. No module API change, no migration.
   - Uses version 1 of Tracearr's public API (`/api/v1/public`), which old and new releases have.
-  - Read only: its API can stop a stream, but the module doesn't. Posters are left out: Tracearr
-    serves them itself, usually over http, where a browser on an https board won't load them.
-  - Tests follow the API's published types. **Not tried with a real Tracearr** (its image can't be
+  - Read only: its API can stop a stream, but the module doesn't. Most watched counts
+    its history (up to 1,000 plays), as the API has no rankings. Its posters load from Tracearr in
+    the browser; a film icon shows when that fails.
+  - Most watched ran against a real Tautulli 2.19.2 holding made-up plays. Tracearr tests follow the
+    API's published types. **Not tried with a real Tracearr** (its image can't be
     downloaded in the cloud container).
 
 - **Media widgets like Homarr's** (branch `claude/project-thread-o3q6fa`, 2026-12-23): asked for

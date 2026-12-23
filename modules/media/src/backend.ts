@@ -16,6 +16,7 @@ import {
   library,
   missing,
   plays,
+  popular,
   queue,
   recentlyAdded,
   releases,
@@ -27,6 +28,7 @@ import {
   torrents,
   upcoming,
   withArt,
+  withPosters,
   type Alert,
   type Count,
   type Download,
@@ -35,6 +37,8 @@ import {
   type IndexerTest,
   type Missing,
   type Play,
+  type Popular,
+  type Ranked,
   type Recent,
   type Release,
   type Requests,
@@ -64,6 +68,14 @@ export interface HistoryData {
   today: Today | null;
   items: Play[];
   failures: Failure[];
+}
+export type PopularKind = 'movies' | 'shows' | 'people' | 'devices';
+export interface PopularData {
+  server: string;
+  days: number;
+  /** Only the lists that are shown. */
+  lists: { kind: PopularKind; items: Ranked[] }[];
+  only: number | null;
 }
 export interface AlertsData {
   /** Not acknowledged, among the latest 100 per Tracearr. */
@@ -151,6 +163,11 @@ function speedHistory(key: string, down: number, up: number): TorrentsData['hist
   const kept = speeds.get(key)!;
   return { down: kept.map((s) => s.down), up: kept.map((s) => s.up) };
 }
+
+/** Several of these widgets on a board count one history, once. */
+const popularCache = new Map<string, { at: number; answer: Promise<Popular> }>();
+const POPULAR_TTL_MS = 14 * 60_000;
+const POPULAR_KINDS: PopularKind[] = ['movies', 'shows', 'people', 'devices'];
 
 const indexerTests = new Map<number, { at: number; results: IndexerTest[] }>();
 const TEST_TTL_MS = 60 * 60_000;
@@ -276,6 +293,40 @@ export default defineModule({
         // Left out here, not in the browser: a public board must not receive the names at all.
         items: options.showUsers === false ? items.map((i) => ({ ...i, user: '' })) : items,
         failures,
+      };
+    },
+
+    async popular(options, ctx): Promise<PopularData> {
+      const c = connFor(ctx.integration, ['tracearr', 'tautulli']);
+      const days = options.period === '7' ? 7 : options.period === '90' ? 90 : 30;
+      const key = JSON.stringify([c, days]);
+      let hit = popularCache.get(key);
+      if (!hit || Date.now() - hit.at > POPULAR_TTL_MS) {
+        if (popularCache.size > 50) popularCache.clear();
+        const answer = popular(ctx.sdk, c, days, ctx.sdk.format.prefs?.timezone ?? 'UTC');
+        popularCache.set(key, (hit = { at: Date.now(), answer }));
+        answer.catch(() => popularCache.delete(key));
+      }
+      const all = await hit.answer;
+      const only = POPULAR_KINDS.find((k) => k === options.show);
+      const kinds = (only ? [only] : POPULAR_KINDS)
+        // Left out here, not in the browser: a public board must not receive the names at all.
+        .filter((k) => k !== 'people' || options.showUsers !== false);
+      return {
+        server: ctx.integration!.name,
+        days,
+        lists: await Promise.all(
+          kinds.map(async (kind) => ({
+            kind,
+            items: await withPosters(
+              ctx.sdk,
+              c,
+              all[kind],
+              options.showPosters === false ? 0 : all[kind].length,
+            ),
+          })),
+        ),
+        only: all.only,
       };
     },
 
@@ -531,6 +582,33 @@ export default defineModule({
               watched: true,
               progress: 0.97,
             },
+          ],
+        };
+      },
+      popular: (): PopularData => {
+        const row = (name: string, detail: string, plays: number, people: number | null) => ({
+          name,
+          detail,
+          plays,
+          people,
+          hours: plays * 1.5,
+          poster: null,
+        });
+        return {
+          server: 'Tracearr',
+          days: 30,
+          only: null,
+          lists: [
+            {
+              kind: 'movies',
+              items: [row('Paper Boats', '2021', 9, 5), row('Night Train', '2019', 6, 4)],
+            },
+            {
+              kind: 'shows',
+              items: [row('The Long Winter', '', 31, 3), row('Harbour', '', 18, 4)],
+            },
+            { kind: 'people', items: [row('alex', '', 42, null), row('sam', '', 23, null)] },
+            { kind: 'devices', items: [row('Apple TV', '', 51, 4), row('Android', '', 17, 3)] },
           ],
         };
       },

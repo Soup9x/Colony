@@ -14,8 +14,8 @@ Add each one under **Admin → Integrations**, with its address and API key:
 | ------------------------------ | ---------------------------------------------------------------------------------- | --------------------------------------------------------- |
 | Plex                           | An item → ⋯ → Get Info → View XML: `X-Plex-Token` in the address                   | Now playing, Library                                      |
 | Jellyfin                       | Dashboard → API Keys                                                               | Now playing, Library                                      |
-| Tautulli                       | Settings → Web Interface → API key                                                 | Now playing                                               |
-| Tracearr                       | Settings → the public API section; it starts with `trr_pub_`                       | Now playing, Watch history, Rule alerts                   |
+| Tautulli                       | Settings → Web Interface → API key                                                 | Now playing, Most watched                                 |
+| Tracearr                       | Settings → the public API section; it starts with `trr_pub_`                       | Now playing, Watch history, Most watched, Rule alerts     |
 | Sonarr                         | Settings → General → API Key                                                       | Upcoming, Downloads, Missing and queued, Release calendar |
 | Radarr                         | Settings → General → API Key                                                       | Upcoming, Downloads, Missing and queued, Release calendar |
 | Prowlarr                       | Settings → General → API Key                                                       | Indexers                                                  |
@@ -52,6 +52,10 @@ they can use until you choose one; the others need one widget per service.
 - **Watch history** (Tracearr): plays, hours and people today (in Colony's time zone), and the
   latest 20 plays per Tracearr. "Watched" is Tracearr's own count: 85% or more. _Show who watched_
   can be turned off, for boards other people see.
+- **Most watched** (Tracearr, Tautulli): the ten movies, shows, people and devices with the most
+  plays in the last 7, 30 or 90 days, in tabs or one of them. With Tracearr, Colony counts the
+  history itself: the latest 1,000 plays of two minutes or more. _Show who watches most_ turns the
+  people off, for boards other people see.
 - **Rule alerts** (Tracearr): broken rules that nobody has acknowledged in Tracearr, among its
   latest 100, or the latest ones with the open ones first. _Show who it was_ can be turned off.
 - **Library** (Plex, Jellyfin): the number of movies, series, episodes, artists and songs.
@@ -77,14 +81,18 @@ Your browser loads posters straight from TMDB and TheTVDB, and the pictures of p
 for something from where Seerr says they are, so those sites see your address. _Show posters_
 turns that off per widget.
 
+_Most watched_ loads Tracearr's posters from Tracearr's own address, as given in the integration.
+They stay away when your browser can't reach it, or when Colony is on https and Tracearr isn't.
+Tautulli's posters need its key, so they aren't shown.
+
 ## Limits
 
 - No approving requests, pausing streams or downloads, or removing anything.
 - Up to 50 upcoming items and 50 downloads per widget.
 - After a refused password Colony leaves qBittorrent alone for 15 minutes, because qBittorrent
   blocks an address after a few failed sign-ins.
-- Tracearr's posters aren't shown, and streams can't be stopped from Colony. Acknowledge alerts in
-  Tracearr.
+- Tracearr's streams can't be stopped from Colony. Acknowledge alerts in Tracearr.
+- Neither Tracearr's public API nor Tautulli's rankings say from which place something was watched.
 - Emby works through Tracearr only.
 - Lidarr, Readarr, Bazarr and other download clients (SABnzbd, Transmission) are not
   included.

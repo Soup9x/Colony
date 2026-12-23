@@ -245,7 +245,7 @@ const ART_KEPT = 150;
 /** At a time, so that pictures don't hold up the widgets' own requests. */
 const ART_AT_ONCE = 2;
 /** How long a widget waits for its pictures. Late ones are there on the next refresh. */
-const ART_WAIT_MS = 4000;
+const ART_WAIT_MS = 6000;
 
 const artCache = new Map<string, { until: number; data: Promise<string | null> }>();
 const artTurns = { busy: 0, waiting: [] as (() => void)[] };
@@ -288,6 +288,8 @@ async function loadArt(sdk: Sdk, c: Conn, path: string): Promise<string | null> 
   }
 }
 
+const NO_ART: Art = { poster: null, backdrop: null };
+
 /** Load the pictures of a few things at once; those that take too long are null for now. */
 export async function withArt<T extends { art: Art }>(
   sdk: Sdk,
@@ -309,6 +311,18 @@ export async function withArt<T extends { art: Art }>(
   } finally {
     clearTimeout(timer);
   }
+}
+
+/** The same for things that show a poster only. */
+export async function withPosters<T extends { art: Art }>(
+  sdk: Sdk,
+  c: Conn,
+  items: T[],
+  take: number,
+): Promise<(Omit<T, 'art'> & Pick<Art, 'poster'>)[]> {
+  const bare = items.map((i) => ({ art: { ...i.art, backdrop: null } }));
+  const loaded = await withArt(sdk, c, bare, take);
+  return items.map(({ art: _art, ...rest }, n) => ({ ...rest, poster: loaded[n]!.poster }));
 }
 
 const POSTER = { width: 160, height: 240 };
@@ -360,19 +374,18 @@ function jellyfinArt(item: Obj): Art {
 
 /** Tracearr gives an address of its own. Only one on the integration's server is asked. */
 function tracearrArt(c: Conn, s: Obj): Art {
-  const none = { poster: null, backdrop: null };
-  if (!str(s.posterUrl)) return none;
+  if (!str(s.posterUrl)) return NO_ART;
   try {
     const base = new URL(c.base);
     const url = new URL(str(s.posterUrl), `${c.base}/`);
-    if (url.origin !== base.origin) return none;
+    if (url.origin !== base.origin) return NO_ART;
     const prefix = base.pathname.replace(/\/+$/, '');
     const path = url.pathname.startsWith(`${prefix}/`)
       ? url.pathname.slice(prefix.length)
       : url.pathname;
     return { poster: `${path}${url.search}`, backdrop: null };
   } catch {
-    return none;
+    return NO_ART;
   }
 }
 
@@ -643,6 +656,175 @@ export async function today(sdk: Sdk, c: Conn, timezone: string): Promise<Today>
   };
 }
 
+export interface Ranked {
+  name: string;
+  /** A movie's year. */
+  detail: string;
+  plays: number;
+  /** How many different people; null when that isn't known. */
+  people: number | null;
+  hours: number | null;
+  poster: string | null;
+}
+/** One whose poster isn't loaded yet. */
+type Counted = Omit<Ranked, 'poster'> & { art: Art };
+export interface Popular {
+  movies: Counted[];
+  shows: Counted[];
+  people: Counted[];
+  /** What it was watched on: "Apple TV", "Android". */
+  devices: Counted[];
+  /** Set when there were more plays than Colony asks for: only the latest so many count. */
+  only: number | null;
+}
+
+const RANKED = 10;
+/** Tracearr has no ready-made ranking, so its history is counted here, up to this many plays. */
+const HISTORY_PAGES = 10;
+const HISTORY_PAGE = 100;
+
+export async function popular(
+  sdk: Sdk,
+  c: Conn,
+  days: number,
+  timezone: string,
+  now = Date.now(),
+): Promise<Popular> {
+  return c.service === 'tautulli'
+    ? tautulliPopular(sdk, c, days)
+    : tracearrPopular(sdk, c, days, timezone, now);
+}
+
+async function tautulliPopular(sdk: Sdk, c: Conn, days: number): Promise<Popular> {
+  const r = obj(
+    obj(await get(sdk, c, `/api/v2?cmd=get_home_stats&time_range=${days}&stats_count=${RANKED}`))
+      .response,
+  );
+  if (r.result !== 'success')
+    throw new MediaError(`Tautulli: ${str(r.message) || 'no statistics'}.`);
+  const rows = (id: string) => arr(arr(r.data).find((s) => s.stat_id === id)?.rows);
+  const ranked = (top: string, name: (row: Obj) => string, popularId = ''): Counted[] => {
+    // Only the "popular" lists say how many people; a title may be missing there.
+    const people = new Map(rows(popularId).map((p) => [str(p.rating_key), num(p.users_watched)]));
+    return rows(top).map((row) => {
+      const seconds = num(row.total_duration);
+      return {
+        name: name(row) || 'Unknown',
+        detail: top === 'top_movies' ? str(row.year) : '',
+        plays: num(row.total_plays) ?? 0,
+        people: people.get(str(row.rating_key)) ?? null,
+        hours: seconds === null ? null : seconds / 3600,
+        art: {
+          ...NO_ART,
+          poster: popularId ? plexArt(c, row.grandparent_thumb || row.thumb, POSTER) : null,
+        },
+      };
+    });
+  };
+  return {
+    movies: ranked('top_movies', (x) => str(x.title), 'popular_movies'),
+    shows: ranked('top_tv', (x) => str(x.title), 'popular_tv'),
+    people: ranked('top_users', (x) => str(x.friendly_name) || str(x.user)),
+    devices: ranked('top_platforms', (x) => str(x.platform)),
+    only: null,
+  };
+}
+
+async function tracearrPopular(
+  sdk: Sdk,
+  c: Conn,
+  days: number,
+  timezone: string,
+  now: number,
+): Promise<Popular> {
+  const query = new URLSearchParams({
+    pageSize: String(HISTORY_PAGE),
+    startDate: new Date(now - days * 86400_000).toISOString(),
+    timezone,
+  }).toString();
+  const page = async (n: number) =>
+    obj(await get(sdk, c, `/api/v1/public/history?page=${n}&${query}`, 20_000));
+  const first = await page(1);
+  const total = num(obj(first.meta).total) ?? 0;
+  const pages = Math.min(HISTORY_PAGES, Math.ceil(total / HISTORY_PAGE));
+  const rest = await Promise.all(
+    Array.from({ length: Math.max(0, pages - 1) }, (_, n) => page(n + 2)),
+  );
+
+  interface Tally extends Counted {
+    who: Set<string>;
+    ms: number;
+  }
+  const tallies = {
+    movies: new Map<string, Tally>(),
+    shows: new Map<string, Tally>(),
+    people: new Map<string, Tally>(),
+    devices: new Map<string, Tally>(),
+  };
+  // A play that starts while the pages are read moves the others: count each once.
+  const seen = new Set<string>();
+  for (const s of [first, ...rest].flatMap((p) => arr(p.data))) {
+    const id = str(s.id);
+    if (id && seen.has(id)) continue;
+    seen.add(id);
+    const ms = num(s.durationMs);
+    // Tracearr's own numbers leave out plays under two minutes too.
+    if (ms !== null && ms < 120_000) continue;
+    const user = obj(s.user);
+    const who = str(user.id) || str(user.username);
+    const count = (kind: keyof typeof tallies, key: string, name: string, more = {}) => {
+      if (!key || !name) return;
+      let t = tallies[kind].get(key);
+      if (!t) {
+        t = {
+          name,
+          detail: '',
+          plays: 0,
+          people: 0,
+          hours: 0,
+          art: NO_ART,
+          who: new Set(),
+          ms: 0,
+        };
+        tallies[kind].set(key, Object.assign(t, more));
+      }
+      t.plays++;
+      t.ms += ms ?? 0;
+      if (who) t.who.add(who);
+    };
+    const type = str(s.mediaType);
+    const art = tracearrArt(c, s);
+    // By title, not id: the same movie may be on several servers.
+    if (type === 'movie') {
+      const title = str(s.mediaTitle);
+      const year = num(s.year) ? str(s.year) : '';
+      count('movies', `${title.toLowerCase()}|${year}`, title, { detail: year, art });
+    } else if (type === 'episode') {
+      const show = str(s.showTitle);
+      count('shows', show.toLowerCase(), show, { art });
+    }
+    count('people', who, str(user.username));
+    const device = str(s.platform) || str(s.product) || str(s.device);
+    count('devices', device.toLowerCase(), device);
+  }
+  const top = (kind: keyof typeof tallies): Counted[] =>
+    [...tallies[kind].values()]
+      .sort((a, b) => b.plays - a.plays || b.who.size - a.who.size || b.ms - a.ms)
+      .slice(0, RANKED)
+      .map(({ who, ms, ...t }) => ({
+        ...t,
+        people: kind === 'people' ? null : who.size,
+        hours: ms / 3600_000,
+      }));
+  return {
+    movies: top('movies'),
+    shows: top('shows'),
+    people: top('people'),
+    devices: top('devices'),
+    only: total > HISTORY_PAGES * HISTORY_PAGE ? HISTORY_PAGES * HISTORY_PAGE : null,
+  };
+}
+
 export interface Alert {
   rule: string;
   user: string;
@@ -749,10 +931,8 @@ export async function recentlyAdded(sdk: Sdk, c: Conn): Promise<Recent[]> {
   const seen = new Set<string>();
   const items = found
     .filter((i) => i.title && i.art.poster && !seen.has(i.title) && seen.add(i.title))
-    .slice(0, RECENT)
-    .map((i) => ({ ...i, art: { ...i.art, backdrop: null } }));
-  const loaded = await withArt(sdk, c, items, RECENT);
-  return loaded.map(({ title, poster }) => ({ title, poster }));
+    .slice(0, RECENT);
+  return withPosters(sdk, c, items, RECENT);
 }
 
 // ── Upcoming ───────────────────────────────────────────────────────────────────────────────
