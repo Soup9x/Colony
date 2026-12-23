@@ -1,4 +1,4 @@
-import type { Json, Sdk } from '@colony/sdk';
+import type { HttpResponse, Json, Sdk } from '@colony/sdk';
 
 /**
  * UniFi's official, read-only calls: the Network API (`integration/v1`), on the controller
@@ -98,8 +98,8 @@ export const MAX_CONNECTORS = 10;
 type Obj = Record<string, unknown>;
 const obj = (v: unknown): Obj =>
   v !== null && typeof v === 'object' && !Array.isArray(v) ? (v as Obj) : {};
-const arr = (v: unknown): Obj[] => (Array.isArray(v) ? v.map(obj) : []);
-const str = (v: unknown) => (typeof v === 'string' && v.trim() ? v.trim() : null);
+export const arr = (v: unknown): Obj[] => (Array.isArray(v) ? v.map(obj) : []);
+export const str = (v: unknown) => (typeof v === 'string' && v.trim() ? v.trim() : null);
 const num = (v: unknown) => (typeof v === 'number' && Number.isFinite(v) ? v : null);
 
 export function connOf(
@@ -202,14 +202,25 @@ function explain(err: unknown, conn: Conn): Error {
   return new UnifiError(`${who} did not answer: ${text.slice(0, 200)}`);
 }
 
-/** GET a JSON answer. A path never carries the key, and errors never show it. */
-async function get(sdk: Sdk, conn: Conn, path: string): Promise<Obj> {
+/** One request to a console or the cloud. A path never carries the key, and errors never show it. */
+export async function fetchFrom(
+  sdk: Sdk,
+  conn: Conn,
+  path: string,
+  api: 'UniFi Network' | 'UniFi Protect',
+  init: { method?: 'POST'; body?: string; encoding?: 'base64' } = {},
+): Promise<HttpResponse> {
   const cloud = conn.kind === 'cloud';
   let res;
   try {
     res = await paced(() =>
       sdk.http.fetch(`${cloud ? CLOUD : conn.base}${path}`, {
-        headers: { 'x-api-key': conn.key, accept: 'application/json' },
+        ...init,
+        headers: {
+          'x-api-key': conn.key,
+          accept: init.encoding ? 'image/jpeg' : 'application/json',
+          ...(init.body ? { 'content-type': 'application/json' } : {}),
+        },
         timeoutMs: 10_000,
         ...(!cloud && conn.caCert ? { caCert: conn.caCert } : {}),
       }),
@@ -221,11 +232,13 @@ async function get(sdk: Sdk, conn: Conn, path: string): Promise<Obj> {
     throw new UnifiError(
       cloud
         ? 'UniFi refused the API key. Create one at unifi.ui.com; a key made on a controller works only there.'
-        : 'The controller refused the API key. Create it on the controller itself (UniFi Network › Integrations); a key from unifi.ui.com works only with a UniFi Site Manager integration.',
+        : 'The controller refused the API key. Create it on the controller itself (Integrations, in its settings); a key from unifi.ui.com works only with a UniFi Site Manager integration.',
       401,
     );
   }
-  if (res.status === 403) throw new UnifiError('The API key may not read this.', 403);
+  if (res.status === 403) {
+    throw new UnifiError(`The API key may not ${init.body ? 'change' : 'read'} this.`, 403);
+  }
   if (res.status === 429) {
     const wait = Number(res.headers['retry-after']);
     throw new UnifiError(
@@ -234,8 +247,15 @@ async function get(sdk: Sdk, conn: Conn, path: string): Promise<Obj> {
     );
   }
   if (res.status === 408) throw new UnifiError('The controller did not answer in time.', 408);
-  if (res.status === 404) throw new UnifiError('There is no UniFi Network API there.', 404);
+  if (res.status === 404)
+    throw new UnifiError(`There is no ${api}${api.endsWith('k') ? ' API' : ''} there.`, 404);
   if (!res.ok) throw new UnifiError(`UniFi answered HTTP ${res.status}.`, res.status);
+  return res;
+}
+
+/** GET a JSON answer of the Network API. */
+async function get(sdk: Sdk, conn: Conn, path: string): Promise<Obj> {
+  const res = await fetchFrom(sdk, conn, path, 'UniFi Network');
   try {
     return obj(JSON.parse(res.body));
   } catch {

@@ -422,6 +422,18 @@ export interface WidgetContext extends HandlerContext {
   integrations?: WidgetIntegration[];
 }
 
+/** Where a widget's live video comes from (`ModuleDefinition.videos`). */
+export interface VideoSource {
+  /**
+   * `rtsps://host:port/path`: RTSP over TLS, with H.264 or H.265 video. The host has to be one
+   * of `permissions.network`; for `"integration"` any port of an integration's host will do.
+   * The browser never sees this address.
+   */
+  url: string;
+  /** As for `sdk.http.fetch`: certificates to trust besides the usual ones. Always checked. */
+  caCert?: string;
+}
+
 /** What an action handler gets: what every handler gets, plus agent actions. */
 export interface ActionContext extends HandlerContext {
   /**
@@ -530,6 +542,16 @@ export interface ModuleDefinition {
   migrateSettings?(from: string, to: string, settings: Record<string, Json>): Record<string, Json>;
   /** Widget data providers, keyed by manifest widgets[].data.provider. */
   widgets?: Record<string, (options: Record<string, Json>, ctx: WidgetContext) => unknown>;
+  /**
+   * Live video, keyed by manifest widgets[].video.provider (API revision 14): asked each time
+   * someone starts watching. The core opens the address, once for everyone who watches it, and
+   * passes the video on. `ctx.actor` is absent for a visitor of a public board: throw to refuse
+   * them. An error's message is shown to who wanted to watch.
+   */
+  videos?: Record<
+    string,
+    (options: Record<string, Json>, ctx: WidgetContext) => VideoSource | Promise<VideoSource>
+  >;
   /**
    * Device section data providers, keyed by manifest deviceSections[].provider. Answer with
    * `empty: true` among the data (DeviceSectionData) when this device has nothing for the

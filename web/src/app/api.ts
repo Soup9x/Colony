@@ -413,6 +413,8 @@ export interface WidgetType {
   combinesIntegrations?: boolean;
   /** Has a data provider: the hub pushes data on `widget:<board>:<item>`. */
   data?: { provider: string; intervalSec?: number; staleAfterSec?: number };
+  /** Shows live video: the element gets `context.playVideo`. */
+  video?: { provider: string };
   /** Manifest defaults; an item's own appearance wins. */
   appearance?: { showTitle?: boolean; card?: 'solid' | 'transparent'; border?: boolean };
   script: string;

@@ -41,7 +41,31 @@ export interface WidgetElementContext extends ElementContext {
    * strings of up to 300 characters. Absent when signed out (a public board).
    */
   load?<T = unknown>(params: Record<string, string>): Promise<T>;
+  /**
+   * Play the widget's live video (manifest widgets[].video, API revision 14) in this `<video>`,
+   * without sound. It connects again by itself, and pauses while nobody can see it. Call `stop`
+   * when the element goes away. Also there when signed out.
+   */
+  playVideo?(video: VideoElement, onState: (state: VideoState) => void): { stop(): void };
 }
+
+/** What `context.playVideo` needs: a `<video>` element (this package doesn't use DOM types). */
+export interface VideoElement {
+  muted: boolean;
+  src: string;
+  play(): Promise<void>;
+}
+
+/** How `context.playVideo` is doing. */
+export type VideoState =
+  | { state: 'connecting' | 'playing' }
+  /** It tries again by itself. `message` says what is wrong. */
+  | { state: 'retrying'; message: string }
+  /**
+   * It won't play here. `format`: this browser can't play the camera's video. `remote`: Colony
+   * was opened through Cloudflare, whose terms don't allow video. Show still pictures instead.
+   */
+  | { state: 'unavailable'; reason: 'format' | 'remote' };
 
 /** An item a page adds to a board through `context.boards.addItems`. */
 export interface NewBoardItem {

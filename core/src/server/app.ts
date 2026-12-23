@@ -28,6 +28,7 @@ import { appearanceRoutes, uploadRoutes } from './routes/appearance.js';
 import { iconApiRoutes, iconFileRoutes } from './routes/icons.js';
 import { integrationRoutes } from './routes/integrations.js';
 import { userRoutes } from './routes/users.js';
+import { videoRoutes } from './routes/video.js';
 import { liveRoutes } from './routes/live.js';
 import { agentApiRoutes, agentEndpointRoutes } from './routes/agents.js';
 import { alertRoutes } from './routes/alerts.js';
@@ -112,6 +113,8 @@ export const CSP = [
   "style-src 'self' 'unsafe-inline'",
   "img-src 'self' data: blob: http: https:",
   "font-src 'self' data:",
+  // Live video is put together in the page (Media Source), from our own socket.
+  "media-src 'self' blob:",
   "connect-src 'self'",
   "worker-src 'self'",
   "manifest-src 'self'",
@@ -267,6 +270,7 @@ export async function buildApp(given: Omit<AppDeps, 'trustProxy'>): Promise<Fast
   await app.register(moduleRoutes, { ...deps, prefix: '/api/v1' });
   await app.register(integrationRoutes, { ...deps, prefix: '/api/v1' });
   await app.register(liveRoutes, { ...deps, prefix: '/api/v1' });
+  await app.register(videoRoutes, { ...deps, prefix: '/api/v1' });
   await app.register(userRoutes, { ...deps, prefix: '/api/v1' });
   await app.register(appearanceRoutes, { ...deps, prefix: '/api/v1' });
   await app.register(uploadRoutes, deps);

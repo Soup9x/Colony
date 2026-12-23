@@ -8,7 +8,7 @@ export * from './module.ts';
 export * from './format.ts';
 export * from './checks.ts';
 export type * from './frontend.ts';
-export { hostAllowed, integrationHosts, targetsProblem } from './network.ts';
+export { hostAllowed, integrationHosts, targetsProblem, videoProblem } from './network.ts';
 
 // ==== manifest.ts ====
 /** Types for manifest.json. Must stay in sync with ../schema/manifest.schema.json. */
@@ -45,6 +45,13 @@ export interface ManifestWidget {
         provider: string;
         intervalSec?: number;
         staleAfterSec?: number;
+    };
+    /**
+     * The widget shows live video: this provider in the backend's `videos` says from where, and
+     * the element plays it with `context.playVideo` (API revision 14).
+     */
+    video?: {
+        provider: string;
     };
     /** How a new item looks until the admin changes it (e.g. app tiles have no title bar). */
     appearance?: {
@@ -120,7 +127,7 @@ export interface ManifestAction {
  * Counts the additions within `colonyApi: 1`. Raise it with every change to the module API
  * (contract.test.ts insists). A build from a clone has no version, but it always has this.
  */
-export declare const API_REVISION = 13;
+export declare const API_REVISION = 14;
 export interface Manifest {
     id: string;
     name: string;
@@ -622,6 +629,17 @@ export interface WidgetContext extends HandlerContext {
      */
     integrations?: WidgetIntegration[];
 }
+/** Where a widget's live video comes from (`ModuleDefinition.videos`). */
+export interface VideoSource {
+    /**
+     * `rtsps://host:port/path`: RTSP over TLS, with H.264 or H.265 video. The host has to be one
+     * of `permissions.network`; for `"integration"` any port of an integration's host will do.
+     * The browser never sees this address.
+     */
+    url: string;
+    /** As for `sdk.http.fetch`: certificates to trust besides the usual ones. Always checked. */
+    caCert?: string;
+}
 /** What an action handler gets: what every handler gets, plus agent actions. */
 export interface ActionContext extends HandlerContext {
     /**
@@ -724,6 +742,13 @@ export interface ModuleDefinition {
     migrateSettings?(from: string, to: string, settings: Record<string, Json>): Record<string, Json>;
     /** Widget data providers, keyed by manifest widgets[].data.provider. */
     widgets?: Record<string, (options: Record<string, Json>, ctx: WidgetContext) => unknown>;
+    /**
+     * Live video, keyed by manifest widgets[].video.provider (API revision 14): asked each time
+     * someone starts watching. The core opens the address, once for everyone who watches it, and
+     * passes the video on. `ctx.actor` is absent for a visitor of a public board: throw to refuse
+     * them. An error's message is shown to who wanted to watch.
+     */
+    videos?: Record<string, (options: Record<string, Json>, ctx: WidgetContext) => VideoSource | Promise<VideoSource>>;
     /**
      * Device section data providers, keyed by manifest deviceSections[].provider. Answer with
      * `empty: true` among the data (DeviceSectionData) when this device has nothing for the
@@ -840,6 +865,12 @@ import type { JsonSchemaObject } from './manifest.ts';
 export declare function integrationHosts(config: Record<string, unknown>, schema?: JsonSchemaObject): string[];
 export declare function hostAllowed(url: URL, allow: string[]): boolean;
 /**
+ * What is wrong with a module's live video address, or null. `fixed` are the hosts named in
+ * permissions.network, `integrations` those of its integrations: there the video may come from
+ * another port than the web page's. Shared by the core and the fake core.
+ */
+export declare function videoProblem(raw: unknown, fixed: string[], integrations: string[]): string | null;
+/**
  * What is wrong with an `sdk.agents.setTargets` call, or null. Shared by the core and the
  * fake core; the agent checks each target again before it connects anywhere.
  */
@@ -848,7 +879,7 @@ export declare function targetsProblem(collector: string, targets: unknown): str
 // ==== testing.ts ====
 import { type FormatPrefs } from './format.ts';
 import type { Manifest } from './manifest.ts';
-import type { Actor, AgentInfo, AgentTarget, AttentionItem, AttentionList, ColonyEvent, Device, DeviceColumnCells, DeviceSectionTarget, HttpRequest, HttpResponse, Json, CheckResult, MetricSample, ModuleDefinition, Notification, Sdk, Status, WidgetIntegration } from './module.ts';
+import type { Actor, AgentInfo, AgentTarget, AttentionItem, AttentionList, ColonyEvent, Device, DeviceColumnCells, DeviceSectionTarget, HttpRequest, HttpResponse, Json, CheckResult, MetricSample, ModuleDefinition, Notification, Sdk, Status, VideoSource, WidgetIntegration } from './module.ts';
 export interface FakeHttpRequest extends HttpRequest {
     url: string;
 }
@@ -923,6 +954,14 @@ export declare function createFakeCore(def: ModuleDefinition, opts?: FakeCoreOpt
      * element passes to `context.load`.
      */
     widget(provider: string, options?: Record<string, Json>, integration?: WidgetIntegration | WidgetIntegration[], params?: Record<string, string>): Promise<unknown>;
+    /**
+     * Ask where a widget's live video comes from (manifest widgets[].video.provider), as
+     * someone who starts watching; `signedOut` as a visitor of a public board. Rejects an
+     * address the core would refuse.
+     */
+    video(provider: string, options?: Record<string, Json>, integration?: WidgetIntegration, { signedOut }?: {
+        signedOut?: boolean | undefined;
+    }): Promise<VideoSource>;
     /**
      * Run a device section's data provider (manifest deviceSections[].provider); `params` is
      * what the element passes to `context.load`.
@@ -1631,6 +1670,19 @@ export declare class RpcPeer {
             "minItems": 1,
             "type": "array",
             "uniqueItems": true
+          },
+          "video": {
+            "additionalProperties": false,
+            "description": "Live video: a key in the backend's `videos`. The element plays it with context.playVideo.",
+            "properties": {
+              "provider": {
+                "$ref": "#/$defs/localId"
+              }
+            },
+            "required": [
+              "provider"
+            ],
+            "type": "object"
           }
         },
         "required": [
