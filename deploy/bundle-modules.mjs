@@ -25,6 +25,7 @@ const OPTIONAL_MODULES = [
   'stratum',
   'local-ai',
   'spotify',
+  'unifi',
 ];
 
 const [outArg, ...ids] = process.argv.slice(2);
