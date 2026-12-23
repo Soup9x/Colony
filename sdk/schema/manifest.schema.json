@@ -176,6 +176,10 @@
             },
             "maxItems": 50
           },
+          "combinesIntegrations": {
+            "description": "With no integration chosen, the widget gets every integration it accepts (ctx.integrations).",
+            "type": "boolean"
+          },
           "data": {
             "type": "object",
             "additionalProperties": false,

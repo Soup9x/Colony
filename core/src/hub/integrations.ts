@@ -103,6 +103,9 @@ export function secretKeys(schema: JsonSchemaObject | undefined): string[] {
 
 export const hostsOf = integrationHosts;
 
+/** Integrations one combining widget asks at most. */
+const MAX_COMBINED = 20;
+
 const ajv = new Ajv2020({ allErrors: true, strict: false, code: { regExp: timedRegExp } });
 addFormats.default(ajv);
 
@@ -540,6 +543,19 @@ export class IntegrationService {
       secrets: row.moduleId === moduleId ? await this.openSecrets(id) : {},
       status: { state: st.state, reason: st.reason ?? null },
     };
+  }
+
+  /** Every integration a widget accepting `types` can use, by name (combinesIntegrations). */
+  async allForWidget(types: string[], moduleId: string): Promise<IntegrationContext[]> {
+    if (!types.length) return [];
+    const rows = await this.db
+      .select({ id: integrations.id })
+      .from(integrations)
+      .where(types.includes('*') ? undefined : inArray(integrations.type, types))
+      .orderBy(asc(integrations.name), asc(integrations.id))
+      .limit(MAX_COMBINED);
+    const all = await Promise.all(rows.map((r) => this.forWidget(r.id, moduleId)));
+    return all.filter((x) => x !== null);
   }
 
   /** Is integration `id` one a widget accepting `types` may bind? */

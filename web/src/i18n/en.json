@@ -242,6 +242,7 @@
     "emptyIntro": "Choose Edit to add widgets, or use Add apps in the top bar to put your services here.",
     "emptyEditing": "Edit mode is on. Use Add to place a section or a widget, then drag it into place.",
     "boards": "Boards",
+    "switch": "Switch board",
     "newBoard": "New board",
     "overview": {
       "title": "Your boards",
@@ -332,6 +333,7 @@
       "options": "Options",
       "integration": "Integration",
       "noIntegration": "None",
+      "allIntegrations": "All of them",
       "integrationHint": "Manage integrations in Admin → Integrations.",
       "accent": "Accent",
       "themeAccent": "Theme accent",

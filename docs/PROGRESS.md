@@ -27,6 +27,41 @@ created on 2026-12-22 (`agent/internal/update/keys/release-2026.pem`).
   - The address check asks for `/agent/install.sh` instead of `/readyz`, so an address with a
     sign-in on everything but `/agent/` counts as working.
   - The Windows CI job also installs through a proxy whose certificate Windows trusts.
+- **Tracearr in the Media module** (branch `claude/project-thread-i9hx95`, 2026-12-23): asked for by
+  the owner, who runs it. Media 1.3.0, on top of 1.2.0: a Tracearr integration, Tracearr in Now
+  playing, and the widgets Watch history, Most watched (also with Tautulli) and Rule alerts. No module API change, no migration.
+  - Uses version 1 of Tracearr's public API (`/api/v1/public`), which old and new releases have.
+  - Read only: its API can stop a stream, but the module doesn't. Most watched counts
+    its history (up to 1,000 plays), as the API has no rankings. Its posters load from Tracearr in
+    the browser; a film icon shows when that fails.
+  - Most watched ran against a real Tautulli 2.19.2 holding made-up plays. Tracearr tests follow the
+    API's published types. **Not tried with a real Tracearr** (its image can't be
+    downloaded in the cloud container).
+
+- **The board switcher looks like buttons** (branch `claude/project-thread-cldlm0`, 2026-12-23):
+  asked for by the owner, as it was hard to see that there are several boards to pick from. A
+  "Boards" label, an outlined button with an icon for every board, and the current one in the
+  accent color. Many boards wrap onto a second row; on a phone the row scrolls sideways and
+  starts at the current board. Web only. Still hidden when there is just one board.
+- **Quieter scrollbars in widgets and device windows** (branch `claude/project-thread-0ai1c2`,
+  2026-12-23): asked for by the owner. Slim and soft, and with a mouse only visible while the
+  pointer or keyboard focus is in that tile; on touch screens they stay as the browser draws them.
+  Web only, for every module without a new version: the color is inherited into their shadow
+  roots, the width is added by the shell (`scrollbars.ts`). Pages, dialogs and menus keep theirs.
+- **Media widgets like Homarr's** (branch `claude/project-thread-o3q6fa`, 2026-12-23): asked for
+  by the owner with a picture of their Homarr board. Media 1.2.0: Missing and queued, Release
+  calendar and Download client (qBittorrent, new) are added; Requests and Indexers are redrawn,
+  with posters and "Test all".
+  - Module API revision 8: `combinesIntegrations` on a widget (none chosen = all it accepts, as
+    `ctx.integrations`). No migration.
+  - Posters load in the browser from TMDB and TheTVDB, as app icons may; an option turns them
+    off, and then the addresses aren't sent to the browser at all.
+  - The module paces its requests: a board of these widgets went over the core's 5 per second.
+  - A refused qBittorrent password isn't retried for 15 minutes, or qBittorrent blocks Colony.
+  - Tried in a running Colony with real qBittorrent 5.3.1, Prowlarr 3.2.1, Sonarr 4.0.20,
+    Radarr 7.0.3 and Seerr 3.5.2, holding a few made-up entries. Not tried: Seerr's titles and
+    posters from TMDB (no access there), torrents that really download, qBittorrent before 5.2.
+  - Not done: approving requests and pausing downloads from the board.
 
 - **Ask your own AI from a board** (branch `claude/project-thread-idfdfu`, 2026-12-23): the owner
   plans a local model server, probably Ollama, and wants a box to query it. New module `local-ai`

@@ -282,6 +282,7 @@ async function handle(method: string, params: unknown): Promise<unknown> {
         params: p.params ?? {},
         ...(p.integrationId !== undefined ? { integrationId: p.integrationId } : {}),
         ...(p.integration ? { integration: p.integration, integrationId: p.integration.id } : {}),
+        ...(p.integrations ? { integrations: p.integrations } : {}),
       });
     }
     case 'deviceSection': {

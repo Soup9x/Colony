@@ -22,6 +22,7 @@ import { DeviceWindows, type DeviceWindow } from '../../devices/DeviceWindows.js
 import { AgentReads } from '../../devices/AgentReads.js';
 import { agentVersion } from '../../updates.js';
 import { useFormat } from '../../useFormat.js';
+import { slimScrollbars } from '../../scrollbars.js';
 import { AddAgentDialog, AgentState } from '../admin/AgentsPage.js';
 import { DeviceDialog, typeIcon } from './DevicesPage.js';
 import './devices.css';
@@ -457,6 +458,7 @@ function SectionHost({ section, device }: { section: DeviceSection; device: Devi
         }
         const created = document.createElement(section.element) as HTMLElement &
           Record<string, unknown>;
+        slimScrollbars(created);
         host.current.replaceChildren(created);
         setEl(created);
       },
