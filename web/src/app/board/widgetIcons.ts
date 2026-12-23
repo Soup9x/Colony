@@ -13,7 +13,9 @@ const MODULES: Record<string, string> = {
   pulse: 'activity',
   riskwatch: 'eye',
   speedtest: 'gauge',
+  spotify: 'music',
   stratum: 'network',
+  unifi: 'wifi',
   ups: 'battery',
 };
 
@@ -45,10 +47,14 @@ const WIDGETS: Record<string, string> = {
   'pulse.monitor': 'chart',
   'riskwatch.games': 'play',
   'riskwatch.redzone': 'monitor',
+  'riskwatch.scoreboard': 'layout',
   'riskwatch.server': 'server',
+  'riskwatch.watching': 'user',
   'speedtest.history': 'chart',
   'stratum.devices': 'router',
   'stratum.sites': 'home',
+  'unifi.clients': 'user',
+  'unifi.devices': 'router',
   'ups.history': 'chart',
 };
 

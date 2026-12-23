@@ -3,12 +3,12 @@
  *   docker exec colony colony setup-code            show the one-time setup code
  *   docker exec colony colony setup-code --status   print "pending" or "complete"
  *   docker exec colony colony setup-code --plain    just the code (for scripts)
- *   docker exec colony colony reset-admin           temporary admin password, 2FA off
+ *   docker exec colony colony reset-admin [name]    temporary admin password, 2FA off
  *   docker exec colony colony backup list|create|restore <id>
  */
 import { MANUAL_KEEP } from '../backup/service.js';
 import { parseArgs } from 'node:util';
-import { resetAdmin } from '../auth/resetAdmin.js';
+import { adminNames, resetAdmin } from '../auth/resetAdmin.js';
 import { loadConfig } from '../config.js';
 import { createBackup, listBackups, requestRestore } from '../backup/backups.js';
 import { createDb } from '../db/client.js';
@@ -20,7 +20,7 @@ const HELP = `Usage: colony <command>
 Commands:
   setup-code [--status|--plain]
                           Show the one-time setup code (until setup is finished)
-  reset-admin             Reset the admin password and 2FA
+  reset-admin [username]  Reset an admin's password and 2FA (name one if there are several)
   backup list             List the backups (newest first)
   backup create           Back up the database and data files now
   backup restore <id>     Restore a backup at the next start, then restart Colony:
@@ -57,13 +57,22 @@ async function setupCode(args: string[]): Promise<number> {
   }
 }
 
-async function resetAdminCmd(): Promise<number> {
+async function resetAdminCmd(args: string[]): Promise<number> {
   const config = loadConfig();
   const { db, pool } = createDb(config.databaseUrl);
   try {
-    const r = await resetAdmin(db);
-    if (!r) {
+    const admins = await adminNames(db);
+    if (!admins.length) {
       console.error('There is no admin account yet. Finish setup with: colony setup-code');
+      return 1;
+    }
+    const name = args[0] ?? (admins.length === 1 ? admins[0]! : null);
+    const r = name === null ? null : await resetAdmin(db, name);
+    if (!r) {
+      console.error(
+        name === null ? 'There are several admins. Say which one:' : `There is no admin "${name}".`,
+      );
+      for (const a of admins) console.error(`  colony reset-admin ${a}`);
       return 1;
     }
     console.log(
@@ -75,7 +84,7 @@ async function resetAdminCmd(): Promise<number> {
         '',
         'Sign in with it; Colony will ask you to choose a new one.',
         'Two-factor authentication was switched off; turn it back on',
-        'under Settings → Security. All sessions were signed out.',
+        'under Settings → Security. Their sessions were signed out.',
       ]),
     );
     return 0;
@@ -129,7 +138,7 @@ async function main(argv: string[]): Promise<number> {
     case 'setup-code':
       return setupCode(rest);
     case 'reset-admin':
-      return resetAdminCmd();
+      return resetAdminCmd(rest);
     case 'backup':
       return backupCmd(rest);
     case undefined:

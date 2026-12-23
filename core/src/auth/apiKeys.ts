@@ -32,7 +32,7 @@ const newSecret = () => randomBytes(24).toString('base64url');
 
 /**
  * Routes an API key can never call, whatever its scopes: accounts and sign-in, keys and
- * webhooks themselves, Colony's own settings, installing code (modules, updates), restores,
+ * webhooks themselves, who has access to a board, Colony's own settings, installing code (modules, updates), restores,
  * agent enrollment and the update token. Keys are for reading Colony and for scripted changes
  * to boards, devices, alerts and the like; anything that could take over Colony needs a person.
  */
@@ -44,6 +44,8 @@ export const API_KEY_DENIED: RegExp[] = [
   /^\/api\/v1\/backups\/(settings|:id|:id\/restore)$/,
   /^\/api\/v1\/system\/heartbeat$/,
   /^\/api\/v1\/agents\/(tokens|settings)$/,
+  // Who may see and change a board.
+  /^\/api\/v1\/boards\/:id\/access$/,
   /^\/api\/v1\/(export|import)$/,
   /^\/api\/v1\/icons\/from-site$/,
 ];

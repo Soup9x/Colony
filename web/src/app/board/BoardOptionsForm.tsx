@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { MAX_COLUMNS, MIN_COLUMNS } from '@colony/sdk/board';
 import type { BoardDoc } from '../api.js';
+import { useMe } from '../auth.js';
 import { Field, SelectField } from '../components/Field.js';
 import { IconField } from '../icons/IconPicker.js';
 
@@ -9,7 +10,7 @@ type Body = Record<string, unknown>;
 
 /**
  * Board settings → General, below name and icon: how the board shows (tab title, favicon,
- * columns, header, clock) and whether it's public as a kiosk.
+ * columns, header, clock) and, for admins, whether it's public as a kiosk.
  */
 export function BoardOptionsForm({
   board,
@@ -21,6 +22,7 @@ export function BoardOptionsForm({
   onSave: (body: Body) => void;
 }) {
   const { t } = useTranslation();
+  const isAdmin = useMe().data?.user.role === 'admin';
   const o = board.options;
   const [title, setTitle] = useState(o.title ?? '');
   const [copied, setCopied] = useState(false);
@@ -90,36 +92,40 @@ export function BoardOptionsForm({
         <span>{t('board.display.clock')}</span>
       </label>
 
-      <h3 className="board-options-heading">{t('board.kiosk.title')}</h3>
-      <label className="check">
-        <input
-          type="checkbox"
-          checked={flags.public}
-          onChange={(e) => toggle('public', e.target.checked)}
-        />
-        <span>
-          <strong>{t('board.kiosk.public')}</strong>
-          <br />
-          <span className="colony-muted">{t('board.kiosk.publicHint')}</span>
-        </span>
-      </label>
-      {flags.public ? (
-        <div className="colony-row kiosk-link">
-          <code>{kioskUrl}</code>
-          <colony-button
-            size="sm"
-            variant="ghost"
-            onClick={() =>
-              void navigator.clipboard?.writeText(kioskUrl).then(() => setCopied(true))
-            }
-          >
-            <colony-icon name={copied ? 'check' : 'copy'} size={14}></colony-icon>{' '}
-            {copied ? t('board.kiosk.copied') : t('board.kiosk.copy')}
-          </colony-button>
-          <a href={kioskUrl} target="_blank" rel="noopener" className="link-button">
-            {t('board.kiosk.open')}
-          </a>
-        </div>
+      {isAdmin ? (
+        <>
+          <h3 className="board-options-heading">{t('board.kiosk.title')}</h3>
+          <label className="check">
+            <input
+              type="checkbox"
+              checked={flags.public}
+              onChange={(e) => toggle('public', e.target.checked)}
+            />
+            <span>
+              <strong>{t('board.kiosk.public')}</strong>
+              <br />
+              <span className="colony-muted">{t('board.kiosk.publicHint')}</span>
+            </span>
+          </label>
+          {flags.public ? (
+            <div className="colony-row kiosk-link">
+              <code>{kioskUrl}</code>
+              <colony-button
+                size="sm"
+                variant="ghost"
+                onClick={() =>
+                  void navigator.clipboard?.writeText(kioskUrl).then(() => setCopied(true))
+                }
+              >
+                <colony-icon name={copied ? 'check' : 'copy'} size={14}></colony-icon>{' '}
+                {copied ? t('board.kiosk.copied') : t('board.kiosk.copy')}
+              </colony-button>
+              <a href={kioskUrl} target="_blank" rel="noopener" className="link-button">
+                {t('board.kiosk.open')}
+              </a>
+            </div>
+          ) : null}
+        </>
       ) : null}
     </div>
   );

@@ -69,8 +69,15 @@ echo "Downloading the Colony agent $VERSION for $OS/$ARCH..."
 # check; curl still enforces the pin). Behind a reverse proxy with a real certificate, the
 # pin doesn't match and the normal CA-verified download is used instead.
 if ! { [ -n "$SPKI_PIN" ] && curl -fsSLk --pinnedpubkey "sha256//$SPKI_PIN" -o "$TMP" "$URL" 2>/dev/null; }; then
-  curl -fsSL -o "$TMP" "$URL" ||
-    fail "couldn't download from $SERVER: its certificate is neither Colony's own nor trusted by this system."
+  CODE=0
+  curl -fsSL -o "$TMP" "$URL" || CODE=$?
+  case $CODE in
+    0) ;;
+    5|6|7|28) fail "this host can't reach $SERVER. A VPN, a firewall or DNS may be in the way. Pick an address this host can reach under 'Address agents connect to' in Colony." ;;
+    22) fail "$SERVER answered with an error. If it needs a sign-in (such as Cloudflare Access) or blocks bots, let /agent/ through." ;;
+    35|51|60|90) fail "couldn't download from $SERVER: its certificate is neither Colony's own nor trusted by this system." ;;
+    *) fail "couldn't download from $SERVER (curl exit code $CODE)." ;;
+  esac
 fi
 
 if command -v sha256sum >/dev/null 2>&1; then GOT=$(sha256sum "$TMP" | cut -d' ' -f1)
@@ -128,7 +135,11 @@ function Install-ColonyAgent {
     }.GetNewClosure()
   }
   try {
-    (New-Object Net.WebClient).DownloadFile("$Server/agent/download/windows/amd64", $tmp)
+    $web = New-Object Net.WebClient
+    $web.Headers.Add('User-Agent', 'colony-agent-install')
+    $web.DownloadFile("$Server/agent/download/windows/amd64", $tmp)
+  } catch {
+    throw "Couldn't download the agent from \${Server}: $($_.Exception.GetBaseException().Message)"
   } finally {
     [Net.ServicePointManager]::ServerCertificateValidationCallback = $null
   }

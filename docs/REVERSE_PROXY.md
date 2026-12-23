@@ -12,13 +12,23 @@ it by name with HTTPS (`https://colony.example.lan`), put a reverse proxy in fro
    behind the proxy, see [Agents](#agents)). Proxy the whole site, not just some paths.
 3. **Not cache `/api/`.** Colony sends the right `Cache-Control` headers. Don't override them.
 
-Then tell Colony to trust the proxy's `X-Forwarded-*` headers. In the install folder's `.env`:
+Then tell Colony to trust the proxy's `X-Forwarded-*` headers. The easy way: open Colony
+through the proxy and go to **Admin → Sign-ins** or **Settings → Security and 2FA**. When the
+proxy isn't trusted yet, Colony says so and offers to trust its address; you can also type an
+address or a range there. It works at once. If the proxy is a container, its address can change
+when it's recreated: trust its Docker network instead (e.g. `172.18.0.0/16`).
+
+Or set it in the install folder's `.env` (both count):
 
 ```
 COLONY_TRUST_PROXY=1
 ```
 
 Apply it with `docker compose up -d`.
+
+With `1`, whoever connects to Colony is taken for your proxy, and so are private addresses
+behind it. A public address further along the chain is taken for the visitor. Name the proxies
+if one of them has a public address.
 
 Use `1` only when Colony is reachable **only** through the proxy. Otherwise anyone who
 reaches its port directly can fake these headers (and so the address that sign-in rate limits
@@ -101,13 +111,28 @@ and turn on **Websockets Support**. On the SSL tab pick or request a certificate
 
 Point a public hostname at `http://<colony-host>:8080` (or `http://colony:8080` when
 `cloudflared` runs on Colony's Docker network). WebSockets work through tunnels without extra
-settings. `cloudflared` connects from inside your network, so `COLONY_TRUST_PROXY=1` is right
-as long as Colony's port isn't reachable from elsewhere.
+settings. `cloudflared` connects from inside your network, so until Colony trusts it, every
+visitor has the same address in the sign-in log, and one person's wrong passwords lock out the
+others. Open Colony through the tunnel and use the **Trust** button in **Admin → Sign-ins**. When
+`cloudflared` runs on the Docker host itself, the address is usually the Docker network's gateway
+(e.g. `172.18.0.1`).
 
-If you protect the hostname with Cloudflare Access, agents can't sign in to it: exclude the
-`/agent/` path (for example a separate Access application for `colony.example.com/agent` with a
-Bypass policy). Agents authenticate themselves with their own credential. Or have LAN agents
-connect to Colony's LAN address directly (below).
+Agents work through the tunnel too, for hosts that can't reach the LAN address (on a VPN, or
+somewhere else): pick the public https address in the install dialog. If the Colony server's
+own DNS doesn't know the public name, the dialog warns, but the command still works on a host
+that can resolve it.
+
+If you protect the hostname with Cloudflare Access, agents can't sign in to it, so let `/agent/`
+through: edit the Access application, **Destinations** → **Manage public paths**, add
+`/agent/*`, apply and save. (A separate Access application for `colony.example.com/agent` with a
+Bypass policy does the same.) Agents authenticate themselves with their own credential. Agents
+already connected through that address lose their connection until you do this.
+
+Cloudflare's **Bot Fight Mode** and **Browser Integrity Check** can block agents. The agent and
+the installer say what they are in their `User-Agent`, which satisfies the second. If Cloudflare
+still stops an agent, its log says that something in front of Colony answered: look under
+Security → Analytics → Events. Bot Fight Mode can't be skipped for one path; it can only be
+turned off, or skipped for an IP address with an IP Access rule.
 
 ## Agents
 

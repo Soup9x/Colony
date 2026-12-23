@@ -1,5 +1,5 @@
-import { isIP } from 'node:net';
 import { z } from 'zod';
+import { isAddressOrRange } from './server/trustProxy.js';
 import { readBuildInfo, type BuildInfo } from './updates/buildInfo.js';
 import { CORE_VERSION } from './version.js';
 
@@ -13,7 +13,7 @@ const bool = z
 
 /**
  * Whose X-Forwarded-* headers count: nobody (0), whoever connects (1), or only the listed
- * proxies ("172.18.0.5, 10.0.0.0/8"). The list is the safe choice when Colony's port can be
+ * proxies ("172.18.0.5, 10.0.0.0/8"); see server/trustProxy.ts. The list is the safe choice when Colony's port can be
  * reached without going through the proxy: with 1, such a client can claim any address.
  */
 const trustProxy = z.string().transform((raw, ctx): boolean | string => {
@@ -21,13 +21,7 @@ const trustProxy = z.string().transform((raw, ctx): boolean | string => {
   if (['', '0', 'false', 'no'].includes(v)) return false;
   if (['1', 'true', 'yes'].includes(v)) return true;
   const parts = v.split(',').map((p) => p.trim());
-  const ok = parts.every((p) => {
-    const [addr = '', bits, ...rest] = p.split('/');
-    const family = isIP(addr);
-    if (!family || rest.length) return false;
-    if (bits === undefined) return true;
-    return /^\d{1,3}$/.test(bits) && Number(bits) <= (family === 4 ? 32 : 128);
-  });
+  const ok = parts.every(isAddressOrRange);
   if (!ok) {
     ctx.addIssue({
       code: 'custom',

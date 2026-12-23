@@ -2,6 +2,7 @@ import { useMutation, useQuery } from '@tanstack/react-query';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import { get, iconFromSite, upload } from '../api.js';
+import { useMe } from '../auth.js';
 import { ErrorNote } from '../components/ErrorNote.js';
 import { Field } from '../components/Field.js';
 import { ICON_SETS, iconSrc } from './icons.js';
@@ -48,7 +49,7 @@ export function IconField({
   label,
   value,
   onChange,
-  site,
+  site: address,
   appName,
 }: {
   label: string;
@@ -61,6 +62,9 @@ export function IconField({
 }) {
   const { t } = useTranslation();
   const [open, setOpen] = useState(false);
+  // Colony fetches a site's icon for admins only.
+  const isAdmin = useMe().data?.user.role === 'admin';
+  const site = isAdmin ? address : undefined;
   const fetchIcon = useMutation({
     mutationFn: (url: string) => iconFromSite(url, appName),
     onSuccess: (ref) => onChange(ref),
@@ -134,7 +138,7 @@ export function IconField({
 
 /**
  * Pick an icon: search the icon library (cached by Colony, so it works offline after the
- * first use), upload an image, or use an image URL.
+ * first use), upload an image (admins), or use an image URL.
  */
 export function IconPicker({
   onPick,
@@ -144,6 +148,7 @@ export function IconPicker({
   onClose: () => void;
 }) {
   const { t } = useTranslation();
+  const isAdmin = useMe().data?.user.role === 'admin';
   const [tab, setTab] = useState<'library' | 'upload' | 'url'>('library');
   const [q, setQ] = useState('');
   const [debounced, setDebounced] = useState('');
@@ -176,17 +181,19 @@ export function IconPicker({
     <colony-modal open heading={t('icons.title')} oncolony-close={onClose}>
       <div className="colony-stack icon-picker">
         <div className="tab-row" role="tablist">
-          {(['library', 'upload', 'url'] as const).map((k) => (
-            <button
-              key={k}
-              type="button"
-              role="tab"
-              aria-selected={tab === k}
-              onClick={() => setTab(k)}
-            >
-              {t(`icons.tabs.${k}`)}
-            </button>
-          ))}
+          {(isAdmin ? (['library', 'upload', 'url'] as const) : (['library', 'url'] as const)).map(
+            (k) => (
+              <button
+                key={k}
+                type="button"
+                role="tab"
+                aria-selected={tab === k}
+                onClick={() => setTab(k)}
+              >
+                {t(`icons.tabs.${k}`)}
+              </button>
+            ),
+          )}
         </div>
         {tab === 'library' ? (
           <>
@@ -300,13 +307,15 @@ export function IconPicker({
               <colony-button type="submit" disabled={!urlOk || undefined}>
                 {t('icons.useUrl')}
               </colony-button>
-              <colony-button
-                variant="ghost"
-                disabled={!urlOk || fromSite.isPending || undefined}
-                onClick={() => fromSite.mutate(url.trim())}
-              >
-                {t(fromSite.isPending ? 'icons.fetching' : 'icons.fromSite')}
-              </colony-button>
+              {isAdmin ? (
+                <colony-button
+                  variant="ghost"
+                  disabled={!urlOk || fromSite.isPending || undefined}
+                  onClick={() => fromSite.mutate(url.trim())}
+                >
+                  {t(fromSite.isPending ? 'icons.fetching' : 'icons.fromSite')}
+                </colony-button>
+              ) : null}
             </div>
             <ErrorNote error={fromSite.error} />
           </form>

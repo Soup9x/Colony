@@ -118,8 +118,14 @@ func (r *Runner) session(ctx context.Context) error {
 		HTTPHeader: hdr,
 	})
 	if err != nil {
-		if res != nil && (res.StatusCode == http.StatusUnauthorized || res.StatusCode == http.StatusForbidden) {
-			return errRejected
+		if res != nil && !errors.Is(err, transport.ErrNotColony) {
+			// A block or sign-in page in front of Colony says nothing about the credential.
+			if !transport.FromColony(res) {
+				return transport.NotColony(res)
+			}
+			if res.StatusCode == http.StatusUnauthorized || res.StatusCode == http.StatusForbidden {
+				return errRejected
+			}
 		}
 		return err
 	}

@@ -1,4 +1,6 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { eq } from 'drizzle-orm';
+import { users } from '../../db/schema/index.js';
 import { createTestApp, TestClient } from '../../test/app.js';
 import { TEST_DB_URL } from '../../test/db.js';
 
@@ -8,6 +10,9 @@ const PASSWORD = 'correct horse battery';
 const SELF_SERVICE = new Set([
   'POST /api/v1/auth/login',
   'POST /api/v1/auth/logout',
+  'POST /api/v1/auth/active',
+  'DELETE /api/v1/auth/sessions/:id',
+  'POST /api/v1/auth/sessions/end-others',
   'POST /api/v1/auth/2fa/verify',
   'POST /api/v1/auth/password',
   'POST /api/v1/auth/2fa/setup',
@@ -109,11 +114,121 @@ describe.runIf(TEST_DB_URL)('viewer accounts', () => {
     ).toBe(401);
   });
 
-  it('deletes viewers only, never the admin', async () => {
-    const list = await admin.get('/api/v1/users');
-    const me = list.body.items.find((u: { role: string }) => u.role === 'admin');
-    expect((await admin.req('DELETE', `/api/v1/users/${me.id}`)).status).toBe(404);
+  it("doesn't let an admin remove, reset or demote themselves", async () => {
+    const me = (await admin.get('/api/v1/users')).body.items.find(
+      (u: { role: string }) => u.role === 'admin',
+    );
+    for (const r of [
+      await admin.req('DELETE', `/api/v1/users/${me.id}`),
+      await admin.patch(`/api/v1/users/${me.id}`, { role: 'viewer' }),
+      await admin.post(`/api/v1/users/${me.id}/reset-password`),
+    ])
+      expect(r).toMatchObject({ status: 409, body: { error: 'user_self' } });
+  });
+
+  it('deletes a viewer', async () => {
     expect((await admin.req('DELETE', `/api/v1/users/${viewerId}`)).status).toBe(204);
+    expect((await admin.req('DELETE', `/api/v1/users/${viewerId}`)).status).toBe(404);
     expect((await admin.get('/api/v1/users')).body.items).toHaveLength(1);
+  });
+});
+
+describe.runIf(TEST_DB_URL)('several admins', () => {
+  let t: Awaited<ReturnType<typeof createTestApp>>;
+  let ann: TestClient;
+  let bob: TestClient;
+  let annId = '';
+  let bobId = '';
+
+  /** Create an account and sign it in with a password of its own. */
+  async function join(username: string, role: string) {
+    const r = await ann.post('/api/v1/users', { username, role });
+    expect(r.body.user.role).toBe(role);
+    const c = new TestClient(t.app);
+    await c.post('/api/v1/auth/login', { username, password: r.body.password });
+    await c.post('/api/v1/auth/password', {
+      currentPassword: r.body.password,
+      newPassword: PASSWORD,
+    });
+    return { client: c, id: r.body.user.id as string };
+  }
+
+  beforeAll(async () => {
+    t = await createTestApp();
+    ann = new TestClient(t.app);
+    const r = await ann.post('/api/v1/setup/admin', {
+      code: t.setupCode,
+      username: 'ann',
+      password: PASSWORD,
+    });
+    annId = r.body.user.id;
+  });
+  afterAll(() => t?.close());
+
+  it('adds an admin, who can do what the first one can', async () => {
+    ({ client: bob, id: bobId } = await join('bob', 'admin'));
+    expect((await bob.get('/api/v1/users')).body.items).toHaveLength(2);
+    expect((await bob.post('/api/v1/boards', { name: 'Bobs' })).status).toBe(200);
+  });
+
+  it('demotes at once, and takes the API keys along', async () => {
+    const { token } = (await bob.post('/api/v1/api-keys', { name: 'k', scopes: ['read'] })).body;
+    const withKey = () =>
+      t.app.inject({ url: '/api/v1/boards', headers: { authorization: `Bearer ${token}` } });
+    expect((await withKey()).statusCode).toBe(200);
+    expect((await ann.patch(`/api/v1/users/${bobId}`, { role: 'viewer' })).body.role).toBe(
+      'viewer',
+    );
+    expect((await bob.get('/api/v1/users')).status).toBe(403);
+    expect((await withKey()).statusCode).toBe(401);
+    // And back, without signing in again.
+    expect((await ann.patch(`/api/v1/users/${bobId}`, { role: 'admin' })).status).toBe(200);
+    expect((await bob.get('/api/v1/users')).status).toBe(200);
+    expect((await ann.patch(`/api/v1/users/${bobId}`, { role: 'owner' })).status).toBe(400);
+  });
+
+  it('two admins demoting each other at once leave one', async () => {
+    for (let i = 0; i < 5; i++) {
+      const rs = await Promise.all([
+        ann.patch(`/api/v1/users/${bobId}`, { role: 'viewer' }),
+        bob.patch(`/api/v1/users/${annId}`, { role: 'viewer' }),
+      ]);
+      expect(rs.map((r) => r.status).sort()).toEqual([200, 403]);
+      const [winner, loser] = rs[0]!.status === 200 ? [ann, bobId] : [bob, annId];
+      expect((await winner.patch(`/api/v1/users/${loser}`, { role: 'admin' })).status).toBe(200);
+    }
+  });
+
+  it('keeps the last admin who has a password', async () => {
+    // Bob signs in some other way: his account has no password.
+    await t.deps.db.update(users).set({ passwordHash: '' }).where(eq(users.id, bobId));
+    for (const r of [
+      await bob.patch(`/api/v1/users/${annId}`, { role: 'viewer' }),
+      await bob.req('DELETE', `/api/v1/users/${annId}`),
+    ])
+      expect(r).toMatchObject({ status: 409, body: { error: 'last_admin' } });
+    expect((await ann.req('DELETE', `/api/v1/users/${bobId}`)).status).toBe(204);
+    expect((await bob.get('/api/v1/boards')).status).toBe(401);
+  });
+});
+
+describe.runIf(TEST_DB_URL)('first-run setup', () => {
+  it('makes one admin when two browsers finish at the same moment', async () => {
+    const t = await createTestApp();
+    try {
+      const rs = await Promise.all(
+        ['one', 'two', 'three'].map((username) =>
+          new TestClient(t.app).post('/api/v1/setup/admin', {
+            code: t.setupCode,
+            username,
+            password: PASSWORD,
+          }),
+        ),
+      );
+      expect(rs.filter((r) => r.status === 200)).toHaveLength(1);
+      expect(await t.deps.db.$count(users)).toBe(1);
+    } finally {
+      await t.close();
+    }
   });
 });

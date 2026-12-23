@@ -1,0 +1,221 @@
+{
+  "id": "unifi",
+  "name": "UniFi",
+  "version": "1.0.0",
+  "description": "Your UniFi network on the dashboard: what is offline, how many clients are connected, internet traffic, firmware updates and who is on the network, for one controller or all of them.",
+  "author": "Colony",
+  "license": "MIT",
+  "colonyApi": 1,
+  "permissions": {
+    "network": ["integration", "api.ui.com"]
+  },
+  "resources": {
+    "memoryMb": 96
+  },
+  "integrationTypes": [
+    {
+      "id": "console",
+      "name": "UniFi console",
+      "icon": "di:unifi.svg",
+      "configSchema": {
+        "type": "object",
+        "description": "One UniFi controller on your network: a Dream Machine, Cloud Gateway, Cloud Key or UniFi OS Server. Colony only reads from it.",
+        "required": ["url", "apiKey"],
+        "properties": {
+          "url": {
+            "type": "string",
+            "format": "uri",
+            "title": "Address",
+            "description": "Where Colony reaches the controller, e.g. https://unifi.home.lan (UniFi OS Server: port 11443).",
+            "pattern": "^https://",
+            "maxLength": 300
+          },
+          "apiKey": {
+            "type": "string",
+            "title": "API key",
+            "description": "From the controller itself: UniFi Network › Integrations › Create New API Key. A key from unifi.ui.com goes with the UniFi Site Manager integration instead.",
+            "format": "password",
+            "minLength": 8,
+            "maxLength": 500
+          },
+          "caCert": {
+            "type": "string",
+            "title": "Certificate to trust",
+            "description": "UniFi controllers come with a self-signed certificate: paste it here (PEM). The module's README says how to get it. Colony still checks the certificate and its name.",
+            "maxLength": 20000
+          }
+        }
+      }
+    },
+    {
+      "id": "cloud",
+      "name": "UniFi Site Manager",
+      "icon": "di:unifi.svg",
+      "configSchema": {
+        "type": "object",
+        "description": "Every UniFi controller of your UI account, through Ubiquiti's cloud (unifi.ui.com). No address or certificate needed. Colony only reads.",
+        "required": ["apiKey"],
+        "properties": {
+          "apiKey": {
+            "type": "string",
+            "title": "API key",
+            "description": "From unifi.ui.com: API (or Settings › API Keys) › Create New API Key.",
+            "format": "password",
+            "minLength": 8,
+            "maxLength": 500
+          }
+        }
+      }
+    }
+  ],
+  "widgets": [
+    {
+      "id": "network",
+      "name": "UniFi network",
+      "description": "What is offline or needs attention, connected clients and internet traffic.",
+      "element": "colony-unifi-network",
+      "sizes": ["2x2", "3x2", "3x3", "4x2", "4x3", "4x4", "6x3", "6x4"],
+      "integrationTypes": ["console", "cloud"],
+      "data": {
+        "provider": "network",
+        "intervalSec": 30,
+        "staleAfterSec": 300
+      },
+      "optionsSchema": {
+        "type": "object",
+        "properties": {
+          "controller": {
+            "type": "string",
+            "title": "Controller",
+            "description": "Only this controller. Type to pick one the integration has found, or leave empty for all of them.",
+            "maxLength": 200,
+            "x-colony-lookup": "controllers"
+          },
+          "site": {
+            "type": "string",
+            "title": "Site",
+            "description": "Only this UniFi site. Type to pick one, or leave empty for every site.",
+            "maxLength": 200,
+            "x-colony-lookup": "sites"
+          }
+        }
+      }
+    },
+    {
+      "id": "devices",
+      "name": "UniFi devices",
+      "description": "Every gateway, switch and access point with its status, uptime, load and firmware.",
+      "element": "colony-unifi-devices",
+      "sizes": ["3x3", "4x3", "4x4", "6x3", "6x4", "6x6", "8x4", "8x6"],
+      "integrationTypes": ["console", "cloud"],
+      "data": {
+        "provider": "devices",
+        "intervalSec": 60,
+        "staleAfterSec": 300
+      },
+      "optionsSchema": {
+        "type": "object",
+        "properties": {
+          "controller": {
+            "type": "string",
+            "title": "Controller",
+            "description": "Only this controller. Type to pick one the integration has found, or leave empty for all of them.",
+            "maxLength": 200,
+            "x-colony-lookup": "controllers"
+          },
+          "site": {
+            "type": "string",
+            "title": "Site",
+            "description": "Only this UniFi site. Type to pick one, or leave empty for every site.",
+            "maxLength": 200,
+            "x-colony-lookup": "sites"
+          },
+          "problemsFirst": {
+            "type": "boolean",
+            "title": "Problems first",
+            "default": true
+          }
+        }
+      }
+    },
+    {
+      "id": "clients",
+      "name": "UniFi clients",
+      "description": "Who is connected: Wi-Fi, wired, VPN and guests.",
+      "element": "colony-unifi-clients",
+      "sizes": ["2x3", "3x3", "3x4", "4x3", "4x4", "4x6", "6x4", "6x6"],
+      "integrationTypes": ["console", "cloud"],
+      "data": {
+        "provider": "clients",
+        "intervalSec": 60,
+        "staleAfterSec": 300
+      },
+      "optionsSchema": {
+        "type": "object",
+        "properties": {
+          "controller": {
+            "type": "string",
+            "title": "Controller",
+            "description": "Only this controller. Type to pick one the integration has found, or leave empty for all of them.",
+            "maxLength": 200,
+            "x-colony-lookup": "controllers"
+          },
+          "site": {
+            "type": "string",
+            "title": "Site",
+            "description": "Only this UniFi site. Type to pick one, or leave empty for every site.",
+            "maxLength": 200,
+            "x-colony-lookup": "sites"
+          },
+          "show": {
+            "title": "Show",
+            "oneOf": [
+              {
+                "const": "all",
+                "title": "All clients"
+              },
+              {
+                "const": "wifi",
+                "title": "Wi-Fi"
+              },
+              {
+                "const": "wired",
+                "title": "Wired"
+              },
+              {
+                "const": "vpn",
+                "title": "VPN"
+              },
+              {
+                "const": "guest",
+                "title": "Guests"
+              }
+            ],
+            "type": "string",
+            "default": "all"
+          },
+          "sort": {
+            "title": "Order",
+            "oneOf": [
+              {
+                "const": "recent",
+                "title": "Newest connection first"
+              },
+              {
+                "const": "name",
+                "title": "By name"
+              }
+            ],
+            "type": "string",
+            "default": "recent"
+          },
+          "addresses": {
+            "type": "boolean",
+            "title": "Show IP addresses",
+            "default": true
+          }
+        }
+      }
+    }
+  ]
+}

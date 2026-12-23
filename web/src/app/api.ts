@@ -116,7 +116,47 @@ export type PublicUser = {
   /** How many passkeys the user has (only in /auth/me). */
   passkeys?: number;
 };
-export type Me = { user: PublicUser; state: SessionState; csrfToken: string };
+/** When the session ends, in seconds from the answer (the server's clock may differ). */
+export type SessionTimeout = { idleSec: number; endsInSec: number; maxEndsInSec: number | null };
+export type Me = {
+  user: PublicUser;
+  state: SessionState;
+  csrfToken: string;
+  /** Only in /auth/me. */
+  timeout?: SessionTimeout;
+};
+export type SessionItem = {
+  id: string;
+  username: string;
+  current: boolean;
+  pending: boolean;
+  createdAt: string;
+  lastSeenAt: string;
+  endsAt: string;
+  ip: string | null;
+  userAgent: string | null;
+};
+export type SignInItem = {
+  id: number;
+  time: string;
+  kind: 'sign_in' | 'second_factor' | 'sign_out' | 'session_ended';
+  result: 'ok' | 'error' | 'denied';
+  username: string | null;
+  ip: string | null;
+  method: string | null;
+  reason: string | null;
+  userAgent: string | null;
+  pending: boolean;
+  lockedForSec: number | null;
+};
+/** How this browser reaches Colony (GET /auth/connection). */
+export type ConnectionInfo = {
+  address: string;
+  peer: string;
+  forwarded: boolean;
+  trusted: boolean;
+  cloudflare: boolean;
+};
 export type SetupStatus = { setupComplete: boolean; wizardComplete: boolean };
 export type Settings = {
   timezone: string;
@@ -127,6 +167,11 @@ export type Settings = {
   /** Ctrl/Cmd+K `!key words` shortcuts; `%s` in url takes the words. */
   bangs: Bang[];
   require2fa: boolean;
+  sessionIdleMinutes: number;
+  /** 0 = no limit. */
+  sessionMaxHours: number;
+  /** Admins only. */
+  trustedProxies?: string[];
 };
 
 export interface Bang {
@@ -306,8 +351,21 @@ export interface BoardSummary {
   icon: string | null;
   isDefault: boolean;
   public: boolean;
+  /** Only admins and people given access see it. */
+  restricted?: boolean;
+  /** The signed-in user may change it (absent on a kiosk, where nobody can). */
+  canEdit?: boolean;
   revision: number;
   updatedAt: string;
+}
+
+export type BoardLevel = 'view' | 'edit';
+
+/** Who may see and change a board. Admins always can and aren't listed. */
+export interface BoardAccess {
+  restricted: boolean;
+  public: boolean;
+  users: { id: string; username: string; level: BoardLevel | null }[];
 }
 
 export interface BoardOptions {
