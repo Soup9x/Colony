@@ -5,10 +5,12 @@
 const MODULES: Record<string, string> = {
   apps: 'grid',
   attention: 'shield',
+  cloudflare: 'cloud',
   disks: 'hard-drive',
   docker: 'box',
   essentials: 'layout',
   ford: 'car',
+  'home-assistant': 'home',
   hosts: 'server',
   'local-ai': 'chat',
   media: 'film',
@@ -25,6 +27,8 @@ const MODULES: Record<string, string> = {
 
 const WIDGETS: Record<string, string> = {
   'apps.tile': 'external',
+  'cloudflare.expiry': 'lock',
+  'cloudflare.tunnels': 'link',
   'disks.pools': 'layers',
   'disks.temperature': 'thermometer',
   'docker.summary': 'hash',
@@ -38,6 +42,10 @@ const WIDGETS: Record<string, string> = {
   'essentials.search': 'search',
   'essentials.spacer': 'spacer',
   'essentials.weather': 'cloud',
+  'home-assistant.climate': 'thermometer',
+  'home-assistant.lights': 'bulb',
+  'home-assistant.sensor': 'chart',
+  'home-assistant.sensors': 'activity',
   'hosts.host': 'cpu',
   'media.alerts': 'shield',
   'media.history': 'history',

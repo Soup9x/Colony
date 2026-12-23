@@ -46,6 +46,11 @@ but not load, traffic or who is connected. The widget then says "Shows less" and
 1. On the controller, open **UniFi Network → Integrations** and create an API key. (The page may
    be under Settings or Control Plane, depending on the version.) A controller without it is too
    old: update UniFi Network.
+
+   A Network Video Recorder has no UniFi Network. Sign in at its own address as an administrator
+   and open **UniFi Protect → Integrations** (`https://<address>/protect/integrations/`), or
+   **Settings → Control Plane → Integrations**, depending on the version.
+
 2. In Colony, add the controller's address (`https://unifi.home.lan`; UniFi OS Server uses port 11443) and the key.
 3. Add its certificate, below.
 

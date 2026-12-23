@@ -118,11 +118,13 @@ Apps, Essentials and Needs attention are installed for you. The rest are one cli
 | [Speed test](modules/speedtest)           | Your internet connection, measured on a schedule                                    |
 | [UPS](modules/ups)                        | Battery, runtime and load, from NUT or apcupsd                                      |
 | [UniFi](modules/unifi)                    | Your UniFi network and cameras: what is offline, clients, traffic, live video       |
+| [Cloudflare](modules/cloudflare)          | Whether your tunnels are up, and when certificates and domains expire               |
 | [Stratum](modules/stratum)                | Switches, firewalls and Wi-Fi, from a Stratum server                                |
 | [Media](modules/media)                    | Plex, Jellyfin, Tautulli, Tracearr, Sonarr, Radarr, Seerr, Prowlarr and qBittorrent |
 | [Riskwatch](modules/riskwatch)            | Live games and server health from a Riskwatch server                                |
 | [Player for Spotify](modules/spotify)     | What is playing, with playback buttons                                              |
 | [Ford car](modules/ford)                  | Gas, range, mileage, tires and status of your Ford                                  |
+| [Home Assistant](modules/home-assistant)  | Lights you can switch and dim, room temperatures, doors, batteries and more         |
 | [Calendar and reminders](modules/planner) | Calendar, to-dos and notes per person, with Google Calendar both ways               |
 | [Local AI](modules/local-ai)              | Ask your own model: Ollama or any OpenAI-compatible server                          |
 
