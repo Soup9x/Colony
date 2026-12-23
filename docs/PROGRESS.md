@@ -21,6 +21,25 @@ created on 2026-12-22 (`agent/internal/update/keys/release-2026.pem`).
   "Boards" label, an outlined button with an icon for every board, and the current one in the
   accent color. Many boards wrap onto a second row; on a phone the row scrolls sideways and
   starts at the current board. Web only. Still hidden when there is just one board.
+- **Quieter scrollbars in widgets and device windows** (branch `claude/project-thread-0ai1c2`,
+  2026-12-23): asked for by the owner. Slim and soft, and with a mouse only visible while the
+  pointer or keyboard focus is in that tile; on touch screens they stay as the browser draws them.
+  Web only, for every module without a new version: the color is inherited into their shadow
+  roots, the width is added by the shell (`scrollbars.ts`). Pages, dialogs and menus keep theirs.
+- **Media widgets like Homarr's** (branch `claude/project-thread-o3q6fa`, 2026-12-23): asked for
+  by the owner with a picture of their Homarr board. Media 1.2.0: Missing and queued, Release
+  calendar and Download client (qBittorrent, new) are added; Requests and Indexers are redrawn,
+  with posters and "Test all".
+  - Module API revision 8: `combinesIntegrations` on a widget (none chosen = all it accepts, as
+    `ctx.integrations`). No migration.
+  - Posters load in the browser from TMDB and TheTVDB, as app icons may; an option turns them
+    off, and then the addresses aren't sent to the browser at all.
+  - The module paces its requests: a board of these widgets went over the core's 5 per second.
+  - A refused qBittorrent password isn't retried for 15 minutes, or qBittorrent blocks Colony.
+  - Tried in a running Colony with real qBittorrent 5.3.1, Prowlarr 3.2.1, Sonarr 4.0.20,
+    Radarr 7.0.3 and Seerr 3.5.2, holding a few made-up entries. Not tried: Seerr's titles and
+    posters from TMDB (no access there), torrents that really download, qBittorrent before 5.2.
+  - Not done: approving requests and pausing downloads from the board.
 
 - **Ask your own AI from a board** (branch `claude/project-thread-idfdfu`, 2026-12-23): the owner
   plans a local model server, probably Ollama, and wants a box to query it. New module `local-ai`

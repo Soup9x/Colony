@@ -333,6 +333,7 @@
       "options": "Options",
       "integration": "Integration",
       "noIntegration": "None",
+      "allIntegrations": "All of them",
       "integrationHint": "Manage integrations in Admin → Integrations.",
       "accent": "Accent",
       "themeAccent": "Theme accent",

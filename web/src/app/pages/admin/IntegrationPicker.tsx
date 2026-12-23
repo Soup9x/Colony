@@ -14,6 +14,7 @@ export const LOGOS: Record<string, string> = {
   'media.overseerr': 'di:overseerr.svg',
   'media.plex': 'di:plex.svg',
   'media.prowlarr': 'di:prowlarr.svg',
+  'media.qbittorrent': 'di:qbittorrent.svg',
   'media.radarr': 'di:radarr.svg',
   'media.sonarr': 'di:sonarr.svg',
   'media.tautulli': 'di:tautulli.svg',

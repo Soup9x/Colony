@@ -1,4 +1,4 @@
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { sql } from 'drizzle-orm';
 import { readPackage } from '../../modules/package.js';
 import { createTestApp, TestClient } from '../../test/app.js';
@@ -19,8 +19,20 @@ const backend = `export default {
       },
     },
   },
-  widgets: { echo: async (options, ctx) => ({ integration: ctx.integration ?? null }) },
-  actions: { poke: async (target, params, ctx) => ({ ok: true, data: { got: ctx.integration ?? null } }) },
+  widgets: {
+    echo: async (options, ctx) => ({ integration: ctx.integration ?? null }),
+    all: async (options, ctx) => ({
+      one: ctx.integration?.name ?? null,
+      all: ctx.integrations?.map((i) => [i.name, i.secrets.apiKey]) ?? null,
+    }),
+  },
+  actions: {
+    poke: async (target, params, ctx) => ({ ok: true, data: { got: ctx.integration ?? null } }),
+    check: async (target, params, ctx) => ({
+      ok: true,
+      message: ctx.integration.name + ' ' + ctx.integration.secrets.apiKey.length,
+    }),
+  },
 };`;
 
 describe.runIf(TEST_DB_URL)('integrations API (integration)', () => {
@@ -41,7 +53,10 @@ describe.runIf(TEST_DB_URL)('integrations API (integration)', () => {
     const manifest = testManifest({
       id: 'svc',
       permissions: { network: ['integration'], actions: true },
-      actions: [{ id: 'poke', name: 'Poke', target: 'integration' }],
+      actions: [
+        { id: 'poke', name: 'Poke', target: 'integration' },
+        { id: 'check', name: 'Check', target: 'integration' },
+      ],
       integrationTypes: [
         {
           id: 'server',
@@ -65,6 +80,15 @@ describe.runIf(TEST_DB_URL)('integrations API (integration)', () => {
           sizes: ['2x1'],
           integrationTypes: ['server'],
           data: { provider: 'echo', intervalSec: 60 },
+        },
+        {
+          id: 'all',
+          name: 'All',
+          element: 'colony-svc-all',
+          sizes: ['2x1'],
+          integrationTypes: ['server'],
+          combinesIntegrations: true,
+          data: { provider: 'all', intervalSec: 60 },
         },
         { id: 'plain', name: 'Plain', element: 'colony-svc-plain', sizes: ['2x1'] },
       ],
@@ -119,6 +143,15 @@ describe.runIf(TEST_DB_URL)('integrations API (integration)', () => {
       secrets: { apiKey: 'k3y' },
     });
     expect((await run('integration:999999')).body.data.got).toBeNull();
+    expect((await run('integration:99999999999999')).body.data.got).toBeNull();
+  });
+
+  it("keeps the integration's secret out of the actions log", async () => {
+    const r = await admin.post('/api/v1/actions/svc.check/run', { target: `integration:${id}` });
+    expect(r.body).toMatchObject({ status: 'ok', message: 'NAS 3' });
+    const [entry] = (await admin.get('/api/v1/actions/log')).body.items;
+    expect(entry).toMatchObject({ actionId: 'svc.check' });
+    expect(JSON.stringify(entry)).not.toContain('k3y');
   });
 
   it('tests the connection: the module may reach the configured host, and gets the secret', async () => {
@@ -216,6 +249,54 @@ describe.runIf(TEST_DB_URL)('integrations API (integration)', () => {
         status: { state: expect.any(String), reason: expect.toBeOneOf([null, expect.any(String)]) },
       },
     });
+  });
+
+  it('gives a combining widget every integration, until one is chosen', async () => {
+    const other = await admin.post('/api/v1/integrations', {
+      type: 'svc.server',
+      name: 'Backup NAS',
+      config: { url: 'http://127.0.0.4:9/', apiKey: 'other' },
+    });
+    expect(other.status).toBe(200);
+    const home = (await admin.get('/api/v1/boards/home')).body;
+    const item = (y: number, integrationId: number | null) => ({
+      id: `all${y}`,
+      kind: 'widget',
+      widget: 'svc.all',
+      integrationId,
+      layout: { lg: { x: 0, y, w: 2, h: 1 } },
+    });
+    const put = await admin.req('PUT', `/api/v1/boards/${home.id}/content`, {
+      revision: home.revision,
+      items: [...home.items, item(5, null), item(6, id)],
+    });
+    expect(put.status).toBe(200);
+
+    const ws = await t.app.injectWS('/api/v1/live', {
+      headers: { host: 'colony.test', origin: 'http://colony.test', cookie: admin.cookie },
+    });
+    const last = new Map<string, unknown>();
+    ws.on('message', (m: Buffer) => {
+      const msg = JSON.parse(String(m)) as { topic: string; status: string; data: unknown };
+      if (msg.status === 'ok') last.set(msg.topic, msg.data);
+    });
+    const [both, chosen] = [`widget:${home.id}:all5`, `widget:${home.id}:all6`];
+    ws.send(JSON.stringify({ type: 'sub', topics: [both, chosen] }));
+    await vi.waitFor(() => {
+      expect(last.get(both)).toEqual({
+        one: null,
+        all: [
+          ['Backup NAS', 'other'],
+          ['NAS 2', 'k3y'],
+        ],
+      });
+      expect(last.get(chosen)).toEqual({ one: 'NAS 2', all: null });
+    });
+
+    // Removing one updates the widget at once, not at its next refresh.
+    await admin.req('DELETE', `/api/v1/integrations/${other.body.id}`);
+    await vi.waitFor(() => expect(last.get(both)).toEqual({ one: null, all: [['NAS 2', 'k3y']] }));
+    ws.terminate();
   });
 
   it('refuses live sockets from other origins', async () => {

@@ -295,6 +295,9 @@ params?, target? }`. Choosing a result with `actionId` runs that action with `pa
   where `status` is its last health check). `"*"` in a widget's `integrationTypes` accepts
   any integration (Apps tiles use it to show a linked service's health). See
   `modules/hello` (the `endpoint` type and the Greeting widget).
+  With `combinesIntegrations: true` a widget shows all of them until the admin chooses one: its
+  provider then gets `ctx.integrations`, every integration it accepts by name (at most 20),
+  instead of `ctx.integration`. Needs `requires.apiRevision: 8`; `modules/media` uses it.
 - **services**: `services: { 'nas-stats': { query(args, ctx) {...} } }` for `provides`.
   Modules never import each other.
 
