@@ -48,6 +48,6 @@ version and `docs/releases/v<version>.md`), except 1 and 4, which were needed on
    `docker pull ghcr.io/soup9x/colony:1.0.0` (and the other two).
 5. **Try it** on a spare machine: the one-line installer with `--version 1.0.0`.
 6. **Publish the draft.** This moves the `1.0`, `1` and `latest` tags, so the plain one-line
-   installer works from here on.
+   installer gets this version from here on. Installs from a release are offered it too.
 
 Still the maintainer's, on the real install: items 3b and 4 of the table above.

@@ -30,7 +30,7 @@ Without questions: `... | sudo bash -s -- --dir /opt/colony --port 9000 --yes`
 | --------------- | -------------------------------------------------------------------- |
 | `--dir DIR`     | Install folder                                                       |
 | `--port PORT`   | Web port. On an existing install: change the port                    |
-| `--version TAG` | An exact version such as `1.0.0` instead of the latest 1.x           |
+| `--version TAG` | An exact version such as `1.1.0` instead of the latest 1.x           |
 | `--build`       | Build from this clone, see [From a clone](#from-a-clone-newest-code) |
 | `--yes`         | Ask nothing: use the options given and the defaults                  |
 
@@ -66,7 +66,7 @@ it once, in the folder with `docker-compose.yml`, with the version you run:
 
 ```sh
 cat >> .env <<EOF
-COLONY_VERSION=1.0.0
+COLONY_VERSION=1.1.0
 COLONY_INSTALL_DIR=$PWD
 COMPOSE_PROFILES=updater
 COLONY_UPDATER_TOKEN=$(openssl rand -hex 32)
