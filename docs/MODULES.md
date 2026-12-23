@@ -307,6 +307,9 @@ params?, target? }`. Choosing a result with `actionId` runs that action with `pa
   fields, module API revision 10): Colony then doesn't ask for the secrets again when it changes,
   and your backend can't reach it. An older Colony ignores the mark. `modules/riskwatch` has one
   (`linkUrl`).
+  A widget added from the picker starts bound to an integration that is already set up: the
+  first of the type listed first, so list the best source first. `"*"` and combining widgets
+  (below) start unbound. Still handle `ctx.integration` being absent.
   With `combinesIntegrations: true` a widget shows all of them until the admin chooses one: its
   provider then gets `ctx.integrations`, every integration it accepts by name (at most 20),
   instead of `ctx.integration`. Needs `requires.apiRevision: 8`; `modules/media` uses it.

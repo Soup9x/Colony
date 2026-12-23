@@ -24,6 +24,15 @@ created on 2026-12-22 (`agent/internal/update/keys/release-2026.pem`).
   and the module can't reach it. No migration.
   - No other module's widgets link to their service, so none got the field. App tiles already
     have both addresses ("Address" and "Check this address instead").
+- **Wider settings window for board items** (branch `claude/project-thread-e5p6xf`, 2026-12-23):
+  the owner found an app tile's settings one long, thin column. A widget's look ("Appearance")
+  and its own settings ("Options", with the integration) now sit side by side, and short fields
+  share a row; on a phone they stay one column. Sections keep the narrow window. Shared by every
+  widget, so no widget changed. No API revision or migration.
+  - Docker 1.3.1, found by this change's CI run: a reading that came in while a container was
+    stopping hid the result of the action until the next reading.
+  - Not changed: an app tile still has two icons (the card's and the app's) and an Integration
+    setting. The groups now show which is which; hiding them for app tiles is the owner's call.
 
 - **Page file instead of "Swap" on Windows** (branch `claude/project-thread-sj7b88`, 2026-12-23):
   the owner saw "Swap 100%" on a Windows device. The agent took the commit limit beyond RAM as
@@ -34,6 +43,14 @@ created on 2026-12-22 (`agent/internal/update/keys/release-2026.pem`).
     agent's reading from a right one. It shows neither on a Windows host until its agent is updated.
   - Not built: a meter for reserved ("committed") memory itself, which matters when it nears its
     limit because programs then fail to get memory.
+
+- **New widgets start with an integration** (branch `claude/project-thread-kgfovp`, 2026-12-23):
+  the owner had to open the settings of each new widget before it worked. A widget that needs an
+  integration is now added with one already chosen: the first (by name) of the type its manifest
+  lists first. The settings change it. All in the web app; no module, API or migration change.
+  - **Decision: nothing is preselected where none is a real choice**: app tiles (`"*"`, an
+    optional link) and widgets with `combinesIntegrations`, which start with all of them.
+  - Widgets already on a board aren't touched.
 
 - **Cloudflare Access, LDAP and RADIUS sign-in** (branch `claude/project-thread-7v5p5l`,
   2026-12-23): asked for by the owner. Settings → Sign-in methods, with a test button; guide in

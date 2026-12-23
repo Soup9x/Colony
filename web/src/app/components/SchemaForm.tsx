@@ -249,7 +249,7 @@ function SchemaField({
   const lookupName = schema['x-colony-lookup'];
   if (type === 'string' && lookupName && lookup) {
     return (
-      <div className="field">
+      <div className="colony-field">
         <label htmlFor={id}>{label}</label>
         <LookupField
           common={common}

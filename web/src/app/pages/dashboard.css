@@ -591,6 +591,38 @@ button.picker-head:focus-visible {
   color: var(--colony-color-text-muted);
 }
 
+/* An item's settings: how it looks beside what it shows, one above the other on a phone. */
+.item-settings {
+  display: grid;
+  grid-template-columns: minmax(0, 22rem) minmax(0, 1fr);
+  gap: var(--colony-space-4);
+  align-items: start;
+}
+.item-settings > .settings-options {
+  min-width: 0;
+}
+/* Room for a whole color beside the badge. */
+@media (min-width: 481px) {
+  .item-settings .field-pair:has(.color-swatch) {
+    grid-template-columns: minmax(0, 1fr) 7.5rem;
+  }
+}
+/* As many columns as fit; what needs the room (addresses, icons, long text) takes a full row. */
+.item-settings .schema-form {
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 13rem), 1fr));
+  align-items: start;
+}
+.item-settings
+  .schema-form
+  > :is(.schema-fieldset, :has(textarea, [type='url'], .icon-field, .lookup)) {
+  grid-column: 1 / -1;
+}
+@media (max-width: 720px) {
+  .item-settings {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
 /* Shell-wide: a module was updated while editing. */
 .live-banner {
   position: fixed;
