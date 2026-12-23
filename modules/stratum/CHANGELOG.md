@@ -1,5 +1,16 @@
 # Changelog
 
+## 1.2.0
+
+- **Switch ports**: one switch drawn like its front panel, with a list of the ports in use
+  (description, speed, VLAN) and faults first. Type to pick the switch; without a choice it
+  shows the device with the most ports.
+- **Wi-Fi**: how many devices are on Wi-Fi, how many access points have joined, and both for
+  each controller.
+- **Recently restarted**: what restarted in the last day, week or month, on a timeline.
+- **Firmware and inventory**: devices by model and release, models on more than one release,
+  and serial numbers (which can be turned off).
+
 ## 1.1.0
 
 - Several organizations in one integration: Stratum's tokens each read one organization, so
