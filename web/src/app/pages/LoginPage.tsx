@@ -4,6 +4,7 @@ import { useNavigate } from 'react-router';
 import { browserSupportsWebAuthn, startAuthentication } from '@simplewebauthn/browser';
 import { post, type Me, type SessionState } from '../api.js';
 import { useMe, useRefreshSession } from '../auth.js';
+import { sessionNote } from '../session.js';
 import { AuthLayout } from '../components/AuthLayout.js';
 import { ErrorNote } from '../components/ErrorNote.js';
 import { Field } from '../components/Field.js';
@@ -24,6 +25,7 @@ export function LoginPage() {
   const [error, setError] = useState<unknown>(null);
 
   const done = async () => {
+    sessionNote.ended = false;
     await refresh();
     navigate('/', { replace: true });
   };
@@ -75,6 +77,12 @@ export function LoginPage() {
       {step === 'password' ? (
         <form className="colony-stack" onSubmit={submitPassword}>
           <h1>{t('login.title')}</h1>
+          {sessionNote.ended ? (
+            <div className="callout" role="status">
+              <colony-icon name="clock" size={18}></colony-icon>
+              <p>{t('login.ended')}</p>
+            </div>
+          ) : null}
           <Field
             label={t('login.username')}
             value={username}

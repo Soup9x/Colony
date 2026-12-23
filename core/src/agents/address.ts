@@ -6,7 +6,7 @@ export interface AddressCheck {
   url: string;
   /** The name resolves in DNS (always true for an IP address). */
   resolves: boolean;
-  /** `GET <url>/readyz` answered with success. */
+  /** Colony's agent endpoints answer there. */
   responds: boolean;
   /** Why not, in a sentence; null when it works. */
   problem: string | null;
@@ -15,7 +15,8 @@ export interface AddressCheck {
 const TIMEOUT_MS = 4000;
 
 /**
- * Check an address for agent install commands: DNS, then Colony's own `/readyz` on it. Only
+ * Check an address for agent install commands: DNS, then Colony's own `/agent/install.sh` on
+ * it, the part agents need (a proxy may ask for a sign-in everywhere else). Only
  * that fixed path is requested and only yes/no comes back, so this can't be used to read
  * other services. A name that resolves for the admin's browser (hosts file, split DNS) can
  * still fail here, which is the point: hosts should be able to reach it too.
@@ -55,12 +56,24 @@ export async function checkAddress(raw: string): Promise<AddressCheck> {
     }
   }
   try {
-    const res = await fetch(`${origin}/readyz`, {
+    const res = await fetch(`${origin}/agent/install.sh`, {
+      headers: { 'user-agent': 'colony-agent-install' },
       redirect: 'manual',
       signal: AbortSignal.timeout(TIMEOUT_MS),
     });
     await res.body?.cancel();
-    if (res.ok) return { url: origin, resolves: true, responds: true, problem: null };
+    const script = res.headers.get('content-type')?.startsWith('text/x-shellscript');
+    if (res.ok && script) return { url: origin, resolves: true, responds: true, problem: null };
+    if (res.ok || (res.status >= 300 && res.status < 400) || res.headers.has('cf-mitigated')) {
+      return {
+        url: origin,
+        resolves: true,
+        responds: false,
+        problem:
+          `Something else answered at ${origin} instead of Colony, such as a sign-in page or a ` +
+          'bot check. Agents can’t get past those: let /agent/ through without them.',
+      };
+    }
     return {
       url: origin,
       resolves: true,

@@ -52,6 +52,10 @@ export function AdminLayout() {
             <colony-icon name="user" size={16}></colony-icon>
             {t('admin.users')}
           </NavLink>
+          <NavLink to="/admin/sign-ins">
+            <colony-icon name="shield" size={16}></colony-icon>
+            {t('admin.signIns')}
+          </NavLink>
           <NavLink to="/admin/appearance">
             <colony-icon name="sun" size={16}></colony-icon>
             {t('admin.appearance')}

@@ -14,9 +14,11 @@ export const LOGOS: Record<string, string> = {
   'media.overseerr': 'di:overseerr.svg',
   'media.plex': 'di:plex.svg',
   'media.prowlarr': 'di:prowlarr.svg',
+  'media.qbittorrent': 'di:qbittorrent.svg',
   'media.radarr': 'di:radarr.svg',
   'media.sonarr': 'di:sonarr.svg',
   'media.tautulli': 'di:tautulli.svg',
+  'media.tracearr': 'di:tracearr.svg',
 };
 
 /** A type's logo; its glyph (or its module's) without one, or while the library can't be reached. */

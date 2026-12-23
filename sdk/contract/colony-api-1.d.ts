@@ -34,6 +34,11 @@ export interface ManifestWidget {
     sizes: string[];
     optionsSchema?: JsonSchemaObject;
     integrationTypes?: string[];
+    /**
+     * With no integration chosen, the widget gets every integration it accepts, as
+     * `ctx.integrations` (API revision 8).
+     */
+    combinesIntegrations?: boolean;
     data?: {
         provider: string;
         intervalSec?: number;
@@ -107,7 +112,7 @@ export interface ManifestAction {
  * Counts the additions within `colonyApi: 1`. Raise it with every change to the module API
  * (contract.test.ts insists). A build from a clone has no version, but it always has this.
  */
-export declare const API_REVISION = 7;
+export declare const API_REVISION = 8;
 export interface Manifest {
     id: string;
     name: string;
@@ -563,6 +568,11 @@ export interface WidgetContext extends HandlerContext {
     integrationId?: number;
     /** Set when the widget is bound to an integration (manifest widgets[].integrationTypes). */
     integration?: WidgetIntegration;
+    /**
+     * Widgets with `combinesIntegrations` and no integration chosen: every integration the
+     * widget accepts, by name (at most 20; API revision 8).
+     */
+    integrations?: WidgetIntegration[];
 }
 /** What an action handler gets: what every handler gets, plus agent actions. */
 export interface ActionContext extends HandlerContext {
@@ -801,10 +811,11 @@ export declare function createFakeCore(def: ModuleDefinition, opts?: FakeCoreOpt
     hook: (name: "onInstall" | "onEnable" | "onDisable" | "onUninstall") => unknown;
     upgrade: (from: string, to: string) => unknown;
     /**
-     * Run a data provider; pass `integration` to test a bound widget, and `params` for what
-     * the element passes to `context.load`.
+     * Run a data provider; pass `integration` to test a bound widget (a list for one that
+     * combines them: manifest widgets[].combinesIntegrations), and `params` for what the
+     * element passes to `context.load`.
      */
-    widget(provider: string, options?: Record<string, Json>, integration?: WidgetIntegration, params?: Record<string, string>): Promise<unknown>;
+    widget(provider: string, options?: Record<string, Json>, integration?: WidgetIntegration | WidgetIntegration[], params?: Record<string, string>): Promise<unknown>;
     /**
      * Run a device section's data provider (manifest deviceSections[].provider); `params` is
      * what the element passes to `context.load`.
@@ -1437,6 +1448,10 @@ export declare class RpcPeer {
               }
             },
             "type": "object"
+          },
+          "combinesIntegrations": {
+            "description": "With no integration chosen, the widget gets every integration it accepts (ctx.integrations).",
+            "type": "boolean"
           },
           "data": {
             "additionalProperties": false,

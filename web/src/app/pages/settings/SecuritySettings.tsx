@@ -7,6 +7,9 @@ import { useMe, useRefreshSession } from '../../auth.js';
 import { CopyButton, downloadText } from '../../components/CopyButton.js';
 import { ErrorNote } from '../../components/ErrorNote.js';
 import { Field } from '../../components/Field.js';
+import { ConnectionCard } from './ConnectionCard.js';
+import { SessionLimits } from './SessionLimits.js';
+import { SessionsCard } from './SessionsCard.js';
 import { PasswordForm } from '../PasswordPage.js';
 import { useFormat } from '../../useFormat.js';
 
@@ -31,7 +34,13 @@ export function SecuritySettings() {
           <PasswordForm onDone={() => {}} />
         </colony-card>
       ) : null}
-      {user.role === 'admin' && !enrolling ? <AdminSecurityCard /> : null}
+      {!enrolling ? <SessionsCard /> : null}
+      {user.role === 'admin' && !enrolling ? (
+        <>
+          <AdminSecurityCard />
+          <ConnectionCard />
+        </>
+      ) : null}
     </div>
   );
 }
@@ -262,6 +271,7 @@ function AdminSecurityCard() {
             <span className="colony-muted">{t('security.require2faHint')}</span>
           </span>
         </label>
+        {settings.data ? <SessionLimits settings={settings.data} /> : null}
         <ErrorNote error={save.error ?? settings.error} />
       </div>
     </colony-card>

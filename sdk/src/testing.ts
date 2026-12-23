@@ -488,13 +488,14 @@ export function createFakeCore(def: ModuleDefinition, opts: FakeCoreOptions = {}
     hook: (name: 'onInstall' | 'onEnable' | 'onDisable' | 'onUninstall') => def[name]?.(sdk),
     upgrade: (from: string, to: string) => def.onUpgrade?.(sdk, { from, to }),
     /**
-     * Run a data provider; pass `integration` to test a bound widget, and `params` for what
-     * the element passes to `context.load`.
+     * Run a data provider; pass `integration` to test a bound widget (a list for one that
+     * combines them: manifest widgets[].combinesIntegrations), and `params` for what the
+     * element passes to `context.load`.
      */
     widget(
       provider: string,
       options: Record<string, Json> = {},
-      integration?: WidgetIntegration,
+      integration?: WidgetIntegration | WidgetIntegration[],
       params: Record<string, string> = {},
     ) {
       optionHosts.push(...integrationHosts(options));
@@ -506,7 +507,11 @@ export function createFakeCore(def: ModuleDefinition, opts: FakeCoreOptions = {}
           ...ctx({ type: 'user', id: 'test-user' }),
           widgetId: 'test-widget',
           params,
-          ...(integration ? { integration, integrationId: integration.id } : {}),
+          ...(Array.isArray(integration)
+            ? { integrations: integration }
+            : integration
+              ? { integration, integrationId: integration.id }
+              : {}),
         }),
       );
     },
