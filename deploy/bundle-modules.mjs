@@ -28,6 +28,7 @@ const OPTIONAL_MODULES = [
   'unifi',
   'planner',
   'ford',
+  'home-assistant',
 ];
 
 const [outArg, ...ids] = process.argv.slice(2);
