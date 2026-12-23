@@ -1,7 +1,6 @@
 import type { Format, WidgetElementContext } from '@colony/sdk';
 import type {
   Card,
-  Game,
   GamesData,
   RedZoneData,
   ScoreboardData,
@@ -58,6 +57,29 @@ const BASE_CSS = `
     border-radius: var(--colony-radius-pill); border: 1px solid var(--colony-color-border); }
   .watch.live { background: var(--colony-color-accent); color: var(--colony-color-accent-contrast); border-color: transparent; }
   .watch.live:hover { color: var(--colony-color-accent-contrast); filter: brightness(1.1); }
+  .mark { flex: none; width: 32px; height: 32px; display: grid; place-items: center; }
+  .mark img { max-width: 100%; max-height: 100%; object-fit: contain; }
+  .mono { width: 100%; height: 100%; box-sizing: border-box; display: grid; place-items: center; border-radius: 50%;
+    border: 2px solid color-mix(in srgb, var(--team) 72%, var(--colony-color-text)); background: color-mix(in srgb, var(--team) 30%, var(--colony-color-surface));
+    font-size: 10px; font-weight: var(--colony-weight-bold); }
+  .live { display: inline-flex; align-items: center; gap: var(--colony-space-1); color: var(--colony-color-down); font-weight: var(--colony-weight-bold); }
+  .dot { width: 7px; height: 7px; border-radius: 50%; background: var(--colony-color-down); flex: none; }
+  @media (prefers-reduced-motion: no-preference) {
+    .dot { animation: pulse 2s var(--colony-ease) infinite; }
+    @keyframes pulse { 50% { opacity: 0.35; } }
+  }
+  /* The two teams' colors, one from each side. */
+  .teams { --away: var(--colony-color-accent); --home: var(--colony-color-accent);
+    border: 1px solid var(--colony-color-border); border-radius: var(--colony-radius);
+    background:
+      linear-gradient(115deg, color-mix(in srgb, var(--away) 26%, transparent), transparent 48%),
+      linear-gradient(295deg, color-mix(in srgb, var(--home) 26%, transparent), transparent 48%),
+      var(--colony-color-surface-raised); }
+  .calm { height: 100%; box-sizing: border-box; padding: var(--colony-space-3); display: flex; flex-direction: column;
+    align-items: center; justify-content: center; gap: var(--colony-space-1); text-align: center; color: var(--colony-color-text-muted); }
+  .calm b { color: var(--colony-color-text); font-size: var(--colony-text-md); font-weight: var(--colony-weight-medium); }
+  .calm .chip { display: grid; place-items: center; width: 44px; height: 44px; margin-bottom: var(--colony-space-1); border-radius: var(--colony-radius);
+    color: var(--colony-color-accent); background: color-mix(in srgb, var(--colony-color-accent) 16%, transparent); }
   .foot { margin-top: var(--colony-space-2); font-size: var(--colony-text-xs); color: var(--colony-color-text-faint); }
 `;
 
@@ -140,43 +162,158 @@ abstract class Widget<D> extends HTMLElement {
   }
 }
 
+// ---- Teams ------------------------------------------------------------------------------
+
+/** Team colors arrive as "#rrggbb"; anything else falls back to the accent color. */
+const teamColor = (s: Side) =>
+  s.color && /^#[0-9a-f]{6}$/i.test(s.color) ? s.color : 'var(--colony-color-accent)';
+
+/** Gives a `.teams` box the colors of the game's two teams. */
+function paint(box: HTMLElement, c: Card) {
+  if (!c.away || !c.home) return;
+  box.style.setProperty('--away', teamColor(c.away));
+  box.style.setProperty('--home', teamColor(c.home));
+}
+
+/** A team's logo, or its initials in its color. */
+function mark(s: Side) {
+  const box = el('span', 'mark');
+  const mono = el('span', 'mono', s.abbreviation.slice(0, 4));
+  mono.style.setProperty('--team', teamColor(s));
+  if (s.logo && /^https:\/\//i.test(s.logo)) {
+    const img = el('img');
+    img.alt = '';
+    img.loading = 'lazy';
+    img.referrerPolicy = 'no-referrer';
+    img.addEventListener('error', () => box.replaceChildren(mono));
+    img.src = s.logo;
+    box.append(img);
+  } else box.append(mono);
+  return box;
+}
+
+function liveMark() {
+  const live = el('span', 'live');
+  live.append(el('span', 'dot'), document.createTextNode('LIVE'));
+  return live;
+}
+
+function icon(name: string, size = 16) {
+  const i = document.createElement('colony-icon');
+  i.setAttribute('name', name);
+  i.setAttribute('size', String(size));
+  return i;
+}
+
+/** Nothing to show: an icon and a friendly line instead of an empty box. */
+function calm(glyph: string, title: string, text: string) {
+  const box = el('div', 'calm');
+  const chip = el('span', 'chip');
+  chip.append(icon(glyph, 22));
+  box.append(chip, el('b', '', title), el('span', '', text));
+  return box;
+}
+
+/** "Hawks 91 – 88 Lakers": away on the left, what matters now in the middle, home on the right. */
+const DUEL_CSS = `
+  .duel { display: grid; grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr); align-items: center; gap: var(--colony-space-2) var(--colony-space-3); min-width: 0; }
+  .side { display: flex; align-items: center; gap: var(--colony-space-2); min-width: 0; }
+  .side.home { flex-direction: row-reverse; text-align: end; }
+  .side .team { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--colony-text-md); }
+  .side .short { display: none; }
+  .mid { display: flex; flex-direction: column; align-items: center; min-width: 0; text-align: center; }
+  .big { font-family: var(--colony-font-display); font-size: var(--colony-text-xl); line-height: 1.15; font-weight: var(--colony-weight-bold);
+    font-variant-numeric: tabular-nums; white-space: nowrap; }
+  .big .behind { color: var(--colony-color-text-muted); font-weight: var(--colony-weight-medium); }
+  .big .dash { margin: 0 0.3em; color: var(--colony-color-text-faint); }
+  .big.time { font-size: var(--colony-text-lg); }
+  .under { display: flex; align-items: center; gap: 5px; font-size: var(--colony-text-xs); color: var(--colony-color-text-muted); white-space: nowrap; }
+  .lead { font-weight: var(--colony-weight-bold); }
+  @container (max-width: 430px) { .side .full { display: none; } .side .short { display: inline; } }
+  @container (max-width: 270px) { .side .team { display: none; } .duel { gap: var(--colony-space-2); } .big { font-size: var(--colony-text-lg); } }
+`;
+
+function side(s: Side, at: 'away' | 'home') {
+  const box = el('span', `side ${at}`);
+  const name = el('span', s.leading ? 'team lead' : 'team');
+  name.title = s.name;
+  name.append(el('span', 'full', s.name), el('span', 'short', s.abbreviation || s.name));
+  box.append(mark(s), name);
+  return box;
+}
+
+function score(away: Side, home: Side) {
+  const big = el('span', 'big');
+  const behind = (me: Side, other: Side) => (other.leading && !me.leading ? 'behind' : '');
+  big.append(
+    el('span', behind(away, home), away.score ?? ''),
+    el('span', 'dash', '–'),
+    el('span', behind(home, away), home.score ?? ''),
+  );
+  return big;
+}
+
 // ---- Games -----------------------------------------------------------------------------
 
 class Games extends Widget<GamesData> {
-  protected css = `
-    ul { list-style: none; margin: 0; padding: 0; display: grid; gap: 2px; }
-    li { display: flex; align-items: center; gap: var(--colony-space-2); padding: var(--colony-space-1) 0; min-width: 0;
-      border-bottom: 1px solid color-mix(in srgb, var(--colony-color-border) 50%, transparent); }
-    li:last-child { border-bottom: 0; }
-    .when { flex: none; width: 5.2em; font-variant-numeric: tabular-nums; color: var(--colony-color-text-muted); font-size: var(--colony-text-xs); }
-    .live-when { color: var(--colony-color-down); font-weight: var(--colony-weight-medium); }
-    .main { flex: 1; min-width: 0; display: flex; flex-direction: column; }
-    .title { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-    .sub { display: flex; gap: var(--colony-space-2); align-items: center; font-size: var(--colony-text-xs); color: var(--colony-color-text-muted); }
-    .score { font-variant-numeric: tabular-nums; color: var(--colony-color-text); font-weight: var(--colony-weight-medium); }
-    .dot { width: 7px; height: 7px; border-radius: 50%; background: var(--colony-color-down); flex: none; }
-    :host([data-narrow]) .sub colony-badge { display: none; }
+  protected css = `${DUEL_CSS}
+    .scroll { container-type: inline-size; }
+    .list { display: grid; gap: var(--colony-space-2); }
+    .game { display: flex; align-items: center; gap: var(--colony-space-3); min-width: 0; padding: var(--colony-space-2) var(--colony-space-3); }
+    .body { flex: 1; min-width: 0; }
+    .body:hover { color: inherit; } a.body:hover :is(.team, .solo) { text-decoration: underline; }
+    .next { background:
+      linear-gradient(115deg, color-mix(in srgb, var(--away) 13%, transparent), transparent 40%),
+      linear-gradient(295deg, color-mix(in srgb, var(--home) 13%, transparent), transparent 40%), var(--colony-color-surface); }
+    .next .mark { width: 26px; height: 26px; }
+    .single { display: flex; align-items: center; justify-content: space-between; gap: var(--colony-space-3); }
+    .solo { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--colony-text-md); }
+    h4 { color: var(--colony-color-text-muted); }
+    h4::after { content: ''; flex: 1; height: 1px; background: var(--colony-color-border); }
+    * + h4 { margin-top: var(--colony-space-3); }
+    @container (min-width: 760px) { .list { grid-template-columns: 1fr 1fr; } }
+    @container (max-width: 340px) { .game { padding: var(--colony-space-2); gap: var(--colony-space-2); } .game .opt { display: none; } }
   `;
 
-  private row(g: Game) {
+  /** The score, or when it starts, with the clock or the league under it. */
+  private middle(c: Card) {
     const f = this.format;
-    const li = el('li');
-    const when = g.live
-      ? el('span', 'when live-when', 'LIVE')
-      : el('span', 'when', g.timeTbd ? 'TBD' : f ? f.time(g.start) : g.start.slice(11, 16));
-    const main = el('span', 'main');
-    main.append(link(g.detailsUrl, g.title, 'title'));
-    const sub = el('span', 'sub');
-    sub.append(badge(g.league));
-    if (g.score) sub.append(el('span', 'score', g.score));
-    if (g.detail) sub.append(el('span', '', g.detail));
-    if (g.waiting) sub.append(el('span', '', 'Waiting for signal'));
-    if (!g.live && f) sub.append(el('span', '', f.relative(g.start)));
-    main.append(sub);
-    li.append(when, main);
-    if (g.watchUrl) li.append(link(g.watchUrl, 'Watch', g.live ? 'watch live' : 'watch'));
-    li.title = g.title;
-    return li;
+    const mid = el('span', 'mid');
+    const scored = c.away?.score != null && c.home?.score != null;
+    const under = el('span', 'under');
+    if (scored) mid.append(score(c.away!, c.home!));
+    if (c.live) {
+      if (!scored) mid.append(liveMark());
+      else under.append(el('span', 'dot'));
+      const now = c.detail || (c.waiting ? 'Waiting for signal' : '');
+      if (now) under.append(el('span', '', now));
+      under.append(el('span', now ? 'opt' : '', now ? `· ${c.league}` : c.league));
+    } else {
+      const time = c.timeTbd ? 'TBD' : f ? f.time(c.start) : c.start.slice(11, 16);
+      mid.append(el('span', 'big time', time));
+      under.append(el('span', '', c.league));
+      if (f && !c.timeTbd) under.append(el('span', 'opt', `· ${f.relative(c.start)}`));
+    }
+    mid.append(under);
+    return mid;
+  }
+
+  private row(c: Card) {
+    const row = el('article', `game teams${c.live ? '' : ' next'}`);
+    paint(row, c);
+    const body = link(c.detailsUrl, '', 'body');
+    body.title = `${c.title}: details`;
+    const inner = el('span', c.away && c.home ? 'duel' : 'single');
+    if (c.away && c.home) inner.append(side(c.away, 'away'), this.middle(c), side(c.home, 'home'));
+    else inner.append(el('span', 'solo', c.title), this.middle(c));
+    body.append(inner);
+    row.append(body);
+    if (c.watchUrl) {
+      const watch = link(c.watchUrl, 'Watch', c.live ? 'watch live' : 'watch');
+      watch.setAttribute('aria-label', `Watch ${c.title}`);
+      row.append(watch);
+    }
+    return row;
   }
 
   /** Days apart from today get their own heading when the list spans more than one day. */
@@ -186,31 +323,28 @@ class Games extends Widget<GamesData> {
   }
 
   protected view(d: GamesData) {
-    this.toggleAttribute('data-narrow', this.cells.w <= 2);
+    if (!d.live.length && !d.upcoming.length)
+      return calm('calendar', 'No games', 'Nothing on now or coming up.');
     const wrap = el('div', 'scroll');
-    if (!d.live.length && !d.upcoming.length) {
-      wrap.append(el('div', 'muted', 'No games on now or coming up.'));
-      return wrap;
-    }
     if (d.live.length) {
       const h = el('h4');
       h.append(el('span', 'dot'), document.createTextNode(`Live now · ${d.live.length}`));
-      const ul = el('ul');
-      for (const g of d.live) ul.append(this.row(g));
-      wrap.append(h, ul);
+      const list = el('div', 'list');
+      for (const c of d.live) list.append(this.row(c));
+      wrap.append(h, list);
     }
     const today = this.dayOf(new Date().toISOString());
     let day = '';
-    let ul: HTMLUListElement | null = null;
-    for (const g of d.upcoming) {
-      const gd = this.dayOf(g.start);
-      if (!ul || gd !== day) {
+    let list: HTMLElement | null = null;
+    for (const c of d.upcoming) {
+      const gd = this.dayOf(c.start);
+      if (!list || gd !== day) {
         day = gd;
         wrap.append(el('h4', '', gd === today ? 'Coming up' : gd));
-        ul = el('ul');
-        wrap.append(ul);
+        list = el('div', 'list');
+        wrap.append(list);
       }
-      ul.append(this.row(g));
+      list.append(this.row(c));
     }
     if (d.more > 0) wrap.append(el('div', 'foot', `${d.more} more not shown`));
     return wrap;
@@ -219,62 +353,25 @@ class Games extends Widget<GamesData> {
 
 // ---- Scoreboard ------------------------------------------------------------------------
 
-/** Team colors arrive as "#rrggbb"; anything else falls back to the accent color. */
-const teamColor = (s: Side) =>
-  s.color && /^#[0-9a-f]{6}$/i.test(s.color) ? s.color : 'var(--colony-color-accent)';
-
 class Scoreboard extends Widget<ScoreboardData> {
   protected css = `
     .grid { display: grid; gap: var(--colony-space-3); grid-template-columns: repeat(auto-fill, minmax(min(100%, 210px), 1fr)); }
-    .card { --away: var(--colony-color-accent); --home: var(--colony-color-accent);
-      display: flex; flex-direction: column; gap: var(--colony-space-2); min-width: 0; box-sizing: border-box;
-      padding: var(--colony-space-3); border: 1px solid var(--colony-color-border); border-radius: var(--colony-radius);
-      background:
-        linear-gradient(115deg, color-mix(in srgb, var(--away) 26%, transparent), transparent 48%),
-        linear-gradient(295deg, color-mix(in srgb, var(--home) 26%, transparent), transparent 48%),
-        var(--colony-color-surface-raised); }
+    .card { display: flex; flex-direction: column; gap: var(--colony-space-2); min-width: 0; box-sizing: border-box; padding: var(--colony-space-3); }
     .top, .foot2 { display: flex; align-items: center; gap: var(--colony-space-2); min-width: 0;
       font-size: var(--colony-text-xs); color: var(--colony-color-text-muted); }
     .foot2 { margin-top: auto; justify-content: space-between; min-height: 24px; }
     .clock { margin-left: auto; white-space: nowrap; font-variant-numeric: tabular-nums; overflow: hidden; text-overflow: ellipsis; }
-    .live { display: inline-flex; align-items: center; gap: var(--colony-space-1); color: var(--colony-color-down); font-weight: var(--colony-weight-bold); }
-    .dot { width: 7px; height: 7px; border-radius: 50%; background: var(--colony-color-down); flex: none; }
-    @media (prefers-reduced-motion: no-preference) {
-      .dot { animation: pulse 2s var(--colony-ease) infinite; }
-      @keyframes pulse { 50% { opacity: 0.35; } }
-    }
     .team { display: flex; align-items: center; gap: var(--colony-space-2); min-width: 0; }
-    .mark { flex: none; width: 32px; height: 32px; display: grid; place-items: center; }
-    .mark img { max-width: 100%; max-height: 100%; object-fit: contain; }
-    .mono { width: 100%; height: 100%; box-sizing: border-box; display: grid; place-items: center; border-radius: 50%;
-      border: 2px solid color-mix(in srgb, var(--team) 72%, var(--colony-color-text)); background: color-mix(in srgb, var(--team) 30%, var(--colony-color-surface));
-      font-size: 10px; font-weight: var(--colony-weight-bold); }
     .name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--colony-text-md); }
     .score { font-size: var(--colony-text-xl); line-height: 1; font-variant-numeric: tabular-nums; color: var(--colony-color-text-muted); }
     .leading { font-weight: var(--colony-weight-bold); color: var(--colony-color-text); }
     .solo { font-size: var(--colony-text-md); font-weight: var(--colony-weight-medium); }
   `;
 
-  private mark(s: Side) {
-    const box = el('span', 'mark');
-    const mono = el('span', 'mono', s.abbreviation.slice(0, 4));
-    mono.style.setProperty('--team', teamColor(s));
-    if (s.logo && /^https:\/\//i.test(s.logo)) {
-      const img = el('img');
-      img.alt = '';
-      img.loading = 'lazy';
-      img.referrerPolicy = 'no-referrer';
-      img.addEventListener('error', () => box.replaceChildren(mono));
-      img.src = s.logo;
-      box.append(img);
-    } else box.append(mono);
-    return box;
-  }
-
   private team(s: Side) {
     const row = el('div', 'team');
     const lead = s.leading ? ' leading' : '';
-    row.append(this.mark(s), el('span', `name${lead}`, s.name));
+    row.append(mark(s), el('span', `name${lead}`, s.name));
     if (s.score !== null) row.append(el('span', `score${lead}`, s.score));
     return row;
   }
@@ -288,18 +385,15 @@ class Scoreboard extends Widget<ScoreboardData> {
   }
 
   private card(c: Card) {
-    const card = el('article', 'card');
+    const card = el('article', 'card teams');
     const top = el('div', 'top');
     top.append(badge(c.league));
     if (c.live) {
-      const live = el('span', 'live');
-      live.append(el('span', 'dot'), document.createTextNode('LIVE'));
-      top.append(live, el('span', 'clock', c.detail));
+      top.append(liveMark(), el('span', 'clock', c.detail));
     } else top.append(el('span', 'clock', this.when(c)));
     card.append(top);
     if (c.away && c.home) {
-      card.style.setProperty('--away', teamColor(c.away));
-      card.style.setProperty('--home', teamColor(c.home));
+      paint(card, c);
       card.append(this.team(c.away), this.team(c.home));
     } else card.append(el('div', 'solo', c.title));
     const foot = el('div', 'foot2');
@@ -332,27 +426,73 @@ class Scoreboard extends Widget<ScoreboardData> {
 
 // ---- Now watching ----------------------------------------------------------------------
 
+/** The accent turned around the color wheel: colors that follow the theme. */
+const HUES = [0, 190, 250, 145, 60, 300, 100, 220];
+const hue = (n: number) =>
+  `oklch(from var(--colony-color-accent) l c calc(h + ${HUES[n % HUES.length]}))`;
+function hash(name: string) {
+  let n = 0;
+  for (const ch of name) n = (n * 31 + ch.codePointAt(0)!) >>> 0;
+  return n;
+}
+
+/** A color per person, and no two the same while there are enough. */
+function colorsOf(names: string[]) {
+  const colors = new Map<string, string>();
+  const taken = new Set<number>();
+  for (const name of [...names].sort()) {
+    let n = hash(name) % HUES.length;
+    for (let i = 0; i < HUES.length && taken.has(n); i++) n = (n + 1) % HUES.length;
+    taken.add(n);
+    colors.set(name, hue(n));
+  }
+  return colors;
+}
+
+function face(name: string | null, color = '') {
+  const f = el('span', 'face');
+  f.setAttribute('aria-hidden', 'true');
+  if (name) {
+    f.textContent = [...name][0] ?? '';
+    if (color) f.style.setProperty('--c', color);
+  } else f.append(icon('user'));
+  return f;
+}
+
 class Watching extends Widget<WatchingData> {
-  protected css = `
-    .sum { display: flex; align-items: baseline; gap: var(--colony-space-2); margin-bottom: var(--colony-space-3); color: var(--colony-color-text-muted); }
-    .sum b { font-size: var(--colony-text-2xl); line-height: 1; color: var(--colony-color-text); font-variant-numeric: tabular-nums; }
-    .grid { display: grid; gap: var(--colony-space-3); grid-template-columns: repeat(auto-fill, minmax(min(100%, 240px), 1fr)); }
-    .ch { min-width: 0; padding: var(--colony-space-3); border-radius: var(--colony-radius); border: 1px solid var(--colony-color-border);
-      border-left: 3px solid var(--colony-color-accent); background: var(--colony-color-surface-raised); }
-    .head { display: flex; align-items: center; gap: var(--colony-space-2); }
-    .title { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--colony-text-md); font-weight: var(--colony-weight-medium); }
-    .sub { display: flex; flex-wrap: wrap; align-items: center; gap: var(--colony-space-2); margin: var(--colony-space-1) 0 var(--colony-space-2);
-      font-size: var(--colony-text-xs); color: var(--colony-color-text-muted); }
-    ul { list-style: none; margin: 0; padding: 0; display: grid; gap: var(--colony-space-2); }
+  protected css = `${DUEL_CSS}
+    .sum { display: flex; align-items: center; gap: var(--colony-space-2); margin-bottom: var(--colony-space-3); color: var(--colony-color-text-muted); }
+    .sum b { font-family: var(--colony-font-display); font-size: var(--colony-text-2xl); line-height: 1; color: var(--colony-color-text); font-variant-numeric: tabular-nums; }
+    .sum .label { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .crowd { display: flex; flex: none; }
+    .crowd .face { box-shadow: 0 0 0 2px var(--colony-color-surface); }
+    .crowd .face + .face { margin-inline-start: -8px; }
+    .grid { display: grid; gap: var(--colony-space-3); grid-template-columns: repeat(auto-fill, minmax(min(100%, 260px), 1fr)); }
+    .ch { container-type: inline-size; min-width: 0; padding: var(--colony-space-3); display: flex; flex-direction: column; gap: var(--colony-space-2); }
+    .ch.plain { --away: var(--c); --home: var(--c); }
+    .head { display: flex; align-items: center; gap: var(--colony-space-2); min-width: 0; font-size: var(--colony-text-xs); color: var(--colony-color-text-muted); }
+    .head .fill { flex: 1; }
+    .title { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--colony-text-md); font-weight: var(--colony-weight-medium);
+      color: var(--colony-color-text); }
+    .chip2 { flex: none; display: grid; place-items: center; width: 32px; height: 32px; border-radius: var(--colony-radius); color: var(--c);
+      background: color-mix(in srgb, var(--c) 18%, transparent); }
+    .low.ch { padding: var(--colony-space-2) var(--colony-space-3); }
+    .low .row { display: flex; align-items: center; gap: var(--colony-space-3); } .low .duel { flex: 1; }
+    @container (max-width: 230px) { .q { display: none; } }
+    @container (max-width: 340px) { .low .side .team { display: none; } }
+    ul { list-style: none; margin: 0; padding: var(--colony-space-2) 0 0; display: grid; gap: var(--colony-space-2);
+      border-top: 1px solid color-mix(in srgb, var(--colony-color-text) 10%, transparent); }
     li { display: flex; align-items: center; gap: var(--colony-space-2); min-width: 0; }
-    .face { flex: none; width: 26px; height: 26px; border-radius: 50%; display: grid; place-items: center; text-transform: uppercase;
-      font-size: var(--colony-text-xs); font-weight: var(--colony-weight-bold);
-      background: color-mix(in srgb, var(--colony-color-accent) 22%, var(--colony-color-surface)); }
+    .face { --c: var(--colony-color-accent); flex: none; width: 28px; height: 28px; border-radius: 50%; display: grid; place-items: center; text-transform: uppercase;
+      font-size: var(--colony-text-xs); font-weight: var(--colony-weight-bold); color: var(--colony-color-text);
+      background: color-mix(in srgb, var(--c) 42%, var(--colony-color-surface)); }
     .who { flex: 1; min-width: 0; display: flex; flex-direction: column; line-height: 1.25; }
     .who > * { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
     .small { font-size: var(--colony-text-xs); color: var(--colony-color-text-muted); }
-    .time { flex: none; font-variant-numeric: tabular-nums; }
+    .time { flex: none; display: inline-flex; align-items: center; gap: var(--colony-space-1); font-variant-numeric: tabular-nums; }
   `;
+
+  private colors = new Map<string, string>();
 
   /** "1h 36m": whole minutes, so the seconds don't jump at every refresh. */
   private since(iso: string) {
@@ -363,63 +503,86 @@ class Watching extends Widget<WatchingData> {
 
   private viewer(v: WatchingData['channels'][number]['viewers'][number]) {
     const li = el('li');
-    const face = el('span', 'face');
-    face.setAttribute('aria-hidden', 'true');
-    if (v.name) face.textContent = [...v.name][0] ?? '';
-    else {
-      const icon = document.createElement('colony-icon');
-      icon.setAttribute('name', 'user');
-      face.append(icon);
-    }
     const who = el('span', 'who');
     const device = v.device || 'Unknown device';
     if (v.name) who.append(el('span', '', v.name), el('span', 'small', device));
     else who.append(el('span', '', device));
-    li.append(face, who, el('span', 'small time', this.since(v.startedAt)));
+    const time = el('span', 'small time');
+    time.append(icon('clock', 12), document.createTextNode(this.since(v.startedAt)));
+    li.append(face(v.name, this.colors.get(v.name ?? '')), who, time);
     return li;
   }
 
+  /** `low`: a widget two rows high, where who is watching should still fit under the game. */
+  private channel(c: WatchingData['channels'][number], low: boolean) {
+    const g = c.game;
+    const box = el('article', `ch teams${low ? ' low' : ''}`);
+    box.title = c.name;
+    const watch = c.watchUrl ? link(c.watchUrl, 'Watch', 'watch live') : null;
+    watch?.setAttribute('aria-label', `Watch ${c.name}`);
+    const quality = c.quality ? [badge(c.quality, 'accent')] : [];
+    for (const q of quality) q.classList.add('q');
+    const head = el('div', 'head');
+    if (g?.away && g.home) {
+      paint(box, g);
+      const mid = el('span', 'mid');
+      if (g.away.score !== null && g.home.score !== null) mid.append(score(g.away, g.home));
+      else mid.append(liveMark());
+      if (g.detail) mid.append(el('span', 'under', g.detail));
+      const duel = el('div', 'duel');
+      duel.append(side(g.away, 'away'), mid, side(g.home, 'home'));
+      if (low) {
+        const row = el('div', 'row');
+        row.append(duel, ...(watch ? [watch] : []));
+        box.append(row);
+      } else {
+        head.append(badge(g.league), ...quality, el('span', 'fill'), ...(watch ? [watch] : []));
+        box.append(head, duel);
+      }
+    } else {
+      const name = g?.title ?? c.name;
+      box.classList.add('plain');
+      box.style.setProperty('--c', hue(hash(name)));
+      const chip = el('span', 'chip2');
+      chip.append(icon('monitor', 18));
+      head.append(chip, el('span', 'title', name), ...(watch ? [watch] : []));
+      box.append(head);
+      const sub = el('div', 'head');
+      if (g) sub.append(badge(g.league));
+      sub.append(...quality);
+      if (g?.detail) sub.append(el('span', '', g.detail));
+      if (sub.childElementCount && !low) box.append(sub);
+    }
+    const ul = el('ul');
+    for (const v of c.viewers) ul.append(this.viewer(v));
+    box.append(ul);
+    return box;
+  }
+
   protected view(d: WatchingData) {
+    if (!d.admin)
+      return calm('lock', "Needs an admin's key", "Who is watching needs an admin's API key.");
+    if (!d.channels.length) return calm('monitor', 'All quiet', 'Nobody is watching right now.');
     const wrap = el('div', 'scroll');
-    if (!d.admin) {
-      wrap.append(el('div', 'muted', "Who is watching needs an admin's API key."));
-      return wrap;
-    }
-    if (!d.channels.length) {
-      wrap.append(el('div', 'muted', 'Nobody is watching right now.'));
-      return wrap;
-    }
+    const low = this.cells.h <= 2;
     const sum = el('div', 'sum');
     const n = d.channels.length;
     sum.append(
       el('b', '', String(d.viewers)),
-      el('span', '', `watching ${n} ${n === 1 ? 'channel' : 'channels'}`),
+      el('span', 'label', `watching ${n} ${n === 1 ? 'channel' : 'channels'}`),
     );
-    const grid = el('div', 'grid');
-    for (const c of d.channels) {
-      const box = el('article', 'ch');
-      const head = el('div', 'head');
-      const name = el('span', 'title', c.game?.title ?? c.name);
-      name.title = c.name;
-      head.append(name);
-      if (c.watchUrl) {
-        const watch = link(c.watchUrl, 'Watch', 'watch');
-        watch.setAttribute('aria-label', `Watch ${c.name}`);
-        head.append(watch);
-      }
-      box.append(head);
-      const sub = el('div', 'sub');
-      if (c.game) sub.append(badge(c.game.league));
-      if (c.game?.detail) sub.append(el('span', '', c.game.detail));
-      if (c.quality) sub.append(badge(c.quality, 'accent'));
-      if (sub.childElementCount) box.append(sub);
-      else head.style.marginBottom = 'var(--colony-space-2)';
-      const ul = el('ul');
-      for (const v of c.viewers) ul.append(this.viewer(v));
-      box.append(ul);
-      grid.append(box);
+    const names = new Set(d.channels.flatMap((c) => c.viewers.map((v) => v.name)));
+    const known = [...names].filter((x) => x !== null);
+    this.colors = colorsOf(known);
+    if (known.length > 1) {
+      const crowd = el('span', 'crowd');
+      crowd.append(...known.slice(0, 5).map((x) => face(x, this.colors.get(x))));
+      sum.append(crowd);
     }
-    wrap.append(sum, grid);
+    const grid = el('div', 'grid');
+    for (const c of d.channels) grid.append(this.channel(c, low));
+    if (!low) wrap.append(sum);
+    wrap.append(grid);
     return wrap;
   }
 }

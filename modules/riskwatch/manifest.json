@@ -1,7 +1,7 @@
 {
   "id": "riskwatch",
   "name": "Riskwatch",
-  "version": "1.2.1",
+  "version": "1.3.0",
   "description": "Live games, RedZone and server health from your Riskwatch IPTV server, with Watch links that open its player.",
   "author": "Colony",
   "license": "MIT",
@@ -57,7 +57,7 @@
     {
       "id": "games",
       "name": "Riskwatch games",
-      "description": "Games on now and coming up, with a Watch link for each.",
+      "description": "Games on now and coming up in their teams' colors, with the score or time and a Watch link.",
       "element": "colony-riskwatch-games",
       "sizes": ["2x2", "3x2", "4x2", "2x3", "3x3", "4x3", "2x4", "3x4", "4x4", "6x4", "4x6", "6x6"],
       "integrationTypes": ["server"],
@@ -95,6 +95,12 @@
             "default": 20,
             "minimum": 1,
             "maximum": 100
+          },
+          "logos": {
+            "type": "boolean",
+            "title": "Show team logos",
+            "description": "Your browser loads them from ESPN or TheSportsDB. Off shows each team's initials.",
+            "default": true
           }
         }
       },
@@ -189,6 +195,12 @@
             "type": "boolean",
             "title": "Show who is watching",
             "description": "Names are visible to everyone who can open the board. Off shows only the device.",
+            "default": true
+          },
+          "logos": {
+            "type": "boolean",
+            "title": "Show team logos",
+            "description": "Your browser loads them from ESPN or TheSportsDB. Off shows each team's initials.",
             "default": true
           }
         }

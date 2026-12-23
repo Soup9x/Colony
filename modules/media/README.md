@@ -50,7 +50,7 @@ they can use until you choose one; the others need one widget per service.
   watching on which player, how far along, how long is left, and whether the server is converting
   the video. _Show who is watching_ can be turned off, for boards other people see.
 - **Watch history** (Tracearr): plays, hours and people today (in Colony's time zone), and the
-  latest 20 plays per Tracearr. "Watched" is Tracearr's own count: 85% or more. _Show who watched_
+  latest 20 plays per Tracearr as cards with their posters, by day. "Watched" is Tracearr's own count: 85% or more. _Show who watched_
   can be turned off, for boards other people see.
 - **Most watched** (Tracearr, Tautulli): the ten movies, shows, people and devices with the most
   plays in the last 7, 30 or 90 days, in tabs or one of them. With Tracearr, Colony counts the
@@ -83,7 +83,7 @@ Your browser loads posters straight from TMDB and TheTVDB, and the pictures of p
 for something from where Seerr says they are, so those sites see your address. _Show posters_
 turns that off per widget.
 
-Pictures from Plex, Jellyfin, Tautulli and Tracearr (_Now playing_, _Library_, _Most watched_) are
+Pictures from Plex, Jellyfin, Tautulli and Tracearr (_Now playing_, _Library_, _Most watched_, _Watch history_) are
 different: Colony fetches a small copy of each and keeps it in memory for up to 6 hours. So they
 show wherever you open the board, and your token or API key stays with Colony. A picture over
 90 KB, or one that takes too long, is left out and an icon shows instead.
