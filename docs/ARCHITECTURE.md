@@ -59,7 +59,7 @@ colony/
     src/app/             routes, board engine, wizard, admin pages, i18n
   sdk/             @colony/sdk — module types, worker runtime, test harness, CLI (`colony module ...`)
     templates/module/    scaffold used by `colony module create`
-  modules/         official modules: hello/, apps/, essentials/, riskwatch/, docker/, hosts/, speedtest/, pulse/, media/, ups/, disks/, stratum/, local-ai/, spotify/, unifi/
+  modules/         official modules: hello/, apps/, essentials/, riskwatch/, docker/, hosts/, speedtest/, pulse/, media/, ups/, disks/, stratum/, local-ai/, spotify/, unifi/, planner/
   agent/           Go module: cmd/colony-agent, internal/{conn,collectors,service,update}
   registry/        registry.json (+ JSON Schema for it)
   deploy/          install.sh, docker-compose.yml, .env.example, Dockerfile(s)
@@ -317,7 +317,9 @@ There's one execution path, `ActionService.run(actor, actionId, target, params)`
 check → confirmation token check (if `confirm`) → `actions_log` row (pending) → dispatch to the
 module worker handler → result → activity log. Widgets, device pages, Ctrl+K, `POST
 /api/v1/actions/:id/run` and future automations all call this. Viewers and kiosk sessions
-can't run actions.
+can't run actions, with one exception: a module's `access: 'user'` action is about the caller's
+own things (`modules/planner`), so everyone signed in may run it. It has no target, gets no agent
+grant, and its log row has no parameters, message or result.
 
 ### 5.7 Scheduler vs job queue
 

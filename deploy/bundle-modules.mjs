@@ -26,6 +26,7 @@ const OPTIONAL_MODULES = [
   'local-ai',
   'spotify',
   'unifi',
+  'planner',
 ];
 
 const [outArg, ...ids] = process.argv.slice(2);

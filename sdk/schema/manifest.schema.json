@@ -444,6 +444,10 @@
             "description": "false: the actions log records each run without its parameters.",
             "type": "boolean"
           },
+          "access": {
+            "description": "\"user\": every signed-in user may run it, on their own data (target \"none\" only). Default: admins.",
+            "enum": ["admin", "user"]
+          },
           "paramsSchema": {
             "$ref": "#/$defs/objectSchema"
           }

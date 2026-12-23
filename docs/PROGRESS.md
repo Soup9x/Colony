@@ -16,6 +16,32 @@ created on 2026-12-22 (`agent/internal/update/keys/release-2026.pem`).
 
 ### After v1 (2026-12-19)
 
+- **Calendar and reminders** (branch `claude/project-thread-jxsges`, 2026-12-23): asked for by the
+  owner. New module `planner` 1.0.0: a calendar page (month, week, agenda), to-dos, notes and
+  reminders for each person, Google Calendar both ways, and four widgets. Builds on the Teams,
+  Slack and ntfy work (its `sdk.notify({userId})`). Module API revision 12, no core migration, no
+  new dependency in the core or the web.
+  - **Decision (owner): Google directly, with a calendar of Colony's own.** The main calendar is
+    shown; what's added in Colony goes to a separate one called "Colony". The scopes make that
+    a rule on Google's side: Colony can only change calendars it made.
+  - **Decision (owner): private, with an option to share.** That needed something new: actions
+    with `access: 'user'`, which viewers may run on their own things (ARCHITECTURE.md §5.6).
+    What a board pushes to everyone is only a change counter; each element loads its own person's
+    items.
+  - **Decision: a later change wins** when an item changed on both sides between two syncs (one a
+    minute). Google's client secret and sign-ins are in the module's encrypted secrets.
+  - Module requests to Google take turns: several boards at once went over the five a second a
+    module may make, and events went missing (found while trying it).
+  - `.module-page` is now as wide as the window allows also when its content is narrow.
+  - Tests: unit and database tests against a stand-in for Google; by hand a real core with that
+    stand-in over https: signing in, both directions, a second person, a restart with a reminder
+    coming due while Colony was off. **Not tried: Google itself, a real phone.**
+  - Known limits: "that morning" reminders of all-day things can't be passed on to Google's own
+    reminders. The other Google calendars are read again at most once a minute.
+  - Not built: adding by voice through Claude or a local AI (the owner wants to look at that
+    later). `planner.add` with an API key is the way in (docs/API.md). Attaching files, and
+    inviting people to events.
+
 - **Teams, Slack and ntfy notifications** (branch `claude/project-thread-ng2iz4`, 2026-12-23):
   asked for by the owner, next to the existing Discord and email. Admin → Notifications; details
   in ARCHITECTURE.md §5.11. Module API revision 11 (10 is PR 84's), migration 0024. No new

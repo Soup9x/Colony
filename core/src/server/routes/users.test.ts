@@ -91,6 +91,8 @@ describe.runIf(TEST_DB_URL)('viewer accounts', () => {
     for (const r of routes) {
       const url = r.url
         .replace(/:id\b/g, '00000000-0000-4000-8000-000000000000')
+        // Well-formed, so that it's the permission check that answers.
+        .replace(/:key\b/g, 'docker.restart')
         .replace(/:[a-zA-Z]+/g, '1');
       const res = await viewer.req(r.method as 'POST', url, {});
       if (res.status !== 403) refused.push(`${r.method} ${r.url} → ${res.status}`);

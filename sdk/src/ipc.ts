@@ -3,13 +3,7 @@
  * Only types and plain JS: the sandboxed worker runtime loads this file.
  */
 import type { FormatPrefs } from './format.ts';
-import type {
-  ColonyEvent,
-  DeviceSectionTarget,
-  HandlerContext,
-  Json,
-  WidgetIntegration,
-} from './module.ts';
+import type { Actor, ColonyEvent, DeviceSectionTarget, Json, WidgetIntegration } from './module.ts';
 
 export * from './rpc.ts';
 
@@ -44,7 +38,7 @@ export interface WorkerCapabilities {
   migrateSettings: boolean;
 }
 
-export type Actor = NonNullable<HandlerContext['actor']>;
+export type { Actor };
 
 /** Methods the core calls on the worker. */
 export interface CoreToWorker {

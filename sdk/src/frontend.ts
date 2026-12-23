@@ -24,6 +24,11 @@ export interface ElementContext {
     target: string | null,
     params?: Record<string, unknown>,
   ): Promise<ActionRunResult>;
+  /**
+   * Run one of the module's actions that every signed-in user may run (`access: 'user'`), as
+   * this user (API revision 12). Viewers have it too; absent when signed out.
+   */
+  runUserAction?(key: string, params?: Record<string, unknown>): Promise<ActionRunResult>;
 }
 
 /** A widget element's `context`. */
