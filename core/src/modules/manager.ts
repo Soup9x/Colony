@@ -37,6 +37,7 @@ import { ModuleDb } from './moduleDb.js';
 import { sha256Hex, validateManifest, type ModulePackage } from './package.js';
 import { addedPermissions, describePermissions, type PermissionItem } from './permissions.js';
 import { onPatternSwitchedOff, timedRegExp } from './schemaRegExp.js';
+import { ModuleInbox } from './inbox.js';
 import { permissionError, SdkHost, type ModuleContext, type SdkHostDeps } from './sdkHost.js';
 import type { PackageStore } from './store.js';
 import { Supervisor, type CrashPolicy, type ModuleRunInfo } from './supervisor.js';
@@ -182,6 +183,8 @@ export class ModuleManager {
   readonly host: SdkHost;
   readonly supervisor: Supervisor;
   readonly moduleDb: ModuleDb;
+  /** What other machines send to modules (sdk.inbox). */
+  readonly inbox: ModuleInbox;
   private readonly rows = new Map<string, ModuleRow>();
   private readonly locks = new Map<string, Promise<unknown>>();
   /** Modules being started by a lifecycle operation that runs its own hooks. */
@@ -253,6 +256,10 @@ export class ModuleManager {
     this.registerHub();
     this.registerData();
     this.registerChecks();
+    this.inbox = new ModuleInbox(deps.db, (id) =>
+      this.context(id)?.permissions.inbox ? this.supervisor.worker(id) : null,
+    );
+    this.registerInbox();
     this.host.register(
       'notify',
       z.object({
@@ -724,6 +731,45 @@ export class ModuleManager {
         return null;
       },
     );
+  }
+
+  private registerInbox() {
+    const needInbox = (ctx: ModuleContext) => {
+      if (!ctx.permissions.inbox) throw permissionError('inbox');
+    };
+    this.host.register(
+      'inbox.create',
+      z.object({ name: z.string().trim().min(1).max(100) }),
+      async (ctx, p) => {
+        needInbox(ctx);
+        const made = await this.inbox.create(ctx.id, p.name);
+        await recordActivity(this.deps.db, {
+          actorType: 'module',
+          actorId: ctx.id,
+          action: 'inbox.create',
+          subject: `inbox:${made.id}`,
+          result: 'ok',
+          details: { name: made.name },
+        });
+        return made;
+      },
+    );
+    this.host.register('inbox.list', z.object({}), (ctx) => {
+      needInbox(ctx);
+      return this.inbox.list(ctx.id);
+    });
+    this.host.register('inbox.remove', z.object({ id: z.string().max(64) }), async (ctx, p) => {
+      needInbox(ctx);
+      await this.inbox.remove(ctx.id, p.id);
+      await recordActivity(this.deps.db, {
+        actorType: 'module',
+        actorId: ctx.id,
+        action: 'inbox.remove',
+        subject: `inbox:${p.id}`,
+        result: 'ok',
+      });
+      return null;
+    });
   }
 
   /** What needs attention, over every module; the hub sets it. */

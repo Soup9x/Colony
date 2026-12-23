@@ -55,6 +55,22 @@ export const moduleKv = core.table(
   (t) => [primaryKey({ columns: [t.moduleId, t.key] })],
 );
 
+/** Addresses of modules that other machines send to (`sdk.inbox`); gone with their module. */
+export const moduleInbox = core.table(
+  'module_inbox',
+  {
+    id: text('id').primaryKey(),
+    moduleId: text('module_id')
+      .notNull()
+      .references(() => modules.id, { onDelete: 'cascade' }),
+    name: text('name').notNull(),
+    tokenHash: text('token_hash').notNull(),
+    createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+    lastReceivedAt: timestamp('last_received_at', { withTimezone: true }),
+  },
+  (t) => [index('module_inbox_module').on(t.moduleId)],
+);
+
 /** Captured worker output and sdk.log entries. Trimmed by a retention job. */
 export const moduleLogs = core.table(
   'module_logs',

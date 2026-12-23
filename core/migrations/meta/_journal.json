@@ -176,6 +176,13 @@
       "when": 1798010410353,
       "tag": "0024_notification_channels",
       "breakpoints": true
+    },
+    {
+      "idx": 25,
+      "version": "7",
+      "when": 1798067930403,
+      "tag": "0025_module_inbox",
+      "breakpoints": true
     }
   ]
 }

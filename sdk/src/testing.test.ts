@@ -164,6 +164,23 @@ describe('fake core enforces the manifest like the real core', () => {
     }
   });
 
+  it('sdk.inbox needs its permission and hands messages to receive', async () => {
+    const box = defineModule({
+      receive: ({ address, path, body }) => (path ? `${address.name} ${path}` : { body }),
+    });
+    await expect(createFakeCore(box).sdk.inbox.create('nas')).rejects.toMatchObject({
+      code: 'ERR_PERMISSION',
+    });
+    const core = createFakeCore(box, { manifest: { permissions: { inbox: true } } });
+    const { id, token } = await core.sdk.inbox.create('nas');
+    expect(token).toBeTruthy();
+    expect(await core.receive(id, { a: 1 })).toEqual({ body: { a: 1 } });
+    expect(await core.receive(id, 'x', 'v1/logs')).toBe('nas v1/logs');
+    expect((await core.sdk.inbox.list())[0]).not.toHaveProperty('token');
+    await core.sdk.inbox.remove(id);
+    await expect(core.receive(id, null)).rejects.toMatchObject({ code: 'ERR_PERMISSION' });
+  });
+
   it('kv honours TTLs on the injected clock', async () => {
     let now = 1_000_000;
     const { sdk } = createFakeCore(mod, { now: () => now });

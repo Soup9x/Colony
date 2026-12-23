@@ -54,6 +54,13 @@ export function describePermissions(p: ManifestPermissions | undefined): Permiss
       key: 'attention',
       label: 'See everything Colony finds wrong (devices, services, integrations, backups)',
     });
+  if (p?.inbox)
+    out.push({
+      key: 'inbox',
+      label: 'Receive messages from other machines, at addresses of its own with a token each',
+      caution:
+        'Whoever has such a token can send to the module, also over the internet if Colony is reachable there.',
+    });
   if (p?.devices === 'read') out.push({ key: 'devices:read', label: 'Read your device inventory' });
   if (p?.devices === 'write') {
     out.push({
