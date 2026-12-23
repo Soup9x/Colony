@@ -13,6 +13,7 @@ const MODULES: Record<string, string> = {
   pulse: 'activity',
   riskwatch: 'eye',
   speedtest: 'gauge',
+  spotify: 'music',
   stratum: 'network',
   ups: 'battery',
 };
