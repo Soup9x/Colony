@@ -126,6 +126,7 @@ Apps, Essentials and Needs attention are installed for you. The rest are one cli
 | [Ford car](modules/ford)                  | Gas, range, mileage, tires and status of your Ford                                  |
 | [Home Assistant](modules/home-assistant)  | Lights you can switch and dim, room temperatures, doors, batteries and more         |
 | [Calendar and reminders](modules/planner) | Calendar, to-dos and notes per person, with Google Calendar both ways               |
+| [GitHub](modules/github)                  | Open pull requests, failed checks and new releases of your projects                 |
 | [Local AI](modules/local-ai)              | Ask your own model: Ollama or any OpenAI-compatible server                          |
 
 ## Write a module
