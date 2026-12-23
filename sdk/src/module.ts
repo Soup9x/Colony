@@ -299,6 +299,12 @@ export interface DeviceSectionTarget {
   agentId: string | null;
 }
 
+/** What the device page itself reads from a device section provider's answer. */
+export interface DeviceSectionData {
+  /** Nothing to show on this device (it has no Docker, say): the section is left out. */
+  empty?: boolean;
+}
+
 /**
  * One cell of a module's column in the Devices list (manifest.deviceColumns). The core draws
  * it with design-system parts: the text, and a bar when `meter` is set.
@@ -396,7 +402,11 @@ export interface ModuleDefinition {
   migrateSettings?(from: string, to: string, settings: Record<string, Json>): Record<string, Json>;
   /** Widget data providers, keyed by manifest widgets[].data.provider. */
   widgets?: Record<string, (options: Record<string, Json>, ctx: WidgetContext) => unknown>;
-  /** Device section data providers, keyed by manifest deviceSections[].provider. */
+  /**
+   * Device section data providers, keyed by manifest deviceSections[].provider. Answer with
+   * `empty: true` among the data (DeviceSectionData) when this device has nothing for the
+   * section: its page then leaves the section out.
+   */
   deviceSections?: Record<string, (device: DeviceSectionTarget, ctx: ViewContext) => unknown>;
   /**
    * Devices list cell providers, keyed by manifest deviceColumns[].provider: given the listed

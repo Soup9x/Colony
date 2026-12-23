@@ -402,6 +402,8 @@ export interface DeviceData {
   notes: Note[];
   /** This device's agent has the collector turned on. */
   reading: boolean;
+  /** Nothing to show here: the device's page leaves the section out. */
+  empty: boolean;
 }
 
 const MOCK_AT = new Date(0).toISOString();
@@ -550,15 +552,22 @@ export default defineModule({
   deviceSections: {
     async device(device, { sdk }): Promise<DeviceData> {
       const id = device.agentId;
-      if (!id) return { drives: [], pools: [], history: null, notes: [], reading: false };
+      if (!id)
+        return { drives: [], pools: [], history: null, notes: [], reading: false, empty: true };
       const k = kept.get(id);
       const agent = (await agents(sdk)).find((a) => a.id === id);
+      const drives = await driveViews(sdk, id);
+      const pools = await poolViews(sdk, id);
+      const reading = agent?.collectors.includes('disks') ?? false;
       return {
-        drives: await driveViews(sdk, id),
-        pools: await poolViews(sdk, id),
+        drives,
+        pools,
         history: k ? await history(sdk, k, '24h') : null,
         notes: await notes(sdk, id),
-        reading: agent?.collectors.includes('disks') ?? false,
+        reading,
+        // Windows rarely has smartctl, so it only gets the section once there's a drive to
+        // show; elsewhere the section says what's missing.
+        empty: !drives.length && !pools.length && (!reading || agent?.os === 'windows'),
       };
     },
   },

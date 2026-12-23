@@ -1,5 +1,6 @@
 import { useQuery } from '@tanstack/react-query';
 import { get } from '../api.js';
+import type { DeviceLayout } from './layout.js';
 
 /** Devices and agents as the API returns them (core/src/hub/devices.ts, agents/service.ts). */
 
@@ -14,6 +15,8 @@ export interface Device {
   typeId: string | null;
   fields: Record<string, unknown>;
   notes: string | null;
+  /** How its page is arranged; null: the default. */
+  layout: DeviceLayout | null;
   createdAt: string;
   updatedAt: string;
 }

@@ -364,6 +364,13 @@ deviceSections: {
 },
 ```
 
+A section shows on every device it is limited to, so say when this one has nothing for it:
+add `empty: true` to the answer (`DeviceSectionData`, API revision 6) and the page leaves the
+section out. Admins can still bring it back under **Arrange windows**, so keep answering with
+data the element can draw. Older Colony versions ignore the field: no need to require 6. Keep
+showing a section that explains a problem the user can fix. Admins also move and resize
+sections, so an element should cope with any width from a quarter of the page up.
+
 The element gets `data` (refreshed every 30 s; omit `provider` for a section without data),
 `deviceId` and `context` (`DeviceSectionContext`: `format`, `t`, `navigate`, `load`, `runAction`
 for admins, plus `device`: name, type, address, tags, `agentId`). Test the provider with `core.deviceSection('containers', { id: 1 })`.

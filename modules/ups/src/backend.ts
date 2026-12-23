@@ -384,6 +384,8 @@ export interface DeviceData {
   units: UnitView[];
   history: History | null;
   error: string | null;
+  /** Nothing to show here: the device's page leaves the section out. */
+  empty: boolean;
 }
 /** An added UPS on the page: how it is set up, its reading and what is wrong. */
 export interface EntryView extends Entry {
@@ -536,6 +538,14 @@ export default defineModule({
         units,
         history: units[0] ? await history(sdk, units[0], '24h') : null,
         error: (device.agentId && errors.get(device.agentId)) || null,
+        // A UPS added for this device to read, or powering it, belongs here before its
+        // first reading too.
+        empty:
+          !units.length &&
+          !(device.agentId && errors.has(device.agentId)) &&
+          ![...entries.values()].some(
+            (e) => e.agentId === device.agentId || e.powers.includes(device.id),
+          ),
       };
     },
   },

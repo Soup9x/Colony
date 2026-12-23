@@ -1,7 +1,7 @@
 {
   "id": "ups",
   "name": "UPS",
-  "version": "1.1.0",
+  "version": "1.1.1",
   "description": "Your uninterruptible power supplies: on mains or on battery, charge, runtime and load, read from NUT or apcupsd by the one device you choose.",
   "author": "Colony",
   "license": "MIT",

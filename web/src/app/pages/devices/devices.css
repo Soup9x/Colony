@@ -1,8 +1,17 @@
+/* The list gets all the width there is, and a device stays on one row. */
+.devices-page {
+  max-width: 1800px;
+}
+.devices-page .data-table th,
+.devices-page .data-table td {
+  white-space: nowrap;
+}
 .devices-filter {
   max-width: 20rem;
 }
 .device-link {
   display: inline-flex;
+  vertical-align: middle;
   align-items: center;
   gap: var(--colony-space-2);
   color: var(--colony-color-text);
@@ -13,6 +22,7 @@
 }
 .device-tags {
   display: inline-flex;
+  vertical-align: middle;
   gap: var(--colony-space-1);
   margin-left: var(--colony-space-2);
 }
@@ -51,14 +61,69 @@
   gap: var(--colony-space-3);
   font-size: var(--colony-text-sm);
 }
-.device-grid,
-.device-sections {
+/* The windows on a device's page (DeviceWindows.tsx). */
+.device-windows-wrap,
+.device-stack {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: var(--colony-space-4);
-  grid-template-columns: repeat(auto-fit, minmax(min(100%, 22rem), 1fr));
 }
-.device-sections > .wide {
-  grid-column: 1 / -1;
+.device-window {
+  position: relative;
+}
+.device-window > .fixed {
+  height: 100%;
+}
+.device-window > .fixed::part(body) {
+  overflow: auto;
+}
+/* Windows only glide while someone moves them, not as their content loads. */
+.device-windows:not(.arranging) .react-grid-layout,
+.device-windows:not(.arranging) .react-grid-item {
+  transition: none;
+}
+.device-windows.arranging .device-window > colony-card {
+  outline: 1px dashed var(--colony-color-border);
+  outline-offset: 3px;
+  border-radius: var(--colony-radius-lg);
+}
+/* Over the window's heading: drag it anywhere. */
+.window-bar {
+  position: absolute;
+  inset: 0 0 auto;
+  display: flex;
+  justify-content: flex-end;
+  gap: var(--colony-space-1);
+  padding: var(--colony-space-1) var(--colony-space-2);
+  cursor: grab;
+  touch-action: none;
+}
+.window-bar .icon-button {
+  background: var(--colony-color-surface-raised);
+}
+/* The cell reaches past the window by the gap; keep the handles on the window. */
+.device-windows .react-grid-item > .react-resizable-handle-se,
+.device-windows .react-grid-item > .react-resizable-handle-s {
+  bottom: 16px;
+}
+.device-windows .react-grid-item > .react-resizable-handle {
+  opacity: 1;
+}
+.device-windows .react-grid-item > .react-resizable-handle::after {
+  width: 8px;
+  height: 8px;
+  border-color: var(--colony-color-text-muted);
+}
+.window-tools {
+  display: grid;
+  gap: var(--colony-space-3);
+  padding: var(--colony-space-3) var(--colony-space-4);
+  border: 1px solid var(--colony-color-border);
+  border-radius: var(--colony-radius-lg);
+  background: var(--colony-color-surface);
+}
+.window-tools p {
+  margin: 0;
 }
 .device-notes {
   white-space: pre-wrap;
@@ -137,7 +202,7 @@
   display: flex;
   align-items: center;
   gap: var(--colony-space-2);
-  min-width: 9rem;
+  min-width: 7rem;
 }
 .device-cell .track {
   flex: 1;

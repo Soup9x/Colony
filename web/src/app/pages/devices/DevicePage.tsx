@@ -1,4 +1,4 @@
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { useMutation, useQueries, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import type { TFunction } from 'i18next';
@@ -18,6 +18,7 @@ import {
   type Device,
   type DeviceSection,
 } from '../../devices/data.js';
+import { DeviceWindows, type DeviceWindow } from '../../devices/DeviceWindows.js';
 import { AgentReads } from '../../devices/AgentReads.js';
 import { agentVersion } from '../../updates.js';
 import { useFormat } from '../../useFormat.js';
@@ -30,9 +31,13 @@ import './devices.css';
  * modules (manifest.deviceSections) and, for admins, a timeline of what happened to it.
  */
 export function DevicePage() {
+  const { id = '' } = useParams();
+  // Another device starts afresh: nothing half-arranged carries over.
+  return <DeviceView key={id} id={Number(id)} />;
+}
+
+function DeviceView({ id }: { id: number }) {
   const { t } = useTranslation();
-  const { id: raw = '' } = useParams();
-  const id = Number(raw);
   const me = useMe();
   const isAdmin = me.data?.user.role === 'admin';
   const navigate = useNavigate();
@@ -46,6 +51,8 @@ export function DevicePage() {
     ? agents.data?.items.find((a) => a.id === device.agentId)
     : undefined;
   const [editing, setEditing] = useState(false);
+  const [arranging, setArranging] = useState(false);
+  const { sections, ready } = useSections(device);
   const [installing, setInstalling] = useState(false);
   const [removing, setRemoving] = useState(false);
   const [revoking, setRevoking] = useState(false);
@@ -85,6 +92,135 @@ export function DevicePage() {
   const parent = devices.data?.items.find((d) => d.id === device.parentId);
   const children = devices.data?.items.filter((d) => d.parentId === id) ?? [];
 
+  const windows: DeviceWindow[] = [
+    {
+      key: 'core.agent',
+      title: t('devices.agentCard'),
+      wide: false,
+      empty: false,
+      content: agent ? (
+        <div className="colony-stack">
+          <AgentDetails agent={agent} />
+          {isAdmin ? (
+            <>
+              {agent.update?.state === 'failed' || agent.update?.state === 'rejected' ? (
+                <small className="colony-error">
+                  {t(
+                    agent.update.state === 'failed'
+                      ? 'agents.updateFailed'
+                      : 'agents.updateRejected',
+                    { version: agentVersion(agent.update.version, t) },
+                  )}
+                  {agent.update.error ? `: ${agent.update.error}` : ''}
+                </small>
+              ) : null}
+              {agent.updateBlocked && agent.online ? (
+                <small className="colony-muted">
+                  {t(`agents.updateBlocked.${agent.updateBlocked}`)}
+                </small>
+              ) : null}
+              <ErrorNote error={update.error} />
+              <div className="colony-row">
+                {agent.updateAvailable && agent.online ? (
+                  <colony-button
+                    size="sm"
+                    variant="primary"
+                    loading={update.isPending || undefined}
+                    onClick={() => update.mutate(agent.id)}
+                  >
+                    {t('agents.updateTo', { version: agentVersion(agent.updateAvailable, t) })}
+                  </colony-button>
+                ) : null}
+                <colony-button size="sm" onClick={() => setInstalling(true)}>
+                  <colony-icon name="terminal" size={14}></colony-icon>
+                  {t('devices.reinstallAgent')}
+                </colony-button>
+                {!agent.revokedAt ? (
+                  <colony-button size="sm" variant="ghost" onClick={() => setRevoking(true)}>
+                    {t('agents.revoke')}
+                  </colony-button>
+                ) : null}
+              </div>
+            </>
+          ) : null}
+        </div>
+      ) : (
+        <div className="colony-stack">
+          <p className="colony-muted">{t('devices.noAgent')}</p>
+          {isAdmin ? (
+            <div>
+              <colony-button size="sm" onClick={() => setInstalling(true)}>
+                <colony-icon name="terminal" size={14}></colony-icon>
+                {t('devices.installAgent')}
+              </colony-button>
+            </div>
+          ) : null}
+        </div>
+      ),
+    },
+    ...(agent && !agent.revokedAt
+      ? [
+          {
+            key: 'core.reads',
+            title: t('agents.reads.title'),
+            wide: false,
+            empty: false,
+            content: <AgentReads agent={agent} admin={isAdmin} />,
+          },
+        ]
+      : []),
+    ...(children.length || device.notes
+      ? [
+          {
+            key: 'core.details',
+            title: t('devices.details'),
+            wide: false,
+            empty: false,
+            content: (
+              <div className="colony-stack">
+                {device.notes ? <p className="device-notes">{device.notes}</p> : null}
+                {children.length ? (
+                  <div>
+                    <div className="field-caption">{t('devices.children')}</div>
+                    <ul className="device-children">
+                      {children.map((c) => (
+                        <li key={c.id}>
+                          <colony-status
+                            state={
+                              status.data?.items.find((x) => x.id === c.id)?.state ?? 'unknown'
+                            }
+                          />
+                          <Link to={`/devices/${c.id}`}>{c.name}</Link>
+                        </li>
+                      ))}
+                    </ul>
+                  </div>
+                ) : null}
+              </div>
+            ),
+          },
+        ]
+      : []),
+    ...sections.map((s) => ({
+      key: s.section.key,
+      title: s.section.title,
+      wide: s.section.wide ?? false,
+      empty: s.empty,
+      content: <SectionHost section={s.section} device={device} />,
+    })),
+    ...(isAdmin
+      ? [
+          {
+            key: 'core.timeline',
+            title: t('devices.timeline'),
+            wide: true,
+            empty: false,
+            content: <Timeline device={device} />,
+          },
+        ]
+      : []),
+  ];
+
   return (
     <main className="page device-page" data-device={device.name}>
       <nav className="crumbs">
@@ -119,6 +255,12 @@ export function DevicePage() {
         </div>
         {isAdmin ? (
           <div className="colony-row">
+            {arranging ? null : (
+              <colony-button size="sm" onClick={() => setArranging(true)}>
+                <colony-icon name="grip" size={14}></colony-icon>
+                {t('devices.layout.edit')}
+              </colony-button>
+            )}
             <colony-button size="sm" onClick={() => setEditing(true)}>
               <colony-icon name="edit" size={14}></colony-icon>
               {t('devices.edit')}
@@ -131,101 +273,14 @@ export function DevicePage() {
         ) : null}
       </header>
 
-      <div className="device-grid">
-        <colony-card heading={t('devices.agentCard')}>
-          {agent ? (
-            <div className="colony-stack">
-              <AgentDetails agent={agent} />
-              {isAdmin ? (
-                <>
-                  {agent.update?.state === 'failed' || agent.update?.state === 'rejected' ? (
-                    <small className="colony-error">
-                      {t(
-                        agent.update.state === 'failed'
-                          ? 'agents.updateFailed'
-                          : 'agents.updateRejected',
-                        { version: agentVersion(agent.update.version, t) },
-                      )}
-                      {agent.update.error ? `: ${agent.update.error}` : ''}
-                    </small>
-                  ) : null}
-                  {agent.updateBlocked && agent.online ? (
-                    <small className="colony-muted">
-                      {t(`agents.updateBlocked.${agent.updateBlocked}`)}
-                    </small>
-                  ) : null}
-                  <ErrorNote error={update.error} />
-                  <div className="colony-row">
-                    {agent.updateAvailable && agent.online ? (
-                      <colony-button
-                        size="sm"
-                        variant="primary"
-                        loading={update.isPending || undefined}
-                        onClick={() => update.mutate(agent.id)}
-                      >
-                        {t('agents.updateTo', { version: agentVersion(agent.updateAvailable, t) })}
-                      </colony-button>
-                    ) : null}
-                    <colony-button size="sm" onClick={() => setInstalling(true)}>
-                      <colony-icon name="terminal" size={14}></colony-icon>
-                      {t('devices.reinstallAgent')}
-                    </colony-button>
-                    {!agent.revokedAt ? (
-                      <colony-button size="sm" variant="ghost" onClick={() => setRevoking(true)}>
-                        {t('agents.revoke')}
-                      </colony-button>
-                    ) : null}
-                  </div>
-                </>
-              ) : null}
-            </div>
-          ) : (
-            <div className="colony-stack">
-              <p className="colony-muted">{t('devices.noAgent')}</p>
-              {isAdmin ? (
-                <div>
-                  <colony-button size="sm" onClick={() => setInstalling(true)}>
-                    <colony-icon name="terminal" size={14}></colony-icon>
-                    {t('devices.installAgent')}
-                  </colony-button>
-                </div>
-              ) : null}
-            </div>
-          )}
-        </colony-card>
-
-        {agent && !agent.revokedAt ? (
-          <colony-card heading={t('agents.reads.title')}>
-            <AgentReads agent={agent} admin={isAdmin} />
-          </colony-card>
-        ) : null}
-
-        {children.length || device.notes ? (
-          <colony-card heading={t('devices.details')}>
-            <div className="colony-stack">
-              {device.notes ? <p className="device-notes">{device.notes}</p> : null}
-              {children.length ? (
-                <div>
-                  <div className="field-caption">{t('devices.children')}</div>
-                  <ul className="device-children">
-                    {children.map((c) => (
-                      <li key={c.id}>
-                        <colony-status
-                          state={status.data?.items.find((x) => x.id === c.id)?.state ?? 'unknown'}
-                        />
-                        <Link to={`/devices/${c.id}`}>{c.name}</Link>
-                      </li>
-                    ))}
-                  </ul>
-                </div>
-              ) : null}
-            </div>
-          </colony-card>
-        ) : null}
-      </div>
-
-      <ModuleSections device={device} />
-      {isAdmin ? <Timeline device={device} /> : null}
+      {ready ? (
+        <DeviceWindows
+          device={device}
+          windows={windows}
+          editing={arranging}
+          onDone={() => setArranging(false)}
+        />
+      ) : null}
 
       {editing ? <DeviceDialog device={device} onClose={() => setEditing(false)} /> : null}
       {installing ? (
@@ -335,24 +390,49 @@ function AgentDetails({ agent }: { agent: Agent }) {
   );
 }
 
-/** Sections modules add to device pages, filtered by device type and agent. */
-function ModuleSections({ device }: { device: Device }) {
-  const sections = useDeviceSections();
-  const shown = (sections.data?.items ?? []).filter(
-    (s) =>
-      (!s.deviceTypes?.length || (device.typeId && s.deviceTypes.includes(device.typeId))) &&
-      (!s.agentOnly || device.agentId),
-  );
-  if (!shown.length) return null;
-  return (
-    <div className="device-sections">
-      {shown.map((s) => (
-        <colony-card key={s.key} heading={s.title} className={s.wide ? 'wide' : undefined}>
-          <SectionHost section={s} device={device} />
-        </colony-card>
-      ))}
-    </div>
-  );
+/** How long the page waits for modules to say what they have before it shows without them. */
+const SECTIONS_WAIT_MS = 1500;
+
+/** A section's data for this device, from its module's provider. */
+const sectionData = (section: DeviceSection, deviceId: number) => ({
+  queryKey: ['device-sections', 'data', section.key, deviceId],
+  queryFn: () =>
+    get<{ data: unknown }>(
+      `/device-sections/${encodeURIComponent(section.key)}/data?deviceId=${deviceId}`,
+    ).then((r) => r.data),
+  enabled: Boolean(section.provider),
+  refetchInterval: 30_000,
+});
+
+/**
+ * The sections modules add to this device's page (by device type and agent), and which have
+ * nothing to show on it: the module said so (`empty: true` in its data), or hasn't answered.
+ */
+function useSections(device: Device | undefined) {
+  const all = useDeviceSections();
+  const mine = !device
+    ? []
+    : (all.data?.items ?? []).filter(
+        (s) =>
+          (!s.deviceTypes?.length || (device.typeId && s.deviceTypes.includes(device.typeId))) &&
+          (!s.agentOnly || device.agentId),
+      );
+  const data = useQueries({ queries: mine.map((s) => sectionData(s, device!.id)) });
+  const waiting = (i: number) => Boolean(mine[i]!.provider) && data[i]!.isPending;
+  const settled = Boolean(device) && !all.isPending && !mine.some((_, i) => waiting(i));
+  const [waited, setWaited] = useState(false);
+  useEffect(() => {
+    const timer = setTimeout(() => setWaited(true), SECTIONS_WAIT_MS);
+    return () => clearTimeout(timer);
+  }, []);
+  return {
+    sections: mine.map((section, i) => ({
+      section,
+      empty:
+        waiting(i) || (data[i]!.data as { empty?: unknown } | null | undefined)?.empty === true,
+    })),
+    ready: settled || waited,
+  };
 }
 
 function SectionHost({ section, device }: { section: DeviceSection; device: Device }) {
@@ -364,15 +444,7 @@ function SectionHost({ section, device }: { section: DeviceSection; device: Devi
   const [el, setEl] = useState<(HTMLElement & Record<string, unknown>) | null>(null);
   const [error, setError] = useState<string | null>(null);
   // The module's data for this device, when the section has a provider.
-  const data = useQuery({
-    queryKey: ['device-sections', 'data', section.key, device.id],
-    queryFn: () =>
-      get<{ data: unknown }>(
-        `/device-sections/${encodeURIComponent(section.key)}/data?deviceId=${device.id}`,
-      ).then((r) => r.data),
-    enabled: Boolean(section.provider),
-    refetchInterval: 30_000,
-  });
+  const data = useQuery(sectionData(section, device.id));
 
   useEffect(() => {
     let gone = false;
@@ -463,7 +535,7 @@ function Timeline({ device }: { device: Device }) {
     },
   });
   return (
-    <colony-card heading={t('devices.timeline')}>
+    <>
       <ErrorNote error={activity.error} />
       {activity.data?.length ? (
         <ol className="timeline">
@@ -479,7 +551,7 @@ function Timeline({ device }: { device: Device }) {
       ) : activity.isSuccess ? (
         <p className="colony-muted">{t('devices.timelineEmpty')}</p>
       ) : null}
-    </colony-card>
+    </>
   );
 }
 

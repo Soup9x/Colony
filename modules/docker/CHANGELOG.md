@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.2.1
+
+- Newer versions of Colony leave the Containers section off the page of a device without Docker.
+
 ## 1.2.0
 
 - Select a container, on a device's page or the Containers page, to see its details: image,

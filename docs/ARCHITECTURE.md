@@ -341,6 +341,14 @@ provider for all devices; cells are checked and trimmed before they reach the br
 Modules attach data by device id. They never keep their own host lists. A device's
 status is the rollup of everything that names it as parent, e.g. its agent (`agent:<id>`).
 
+The parts of a device's page are windows (`web/src/app/devices/DeviceWindows.tsx`): the core's
+own (`core.agent`, `core.reads`, `core.details`, `core.timeline`) and one per section
+(`<moduleId>.<section>`). A section whose data says `empty: true` is left out. Admins move,
+resize, hide and bring back windows; `devices.layout` (jsonb, `PUT /devices/:id/layout`, null =
+the default) keeps that per device, for everyone. A window is as tall as its content unless
+it was given a height. The layout isn't in the YAML export, which carries no per-page
+appearance of devices; backups have it.
+
 ### 5.10a Integrations
 
 An integration is a configured connection to a service, of a type a module defines in

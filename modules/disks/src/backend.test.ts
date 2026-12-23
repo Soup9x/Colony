@@ -82,9 +82,9 @@ const tank = (over: Record<string, Json> = {}) => ({
   ...over,
 });
 
-function setup(settings: Record<string, Json> = {}) {
+function setup(settings: Record<string, Json> = {}, agents = AGENTS) {
   let clock = Date.now() - 6 * 3600_000;
-  const core = createFakeCore(module, { manifest, agents: AGENTS, settings, now: () => clock });
+  const core = createFakeCore(module, { manifest, agents, settings, now: () => clock });
   /** A sample five minutes after the last one. */
   const sample = (
     agentId: string,
@@ -519,7 +519,21 @@ describe('disks', () => {
     expect(await core.deviceSection('device', { id: 9 })).toMatchObject({
       drives: [],
       reading: false,
+      empty: true,
     });
+  });
+
+  it('leaves the section off a Windows page until there is a drive to show', async () => {
+    const { core, sample } = setup({}, [agent({ id: 'desk', os: 'windows' }), agent({})]);
+    await core.start();
+    const empty = async (id: number, agentId: string) =>
+      ((await core.deviceSection('device', { id, agentId })) as DeviceData).empty;
+    await sample('desk', [], [], { smartctl: false });
+    await sample('nas', [], [], { smartctl: false });
+    expect(await empty(1, 'nas')).toBe(false); // says smartctl is missing
+    expect(await empty(4, 'desk')).toBe(true);
+    await sample('desk', [nvme()]);
+    expect(await empty(4, 'desk')).toBe(false);
   });
 
   it('remembers what it knew across a restart', async () => {

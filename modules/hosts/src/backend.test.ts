@@ -184,6 +184,7 @@ describe('host stats', () => {
     expect(await core.deviceSection('device', { id: 9, typeId: null, agentId: null })).toEqual({
       host: null,
       history: null,
+      empty: true,
     });
   });
 

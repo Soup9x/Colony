@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.0.3
+
+- Newer versions of Colony leave the Disks section off the page of a device that reports no
+  drives, when its agent doesn't read them or it runs Windows. Drive health still shows for a
+  Windows machine that reports it.
+
 ## 1.0.2
 
 - Newer agents read disks as soon as this module is installed, unless their host refuses. The

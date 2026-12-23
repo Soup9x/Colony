@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.0.4
+
+- Newer versions of Colony leave the Internet speed section off the page of a device without an
+  agent.
+
 ## 1.0.3
 
 - The hints for turning the test on point to the device's page instead of a command: newer

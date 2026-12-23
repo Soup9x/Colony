@@ -1,6 +1,6 @@
 import type { FastifyPluginAsyncZod } from '@fastify/type-provider-zod';
 import { z } from 'zod';
-import { DeviceError, DeviceInput } from '../../hub/devices.js';
+import { DeviceError, DeviceInput, DeviceLayoutInput } from '../../hub/devices.js';
 import { MetricError } from '../../hub/metrics.js';
 import type { AppDeps } from '../app.js';
 import { HttpError } from '../errors.js';
@@ -72,6 +72,16 @@ export const deviceRoutes: FastifyPluginAsyncZod<AppDeps> = async (app, { hub })
     '/devices/:id',
     { config: { access: 'admin' }, schema: { params: Id, body: DeviceInput.partial() } },
     (req) => hub.devices.update(req.params.id, req.body, actor(req)).catch(mapError),
+  );
+
+  /** How the windows on the device's page are arranged; null goes back to the default. */
+  app.put(
+    '/devices/:id/layout',
+    {
+      config: { access: 'admin' },
+      schema: { params: Id, body: z.object({ layout: DeviceLayoutInput.nullable() }) },
+    },
+    (req) => hub.devices.setLayout(req.params.id, req.body.layout).catch(mapError),
   );
 
   app.delete(

@@ -15,7 +15,7 @@ import { z } from 'zod';
 import type { Json, Manifest } from '@colony/sdk';
 import { recordActivity, type ActivityEntry } from '../activity/activity.js';
 import type { Db } from '../db/client.js';
-import { devices } from '../db/schema/index.js';
+import { devices, type DeviceLayout } from '../db/schema/index.js';
 import type { EventBus } from './events.js';
 import { timedRegExp } from '../modules/schemaRegExp.js';
 
@@ -82,6 +82,23 @@ export const DeviceInput = z.object({
   notes: z.string().max(10_000).nullish(),
 });
 export type DeviceInput = z.infer<typeof DeviceInput>;
+
+/** How the windows on a device's page are arranged: 12 columns, rows of 8 px. */
+export const DeviceLayoutInput = z
+  .record(
+    z
+      .string()
+      .max(100)
+      .regex(/^[a-z][a-z0-9-]*\.[a-z][a-z0-9-]*$/),
+    z.strictObject({
+      x: z.number().int().min(0).max(11),
+      y: z.number().int().min(0).max(100_000),
+      w: z.number().int().min(1).max(12),
+      h: z.number().int().min(1).max(1000).optional(),
+      hidden: z.boolean().optional(),
+    }),
+  )
+  .refine((l) => Object.keys(l).length <= 100, 'At most 100 windows.');
 
 export interface DeviceFilter {
   tag?: string;
@@ -211,6 +228,20 @@ export class DeviceService {
       });
     }
     return row!;
+  }
+
+  /**
+   * Arrange the device's page (null: the default). Not in the activity log or an event:
+   * nothing about the device itself changed.
+   */
+  async setLayout(id: number, layout: DeviceLayout | null): Promise<DeviceRow> {
+    const [row] = await this.db
+      .update(devices)
+      .set({ layout })
+      .where(eq(devices.id, id))
+      .returning();
+    if (!row) throw new DeviceError('not_found', `Device ${id} doesn't exist.`);
+    return row;
   }
 
   /** Children are kept and move up to the top level. */

@@ -245,6 +245,7 @@ describe('ups', () => {
       units: [],
       history: null,
       error: null,
+      empty: true,
     });
   });
 
@@ -364,6 +365,18 @@ describe('UPSes added in Colony', () => {
     expect(await on(10, null)).toEqual(['rack-ups']);
     expect(await on(1, 'jump')).toEqual(['rack-ups']);
     expect(await on(2, 'pi')).toEqual([]);
+  });
+
+  it('has nothing for the page of a device that neither reads a UPS nor runs on one', async () => {
+    const { core, act } = added();
+    await core.start();
+    const empty = async (id: number, agentId: string | null) =>
+      ((await core.deviceSection('device', { id, agentId })) as DeviceData).empty;
+    expect(await empty(1, 'jump')).toBe(true);
+    await act('add', { ...RACK, powers: [10] });
+    expect(await empty(1, 'jump')).toBe(false); // reads it, though there's no reading yet
+    expect(await empty(10, null)).toBe(false); // runs on it
+    expect(await empty(2, 'pi')).toBe(true);
   });
 
   it('keeps an added UPS that stops answering, with the reason', async () => {

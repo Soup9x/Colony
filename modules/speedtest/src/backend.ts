@@ -141,9 +141,13 @@ export default defineModule({
 
   deviceSections: {
     async device(device, { sdk }) {
-      if (!device.agentId) return { host: null, history: null };
+      if (!device.agentId) return { host: null, history: null, empty: true };
       const host = (await hosts(sdk)).find((h) => h.agentId === device.agentId) ?? null;
-      return { host, history: host ? await history(sdk, host.agentId, '7d') : null };
+      return {
+        host,
+        history: host ? await history(sdk, host.agentId, '7d') : null,
+        empty: !host,
+      };
     },
   },
 

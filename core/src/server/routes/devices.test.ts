@@ -60,6 +60,39 @@ describe.runIf(TEST_DB_URL)('devices API (integration)', () => {
     ).toBe(true);
   });
 
+  it("keeps how a device's page is arranged, for admins to change", async () => {
+    const { body: d } = await admin.post('/api/v1/devices', { name: 'desk' });
+    expect(d.layout).toBeNull();
+    const url = `/api/v1/devices/${d.id}/layout`;
+    const layout = {
+      'core.agent': { x: 6, y: 0, w: 6 },
+      'hosts.system': { x: 0, y: 40, w: 12, h: 60 },
+      'disks.health': { x: 0, y: 0, w: 6, hidden: true },
+    };
+    expect((await admin.req('PUT', url, { layout })).body.layout).toEqual(layout);
+    const listed = (await admin.get('/api/v1/devices')).body.items as {
+      id: number;
+      layout: unknown;
+    }[];
+    expect(listed.find((x) => x.id === d.id)!.layout).toEqual(layout);
+
+    for (const bad of [
+      { layout: { 'core.agent': { x: 12, y: 0, w: 6 } } },
+      { layout: { 'core.agent': { x: 0, y: 0, w: 0 } } },
+      { layout: { 'core.agent': { x: 0, y: 0, w: 6, color: 'red' } } },
+      { layout: { 'not a window': { x: 0, y: 0, w: 6 } } },
+      {},
+    ])
+      expect((await admin.req('PUT', url, bad)).status).toBe(400);
+    expect((await admin.req('PUT', '/api/v1/devices/999999/layout', { layout })).status).toBe(404);
+    expect((await new TestClient(t.app).req('PUT', url, { layout })).status).toBe(401);
+
+    // Editing the device leaves it alone; null goes back to the default.
+    await admin.req('PATCH', `/api/v1/devices/${d.id}`, { name: 'desk-2' });
+    expect((await admin.get(`/api/v1/devices/${d.id}`)).body.layout).toEqual(layout);
+    expect((await admin.req('PUT', url, { layout: null })).body.layout).toBeNull();
+  });
+
   it('queries metrics', async () => {
     await t.deps.hub.metrics.write('core', [{ key: 'core.requests', value: 3 }]);
     const from = new Date(Date.now() - 600_000).toISOString();

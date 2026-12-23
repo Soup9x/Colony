@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.2.1
+
+- Newer versions of Colony leave the System section off the page of a device without an agent.
+
 ## 1.2.0
 
 - The System section on a device's page takes the full width, with a separate, larger graph
