@@ -3,9 +3,11 @@ import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useNavigate } from 'react-router';
 import { del, patch, post, type BoardDoc } from '../api.js';
+import { useMe } from '../auth.js';
 import { ErrorNote } from '../components/ErrorNote.js';
 import { Field } from '../components/Field.js';
 import { IconField } from '../icons/IconPicker.js';
+import { BoardAccessForm } from './BoardAccessForm.js';
 import { BoardAppearance } from './BoardAppearance.js';
 import { BoardOptionsForm } from './BoardOptionsForm.js';
 
@@ -14,6 +16,7 @@ export function BoardSettingsDialog({
   flush,
   adopt,
   stay = false,
+  initialTab = 'general',
   onClose,
 }: {
   board: BoardDoc;
@@ -23,6 +26,7 @@ export function BoardSettingsDialog({
   adopt: (doc: BoardDoc) => void;
   /** Don't go to the copy after duplicating, or home after deleting (the Boards page). */
   stay?: boolean;
+  initialTab?: 'general' | 'access';
   onClose: () => void;
 }) {
   const { t } = useTranslation();
@@ -30,7 +34,9 @@ export function BoardSettingsDialog({
   const navigate = useNavigate();
   const [name, setName] = useState(board.name);
   const [confirmDelete, setConfirmDelete] = useState(false);
-  const [tab, setTab] = useState<'general' | 'look'>('general');
+  // Someone who may edit this board but isn't an admin gets its look, not who sees it.
+  const isAdmin = useMe().data?.user.role === 'admin';
+  const [tab, setTab] = useState<'general' | 'look' | 'access'>(initialTab);
   const refresh = () => {
     void qc.invalidateQueries({ queryKey: ['boards'] });
     void qc.invalidateQueries({ queryKey: ['board'] });
@@ -69,19 +75,23 @@ export function BoardSettingsDialog({
       oncolony-close={onClose}
     >
       <div className="tab-row" role="tablist">
-        {(['general', 'look'] as const).map((k) => (
-          <button
-            key={k}
-            type="button"
-            role="tab"
-            aria-selected={tab === k}
-            onClick={() => setTab(k)}
-          >
-            {t(`board.tabs.${k}`)}
-          </button>
-        ))}
+        {(isAdmin ? (['general', 'look', 'access'] as const) : (['general', 'look'] as const)).map(
+          (k) => (
+            <button
+              key={k}
+              type="button"
+              role="tab"
+              aria-selected={tab === k}
+              onClick={() => setTab(k)}
+            >
+              {t(`board.tabs.${k}`)}
+            </button>
+          ),
+        )}
       </div>
-      {tab === 'look' ? (
+      {tab === 'access' ? (
+        <BoardAccessForm boardId={board.id} />
+      ) : tab === 'look' ? (
         <BoardAppearance
           board={board}
           saving={save.isPending}
@@ -120,44 +130,50 @@ export function BoardSettingsDialog({
             saving={save.isPending}
             onSave={(body) => save.mutate(body)}
           />
-          <div className="colony-stack board-actions">
-            {board.isDefault ? (
-              <p className="colony-muted">{t('board.isDefault')}</p>
-            ) : (
-              <colony-button
-                variant="ghost"
-                size="sm"
-                onClick={() => save.mutate({ isDefault: true })}
-              >
-                <colony-icon name="home" size={14}></colony-icon> {t('board.makeDefault')}
+          {isAdmin ? (
+            <div className="colony-stack board-actions">
+              {board.isDefault ? (
+                <p className="colony-muted">{t('board.isDefault')}</p>
+              ) : (
+                <colony-button
+                  variant="ghost"
+                  size="sm"
+                  onClick={() => save.mutate({ isDefault: true })}
+                >
+                  <colony-icon name="home" size={14}></colony-icon> {t('board.makeDefault')}
+                </colony-button>
+              )}
+              <colony-button variant="ghost" size="sm" onClick={() => duplicate.mutate()}>
+                <colony-icon name="copy" size={14}></colony-icon> {t('board.duplicate')}
               </colony-button>
-            )}
-            <colony-button variant="ghost" size="sm" onClick={() => duplicate.mutate()}>
-              <colony-icon name="copy" size={14}></colony-icon> {t('board.duplicate')}
-            </colony-button>
-            {confirmDelete ? (
-              <div className="error-note colony-stack">
-                <span>{t('board.deleteConfirm', { name: board.name })}</span>
-                <div className="colony-row">
-                  <colony-button
-                    variant="danger"
-                    size="sm"
-                    loading={remove.isPending || undefined}
-                    onClick={() => remove.mutate()}
-                  >
-                    {t('board.delete')}
-                  </colony-button>
-                  <colony-button variant="ghost" size="sm" onClick={() => setConfirmDelete(false)}>
-                    {t('common.cancel')}
-                  </colony-button>
+              {confirmDelete ? (
+                <div className="error-note colony-stack">
+                  <span>{t('board.deleteConfirm', { name: board.name })}</span>
+                  <div className="colony-row">
+                    <colony-button
+                      variant="danger"
+                      size="sm"
+                      loading={remove.isPending || undefined}
+                      onClick={() => remove.mutate()}
+                    >
+                      {t('board.delete')}
+                    </colony-button>
+                    <colony-button
+                      variant="ghost"
+                      size="sm"
+                      onClick={() => setConfirmDelete(false)}
+                    >
+                      {t('common.cancel')}
+                    </colony-button>
+                  </div>
                 </div>
-              </div>
-            ) : (
-              <colony-button variant="ghost" size="sm" onClick={() => setConfirmDelete(true)}>
-                <colony-icon name="trash" size={14}></colony-icon> {t('board.delete')}
-              </colony-button>
-            )}
-          </div>
+              ) : (
+                <colony-button variant="ghost" size="sm" onClick={() => setConfirmDelete(true)}>
+                  <colony-icon name="trash" size={14}></colony-icon> {t('board.delete')}
+                </colony-button>
+              )}
+            </div>
+          ) : null}
           <ErrorNote error={error} />
         </>
       )}

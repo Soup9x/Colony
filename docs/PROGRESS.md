@@ -16,6 +16,87 @@ created on 2026-12-22 (`agent/internal/update/keys/release-2026.pem`).
 
 ### After v1 (2026-12-19)
 
+- **Several admins, and access per board** (branch `claude/project-thread-x93b1v`, 2026-12-23):
+  asked for by the owner. Admin → Users adds admins as well as viewers and switches people between
+  the two. Each board has an Access tab: everyone signed in, or only people picked, and who may
+  edit it. Migration 0022 drops the one-admin index and adds `boards.restricted` (off) and
+  `board_access` (empty), so existing boards, viewers and kiosks work as before.
+  - **Decision: roles stay admin and viewer**, and editing is a grant per board, instead of a third
+    role. Editors can't run actions, publish a board, write custom CSS or upload.
+  - **Decision: a hidden board is "not found"**, and restricting hides the board only. Devices and
+    module pages stay readable for every signed-in user.
+  - An export says a board is restricted; an import closes a board but never opens one.
+  - `colony reset-admin`: with several admins it wants a username.
+  - Tests: route tests for every rule (also two admins demoting each other at once, and the live
+    socket), an upgrade from main in place, both roles driven in Chromium; an e2e step for CI.
+- **UniFi controllers** (branch `claude/project-thread-np74kf`, 2026-12-23): asked for by the
+  owner. New module `unifi` 1.0.0, not installed by itself; it's in the marketplace. Two
+  integrations, because the owner's setup isn't known: a UniFi console on the network, and UniFi
+  Site Manager (every controller of a UI account through api.ui.com). Three widgets: network,
+  devices, clients. Read-only, official APIs only.
+  - **Decision: a module of its own**, not part of Stratum: that one shows what a Stratum server
+    reads, and this needs no Stratum. It adds clients by name, internet traffic and firmware.
+  - No change to the module API and no migration.
+  - A console's own certificate often doesn't name its IP address. The name is still checked, so
+    the README offers a DNS name, another certificate, or Site Manager.
+  - Colony allows a module 5 requests a second and UniFi's cloud 100 a minute per controller:
+    the module paces itself and reads device load 25 at a time.
+  - Tests: module tests, and a real core driven in Chromium against a stand-in UniFi (https,
+    self-signed certificate). **Not tried: a real controller or Ubiquiti's cloud.** The answers
+    follow Ubiquiti's published schemas, except the client counts of controllers that Site
+    Manager can't read in detail, whose field names weren't in the documentation that could be
+    reached; if they differ, those counts are left out.
+- **Sign-in log, session timeouts, and 2FA you can find** (branch
+  `claude/project-thread-9xxbzy`, 2026-12-23): asked for by the owner, who reaches Colony through
+  a Cloudflare tunnel. 2FA and passkeys existed already (Settings → Security) and sign-ins were in
+  the activity log, but its page never showed the address.
+  - **Admin → Sign-ins**: who, when, address, browser, method, refusals and lockouts, and who is
+    signed in now, with a button to sign them out. Your own browsers are in Settings → Security.
+  - **Session limits** (Settings → Security, admins): idle time and longest time.
+    **Decision: both start at 30 days**, about what the cookie allowed before, so an update signs
+    nobody out; the owner picks shorter ones. Only a person using the page counts as use. Public
+    kiosk boards never time out.
+  - **Trusted proxies from the UI**, with a warning while a proxy hides visitors' addresses.
+    `COLONY_TRUST_PROXY=1` no longer believes a public address that the visitor sent in the
+    header: before, anyone could choose the address they were logged and rate-limited by.
+    Behind two proxies of which one has a public address, name them instead of `1`.
+  - The user name in the top bar opens Settings → Security, now called "Security and 2FA".
+  - No migration. New sign-in methods must go through `core/src/auth/signIn.ts`.
+  - Tests: core and web tests, a new e2e spec, and a real core driven in Chromium behind a
+    stand-in proxy (trust, log, warning, time-out, kiosk going on). Not tried with a real
+    `cloudflared`.
+- **Agents through a public address** (branch `claude/project-thread-svdwpy`, 2026-12-23): a
+  Windows host on a VPN couldn't reach the LAN address. Installing through the owner's Cloudflare
+  tunnel address already worked by design; a read-only check against it got the script, the
+  binary, enrollment and the socket endpoint through Cloudflare (not yet a full install). Changed:
+  - The Windows command and both installers say when the host can't reach Colony, and the Windows
+    command runs nothing that isn't the installer.
+  - The agent recognizes a sign-in page or bot check in front of Colony (it used to report
+    "credential revoked"), refuses redirects to other hosts, and sends a `User-Agent`.
+  - The address check asks for `/agent/install.sh` instead of `/readyz`, so an address with a
+    sign-in on everything but `/agent/` counts as working.
+  - The Windows CI job also installs through a proxy whose certificate Windows trusts.
+- **Tracearr in the Media module** (branch `claude/project-thread-i9hx95`, 2026-12-23): asked for by
+  the owner, who runs it. Media 1.3.0, on top of 1.2.0: a Tracearr integration, Tracearr in Now
+  playing, and the widgets Watch history, Most watched (also with Tautulli) and Rule alerts. No module API change, no migration.
+  - Uses version 1 of Tracearr's public API (`/api/v1/public`), which old and new releases have.
+  - Read only: its API can stop a stream, but the module doesn't. Most watched counts
+    its history (up to 1,000 plays), as the API has no rankings. Its posters load from Tracearr in
+    the browser; a film icon shows when that fails.
+  - Most watched ran against a real Tautulli 2.19.2 holding made-up plays. Tracearr tests follow the
+    API's published types. **Not tried with a real Tracearr** (its image can't be
+    downloaded in the cloud container).
+
+- **The board switcher looks like buttons** (branch `claude/project-thread-cldlm0`, 2026-12-23):
+  asked for by the owner, as it was hard to see that there are several boards to pick from. A
+  "Boards" label, an outlined button with an icon for every board, and the current one in the
+  accent color. Many boards wrap onto a second row; on a phone the row scrolls sideways and
+  starts at the current board. Web only. Still hidden when there is just one board.
+- **Quieter scrollbars in widgets and device windows** (branch `claude/project-thread-0ai1c2`,
+  2026-12-23): asked for by the owner. Slim and soft, and with a mouse only visible while the
+  pointer or keyboard focus is in that tile; on touch screens they stay as the browser draws them.
+  Web only, for every module without a new version: the color is inherited into their shadow
+  roots, the width is added by the shell (`scrollbars.ts`). Pages, dialogs and menus keep theirs.
 - **Riskwatch: scoreboard cards and who is watching** (branch `claude/project-thread-qb42m2`,
   2026-12-23): the owner found the live widgets bland and asked what Riskwatch could show.
   Riskwatch 1.2.0 adds two widgets from data its API already had; the existing three are

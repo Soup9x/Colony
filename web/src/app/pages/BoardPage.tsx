@@ -1,9 +1,10 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Link, useParams } from 'react-router';
 import 'react-grid-layout/css/styles.css';
 import {
+  ApiError,
   get,
   post,
   type BoardDoc,
@@ -41,7 +42,9 @@ export function BoardPage() {
   const ref = slug ?? 'default';
   const query = useMemo(() => boardQuery(ref), [ref]);
   const board = useQuery(query);
-  if (!board.data) return <FullPageMessage loading={board.isPending} error={board.error} />;
+  // Gone, or no longer shared with this person: what was loaded before mustn't stay up.
+  const gone = board.error instanceof ApiError && board.error.status === 404;
+  if (!board.data || gone) return <FullPageMessage loading={board.isPending} error={board.error} />;
   return <BoardView key={board.data.id} board={board.data} queryKey={query.queryKey} />;
 }
 
@@ -49,6 +52,7 @@ function BoardView({ board, queryKey }: { board: BoardDoc; queryKey: unknown[] }
   const { t } = useTranslation();
   const me = useMe();
   const isAdmin = me.data?.user.role === 'admin';
+  const canEdit = isAdmin || board.canEdit === true;
   const [editing, setEditing] = useState(false);
   // The layout for the board's width; while editing, the one being edited stays locked, so
   // resizing the window can't send edits to another layout.
@@ -118,12 +122,14 @@ function BoardView({ board, queryKey }: { board: BoardDoc; queryKey: unknown[] }
   const boardLive = useLive<{ revision?: number; deleted?: boolean }>(`board:${board.id}`);
   const qc = useQueryClient();
   useEffect(() => {
+    // Access was taken away: ask again, which answers "not found".
+    if (boardLive?.status === 'error') void qc.invalidateQueries({ queryKey });
     const rev = boardLive?.data?.revision;
     if (rev && rev > board.revision && !state.dirty) void qc.invalidateQueries({ queryKey });
   }, [boardLive, board.revision, state.dirty, qc, queryKey]);
 
   useBoardTab(board);
-  // Board options: header (the title row) and clock. The admin's tools stay regardless.
+  // Board options: header (the title row) and clock. The editing tools stay regardless.
   const showTitle = board.options.header !== false || editing;
   const showClock = Boolean(board.options.clock);
 
@@ -168,11 +174,26 @@ function BoardView({ board, queryKey }: { board: BoardDoc; queryKey: unknown[] }
   const empty = state.doc.items.length === 0;
   const list = boards.data?.items ?? [];
 
+  // On a phone the switcher scrolls sideways: bring the current board's button into view.
+  const tabs = useRef<HTMLElement>(null);
+  const boardCount = list.length;
+  useEffect(() => {
+    const nav = tabs.current;
+    const active = nav?.querySelector<HTMLElement>('.is-active');
+    if (!nav || !active) return;
+    const a = active.getBoundingClientRect();
+    const n = nav.getBoundingClientRect();
+    nav.scrollLeft += a.left - n.left - (n.width - a.width) / 2;
+  }, [boardCount]);
+
   return (
     <main className={`board colony-board ${editing ? 'is-editing' : ''}`} data-board={board.slug}>
       <BoardBackground background={board.background} />
       {list.length > 1 || (isAdmin && editing) ? (
-        <nav className="board-tabs" aria-label={t('board.boards')}>
+        <nav className="board-tabs" aria-label={t('board.switch')} ref={tabs}>
+          <span className="board-tabs-label" aria-hidden="true">
+            {t('board.boards')}
+          </span>
           {list.map((b) => (
             <Link
               key={b.id}
@@ -180,7 +201,11 @@ function BoardView({ board, queryKey }: { board: BoardDoc; queryKey: unknown[] }
               className={`board-tab${b.id === board.id ? ' is-active' : ''}`}
               aria-current={b.id === board.id ? 'page' : undefined}
             >
-              <IconImg icon={b.icon} size={16} />
+              <IconImg
+                icon={b.icon}
+                size={16}
+                fallback={<colony-icon name="layout" size={16}></colony-icon>}
+              />
               {b.name}
             </Link>
           ))}
@@ -196,7 +221,7 @@ function BoardView({ board, queryKey }: { board: BoardDoc; queryKey: unknown[] }
         </nav>
       ) : null}
 
-      {showTitle || showClock || isAdmin ? (
+      {showTitle || showClock || canEdit ? (
         <div className="board-header">
           {showTitle ? (
             <h1 className="colony-board-title">{board.name}</h1>
@@ -235,19 +260,21 @@ function BoardView({ board, queryKey }: { board: BoardDoc; queryKey: unknown[] }
               >
                 <colony-icon name="redo" size={14}></colony-icon>
               </colony-button>
-              <colony-button
-                variant="ghost"
-                size="sm"
-                title={t('board.icons.findHint')}
-                disabled={findIcons.isPending || undefined}
-                onClick={() => {
-                  setIconNote(null);
-                  findIcons.mutate();
-                }}
-              >
-                <colony-icon name="search" size={14}></colony-icon>
-                {findIcons.isPending ? t('board.icons.finding') : t('board.icons.find')}
-              </colony-button>
+              {isAdmin ? (
+                <colony-button
+                  variant="ghost"
+                  size="sm"
+                  title={t('board.icons.findHint')}
+                  disabled={findIcons.isPending || undefined}
+                  onClick={() => {
+                    setIconNote(null);
+                    findIcons.mutate();
+                  }}
+                >
+                  <colony-icon name="search" size={14}></colony-icon>
+                  {findIcons.isPending ? t('board.icons.finding') : t('board.icons.find')}
+                </colony-button>
+              ) : null}
               <colony-button
                 variant="ghost"
                 size="sm"
@@ -268,7 +295,7 @@ function BoardView({ board, queryKey }: { board: BoardDoc; queryKey: unknown[] }
               </colony-button>
             </div>
           ) : null}
-          {isAdmin ? (
+          {canEdit ? (
             <colony-button
               variant={editing ? 'primary' : 'ghost'}
               size="sm"
@@ -582,7 +609,7 @@ function CopyDialog({
 }) {
   const { t } = useTranslation();
   const qc = useQueryClient();
-  const others = boards.filter((b) => b.id !== board.id);
+  const others = boards.filter((b) => b.id !== board.id && b.canEdit);
   const copy = useMutation({
     mutationFn: async (to: BoardSummary) => {
       await flush(); // copy what's on screen, not the last saved version

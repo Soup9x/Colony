@@ -2,6 +2,7 @@ import { useMutation, useQuery } from '@tanstack/react-query';
 import { useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { get, upload, type BoardDoc } from '../api.js';
+import { useMe } from '../auth.js';
 import { ErrorNote } from '../components/ErrorNote.js';
 import { Field, SelectField } from '../components/Field.js';
 import { ColorField, RangeField, ThemeFields, themeErrors } from '../components/ThemeFields.js';
@@ -32,10 +33,12 @@ export function BoardAppearance({
   onSave: (body: {
     theme: BoardTheme | null;
     background: Background | null;
-    customCss: string;
+    /** Admins only: it applies to the whole page. */
+    customCss?: string;
   }) => void;
 }) {
   const { t } = useTranslation();
+  const isAdmin = useMe().data?.user.role === 'admin';
   const themes = useQuery({
     queryKey: ['appearance'],
     queryFn: () => get<Appearance>('/appearance'),
@@ -77,7 +80,11 @@ export function BoardAppearance({
         if (bad) return setProblem(t('theme.badColorAny'));
         if (bg.kind === 'image' && !bg.image) return setProblem(t('board.bg.needImage'));
         setProblem(null);
-        onSave({ theme: theme(), background: bg.kind === 'none' ? null : bg, customCss: css });
+        onSave({
+          theme: theme(),
+          background: bg.kind === 'none' ? null : bg,
+          ...(isAdmin ? { customCss: css } : {}),
+        });
       }}
     >
       <fieldset className="settings-options">
@@ -141,27 +148,29 @@ export function BoardAppearance({
         ) : null}
         {bg.kind === 'image' ? (
           <>
-            <div className="colony-row">
-              <colony-button
-                size="sm"
-                loading={send.isPending || undefined}
-                onClick={() => file.current?.click()}
-              >
-                {t('board.bg.upload')}
-              </colony-button>
-              <input
-                ref={file}
-                type="file"
-                accept="image/png,image/jpeg,image/webp,image/gif"
-                hidden
-                aria-label={t('board.bg.upload')}
-                onChange={(e) => {
-                  const f = e.target.files?.[0];
-                  if (f) send.mutate(f);
-                  e.target.value = '';
-                }}
-              />
-            </div>
+            {isAdmin ? (
+              <div className="colony-row">
+                <colony-button
+                  size="sm"
+                  loading={send.isPending || undefined}
+                  onClick={() => file.current?.click()}
+                >
+                  {t('board.bg.upload')}
+                </colony-button>
+                <input
+                  ref={file}
+                  type="file"
+                  accept="image/png,image/jpeg,image/webp,image/gif"
+                  hidden
+                  aria-label={t('board.bg.upload')}
+                  onChange={(e) => {
+                    const f = e.target.files?.[0];
+                    if (f) send.mutate(f);
+                    e.target.value = '';
+                  }}
+                />
+              </div>
+            ) : null}
             <Field
               label={t('board.bg.image')}
               value={bg.image ?? ''}
@@ -206,18 +215,20 @@ export function BoardAppearance({
         ) : null}
       </fieldset>
 
-      <fieldset className="settings-options">
-        <legend>{t('board.look.customCss')}</legend>
-        <p className="colony-muted">{t('board.look.customCssHint')}</p>
-        <textarea
-          className="colony-input code-area"
-          aria-label={t('board.look.customCss')}
-          spellCheck={false}
-          value={css}
-          maxLength={65_536}
-          onChange={(e) => setCss(e.target.value)}
-        />
-      </fieldset>
+      {isAdmin ? (
+        <fieldset className="settings-options">
+          <legend>{t('board.look.customCss')}</legend>
+          <p className="colony-muted">{t('board.look.customCssHint')}</p>
+          <textarea
+            className="colony-input code-area"
+            aria-label={t('board.look.customCss')}
+            spellCheck={false}
+            value={css}
+            maxLength={65_536}
+            onChange={(e) => setCss(e.target.value)}
+          />
+        </fieldset>
+      ) : null}
 
       {problem ? <p className="colony-error">{problem}</p> : null}
       <ErrorNote error={error} />

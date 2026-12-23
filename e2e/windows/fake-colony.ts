@@ -8,7 +8,12 @@
  *
  *   tsx e2e/windows/fake-colony.ts <colony-agent.exe> [port]
  *
- * Test-only endpoints under /_test: POST token, GET command?token=...[&os=linux], GET state.
+ * Port + 1 is the same Colony behind a "reverse proxy" (as through a Cloudflare tunnel): HTTPS
+ * for `localhost` with a certificate that isn't Colony's, which the test makes Windows trust.
+ * Requests without a User-Agent get Cloudflare's 1010 block, as its Browser Integrity Check may do.
+ *
+ * Test-only endpoints under /_test: POST token, GET command?token=...[&os=linux][&address=...],
+ * GET state, GET proxy-cert.
  */
 import { createHash, randomBytes } from 'node:crypto';
 import { readFileSync, statSync } from 'node:fs';
@@ -48,6 +53,7 @@ if (linux) {
 }
 const pem = createSelfSigned();
 const cert = describe(pem.key, pem.cert);
+const proxyPem = createSelfSigned(new Date(), { dnsNames: ['localhost'] });
 
 const tokens = new Map<string, boolean>(); // token -> used
 const agents = new Map<string, string>(); // agentId -> credential
@@ -70,6 +76,10 @@ const http = createServer(async (req, res) => {
   const url = new URL(req.url ?? '/', 'http://x');
   try {
     if (url.pathname === '/readyz') return res.end('ready');
+    if (url.pathname.startsWith('/agent/') && !req.headers['user-agent']) {
+      return res.writeHead(403, { 'content-type': 'text/plain' }).end('error code: 1010');
+    }
+    if (url.pathname === '/_test/proxy-cert') return text(res, proxyPem.cert);
     if (url.pathname === '/agent/install.ps1') return text(res, installPs1(builds));
     if (url.pathname === '/agent/install.sh') return text(res, installSh(builds, cert));
     if (url.pathname === '/agent/download/linux/amd64' && linux) {
@@ -103,7 +113,7 @@ const http = createServer(async (req, res) => {
     if (url.pathname === '/_test/command') {
       // Exactly what the UI shows for "http://127.0.0.1:<port>" (Colony on its own port).
       const c = agentCommands(
-        `http://127.0.0.1:${port}`,
+        url.searchParams.get('address') ?? `http://127.0.0.1:${port}`,
         {
           fingerprint: cert.fingerprint,
           spkiPin: cert.spkiPin,
@@ -113,6 +123,7 @@ const http = createServer(async (req, res) => {
         url.searchParams.get('token') ?? '',
         false,
       );
+      if (!c) return json(res, 400, { error: 'invalid_address' });
       return text(res, url.searchParams.get('os') === 'linux' ? c.linux : c.windows);
     }
     if (url.pathname === '/_test/state')
@@ -146,7 +157,8 @@ http.on('upgrade', (req, socket) => {
 });
 
 const front = createSniffingServer({ http, tls: cert });
+const proxy = createSniffingServer({ http, tls: proxyPem });
 front.listen(port, '127.0.0.1', () => {
   port = (front.address() as { port: number }).port;
-  console.log(`READY ${port} ${cert.fingerprint}`);
+  proxy.listen(port + 1, '127.0.0.1', () => console.log(`READY ${port} ${cert.fingerprint}`));
 });

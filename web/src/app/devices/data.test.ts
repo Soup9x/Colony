@@ -93,6 +93,16 @@ describe('agent install commands', () => {
     expect(withDocker.docker.trimEnd().endsWith('ghcr.io/soup9x/colony-agent:1.2.0')).toBe(true);
   });
 
+  it('the Windows command explains a failed download and runs nothing but the installer', () => {
+    const { windows } = commands('https://colony.example.com', conn, 'cet_abc', false);
+    expect(windows).toContain("if ($i -notlike '# Colony agent installer*')");
+    expect(windows).toContain(
+      "throw 'Couldn''t get the installer from https://colony.example.com.",
+    );
+    expect(windows.indexOf('throw')).toBeLessThan(windows.indexOf('iex $i'));
+    expect(windows).toContain("$w.Headers.Add('User-Agent', 'colony-agent-install')");
+  });
+
   it('takes an address without a scheme as http and half-typed ones as no address', () => {
     expect(parseAddress('colony.lan:8080')?.href).toBe('http://colony.lan:8080/');
     expect(agentServer(' 192.168.1.5:8080 ')).toBe('https://192.168.1.5:8080');

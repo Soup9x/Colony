@@ -106,7 +106,15 @@ e2e/       Playwright tests (incl. the 5-minute first-run test)
 - API keys work on every `user`/`admin` route within their scope unless the route matches
   `API_KEY_DENIED` in `core/src/auth/apiKeys.ts`. A new route that hands out credentials,
   changes accounts or settings, or installs code must be added there.
+- A route that shows or changes a board must check the user's access to it (`BoardService.listFor`,
+  `levelOf`; the `editor` guard in `routes/boards.ts`). See ARCHITECTURE.md §5.2.
 - `/api/v1` only grows; breaking changes need `/api/v2` (deprecation policy in docs/API.md).
+
+## Sign-in and sessions (details: ARCHITECTURE.md §5.2)
+
+- Every way to sign in calls `completeSignIn` / `signInFailed` (`core/src/auth/signIn.ts`):
+  never create sessions or `auth.login` entries elsewhere. Only `touchSession` keeps a session
+  alive. Use `req.ip` for a visitor's address, never a forwarded header.
 
 ## Naming
 

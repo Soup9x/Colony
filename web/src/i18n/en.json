@@ -68,7 +68,7 @@
     "icons_offline": "The icon library can't be reached, and it isn't cached yet. Check the internet connection, or upload the icon.",
     "user_exists": "That username is taken.",
     "user_limit": "{{message}}",
-    "user_not_found": "That viewer doesn't exist any more.",
+    "user_not_found": "That account doesn't exist any more.",
     "agent_invalid_token": "That enrollment code is invalid, used or expired. Create a new command.",
     "agent_not_found": "That agent doesn't exist (any more).",
     "agent_not_connected": "The agent is offline.",
@@ -85,7 +85,12 @@
     "api_key_scope": "This API key lacks the scope for that.",
     "api_key_not_allowed": "API keys can't be used for that.",
     "invalid_api_key": "This API key is unknown, revoked or expired.",
-    "passkey_unavailable": "{{message}}"
+    "passkey_unavailable": "{{message}}",
+    "user_self": "You can't do this to your own account. Another admin can.",
+    "last_admin": "Colony needs at least one admin who can sign in with a password.",
+    "board_none": "No board has been shared with you yet. Ask an admin for access.",
+    "board_admin_only": "Only an admin can change that on a board.",
+    "session_not_found": "That session has already ended."
   },
   "nav": {
     "main": "Main",
@@ -95,7 +100,8 @@
     "toggleTheme": "Switch light/dark theme",
     "admin": "Admin",
     "devices": "Devices",
-    "boards": "Boards"
+    "boards": "Boards",
+    "account": "Your password, 2FA and signed-in browsers"
   },
   "setup": {
     "progress": "Step {{step}} of {{total}}",
@@ -109,7 +115,7 @@
     },
     "admin": {
       "title": "Create your admin account",
-      "intro": "This is the only admin account. You can turn on two-factor authentication later under Settings → Security.",
+      "intro": "This is the first admin account; you can add more people later. You can turn on two-factor authentication later under Settings → Security.",
       "username": "Username",
       "usernameHint": "3–32 characters: letters, digits, dot, dash, underscore.",
       "password": "Password",
@@ -165,7 +171,8 @@
     "code": "Code",
     "codeHint": "Lost your phone? Enter one of your backup codes instead.",
     "verify": "Verify",
-    "usePasskey": "Use a passkey instead"
+    "usePasskey": "Use a passkey instead",
+    "ended": "Your session ended. Sign in again to go on."
   },
   "password": {
     "current": "Current password",
@@ -189,7 +196,7 @@
   "settings": {
     "title": "Settings",
     "general": "General",
-    "security": "Security",
+    "security": "Security and 2FA",
     "bangs": {
       "title": "Search shortcuts",
       "hint": "In search (Ctrl/Cmd+K), type !key and words to search the web, e.g. !g colony. %s in the URL is replaced by the words.",
@@ -232,7 +239,17 @@
     "passkeyAdded": "added {{when}}",
     "passkeyUsed": "last used {{when}}",
     "passkeyRemove": "Remove {{name}}",
-    "passkeysUnavailable": "Your browser offers passkeys only when Colony is opened over HTTPS with a host name (for example through a reverse proxy), not by IP address or plain HTTP."
+    "passkeysUnavailable": "Your browser offers passkeys only when Colony is opened over HTTPS with a host name (for example through a reverse proxy), not by IP address or plain HTTP.",
+    "idle": "Sign out when not used for",
+    "max": "Sign in again after, at the latest",
+    "limitsHint": "These count for everyone, also for people signed in now. Boards opened by their public kiosk link have no sign-in, so they never time out.",
+    "noLimit": "No limit",
+    "minutes_one": "{{count}} minute",
+    "minutes_other": "{{count}} minutes",
+    "hours_one": "{{count}} hour",
+    "hours_other": "{{count}} hours",
+    "days_one": "{{count}} day",
+    "days_other": "{{count}} days"
   },
   "board": {
     "defaultName": "Home",
@@ -242,6 +259,7 @@
     "emptyIntro": "Choose Edit to add widgets, or use Add apps in the top bar to put your services here.",
     "emptyEditing": "Edit mode is on. Use Add to place a section or a widget, then drag it into place.",
     "boards": "Boards",
+    "switch": "Switch board",
     "newBoard": "New board",
     "overview": {
       "title": "Your boards",
@@ -250,9 +268,10 @@
       "more": "More for {{name}}",
       "default": "Default",
       "defaultHint": "The board Colony opens on",
-      "private": "Only people signed in to Colony can see this board",
+      "private": "Everyone signed in to Colony can see this board",
       "public": "Public kiosk board: anyone on your network can see it",
-      "empty": "Empty board"
+      "empty": "Empty board",
+      "restricted": "Only admins and people given access can see this board"
     },
     "toolbar": "Board editing",
     "add": "Add",
@@ -352,7 +371,8 @@
     },
     "tabs": {
       "general": "General",
-      "look": "Appearance"
+      "look": "Appearance",
+      "access": "Access"
     },
     "look": {
       "theme": "Theme",
@@ -442,6 +462,23 @@
       "resultAll_other": "Found icons for {{count}} tiles.",
       "none": "Every app tile on this board already has an icon.",
       "failed": "Couldn’t look for icons. Try again."
+    },
+    "access": {
+      "title": "Access",
+      "who": "Who can see this board",
+      "everyone": "Everyone who signs in",
+      "everyoneHint": "Every account can see it.",
+      "picked": "Only people I pick",
+      "pickedHint": "For everyone else it's not there: not in their list, not in search, not by its address.",
+      "publicNote": "This is a public kiosk board, so anyone on your network can still see it. Turn that off under General to restrict it.",
+      "people": "People",
+      "admins": "Admins always see and edit every board, so they aren't listed.",
+      "none": "No access",
+      "view": "Can see",
+      "edit": "Can edit",
+      "nobody": "There are no viewer accounts yet.",
+      "addUsers": "Add one under Users.",
+      "editHint": "Editing covers widgets, layout, name and look. An editor can add widgets for any integration and addresses for Colony to fetch, so give it to people you trust. Actions stay with admins. Hiding a board hides only the board: its devices still show under Devices."
     }
   },
   "schemaForm": {
@@ -636,7 +673,8 @@
     "alerts": "Alerts",
     "backups": "Backups",
     "system": "System",
-    "api": "API"
+    "api": "API",
+    "signIns": "Sign-ins"
   },
   "live": {
     "moduleUpdated": "The {{id}} module was updated. Reload to use the new version.",
@@ -788,13 +826,13 @@
     },
     "pages": {
       "general": "Settings: general",
-      "security": "Settings: security"
+      "security": "Settings: security, password and 2FA"
     }
   },
   "users": {
     "title": "Users",
-    "add": "Add viewer",
-    "intro": "Colony has one admin. Viewers can sign in and see every board, but can't change anything or run actions.",
+    "add": "Add user",
+    "intro": "Admins can do everything. Viewers see the boards open to everyone, can't run actions, and can edit only the boards you let them. Set that per board: on the Boards page, open a board's menu and choose Access.",
     "username": "Username",
     "usernameHint": "3–32 characters: letters, digits, dot, dash, underscore.",
     "role": "Role",
@@ -809,17 +847,29 @@
     },
     "resetPassword": "Reset password",
     "remove": "Remove",
-    "adminHint": "Change your own password and 2FA in Settings → Security.",
     "removeTitle": "Remove {{name}}?",
     "removeBody": "They're signed out at once and can't sign in again.",
-    "addTitle": "Add a viewer",
+    "addTitle": "Add a user",
     "addIntro": "You'll get a one-time password to hand over. They choose their own at the first sign-in.",
-    "create": "Create viewer",
+    "create": "Create user",
     "issuedTitle": "One-time password",
     "issuedBody": "Give this password to {{name}}. It's shown only now, and must be changed at the first sign-in.",
     "issuedHint": "Lost it? Reset the password to get a new one.",
     "copy": "Copy",
-    "done": "Done"
+    "done": "Done",
+    "makeAdmin": "Make admin",
+    "makeAdminTitle": "Make {{name}} an admin?",
+    "makeAdminBody": "An admin can do everything you can: see and change every board, run actions on your devices and containers, install modules, and add or remove people, you included.",
+    "makeViewer": "Make viewer",
+    "makeViewerTitle": "Make {{name}} a viewer?",
+    "makeViewerBody": "They can no longer change settings or run actions, and see only the boards viewers can see. API keys they made stop working.",
+    "you": "you",
+    "roleHints": {
+      "viewer": "Sees the boards open to everyone. You can let them edit a board, or see a restricted one, in that board's settings.",
+      "admin": "Can do everything you can, including adding and removing people."
+    },
+    "removeAdminBody": "They're signed out at once and can't sign in again. API keys they made stop working.",
+    "selfHint": "Change your own password and 2FA in Settings → Security."
   },
   "kiosk": {
     "loading": "Loading…",
@@ -969,9 +1019,9 @@
     "addressLan": "LAN address: {{url}}",
     "addressPage": "This page's address: {{url}}",
     "addressOther": "Another address…",
-    "addressHint": "The host you install on must reach this address. Agents use TLS on Colony's port and trust Colony's own certificate by its fingerprint, which every command includes.",
+    "addressHint": "The host you install on must reach this address. If it uses a VPN or is somewhere else, the LAN address may not work: use Colony's public https address. Agents use TLS on Colony's port and trust Colony's own certificate by its fingerprint, which every command includes.",
     "addressOk": "Reachable from the Colony server.",
-    "addressProblem": "Hosts probably can’t reach it either. Pick another address, or fix DNS first.",
+    "addressProblem": "This was checked from the Colony server. If the host you install on can reach the address, the command still works; otherwise pick another address.",
     "selfUpdate": "Let this agent update itself",
     "selfUpdateHint": "When this Colony has a newer, signed agent build. Off: update it by running a new install command. Change it later on the host with \"colony-agent settings\".",
     "selfUpdateFact": "Self-update",
@@ -1509,5 +1559,68 @@
       "skip": "Skip",
       "error": "Failed"
     }
+  },
+  "session": {
+    "ends_one": "Nobody has used this page for a while. You'll be signed out in {{count}} second.",
+    "ends_other": "Nobody has used this page for a while. You'll be signed out in {{count}} seconds.",
+    "endsFinal_one": "This sign-in has reached its time limit. Save your work: you'll be signed out in {{count}} second.",
+    "endsFinal_other": "This sign-in has reached its time limit. Save your work: you'll be signed out in {{count}} seconds.",
+    "stay": "Stay signed in"
+  },
+  "sessions": {
+    "title": "Where you're signed in",
+    "titleAll": "Signed in now",
+    "current": "This browser",
+    "pending": "Waiting for a code",
+    "detail": "{{address}} · signed in {{since}} · last used {{seen}}",
+    "end": "Sign out",
+    "endOthers": "Sign out all other browsers"
+  },
+  "signIns": {
+    "intro": "Who signed in to Colony or tried to, and from where. Kept for a year.",
+    "log": "Sign-in log",
+    "search": "Search by address, user or browser",
+    "all": "Everything",
+    "onlyOk": "Successful",
+    "onlyDenied": "Refused",
+    "address": "Address",
+    "browser": "Browser",
+    "browserOn": "{{browser}} on {{system}}",
+    "unknownBrowser": "Unknown browser",
+    "unknownAddress": "unknown address",
+    "unknownUser": "Unknown",
+    "no2fa": "Your own account signs in with only a password.",
+    "no2faLink": "Turn on two-factor authentication",
+    "locked_one": "locked out for {{count}} minute",
+    "locked_other": "locked out for {{count}} minutes",
+    "kinds": {
+      "sign_in": "Signed in",
+      "sign_in_pending": "Password accepted, code still needed",
+      "sign_in_denied": "Sign-in refused",
+      "second_factor": "Second step passed",
+      "second_factor_denied": "Wrong code",
+      "sign_out": "Signed out",
+      "session_ended": "Signed out remotely"
+    },
+    "methods": {
+      "password": "Password",
+      "totp": "Authenticator app",
+      "backup": "Backup code",
+      "passkey": "Passkey"
+    },
+    "reasons": {}
+  },
+  "proxy": {
+    "title": "Reverse proxy or tunnel",
+    "intro": "Behind a proxy such as Cloudflare Tunnel, Colony learns a visitor's address from the proxy. It only believes proxies you trust, as anyone can claim to be one.",
+    "direct": "You reach Colony directly, from {{address}}.",
+    "via": "You reach Colony from {{address}}, through the trusted proxy {{proxy}}.",
+    "hidden": "You reach Colony through a proxy at {{address}} that isn't trusted. Everyone who comes this way is recorded with the proxy's address instead of their own, and shares its sign-in lockouts.",
+    "hiddenCloudflare": "You reach Colony through Cloudflare, by way of {{address}}, which isn't trusted. Everyone who comes this way is recorded with that address instead of their own, and shares its sign-in lockouts.",
+    "trustHint": "Trust {{address}} only if it's your own proxy or tunnel.",
+    "trust": "Trust {{address}}",
+    "remove": "Stop trusting {{address}}",
+    "add": "Trusted address or range",
+    "addButton": "Add"
   }
 }

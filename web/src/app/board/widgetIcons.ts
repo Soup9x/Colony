@@ -15,6 +15,7 @@ const MODULES: Record<string, string> = {
   speedtest: 'gauge',
   spotify: 'music',
   stratum: 'network',
+  unifi: 'wifi',
   ups: 'battery',
 };
 
@@ -34,8 +35,11 @@ const WIDGETS: Record<string, string> = {
   'essentials.spacer': 'spacer',
   'essentials.weather': 'cloud',
   'hosts.host': 'cpu',
+  'media.alerts': 'shield',
+  'media.history': 'history',
   'media.indexers': 'search',
   'media.library': 'film',
+  'media.popular': 'chart',
   'media.queue': 'download',
   'media.requests': 'inbox',
   'media.streams': 'play',
@@ -53,6 +57,8 @@ const WIDGETS: Record<string, string> = {
   'stratum.restarts': 'refresh',
   'stratum.sites': 'home',
   'stratum.wireless': 'wifi',
+  'unifi.clients': 'user',
+  'unifi.devices': 'router',
   'ups.history': 'chart',
 };
 

@@ -152,6 +152,7 @@ async function main() {
       : null;
   await devWatcher?.start();
 
+  await settings.get(); // cached from here on: which proxies are trusted is asked per request
   state.ready = true;
   log.info('colony ready');
 

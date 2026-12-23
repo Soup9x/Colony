@@ -1,5 +1,5 @@
 import { randomInt } from 'node:crypto';
-import { eq } from 'drizzle-orm';
+import { and, asc, eq } from 'drizzle-orm';
 import { recordActivity } from '../activity/activity.js';
 import type { Db } from '../db/client.js';
 import { backupCodes, passkeys, users } from '../db/schema/index.js';
@@ -13,12 +13,29 @@ export function temporaryPassword(): string {
   return chars.match(/.{4}/g)!.join('-');
 }
 
+/** The admins' usernames, oldest account first. */
+export async function adminNames(db: Db): Promise<string[]> {
+  const rows = await db
+    .select({ username: users.username })
+    .from(users)
+    .where(eq(users.role, 'admin'))
+    .orderBy(asc(users.createdAt));
+  return rows.map((r) => r.username);
+}
+
 /**
- * `colony reset-admin`: give the admin a one-time temporary password, switch 2FA off,
- * sign out every session, and force a new password at the next sign-in.
+ * `colony reset-admin <username>`: give that admin a one-time temporary password, switch 2FA
+ * off, sign out their sessions, and force a new password at the next sign-in. Null when
+ * there's no admin of that name.
  */
-export async function resetAdmin(db: Db): Promise<{ username: string; password: string } | null> {
-  const [admin] = await db.select().from(users).where(eq(users.role, 'admin'));
+export async function resetAdmin(
+  db: Db,
+  username: string,
+): Promise<{ username: string; password: string } | null> {
+  const [admin] = await db
+    .select()
+    .from(users)
+    .where(and(eq(users.role, 'admin'), eq(users.username, username.trim().toLowerCase())));
   if (!admin) return null;
   const password = temporaryPassword();
   await db

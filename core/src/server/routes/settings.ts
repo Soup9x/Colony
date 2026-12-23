@@ -6,13 +6,19 @@ import type { AppDeps } from '../app.js';
 const Editable = GeneralSettings.extend(SecuritySettings.shape).partial().strict();
 
 export const settingsRoutes: FastifyPluginAsyncZod<AppDeps> = async (app, deps) => {
-  const visible = async () => {
-    const { wizardComplete: _w, starterBoard: _s, ...rest } = await deps.settings.get();
-    return rest;
+  /** Which proxies are trusted is about the network: admins only. */
+  const visible = async (admin: boolean) => {
+    const {
+      wizardComplete: _w,
+      starterBoard: _s,
+      trustedProxies,
+      ...rest
+    } = await deps.settings.get();
+    return admin ? { ...rest, trustedProxies } : rest;
   };
 
   /** Any signed-in user can read them: the UI formats times and units with them. */
-  app.get('/', { config: { access: 'user' } }, visible);
+  app.get('/', { config: { access: 'user' } }, (req) => visible(req.auth!.user.role === 'admin'));
 
   app.patch('/', { config: { access: 'admin' }, schema: { body: Editable } }, async (req) => {
     const before = await deps.settings.get();
@@ -32,6 +38,6 @@ export const settingsRoutes: FastifyPluginAsyncZod<AppDeps> = async (app, deps) 
         ip: req.ip,
       });
     }
-    return visible();
+    return visible(true);
   });
 };

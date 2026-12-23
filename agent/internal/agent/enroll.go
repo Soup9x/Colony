@@ -80,7 +80,9 @@ func Enroll(ctx context.Context, server, fingerprint, token, version string, all
 	defer res.Body.Close()
 	raw, _ := io.ReadAll(io.LimitReader(res.Body, 64<<10))
 	var out enrollResponse
-	_ = json.Unmarshal(raw, &out)
+	if err := json.Unmarshal(raw, &out); err != nil && !transport.FromColony(res) {
+		return nil, transport.NotColony(res)
+	}
 	if res.StatusCode != http.StatusOK {
 		msg := out.Message
 		if msg == "" {

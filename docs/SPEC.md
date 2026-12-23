@@ -207,7 +207,8 @@ Colony's front page is a full, highly customizable dashboard: the one-stop home 
 
 ### Access
 
-- Single admin, plus optional read-only viewer accounts and an optional public/kiosk mode per board (no sign-in, read-only, actions hidden) for a wall display. No complex role system beyond this.
+- One or more admins (the owner's change, 2026-12-23; v1 had a single one), plus optional viewer accounts and an optional public/kiosk mode per board (no sign-in, read-only, actions hidden) for a wall display. There is always at least one admin.
+- Per board, an admin chooses who sees it (everyone signed in, or only people they pick) and which viewers may edit it. Enforced by the core, not only hidden in the UI. No complex role system beyond this.
 
 ## Authentication (built in, no external IdP)
 
@@ -322,7 +323,7 @@ v1 is done when Colony installs with the one-line installer (port chosen, setup 
 - Marketplace UI and third-party registries
 - Automations (event → action), beyond the registries that make them possible
 - Uptime/ping module (Pulse), system stats module (Beszel-style), Plex/*arr integrations
-- Helm chart, OIDC, fine-grained roles beyond admin/viewer, auto-discovery (network scan, Proxmox API)
+- Helm chart, OIDC, fine-grained roles beyond admin/viewer and board access, auto-discovery (network scan, Proxmox API)
 - Interface translations (keep all UI strings in an i18n layer so they can be added later)
 
 Start with step 1 under "How to work": write `docs/ARCHITECTURE.md` and the phased plan, then stop for my review.

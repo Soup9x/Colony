@@ -55,8 +55,11 @@ export function ItemSettingsDialog({
   const section = item.kind === 'section';
   const accepts = type && !section ? bindingTypes(type) : [];
   const integrations = useQuery({
-    queryKey: ['integrations'],
-    queryFn: () => get<{ items: Integration[] }>('/integrations'),
+    // Names only, which everyone who may edit a board can read.
+    queryKey: ['integration-choices'],
+    queryFn: () =>
+      get<{ items: Pick<Integration, 'id' | 'name' | 'type'>[] }>('/integration-choices'),
+    staleTime: 0,
     enabled: accepts.length > 0,
   });
   const choices = (integrations.data?.items ?? []).filter(
