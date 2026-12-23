@@ -329,6 +329,10 @@
   font-size: var(--colony-text-sm);
   color: var(--colony-color-text-muted);
 }
+.user-chip:hover,
+.user-chip.active {
+  color: var(--colony-color-text);
+}
 @media (max-width: 640px) {
   .topbar {
     gap: var(--colony-space-2);
@@ -795,4 +799,40 @@
 }
 .passkey-add {
   align-items: flex-end;
+}
+
+/* Settings → Security and Admin → Sign-ins: browsers signed in, trusted proxies. */
+.session-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: var(--colony-space-3);
+  font-size: var(--colony-text-sm);
+}
+.session-list li {
+  flex-wrap: nowrap;
+}
+.session-list .grow {
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+/* "You'll be signed out in 40 seconds": over everything, on every page. */
+.session-banner {
+  position: fixed;
+  left: 50%;
+  bottom: var(--colony-space-4);
+  transform: translateX(-50%);
+  z-index: 60;
+  display: flex;
+  align-items: center;
+  gap: var(--colony-space-3);
+  width: max-content;
+  max-width: calc(100vw - 2 * var(--colony-space-4));
+  padding: var(--colony-space-2) var(--colony-space-3);
+  border: 1px solid var(--colony-color-degraded);
+  border-radius: var(--colony-radius-lg);
+  background: var(--colony-color-surface-raised);
+  font-size: var(--colony-text-sm);
 }

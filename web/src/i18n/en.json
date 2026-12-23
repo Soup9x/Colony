@@ -85,7 +85,8 @@
     "api_key_scope": "This API key lacks the scope for that.",
     "api_key_not_allowed": "API keys can't be used for that.",
     "invalid_api_key": "This API key is unknown, revoked or expired.",
-    "passkey_unavailable": "{{message}}"
+    "passkey_unavailable": "{{message}}",
+    "session_not_found": "That session has already ended."
   },
   "nav": {
     "main": "Main",
@@ -95,7 +96,8 @@
     "toggleTheme": "Switch light/dark theme",
     "admin": "Admin",
     "devices": "Devices",
-    "boards": "Boards"
+    "boards": "Boards",
+    "account": "Your password, 2FA and signed-in browsers"
   },
   "setup": {
     "progress": "Step {{step}} of {{total}}",
@@ -165,7 +167,8 @@
     "code": "Code",
     "codeHint": "Lost your phone? Enter one of your backup codes instead.",
     "verify": "Verify",
-    "usePasskey": "Use a passkey instead"
+    "usePasskey": "Use a passkey instead",
+    "ended": "Your session ended. Sign in again to go on."
   },
   "password": {
     "current": "Current password",
@@ -189,7 +192,7 @@
   "settings": {
     "title": "Settings",
     "general": "General",
-    "security": "Security",
+    "security": "Security and 2FA",
     "bangs": {
       "title": "Search shortcuts",
       "hint": "In search (Ctrl/Cmd+K), type !key and words to search the web, e.g. !g colony. %s in the URL is replaced by the words.",
@@ -232,7 +235,17 @@
     "passkeyAdded": "added {{when}}",
     "passkeyUsed": "last used {{when}}",
     "passkeyRemove": "Remove {{name}}",
-    "passkeysUnavailable": "Your browser offers passkeys only when Colony is opened over HTTPS with a host name (for example through a reverse proxy), not by IP address or plain HTTP."
+    "passkeysUnavailable": "Your browser offers passkeys only when Colony is opened over HTTPS with a host name (for example through a reverse proxy), not by IP address or plain HTTP.",
+    "idle": "Sign out when not used for",
+    "max": "Sign in again after, at the latest",
+    "limitsHint": "These count for everyone, also for people signed in now. Boards opened by their public kiosk link have no sign-in, so they never time out.",
+    "noLimit": "No limit",
+    "minutes_one": "{{count}} minute",
+    "minutes_other": "{{count}} minutes",
+    "hours_one": "{{count}} hour",
+    "hours_other": "{{count}} hours",
+    "days_one": "{{count}} day",
+    "days_other": "{{count}} days"
   },
   "board": {
     "defaultName": "Home",
@@ -635,7 +648,8 @@
     "alerts": "Alerts",
     "backups": "Backups",
     "system": "System",
-    "api": "API"
+    "api": "API",
+    "signIns": "Sign-ins"
   },
   "live": {
     "moduleUpdated": "The {{id}} module was updated. Reload to use the new version.",
@@ -787,7 +801,7 @@
     },
     "pages": {
       "general": "Settings: general",
-      "security": "Settings: security"
+      "security": "Settings: security, password and 2FA"
     }
   },
   "users": {
@@ -1508,5 +1522,68 @@
       "skip": "Skip",
       "error": "Failed"
     }
+  },
+  "session": {
+    "ends_one": "Nobody has used this page for a while. You'll be signed out in {{count}} second.",
+    "ends_other": "Nobody has used this page for a while. You'll be signed out in {{count}} seconds.",
+    "endsFinal_one": "This sign-in has reached its time limit. Save your work: you'll be signed out in {{count}} second.",
+    "endsFinal_other": "This sign-in has reached its time limit. Save your work: you'll be signed out in {{count}} seconds.",
+    "stay": "Stay signed in"
+  },
+  "sessions": {
+    "title": "Where you're signed in",
+    "titleAll": "Signed in now",
+    "current": "This browser",
+    "pending": "Waiting for a code",
+    "detail": "{{address}} · signed in {{since}} · last used {{seen}}",
+    "end": "Sign out",
+    "endOthers": "Sign out all other browsers"
+  },
+  "signIns": {
+    "intro": "Who signed in to Colony or tried to, and from where. Kept for a year.",
+    "log": "Sign-in log",
+    "search": "Search by address, user or browser",
+    "all": "Everything",
+    "onlyOk": "Successful",
+    "onlyDenied": "Refused",
+    "address": "Address",
+    "browser": "Browser",
+    "browserOn": "{{browser}} on {{system}}",
+    "unknownBrowser": "Unknown browser",
+    "unknownAddress": "unknown address",
+    "unknownUser": "Unknown",
+    "no2fa": "Your own account signs in with only a password.",
+    "no2faLink": "Turn on two-factor authentication",
+    "locked_one": "locked out for {{count}} minute",
+    "locked_other": "locked out for {{count}} minutes",
+    "kinds": {
+      "sign_in": "Signed in",
+      "sign_in_pending": "Password accepted, code still needed",
+      "sign_in_denied": "Sign-in refused",
+      "second_factor": "Second step passed",
+      "second_factor_denied": "Wrong code",
+      "sign_out": "Signed out",
+      "session_ended": "Signed out remotely"
+    },
+    "methods": {
+      "password": "Password",
+      "totp": "Authenticator app",
+      "backup": "Backup code",
+      "passkey": "Passkey"
+    },
+    "reasons": {}
+  },
+  "proxy": {
+    "title": "Reverse proxy or tunnel",
+    "intro": "Behind a proxy such as Cloudflare Tunnel, Colony learns a visitor's address from the proxy. It only believes proxies you trust, as anyone can claim to be one.",
+    "direct": "You reach Colony directly, from {{address}}.",
+    "via": "You reach Colony from {{address}}, through the trusted proxy {{proxy}}.",
+    "hidden": "You reach Colony through a proxy at {{address}} that isn't trusted. Everyone who comes this way is recorded with the proxy's address instead of their own, and shares its sign-in lockouts.",
+    "hiddenCloudflare": "You reach Colony through Cloudflare, by way of {{address}}, which isn't trusted. Everyone who comes this way is recorded with that address instead of their own, and shares its sign-in lockouts.",
+    "trustHint": "Trust {{address}} only if it's your own proxy or tunnel.",
+    "trust": "Trust {{address}}",
+    "remove": "Stop trusting {{address}}",
+    "add": "Trusted address or range",
+    "addButton": "Add"
   }
 }

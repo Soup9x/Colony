@@ -86,10 +86,10 @@ export function Shell() {
           >
             <colony-icon name={theme === 'dark' ? 'sun' : 'moon'} size={16}></colony-icon>
           </colony-button>
-          <span className="user-chip" title={me.data?.user.role}>
+          <NavLink to="/settings/security" className="user-chip" title={t('nav.account')}>
             <colony-icon name="user" size={14}></colony-icon>
             {me.data?.user.username}
-          </span>
+          </NavLink>
           <colony-button variant="ghost" size="sm" onClick={logout} label={t('nav.signOut')}>
             <colony-icon name="logout" size={16}></colony-icon>
             <span className="hide-sm">{t('nav.signOut')}</span>
