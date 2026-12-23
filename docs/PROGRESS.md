@@ -16,6 +16,17 @@ created on 2026-12-22 (`agent/internal/update/keys/release-2026.pem`).
 
 ### After v1 (2026-12-19)
 
+- **Agents through a public address** (branch `claude/project-thread-svdwpy`, 2026-12-23): a
+  Windows host on a VPN couldn't reach the LAN address. Installing through the owner's Cloudflare
+  tunnel address already worked by design; a read-only check against it got the script, the
+  binary, enrollment and the socket endpoint through Cloudflare (not yet a full install). Changed:
+  - The Windows command and both installers say when the host can't reach Colony, and the Windows
+    command runs nothing that isn't the installer.
+  - The agent recognizes a sign-in page or bot check in front of Colony (it used to report
+    "credential revoked"), refuses redirects to other hosts, and sends a `User-Agent`.
+  - The address check asks for `/agent/install.sh` instead of `/readyz`, so an address with a
+    sign-in on everything but `/agent/` counts as working.
+  - The Windows CI job also installs through a proxy whose certificate Windows trusts.
 - **Tracearr in the Media module** (branch `claude/project-thread-i9hx95`, 2026-12-23): asked for by
   the owner, who runs it. Media 1.3.0, on top of 1.2.0: a Tracearr integration, Tracearr in Now
   playing, and the widgets Watch history, Most watched (also with Tautulli) and Rule alerts. No module API change, no migration.

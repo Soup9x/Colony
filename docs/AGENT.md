@@ -368,6 +368,12 @@ new one.
 - **curl exit code 90**: the same thing, during install: curl refused the certificate.
 - **"Colony rejected this agent"**: it was revoked, or the enrollment code was used or expired.
   Make a new command.
+- **"Couldn't get the installer from …"** or **"this host can't reach …"**: the host can't open a
+  connection to the address in the command, before any certificate is checked. A VPN often
+  blocks LAN addresses. Pick Colony's public https address under **Address agents connect to**
+  (see [REVERSE_PROXY.md](REVERSE_PROXY.md#cloudflare-tunnel)), or allow LAN access in the VPN.
+- **"something in front of Colony answered instead of Colony"**: a sign-in page (Cloudflare
+  Access) or a bot check sits in front of that address. Let `/agent/` through without it.
 - **Stays "Waiting for the agent to connect"**: the host can't reach the address in the
   command. Pick another one under **Address agents connect to** (the dialog warns when Colony
   itself can't reach it) and run the new command.

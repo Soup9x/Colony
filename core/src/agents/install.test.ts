@@ -64,6 +64,14 @@ describe('install scripts', () => {
     expect(ps).toContain('-eq $pin');
   });
 
+  it('say why a download failed instead of blaming the certificate', () => {
+    const sh = installSh(builds, pin);
+    expect(sh).toContain('5|6|7|28) fail "this host can\'t reach $SERVER.');
+    const ps = installPs1(builds);
+    expect(ps).toContain('from ${Server}: $($_.Exception.GetBaseException().Message)');
+    expect(ps).toContain("$web.Headers.Add('User-Agent', 'colony-agent-install')");
+  });
+
   it('let PowerShell 5.1 rerun after a failed install and confirm the service runs', () => {
     const ps = installPs1(builds);
     // `uninstall` only when the service exists (stderr from a native command is fatal there).
