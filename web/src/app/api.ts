@@ -386,6 +386,8 @@ export interface WidgetType {
   optionsSchema?: JsonSchema;
   /** Integration types it can bind to: own type ids or `<module>.<type>`. */
   integrationTypes?: string[];
+  /** With none chosen it shows all of them. */
+  combinesIntegrations?: boolean;
   /** Has a data provider: the hub pushes data on `widget:<board>:<item>`. */
   data?: { provider: string; intervalSec?: number; staleAfterSec?: number };
   /** Manifest defaults; an item's own appearance wins. */

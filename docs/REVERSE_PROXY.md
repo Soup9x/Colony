@@ -117,10 +117,22 @@ others. Open Colony through the tunnel and use the **Trust** button in **Admin �
 `cloudflared` runs on the Docker host itself, the address is usually the Docker network's gateway
 (e.g. `172.18.0.1`).
 
-If you protect the hostname with Cloudflare Access, agents can't sign in to it: exclude the
-`/agent/` path (for example a separate Access application for `colony.example.com/agent` with a
-Bypass policy). Agents authenticate themselves with their own credential. Or have LAN agents
-connect to Colony's LAN address directly (below).
+Agents work through the tunnel too, for hosts that can't reach the LAN address (on a VPN, or
+somewhere else): pick the public https address in the install dialog. If the Colony server's
+own DNS doesn't know the public name, the dialog warns, but the command still works on a host
+that can resolve it.
+
+If you protect the hostname with Cloudflare Access, agents can't sign in to it, so let `/agent/`
+through: edit the Access application, **Destinations** → **Manage public paths**, add
+`/agent/*`, apply and save. (A separate Access application for `colony.example.com/agent` with a
+Bypass policy does the same.) Agents authenticate themselves with their own credential. Agents
+already connected through that address lose their connection until you do this.
+
+Cloudflare's **Bot Fight Mode** and **Browser Integrity Check** can block agents. The agent and
+the installer say what they are in their `User-Agent`, which satisfies the second. If Cloudflare
+still stops an agent, its log says that something in front of Colony answered: look under
+Security → Analytics → Events. Bot Fight Mode can't be skipped for one path; it can only be
+turned off, or skipped for an IP address with an IP Access rule.
 
 ## Agents
 

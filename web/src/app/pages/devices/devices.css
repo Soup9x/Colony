@@ -76,6 +76,7 @@
 }
 .device-window > .fixed::part(body) {
   overflow: auto;
+  scrollbar-width: thin;
 }
 /* Windows only glide while someone moves them, not as their content loads. */
 .device-windows:not(.arranging) .react-grid-layout,

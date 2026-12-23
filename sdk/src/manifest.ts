@@ -21,6 +21,11 @@ export interface ManifestWidget {
   sizes: string[];
   optionsSchema?: JsonSchemaObject;
   integrationTypes?: string[];
+  /**
+   * With no integration chosen, the widget gets every integration it accepts, as
+   * `ctx.integrations` (API revision 8).
+   */
+  combinesIntegrations?: boolean;
   data?: { provider: string; intervalSec?: number; staleAfterSec?: number };
   /** How a new item looks until the admin changes it (e.g. app tiles have no title bar). */
   appearance?: { showTitle?: boolean; card?: 'solid' | 'transparent'; border?: boolean };
@@ -88,7 +93,7 @@ export interface ManifestAction {
  * Counts the additions within `colonyApi: 1`. Raise it with every change to the module API
  * (contract.test.ts insists). A build from a clone has no version, but it always has this.
  */
-export const API_REVISION = 7;
+export const API_REVISION = 8;
 
 export interface Manifest {
   id: string;
