@@ -609,7 +609,8 @@ export function createFakeCore(def: ModuleDefinition, opts: FakeCoreOptions = {}
     ) {
       // Like the core: the hosts in the settings being tested are allowed during the test.
       const t = need(def.integrations?.[type], `integration type "${type}"`);
-      const hosts = integrationHosts(config);
+      const schema = manifest.integrationTypes?.find((x) => x.id === type)?.configSchema;
+      const hosts = integrationHosts(config, schema);
       testingHosts.push(...hosts);
       return Promise.resolve(t.test(config, secrets, ctx())).finally(() => {
         for (const h of hosts) testingHosts.splice(testingHosts.indexOf(h), 1);

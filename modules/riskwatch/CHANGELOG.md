@@ -1,5 +1,19 @@
 # Changelog
 
+## 1.3.0
+
+- "Riskwatch games" shows each game as a strip in its teams' colors, with logos and the score or
+  starting time in the middle.
+- "Riskwatch now watching" shows the game on each channel the same way, with its score, and gives
+  every viewer a color of their own.
+- Scores stay hidden for spoiler-free users in both. _Show team logos_ turns the logos off.
+
+## 1.2.1
+
+- "Address for links" is now called "Public address (for links)". Filling it in no longer asks
+  for the API key again, as Colony itself never calls that address (needs a Colony with module
+  API revision 10; an older one still asks).
+
 ## 1.2.0
 
 - New widget "Riskwatch scoreboard": a card per game in its teams' colors, with logos, the

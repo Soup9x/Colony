@@ -1,12 +1,21 @@
+import type { JsonSchemaObject } from './manifest.ts';
+
 /** Does `allow` (manifest permissions.network + integration hosts) permit this URL? Shared by
  * the core's HTTP proxy and the fake core, so tests and production agree. */
 /**
  * What `"integration"` in permissions.network allows for one integration: `hostname:port` of
  * each top-level config value that is an http(s) URL. Shared by the core and the fake core.
+ * With the type's configSchema, fields marked `"x-colony-link": true` are left out: only the
+ * browser opens those addresses.
  */
-export function integrationHosts(config: Record<string, unknown>): string[] {
+export function integrationHosts(
+  config: Record<string, unknown>,
+  schema?: JsonSchemaObject,
+): string[] {
+  const props = (schema?.properties ?? {}) as Record<string, Record<string, unknown> | undefined>;
   const out = new Set<string>();
-  for (const v of Object.values(config)) {
+  for (const [k, v] of Object.entries(config)) {
+    if (Object.hasOwn(props, k) && props[k]?.['x-colony-link'] === true) continue;
     if (typeof v !== 'string' || !/^https?:\/\//i.test(v)) continue;
     try {
       const u = new URL(v);

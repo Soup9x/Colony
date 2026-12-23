@@ -222,7 +222,7 @@ const CSS = `
   @container (max-width: 330px) { .stream .where, .stream .pill .txt { display: none; } .stream { padding: var(--colony-space-2); } }
   @container (max-height: 150px) { .stream { min-height: 100px; padding: var(--colony-space-2) var(--colony-space-3) var(--colony-space-2) var(--colony-space-2); }
     .streams .head { display: none; } .load .cover { width: 38px; } }
-  @container (min-width: 620px) { .list.wide { display: grid; grid-template-columns: 1fr 1fr; align-content: start; } }
+  @container (min-width: 620px) { .list.wide { display: grid; grid-template-columns: 1fr 1fr; grid-auto-rows: max-content; align-content: start; } }
 
   .load { display: flex; align-items: center; gap: var(--colony-space-3); padding: var(--colony-space-2) var(--colony-space-3) var(--colony-space-2) var(--colony-space-2); }
   .num { flex: none; font-family: var(--colony-font-display); font-size: var(--colony-text-xl); font-weight: var(--colony-weight-bold); line-height: 1.1;
@@ -302,6 +302,26 @@ const CSS = `
   .tile.off { opacity: 0.6; border-style: dashed; }
   @container (max-height: 190px) { .health .ring { width: 34px; height: 34px; } .tile { padding: 4px var(--colony-space-2); } .tile:not(.down) .sub { display: none; } }
   @container (max-width: 260px) { .health .sub { display: none; } .health { gap: var(--colony-space-2); } }
+
+  /* Watch history: a card per play, on a blur of its own poster. */
+  .past { display: flex; align-items: center; gap: var(--colony-space-3); padding: var(--colony-space-2) var(--colony-space-3) var(--colony-space-2) var(--colony-space-2); }
+  .scene.soft > .back { filter: blur(14px); transform: scale(1.25); opacity: 0.85; }
+  .past .cover { width: 40px; } .past .cover.square { width: 44px; }
+  .past .facts { display: flex; align-items: center; gap: var(--colony-space-1) var(--colony-space-3); min-width: 0; overflow: hidden;
+    font-size: var(--colony-text-xs); color: var(--colony-color-text-muted); }
+  .past .end { flex: none; display: flex; flex-direction: column; align-items: flex-end; gap: 5px; }
+  .past .end .track { width: 64px; }
+  .when { flex: none; display: flex; align-items: center; gap: var(--colony-space-2); font-size: var(--colony-text-xs); font-weight: var(--colony-weight-medium);
+    color: var(--colony-color-text-muted); }
+  .when::after { content: ''; flex: 1; height: 1px; background: var(--colony-color-border); }
+  .list.wide > .when { grid-column: 1 / -1; }
+  .history .counts { flex-wrap: nowrap; } .history .count { flex: 1 1 0; }
+  @container (max-width: 400px) { .past .where { display: none; } }
+  @container (max-width: 330px) { .past .pill .txt { display: none; } }
+  @container (max-height: 260px) { .history .count { padding: 3px var(--colony-space-2); } .history .count .chip { display: none; }
+    .history .count > div { display: flex; align-items: baseline; gap: 5px; } .history .count .num { font-size: var(--colony-text-md); } }
+  @container (max-height: 260px) and (max-width: 400px) { .when-wide { display: none; } }
+  @container (max-height: 150px) { .history .counts { display: none; } }
 
   @media (prefers-reduced-motion: reduce) { .eq i, .beat, .track i, .track.live i::after { animation: none !important; } .eq i:nth-child(2) { height: 60%; } }
 `;
@@ -613,45 +633,101 @@ class Streams extends Base<StreamsData> {
 
 class History extends Base<HistoryData> {
   protected view(d: HistoryData) {
-    const f = this.context?.format;
-    const pad = el('div', 'pad');
-    if (d.today) {
-      const n = (v: number, one: string, many: string): string =>
-        `${f ? f.number(v, { maximumFractionDigits: 1 }) : v} ${v === 1 ? one : many}`;
-      pad.append(
-        summary([
-          [`Today: ${n(d.today.plays, 'play', 'plays')}`, ''],
-          n(d.today.hours, 'hour', 'hours'),
-          n(d.today.users, 'person', 'people'),
-        ]),
-      );
-    }
+    if (!d.items.length && !d.today?.plays && !d.failures.length)
+      return calm('history', 'c3', 'Nothing yet', 'What people watch shows up here.');
+    const pad = el('div', 'pad history');
+    if (d.today) pad.append(this.#today(d.today));
     pad.append(...this.failures(d.failures));
     if (!d.items.length) {
       pad.append(el('p', 'empty', 'Nothing was watched yet.'));
-      return [pad];
+      return framed(pad);
     }
     // Name the media server only when there is more than one.
     const several = new Set(d.items.map((i) => i.from)).size > 1;
-    const list = el('div', 'list');
+    const list = el('div', d.items.length > 1 ? 'list wide' : 'list');
+    let shown = '';
     for (const p of d.items) {
-      const who = [p.user, p.player].filter(Boolean).join(' on ');
-      const far = p.watched
-        ? 'watched'
-        : p.progress === null
-          ? ''
-          : `${Math.floor(p.progress * 100)}%`;
-      list.append(
-        item(
-          p.title,
-          p.playing ? 'now' : this.relative(p.at),
-          [p.subtitle, who, several ? p.from : '', far].filter(Boolean).join(' · '),
-          p.playing ? 'good' : '',
-        ),
-      );
+      const day = p.playing ? 'Watching now' : this.#day(p.at);
+      if (day !== shown) list.append(el('div', 'when', (shown = day)));
+      list.append(this.#card(p, several));
     }
     pad.append(list);
-    return [pad];
+    return framed(pad);
+  }
+
+  #today(t: NonNullable<HistoryData['today']>) {
+    const f = this.context?.format;
+    const counts = el('div', 'counts');
+    for (const [value, one, many, glyph, cls] of [
+      [t.plays, 'play', 'plays', 'play', 'c1'],
+      [t.hours, 'hour', 'hours', 'clock', 'c2'],
+      [t.users, 'person', 'people', 'users', 'c3'],
+    ] as const) {
+      const box = el('div', `count ${cls}`);
+      const text = el('div');
+      text.append(
+        el('span', 'num', f ? f.number(value, { maximumFractionDigits: 1 }) : String(value)),
+        el('span', 'l', value === 1 ? one : many),
+      );
+      text.lastElementChild!.append(el('span', 'when-wide', ' today'));
+      box.title = `${value} ${value === 1 ? one : many} today`;
+      box.append(chip(glyph, cls), text);
+      counts.append(box);
+    }
+    return counts;
+  }
+
+  /** "Today", "Yesterday", "Mon, 21 Dec" in the zone Colony shows times in. */
+  #day(at: string) {
+    const time = Date.parse(at);
+    if (!time) return 'Earlier';
+    const timeZone = this.context?.format?.prefs?.timezone;
+    const as = (t: number, locale: string | undefined, opts: Intl.DateTimeFormatOptions) =>
+      new Intl.DateTimeFormat(locale, { ...opts, ...(timeZone ? { timeZone } : {}) }).format(t);
+    const key = as(time, 'en-CA', DAY);
+    if (key === as(Date.now(), 'en-CA', DAY)) return 'Today';
+    if (key === as(Date.now() - 86_400_000, 'en-CA', DAY)) return 'Yesterday';
+    return as(time, undefined, { weekday: 'short', day: 'numeric', month: 'short' });
+  }
+
+  #card(p: HistoryData['items'][number], several: boolean) {
+    const music = p.kind === 'music';
+    const card = this.scene('past soft', p.title, p.poster);
+    const words = el('div', 'words');
+    words.append(el('span', 'title', p.title));
+    if (p.subtitle) words.append(el('span', 'sub', p.subtitle));
+    const facts = el('div', 'facts');
+    const fact = (cls: string, mark: Node, text: string) => {
+      const f = el('span', cls);
+      f.append(mark, el('span', '', text));
+      facts.append(f);
+    };
+    // A color per person, so one is easy to follow down the list.
+    if (p.user) fact('', el('span', `avatar ${hue(p.user)}`, [...p.user][0]), p.user);
+    if (p.player) fact('where', icon('monitor', 13), p.player);
+    if (several && p.from) fact('where', icon('server', 13), p.from);
+    if (facts.childNodes.length) words.append(facts);
+
+    const end = el('div', 'end');
+    const percent = p.progress === null ? '' : `${Math.floor(p.progress * 100)}%`;
+    if (p.playing) end.append(pill('up', 'Playing', equalizer()));
+    else {
+      if (p.watched) end.append(pill('up', 'Watched', icon('check', 12)));
+      else if (percent) end.append(el('span', 'side', `${percent} seen`));
+    }
+    if (p.progress !== null && !p.watched) end.append(track(p.progress, p.playing));
+    if (!p.playing) end.append(el('span', 'side', this.relative(p.at)));
+
+    card.title = [
+      p.title,
+      p.subtitle,
+      [p.user, p.player].filter(Boolean).join(' on '),
+      p.watched ? 'watched' : percent,
+    ]
+      .filter(Boolean)
+      .join(' — ');
+    card.append(this.cover(p.poster, music ? 'music' : 'film', music ? 'square' : ''), words, end);
+    return card;
   }
 }
 
