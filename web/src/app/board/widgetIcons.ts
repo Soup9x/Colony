@@ -17,6 +17,7 @@ const MODULES: Record<string, string> = {
   planner: 'calendar',
   pulse: 'activity',
   riskwatch: 'eye',
+  'severe-weather': 'alert',
   speedtest: 'gauge',
   spotify: 'music',
   stratum: 'network',

@@ -31,6 +31,7 @@ const OPTIONAL_MODULES = [
   'cloudflare',
   'home-assistant',
   'vms',
+  'severe-weather',
 ];
 
 const [outArg, ...ids] = process.argv.slice(2);

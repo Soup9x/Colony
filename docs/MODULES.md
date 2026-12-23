@@ -329,7 +329,9 @@ params?, target? }`. Choosing a result with `actionId` runs that action with `pa
   tell, throw: the widget then names your module instead of saying "All good". `modules/docker`
   and `modules/pulse` have one.
 - **lookups**: `{ <name>: (query, ctx) → [{ label, detail?, value }] }`, a search box for a
-  string field of a widget's `optionsSchema` (`"x-colony-lookup": "<name>"`). The admin types
+  string field of a widget's `optionsSchema` (`"x-colony-lookup": "<name>"`), or of the module's
+  `settingsSchema` in cores after 1.1.0 (an older one shows a plain text field, so accept typed
+  text too; `modules/severe-weather`). The admin types
   at least 2 characters; picking a result merges its `value` (a flat object of strings,
   numbers, booleans) into the options. List the other fields a result fills in
   `"x-colony-lookup-fills"`: typing in the box clears them, so a name never keeps the
