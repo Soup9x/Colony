@@ -61,6 +61,7 @@ COPY modules/vms/package.json modules/vms/
 COPY modules/github/package.json modules/github/
 COPY modules/steam/package.json modules/steam/
 COPY modules/severe-weather/package.json modules/severe-weather/
+COPY modules/brief/package.json modules/brief/
 RUN pnpm install --frozen-lockfile --filter @colony/core... --filter @colony/web... \
       --filter @colony/updater... \
       --filter colony-module-apps... --filter colony-module-essentials... \
@@ -74,7 +75,8 @@ RUN pnpm install --frozen-lockfile --filter @colony/core... --filter @colony/web
       --filter colony-module-unifi... --filter colony-module-planner... \
       --filter colony-module-ford... --filter colony-module-cloudflare... --filter colony-module-home-assistant... --filter colony-module-vms... \
       --filter colony-module-github... --filter colony-module-steam... \
-      --filter colony-module-severe-weather...
+      --filter colony-module-severe-weather... \
+      --filter colony-module-brief...
 COPY tsconfig.base.json ./
 COPY sdk sdk
 COPY core core
@@ -104,6 +106,7 @@ COPY modules/vms modules/vms
 COPY modules/github modules/github
 COPY modules/steam modules/steam
 COPY modules/severe-weather modules/severe-weather
+COPY modules/brief modules/brief
 COPY deploy/bundle-modules.mjs deploy/
 # "@colony/core..." builds core's workspace dependencies (the SDK) first. The official
 # modules are packed into the bundled registry and installed on first boot.
