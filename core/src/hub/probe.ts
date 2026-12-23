@@ -216,14 +216,16 @@ function headersOf(u: URL, timeoutMs: number): Promise<number> {
   });
 }
 
-function describe(err: unknown): string {
+export function describe(err: unknown): string {
   const e = err as NodeJS.ErrnoException;
   switch (e.code) {
     case 'ECONNREFUSED':
       return 'Connection refused';
+    // Say whose lookup failed: the name may well work in a browser that asks other DNS servers.
     case 'ENOTFOUND':
+      return "The Colony server's DNS doesn't know this name";
     case 'EAI_AGAIN':
-      return 'Host not found';
+      return "The Colony server's DNS didn't answer";
     case 'EHOSTUNREACH':
     case 'ENETUNREACH':
       return 'Host unreachable';

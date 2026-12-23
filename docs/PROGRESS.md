@@ -16,6 +16,12 @@ created on 2026-12-22 (`agent/internal/update/keys/release-2026.pem`).
 
 ### After v1 (2026-12-19)
 
+- **Pulse says whose DNS failed** (branch `claude/project-thread-2vvjfr`, 2026-12-23; Pulse
+  1.1.1): the owner saw working sites as "Host not found". Their local DNS server had its own
+  zone for the domain without those names, so the Colony server couldn't look them up while a
+  browser elsewhere could. The reason now names the Colony server's DNS, and a new monitor
+  whose first check failed says why. A failed lookup still counts as down.
+
 - **Windows on a device's page can be arranged, and empty ones stay away** (branch
   `claude/project-thread-cohauf`, 2026-12-23): the owner saw Disks, Containers and UPS on a
   Windows machine that has none of them, and wanted to move and resize windows, and long
