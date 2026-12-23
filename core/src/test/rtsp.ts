@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import tls from 'node:tls';
 import type { AddressInfo } from 'node:net';
 import { createSelfSigned } from '../agents/cert.js';
@@ -27,8 +28,20 @@ export function rtp(payload: Buffer, time: number, marker = true): Buffer {
   return Buffer.concat([head, payload]);
 }
 
+const md5 = (s: string) => createHash('md5').update(s).digest('hex');
+/** Is this request signed by bblp with the password "pass-word"? */
+function signedIn(req: string, kind: 'digest' | 'basic'): boolean {
+  const sent = /^Authorization: (.*)$/m.exec(req)?.[1]?.trim() ?? '';
+  if (kind === 'basic') return sent === `Basic ${btoa('bblp:pass-word')}`;
+  const [method, uri] = req.split(' ');
+  const hash = md5(`${md5('bblp:LIVE555:pass-word')}:n0nce:${md5(`${method}:${uri}`)}`);
+  return sent.includes(`uri="${uri}"`) && sent.includes(`response="${hash}"`);
+}
+
 /** A recorder with one camera, over TLS: just enough RTSP, sending the pictures in a loop. */
-export async function fakeRecorder(opts: { profile?: string; name?: string } = {}) {
+export async function fakeRecorder(
+  opts: { profile?: string; name?: string; auth?: 'digest' | 'basic' } = {},
+) {
   const own = createSelfSigned(new Date(), { dnsNames: [opts.name ?? 'localhost'] });
   const requests: string[] = [];
   const open = new Set<tls.TLSSocket>();
@@ -56,6 +69,15 @@ export async function fakeRecorder(opts: { profile?: string; name?: string } = {
           socket.write(
             `RTSP/1.0 ${status}\r\nCSeq: ${cseq}\r\n${headers}${body ? `Content-Length: ${body.length}\r\n` : ''}\r\n${body}`,
           );
+        if (opts.auth && !signedIn(req, opts.auth)) {
+          answer(
+            '401 Unauthorized',
+            opts.auth === 'basic'
+              ? 'WWW-Authenticate: Basic realm="LIVE555"\r\n'
+              : 'WWW-Authenticate: Digest realm="LIVE555", nonce="n0nce"\r\n',
+          );
+          continue;
+        }
         if (req.startsWith('DESCRIBE')) {
           if (!req.includes('/secret-path')) {
             answer('404 Not Found');

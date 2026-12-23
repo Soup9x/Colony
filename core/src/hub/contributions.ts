@@ -334,7 +334,15 @@ export class ContributionService {
     key: string,
     options: Record<string, Json>,
     ctx: { widgetId: string; actor?: Caller; integration?: WidgetIntegration | null },
-  ): Promise<{ url: URL; caCert?: string; allow: string[] }> {
+  ): Promise<{
+    url: URL;
+    caCert?: string;
+    allow: string[];
+    serverName?: string;
+    maxVersion?: 'TLSv1.2';
+    username?: string;
+    password?: string;
+  }> {
     const w = this.widgets().find((x) => x.key === key);
     if (!w?.video) throw new ContributionError('not_found', `"${key}" shows no live video.`);
     let source: Partial<VideoSource> | null;
@@ -362,9 +370,19 @@ export class ContributionService {
     const caCert = source!.caCert;
     if (caCert !== undefined && (typeof caCert !== 'string' || caCert.length > 65_536))
       throw new ContributionError('failed', "The module's certificate isn't one.");
+    const { serverName, username, password, maxVersion } = source!;
+    // They end up in headers.
+    // eslint-disable-next-line no-control-regex
+    const plain = (v: unknown) => typeof v === 'string' && /^[^\x00-\x1f\x7f"]{0,300}$/.test(v);
+    if ([serverName, username, password].some((v) => v !== undefined && !plain(v)))
+      throw new ContributionError('failed', "The module's video sign-in can't be used.");
     return {
       url: new URL(source!.url!),
       ...(caCert ? { caCert } : {}),
+      ...(serverName ? { serverName } : {}),
+      ...(maxVersion === 'TLSv1.2' ? { maxVersion } : {}),
+      ...(username !== undefined ? { username } : {}),
+      ...(password !== undefined ? { password } : {}),
       allow: [...fixed, ...bound],
     };
   }

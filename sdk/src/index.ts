@@ -5,4 +5,10 @@ export * from './module.ts';
 export * from './format.ts';
 export * from './checks.ts';
 export type * from './frontend.ts';
-export { hostAllowed, integrationHosts, targetsProblem, videoProblem } from './network.ts';
+export {
+  hostAllowed,
+  integrationHosts,
+  targetsProblem,
+  tlsProblem,
+  videoProblem,
+} from './network.ts';

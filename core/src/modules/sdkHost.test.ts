@@ -1,5 +1,6 @@
 import { createServer, type Server } from 'node:http';
 import { createServer as createTlsServer } from 'node:https';
+import { createServer as createPlainTlsServer, type TLSSocket } from 'node:tls';
 import type { AddressInfo } from 'node:net';
 import { and, eq } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
@@ -292,6 +293,77 @@ describe.runIf(TEST_DB_URL)('SDK host (integration, real sandboxed workers)', ()
       expect(await run({ url: 'http://elsewhere.example/' })).toMatchObject({
         code: 'ERR_PERMISSION',
       });
+    });
+
+    it('connects to a device over TLS, always checking its certificate', async () => {
+      const own = createSelfSigned(new Date(), { dnsNames: ['SERIAL-1'] });
+      const open = new Set<TLSSocket>();
+      const device = createPlainTlsServer({ key: own.key, cert: own.cert }, (s) => {
+        open.add(s);
+        s.on('error', () => {});
+        s.on('close', () => open.delete(s));
+        // Speaks first, then says everything twice, and hangs up on "bye".
+        s.write('hello ');
+        s.on('data', (d) => (String(d) === 'bye' ? s.end() : s.write(Buffer.concat([d, d]))));
+      });
+      await new Promise<void>((r) => device.listen(0, '127.0.0.1', r));
+      const to = {
+        host: 'localhost',
+        port: (device.address() as AddressInfo).port,
+        serverName: 'SERIAL-1',
+        caCert: own.cert,
+      };
+      try {
+        const run = await h.start(
+          'device',
+          backend(`
+            let got = '';
+            let c;
+            await new Promise(async (resolve, reject) => {
+              try {
+                c = await sdk.tls.connect(opts.to, {
+                  data(d) {
+                    got += new TextDecoder().decode(d);
+                    if (got === 'hello ') c.write(new Uint8Array([97, 98]));
+                    if (got === 'hello abab') { if (opts.leave) { c.close(); resolve(); } else c.write('bye'); }
+                  },
+                  close: (e) => { got += e ? e.message : ' closed'; resolve(); },
+                });
+              } catch (e) { reject(e); }
+            });
+            return got;
+          `),
+          { network: ['localhost'] },
+        );
+        expect(await run({ to })).toEqual({ ok: true, value: 'hello abab closed' });
+        expect(await run({ to, leave: true })).toEqual({ ok: true, value: 'hello abab' });
+        for (let i = 0; i < 100 && open.size; i++) await new Promise((r) => setTimeout(r, 10));
+        expect(open.size).toBe(0);
+        expect(await run({ to: { ...to, caCert: undefined } })).toMatchObject({
+          code: 'ERR_CERTIFICATE',
+        });
+        expect(await run({ to: { ...to, serverName: 'SERIAL-2' } })).toMatchObject({
+          code: 'ERR_CERTIFICATE_NAME',
+        });
+        expect(await run({ to: { ...to, host: 'elsewhere.example' } })).toMatchObject({
+          code: 'ERR_PERMISSION',
+        });
+        expect(await run({ to: { ...to, host: 'x@localhost' } })).toMatchObject({
+          code: 'ERR_PERMISSION',
+        });
+        const rebind = await h.start(
+          'rebind-tls',
+          backend(`await sdk.tls.connect(opts.to, { data() {}, close() {} });`),
+          { network: ['sneaky.example'] },
+        );
+        expect(await rebind({ to: { ...to, host: 'sneaky.example' } })).toMatchObject({
+          code: 'ERR_PERMISSION',
+          error: expect.stringContaining('loopback'),
+        });
+      } finally {
+        open.forEach((s) => s.destroy());
+        device.close();
+      }
     });
 
     it('blocks approved names that resolve to loopback', async () => {
