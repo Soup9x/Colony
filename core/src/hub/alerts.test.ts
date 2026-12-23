@@ -2,12 +2,12 @@ import { randomBytes } from 'node:crypto';
 import { mkdtemp } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { sql } from 'drizzle-orm';
+import { eq, sql } from 'drizzle-orm';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { searchActivity } from '../activity/activity.js';
 import { createDb } from '../db/client.js';
 import { runMigrations } from '../db/migrate.js';
-import { secrets } from '../db/schema/index.js';
+import { secrets, users } from '../db/schema/index.js';
 import { SecretBox } from '../secrets/secretBox.js';
 import { createTestDatabase, TEST_DB_URL } from '../test/db.js';
 import { AlertService } from './alerts.js';
@@ -42,6 +42,9 @@ describe.runIf(TEST_DB_URL)('notifications and alerts (integration)', () => {
       }
       sent.push({ channel: url, m });
     },
+    teams: async (url, m) => void sent.push({ channel: url, m }),
+    slack: async (url, m) => void sent.push({ channel: url, m }),
+    ntfy: async (c, _t, m) => void sent.push({ channel: `ntfy:${c.topic}`, m }),
     email: async (c, _p, m) => void sent.push({ channel: `mail:${c.to.join(',')}`, m }),
   };
   let nas = 0;
@@ -62,6 +65,7 @@ describe.runIf(TEST_DB_URL)('notifications and alerts (integration)', () => {
     notify = new NotifyService(db, {
       secretBox: new SecretBox(randomBytes(32)),
       senders,
+      address: async () => 'https://colony.example.com',
       now: () => now,
     });
     alerts = new AlertService(db, bus, status, notify, () => now);
@@ -161,8 +165,12 @@ describe.runIf(TEST_DB_URL)('notifications and alerts (integration)', () => {
       },
       system,
     );
-    expect(await notify.send('module:x', { title: 'FYI', severity: 'info' })).toBe('sent');
-    expect(await notify.send('module:x', { title: 'Fire', severity: 'critical' })).toBe('sent');
+    expect(await notify.send('module:x', { title: 'FYI', severity: 'info' })).toMatchObject({
+      result: 'sent',
+    });
+    expect(await notify.send('module:x', { title: 'Fire', severity: 'critical' })).toMatchObject({
+      result: 'sent',
+    });
     await notify.flush();
     expect(sent.map((s) => `${s.channel} ${s.m.title}`)).toEqual([
       `${DISCORD} FYI`,
@@ -189,6 +197,89 @@ describe.runIf(TEST_DB_URL)('notifications and alerts (integration)', () => {
     await notify.deleteChannel(mail.id, system);
   });
 
+  it("sends a person's reminders only to their channels, and keeps the text private", async () => {
+    const [ann, bob] = await db
+      .insert(users)
+      .values([
+        { username: 'ann', passwordHash: 'x', role: 'viewer' },
+        { username: 'bob', passwordHash: 'x', role: 'viewer' },
+      ])
+      .returning({ id: users.id });
+    const ntfy = {
+      type: 'ntfy' as const,
+      config: { server: 'https://ntfy.sh', topic: 'ann-phone' },
+      secrets: {},
+      enabled: true,
+    };
+    await expect(
+      notify.createChannel(
+        { ...ntfy, name: 'Nobody', minSeverity: 'info', userId: crypto.randomUUID() },
+        system,
+      ),
+    ).rejects.toThrow(/no account/);
+    const c = await notify.createChannel(
+      { ...ntfy, name: 'Phone', minSeverity: 'critical', alerts: false, userId: ann!.id },
+      system,
+    );
+    expect(c).toMatchObject({ alerts: false, userId: ann!.id, secrets: { token: false } });
+
+    // Alerts skip it, reminders reach it: below its minimum severity and during maintenance.
+    await notify.send('core', { title: 'Down', severity: 'critical' });
+    await notify.flush();
+    expect(sent.map((x) => x.channel)).not.toContain('ntfy:ann-phone');
+    sent.length = 0;
+    const w = await notify.createWindow(
+      {
+        name: 'All',
+        startsAt: new Date(now - 1000).toISOString(),
+        endsAt: new Date(now + 60_000).toISOString(),
+        deviceIds: [],
+      },
+      system,
+    );
+    const reminder = { title: 'Call the dentist', body: 'secret', link: '/m/planner?item=1' };
+    expect(await notify.send('module:planner', { ...reminder, userId: ann!.id })).toEqual({
+      result: 'sent',
+      channels: 1,
+    });
+    // The same reminder for someone else isn't a duplicate; bob has no channel.
+    expect(await notify.send('module:planner', { ...reminder, userId: bob!.id })).toEqual({
+      result: 'sent',
+      channels: 0,
+    });
+    expect(await notify.send('module:planner', { ...reminder, userId: ann!.id })).toEqual({
+      result: 'deduplicated',
+      channels: 1,
+    });
+    await notify.flush();
+    expect(sent).toEqual([
+      {
+        channel: 'ntfy:ann-phone',
+        m: {
+          title: 'Call the dentist',
+          body: 'secret',
+          severity: 'info',
+          link: 'https://colony.example.com/m/planner?item=1',
+        },
+      },
+    ]);
+    const log = await searchActivity(db, { actorId: 'module:planner' });
+    expect(log.items).toHaveLength(2);
+    expect(JSON.stringify(log.items)).not.toMatch(/dentist|secret/);
+
+    // A link can't lead away from Colony.
+    sent.length = 0;
+    await notify.send('module:planner', { title: 'x', link: '/\\evil.example', userId: ann!.id });
+    await notify.flush();
+    expect(sent[0]!.m).not.toHaveProperty('link');
+
+    // Deleting the person leaves a channel that gets nothing of theirs.
+    await db.delete(users).where(eq(users.id, ann!.id));
+    expect(await notify.getChannel(c.id)).toMatchObject({ userId: null });
+    await notify.deleteWindow(w.id, system);
+    await notify.deleteChannel(c.id, system);
+  });
+
   it('holds notifications back during maintenance, for the device and those behind it', async () => {
     const w = await notify.createWindow(
       {
@@ -200,14 +291,16 @@ describe.runIf(TEST_DB_URL)('notifications and alerts (integration)', () => {
       system,
     );
     expect(w.active).toBe(true);
-    expect(await notify.send('module:x', { title: 'a', subject: `device:${sw}` })).toBe(
-      'suppressed',
-    );
-    expect(await notify.send('module:x', { title: 'b', subject: `device:${behind}` })).toBe(
-      'suppressed',
-    );
-    expect(await notify.send('module:x', { title: 'c', subject: `device:${nas}` })).toBe('sent');
-    expect(await notify.send('module:x', { title: 'd' })).toBe('sent');
+    expect(await notify.send('module:x', { title: 'a', subject: `device:${sw}` })).toMatchObject({
+      result: 'suppressed',
+    });
+    expect(
+      await notify.send('module:x', { title: 'b', subject: `device:${behind}` }),
+    ).toMatchObject({ result: 'suppressed' });
+    expect(await notify.send('module:x', { title: 'c', subject: `device:${nas}` })).toMatchObject({
+      result: 'sent',
+    });
+    expect(await notify.send('module:x', { title: 'd' })).toMatchObject({ result: 'sent' });
     await expect(
       notify.createWindow(
         { name: 'x', startsAt: w.startsAt, endsAt: w.endsAt, deviceIds: [9999] },
@@ -215,7 +308,9 @@ describe.runIf(TEST_DB_URL)('notifications and alerts (integration)', () => {
       ),
     ).rejects.toThrow(/Unknown devices: 9999/);
     await notify.deleteWindow(w.id, system);
-    expect(await notify.send('module:x', { title: 'a2', subject: `device:${sw}` })).toBe('sent');
+    expect(await notify.send('module:x', { title: 'a2', subject: `device:${sw}` })).toMatchObject({
+      result: 'sent',
+    });
   });
 
   async function sample(deviceId: number, value: number) {

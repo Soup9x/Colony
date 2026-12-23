@@ -3,18 +3,29 @@ import { z } from 'zod';
 import type { Notification } from '@colony/sdk';
 import { recordActivity } from '../activity/activity.js';
 import type { Db } from '../db/client.js';
-import { devices, maintenanceWindows, notificationChannels, secrets } from '../db/schema/index.js';
+import {
+  devices,
+  maintenanceWindows,
+  notificationChannels,
+  secrets,
+  users,
+} from '../db/schema/index.js';
 import type { SecretBox } from '../secrets/secretBox.js';
 import {
   CHANNEL_SECRETS,
+  CHANNEL_TYPES,
   ChannelError,
   SEVERITY_RANK,
   sendDiscord,
   sendEmail,
+  sendNtfy,
+  sendSlack,
+  sendTeams,
   validateChannel,
   type ChannelType,
   type EmailConfig,
   type Message,
+  type NtfyConfig,
   type Severity,
 } from './channels.js';
 import { SubjectGraph } from './subjects.js';
@@ -41,6 +52,11 @@ export const NOTIFY_LIMITS = {
 };
 
 export type NotifyResult = 'sent' | 'deduplicated' | 'rate_limited' | 'suppressed';
+/** What happened, and how many channels the notification goes (or went) to. */
+export interface NotifyOutcome {
+  result: NotifyResult;
+  channels: number;
+}
 
 export interface SendOptions {
   /** Only these channels (still filtered by enabled and minimum severity); default all. */
@@ -67,6 +83,10 @@ export interface ChannelView {
   config: Record<string, unknown>;
   minSeverity: Severity;
   enabled: boolean;
+  /** Gets alerts and modules' notifications for everyone. */
+  alerts: boolean;
+  /** Also gets this person's own reminders. */
+  userId: string | null;
   /** Which secret fields are set. Their values are never returned. */
   secrets: Record<string, boolean>;
   lastSentAt: string | null;
@@ -80,11 +100,13 @@ const SecretChanges = z.record(z.string(), z.string().max(2000).nullable());
 
 export const ChannelCreate = z.object({
   name: Name,
-  type: z.enum(['discord', 'email']),
+  type: z.enum(CHANNEL_TYPES),
   config: z.record(z.string(), z.unknown()).default({}),
   secrets: SecretChanges.default({}),
   minSeverity: SeverityEnum.default('info'),
   enabled: z.boolean().default(true),
+  alerts: z.boolean().default(true),
+  userId: z.uuid().nullable().default(null),
 });
 export const ChannelPatch = z.object({
   name: Name.optional(),
@@ -93,6 +115,8 @@ export const ChannelPatch = z.object({
   secrets: SecretChanges.optional(),
   minSeverity: SeverityEnum.optional(),
   enabled: z.boolean().optional(),
+  alerts: z.boolean().optional(),
+  userId: z.uuid().nullable().optional(),
 });
 
 export const WindowInput = z
@@ -119,11 +143,17 @@ export interface WindowView {
 
 export interface Senders {
   discord(url: string, m: Message): Promise<void>;
+  teams(url: string, m: Message): Promise<void>;
+  slack(url: string, m: Message): Promise<void>;
+  ntfy(config: NtfyConfig, token: string | undefined, m: Message): Promise<void>;
   email(config: EmailConfig, password: string | undefined, m: Message): Promise<void>;
 }
 
 const realSenders: Senders = {
   discord: (url, m) => sendDiscord(url, m),
+  teams: (url, m) => sendTeams(url, m),
+  slack: (url, m) => sendSlack(url, m),
+  ntfy: (c, t, m) => sendNtfy(c, t, m),
   email: (c, p, m) => sendEmail(c, p, m),
 };
 
@@ -132,6 +162,8 @@ interface Delivery {
   message: Message;
   attempt: number;
   source: string;
+  /** Someone's own reminder: its text stays out of the activity log. */
+  personal: boolean;
 }
 
 const isCore = (source: string) => source === 'core' || source.startsWith('core:');
@@ -154,6 +186,8 @@ export class NotifyService {
       now?: () => number;
       senders?: Senders;
       subjects?: SubjectGraph;
+      /** Colony's own address, which links in notifications start with. */
+      address?: () => Promise<string | null>;
       log?: { warn(o: object, m?: string): void };
     } = {},
   ) {
@@ -164,16 +198,22 @@ export class NotifyService {
 
   // ---- sending -----------------------------------------------------------------------------
 
-  async send(source: string, n: Notification, o: SendOptions = {}): Promise<NotifyResult> {
+  async send(source: string, n: Notification, o: SendOptions = {}): Promise<NotifyOutcome> {
     const now = this.now();
     const limit = isCore(source) ? NOTIFY_LIMITS.corePerMinute : NOTIFY_LIMITS.perSourcePerMinute;
     const w = this.windows.get(source);
     if (!w || now - w.start >= 60_000) this.windows.set(source, { start: now, count: 1 });
-    else if (++w.count > limit) return 'rate_limited';
+    else if (++w.count > limit) return { result: 'rate_limited', channels: 0 };
 
-    const key = `${source}|${n.dedupKey ?? `${n.subject ?? ''}|${n.title}`}`;
+    const severity: Severity = n.severity ?? 'info';
+    const channels = n.userId
+      ? await this.personalTargets(n.userId)
+      : await this.targets(severity, o.channelIds);
+    const count = channels.length;
+    const key = `${source}|${n.userId ?? ''}|${n.dedupKey ?? `${n.subject ?? ''}|${n.title}`}`;
     const last = this.recent.get(key);
-    if (last !== undefined && now - last < NOTIFY_LIMITS.cooldownMs) return 'deduplicated';
+    if (last !== undefined && now - last < NOTIFY_LIMITS.cooldownMs)
+      return { result: 'deduplicated', channels: count };
     this.recent.set(key, now);
     if (this.recent.size > 5000) {
       for (const [k, t] of this.recent)
@@ -181,13 +221,13 @@ export class NotifyService {
     }
 
     const title = n.title.slice(0, NOTIFY_LIMITS.titleMax);
-    const severity: Severity = n.severity ?? 'info';
     const actor = {
       actorType: source.startsWith('module:') ? ('module' as const) : ('system' as const),
       actorId: source,
     };
 
-    const window = await this.maintenanceFor(n.subject ?? null);
+    // Maintenance is about devices; a person's reminder still has to arrive.
+    const window = n.userId ? null : await this.maintenanceFor(n.subject ?? null);
     if (window) {
       await recordActivity(this.db, {
         ...actor,
@@ -196,30 +236,49 @@ export class NotifyService {
         result: 'ok',
         details: { title, severity, maintenance: window.name },
       });
-      return 'suppressed';
+      return { result: 'suppressed', channels: 0 };
     }
 
-    const channels = await this.targets(severity, o.channelIds);
+    const link = n.link ? await this.absolute(n.link) : null;
     const message: Message = {
       title,
       ...(n.body ? { body: n.body.slice(0, NOTIFY_LIMITS.bodyMax) } : {}),
       severity,
       ...(o.recovery ? { recovery: true } : {}),
+      ...(link ? { link } : {}),
     };
-    for (const c of channels) this.enqueue({ channelId: c.id, message, attempt: 0, source });
+    const personal = !!n.userId;
+    for (const c of channels)
+      this.enqueue({ channelId: c.id, message, attempt: 0, source, personal });
     await recordActivity(this.db, {
       ...actor,
       action: 'notification.sent',
-      subject: n.subject ?? null,
+      subject: n.userId ? `user:${n.userId}` : (n.subject ?? null),
       result: 'ok',
       details: {
-        title,
-        ...(message.body ? { body: message.body } : {}),
+        ...(personal ? { personal } : { title, ...(message.body ? { body: message.body } : {}) }),
         severity,
         channels: channels.map((c) => c.name),
       },
     });
-    return 'sent';
+    return { result: 'sent', channels: count };
+  }
+
+  /** A path in Colony as a full address; null when Colony doesn't know its own. */
+  private async absolute(path: string): Promise<string | null> {
+    const base = await this.opts.address?.();
+    if (!base || !URL.canParse(path, base)) return null;
+    const url = new URL(path, base);
+    return url.origin === new URL(base).origin ? url.href : null;
+  }
+
+  /** A person's own channels, whatever their minimum severity: reminders aren't alerts. */
+  private personalTargets(userId: string) {
+    return this.db
+      .select({ id: notificationChannels.id, name: notificationChannels.name })
+      .from(notificationChannels)
+      .where(and(eq(notificationChannels.enabled, true), eq(notificationChannels.userId, userId)))
+      .orderBy(asc(notificationChannels.id));
   }
 
   private async targets(severity: Severity, ids?: number[]) {
@@ -233,6 +292,7 @@ export class NotifyService {
       .where(
         and(
           eq(notificationChannels.enabled, true),
+          eq(notificationChannels.alerts, true),
           ids?.length ? inArray(notificationChannels.id, ids) : undefined,
         ),
       )
@@ -296,19 +356,21 @@ export class NotifyService {
         action: 'notification.failed',
         subject: `channel:${c.id}`,
         result: 'error',
-        details: { channel: c.name, title: d.message.title, error: e.message.slice(0, 500) },
+        details: {
+          channel: c.name,
+          ...(d.personal ? { personal: true } : { title: d.message.title }),
+          error: e.message.slice(0, 500),
+        },
       });
     }
   }
 
   private async sendTo(c: typeof notificationChannels.$inferSelect, m: Message) {
     const s = await this.openSecrets(c.id);
-    if (c.type === 'discord') {
-      if (!s.url) throw new ChannelError('The webhook URL is missing.', false);
-      await this.senders.discord(s.url, m);
-    } else {
-      await this.senders.email(c.config as EmailConfig, s.password, m);
-    }
+    if (c.type === 'email') return this.senders.email(c.config as EmailConfig, s.password, m);
+    if (c.type === 'ntfy') return this.senders.ntfy(c.config as NtfyConfig, s.token, m);
+    if (!s.url) throw new ChannelError('The webhook URL is missing.', false);
+    return this.senders[c.type](s.url, m);
   }
 
   /** Deliveries waiting, including retries (core metrics). */
@@ -353,6 +415,8 @@ export class NotifyService {
       config: r.config as Record<string, unknown>,
       minSeverity: r.minSeverity,
       enabled: r.enabled,
+      alerts: r.alerts,
+      userId: r.userId,
       secrets: Object.fromEntries(
         CHANNEL_SECRETS[r.type].map((k) => [k, set.has(`channel:${r.id}|${k}`)]),
       ),
@@ -370,7 +434,7 @@ export class NotifyService {
 
   private check(type: ChannelType, config: unknown, merged: Record<string, string>) {
     for (const k of Object.keys(merged)) {
-      if (!(CHANNEL_SECRETS[type] as readonly string[]).includes(k)) {
+      if (!CHANNEL_SECRETS[type].includes(k)) {
         throw new NotifyError('invalid', `A ${type} channel has no secret "${k}".`);
       }
     }
@@ -388,7 +452,17 @@ export class NotifyService {
     }
   }
 
-  async createChannel(input: z.infer<typeof ChannelCreate>, actor: Actor): Promise<ChannelView> {
+  private async checkUser(userId: string | null | undefined) {
+    if (!userId) return;
+    const [u] = await this.db.select({ id: users.id }).from(users).where(eq(users.id, userId));
+    if (!u) throw new NotifyError('invalid', 'That person has no account in this Colony.');
+  }
+
+  async createChannel(
+    input: Omit<z.infer<typeof ChannelCreate>, 'alerts' | 'userId'> &
+      Partial<Pick<z.infer<typeof ChannelCreate>, 'alerts' | 'userId'>>,
+    actor: Actor,
+  ): Promise<ChannelView> {
     const count = await this.db.$count(notificationChannels);
     if (count >= NOTIFY_LIMITS.maxChannels)
       throw new NotifyError('limit', `Colony keeps at most ${NOTIFY_LIMITS.maxChannels} channels.`);
@@ -396,6 +470,7 @@ export class NotifyService {
       Object.entries(input.secrets).filter((e): e is [string, string] => !!e[1]),
     );
     this.check(input.type, input.config, set);
+    await this.checkUser(input.userId);
     const id = await this.db.transaction(async (tx) => {
       const [row] = await tx
         .insert(notificationChannels)
@@ -405,6 +480,8 @@ export class NotifyService {
           config: input.config,
           minSeverity: input.minSeverity,
           enabled: input.enabled,
+          alerts: input.alerts ?? true,
+          userId: input.userId ?? null,
         })
         .returning({ id: notificationChannels.id });
       await this.writeSecrets(tx, row!.id, set);
@@ -433,6 +510,7 @@ export class NotifyService {
     }
     const config = patch.config ?? (row.config as Record<string, unknown>);
     this.check(row.type, config, merged);
+    await this.checkUser(patch.userId);
     await this.db.transaction(async (tx) => {
       await tx
         .update(notificationChannels)
@@ -441,6 +519,8 @@ export class NotifyService {
           ...(patch.config !== undefined ? { config: patch.config } : {}),
           ...(patch.minSeverity !== undefined ? { minSeverity: patch.minSeverity } : {}),
           ...(patch.enabled !== undefined ? { enabled: patch.enabled } : {}),
+          ...(patch.alerts !== undefined ? { alerts: patch.alerts } : {}),
+          ...(patch.userId !== undefined ? { userId: patch.userId } : {}),
           updatedAt: new Date(),
         })
         .where(eq(notificationChannels.id, id));
@@ -470,12 +550,14 @@ export class NotifyService {
       .from(notificationChannels)
       .where(eq(notificationChannels.id, id));
     if (!c) throw new NotifyError('not_found', `There's no channel ${id}.`);
+    const link = await this.absolute('/');
     let error: string | undefined;
     try {
       await this.sendTo(c, {
         title: 'Test notification from Colony',
         body: `If you can read this, the "${c.name}" channel works.`,
         severity: 'info',
+        ...(link ? { link } : {}),
       });
     } catch (err) {
       error = err instanceof ChannelError ? err.message : String(err);

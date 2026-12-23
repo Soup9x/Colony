@@ -16,6 +16,20 @@ created on 2026-12-22 (`agent/internal/update/keys/release-2026.pem`).
 
 ### After v1 (2026-12-19)
 
+- **Teams, Slack and ntfy notifications** (branch `claude/project-thread-ng2iz4`, 2026-12-23):
+  asked for by the owner, next to the existing Discord and email. Admin → Notifications; details
+  in ARCHITECTURE.md §5.11. Module API revision 11 (10 is PR 84's), migration 0024. No new
+  dependency.
+  - **Decision: a channel can belong to a person**, for the calendar and reminders module:
+    `sdk.notify({userId})` reaches only that person's channels and isn't logged with its text.
+    Admins set those channels up; people can't add their own yet.
+  - **Decision: Teams through Workflows webhooks**, the only kind Microsoft still runs.
+  - ntfy topics are proposed at random: on ntfy.sh, knowing the name is enough to read one.
+  - Tests: core, SDK and e2e tests; a real ntfy server (messages, links, a refused topic, a
+    token); the Teams card against Microsoft's Adaptive Cards library. **Not tried: a real Teams
+    or Slack webhook, ntfy.sh itself, a phone.**
+  - Known limit: retries are kept in memory, so one waiting for a retry is lost at a restart.
+  - Not built: Pushover, Telegram, Gotify.
 - **More flavor for Watch history and RiskWatch** (branch `claude/project-thread-d6plch`,
   2026-12-23): the owner liked the RiskWatch scoreboard and asked for the same spirit elsewhere.
   Media 1.5.0 redraws Watch history as cards with posters by day; RiskWatch 1.3.0 redraws games
