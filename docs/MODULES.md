@@ -344,7 +344,7 @@ navigate }`). Render into shadow DOM, use the design-system elements (`<colony-s
 (`timezone`, `timeFormat`, `temperatureUnit`, …) for widgets that format themselves (clocks
 in other zones, compact temperatures).
 
-For viewers and on public kiosk boards the context has `readOnly: true` and no `runAction`:
+For viewers (also those who may edit the board) and on public kiosk boards the context has `readOnly: true` and no `runAction`:
 hide buttons that run actions then (the core refuses them anyway).
 
 **Pages** (`manifest.pages`) are served at `/m/<module>/<page>`; `nav: true` adds them to the

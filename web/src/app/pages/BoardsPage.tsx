@@ -21,9 +21,9 @@ import { Menu } from '../components/Menu.js';
 import { IconImg } from '../icons/IconPicker.js';
 import './boards.css';
 
-type Dialog = null | { kind: 'new' } | { kind: 'settings' | 'delete'; id: number };
+type Dialog = null | { kind: 'new' } | { kind: 'settings' | 'access' | 'delete'; id: number };
 
-/** `/boards`: every board as a card with a miniature of its layout. Admins manage them here. */
+/** `/boards`: every board as a card with a miniature of its layout. Whoever may edit one, or manage them all, does it here. */
 export function BoardsPage() {
   const { t } = useTranslation();
   const qc = useQueryClient();
@@ -78,6 +78,7 @@ export function BoardsPage() {
             widgets={widgets}
             isAdmin={isAdmin}
             onSettings={() => setDialog({ kind: 'settings', id: b.id })}
+            onAccess={() => setDialog({ kind: 'access', id: b.id })}
             onDefault={() => change.mutate(() => patch(`/boards/${b.id}`, { isDefault: true }))}
             onDuplicate={() => change.mutate(() => post(`/boards/${b.id}/duplicate`))}
             onDelete={
@@ -92,8 +93,9 @@ export function BoardsPage() {
         ))}
       </ul>
       {dialog?.kind === 'new' ? <NewBoardDialog onClose={() => setDialog(null)} /> : null}
-      {dialog?.kind === 'settings' ? (
+      {dialog?.kind === 'settings' || dialog?.kind === 'access' ? (
         <SettingsDialog
+          tab={dialog.kind === 'access' ? 'access' : 'general'}
           board={list.find((b) => b.id === dialog.id)}
           onClose={() => setDialog(null)}
         />
@@ -129,9 +131,11 @@ function useBoardDoc(b: BoardSummary | undefined): { doc: BoardDoc | undefined; 
 
 function SettingsDialog({
   board,
+  tab,
   onClose,
 }: {
   board: BoardSummary | undefined;
+  tab: 'general' | 'access';
   onClose: () => void;
 }) {
   const { doc } = useBoardDoc(board);
@@ -140,6 +144,7 @@ function SettingsDialog({
   return (
     <BoardSettingsDialog
       board={doc}
+      initialTab={tab}
       flush={() => Promise.resolve()}
       adopt={() => {}}
       stay
@@ -153,6 +158,7 @@ function BoardCard({
   widgets,
   isAdmin,
   onSettings,
+  onAccess,
   onDefault,
   onDuplicate,
   onDelete,
@@ -161,6 +167,7 @@ function BoardCard({
   widgets: Map<string, WidgetType>;
   isAdmin: boolean;
   onSettings: () => void;
+  onAccess: () => void;
   onDefault: () => void;
   onDuplicate: () => void;
   /** null: the only board can't be deleted. */
@@ -168,7 +175,9 @@ function BoardCard({
 }) {
   const { t } = useTranslation();
   const { doc, error } = useBoardDoc(b);
-  const access = t(b.public ? 'board.overview.public' : 'board.overview.private');
+  const access = t(
+    `board.overview.${b.public ? 'public' : b.restricted ? 'restricted' : 'private'}`,
+  );
   return (
     <li className="board-card" data-board={b.slug}>
       {/* The same link as "Open board" below, for the mouse. */}
@@ -181,7 +190,11 @@ function BoardCard({
       {error && !doc ? <ErrorNote error={error} /> : null}
       <div className="board-card-name">
         <span className="board-card-access" title={access}>
-          <colony-icon name={b.public ? 'globe' : 'lock'} size={16} label={access}></colony-icon>
+          <colony-icon
+            name={b.public ? 'globe' : b.restricted ? 'lock' : 'users'}
+            size={16}
+            label={access}
+          ></colony-icon>
         </span>
         <IconImg icon={b.icon} size={18} />
         <h2>{b.name}</h2>
@@ -200,16 +213,21 @@ function BoardCard({
         >
           {t('board.overview.open')}
         </Link>
-        {isAdmin ? (
+        {isAdmin || b.canEdit ? (
           <Menu
             label={t('board.overview.more', { name: b.name })}
             items={[
               { label: t('board.settings'), icon: 'settings', onSelect: onSettings },
-              ...(b.isDefault
-                ? []
-                : [{ label: t('board.makeDefault'), icon: 'home', onSelect: onDefault }]),
-              { label: t('board.duplicate'), icon: 'copy', onSelect: onDuplicate },
-              ...(onDelete
+              ...(isAdmin
+                ? [{ label: t('board.access.title'), icon: 'users', onSelect: onAccess }]
+                : []),
+              ...(isAdmin && !b.isDefault
+                ? [{ label: t('board.makeDefault'), icon: 'home', onSelect: onDefault }]
+                : []),
+              ...(isAdmin
+                ? [{ label: t('board.duplicate'), icon: 'copy', onSelect: onDuplicate }]
+                : []),
+              ...(isAdmin && onDelete
                 ? [{ label: t('board.delete'), icon: 'trash', danger: true, onSelect: onDelete }]
                 : []),
             ]}

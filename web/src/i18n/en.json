@@ -68,7 +68,7 @@
     "icons_offline": "The icon library can't be reached, and it isn't cached yet. Check the internet connection, or upload the icon.",
     "user_exists": "That username is taken.",
     "user_limit": "{{message}}",
-    "user_not_found": "That viewer doesn't exist any more.",
+    "user_not_found": "That account doesn't exist any more.",
     "agent_invalid_token": "That enrollment code is invalid, used or expired. Create a new command.",
     "agent_not_found": "That agent doesn't exist (any more).",
     "agent_not_connected": "The agent is offline.",
@@ -86,7 +86,11 @@
     "api_key_not_allowed": "API keys can't be used for that.",
     "invalid_api_key": "This API key is unknown, revoked or expired.",
     "passkey_unavailable": "{{message}}",
-    "session_not_found": "That session has already ended."
+    "session_not_found": "That session has already ended.",
+    "user_self": "You can't do this to your own account. Another admin can.",
+    "last_admin": "Colony needs at least one admin who can sign in with a password.",
+    "board_none": "No board has been shared with you yet. Ask an admin for access.",
+    "board_admin_only": "Only an admin can change that on a board."
   },
   "nav": {
     "main": "Main",
@@ -111,7 +115,7 @@
     },
     "admin": {
       "title": "Create your admin account",
-      "intro": "This is the only admin account. You can turn on two-factor authentication later under Settings → Security.",
+      "intro": "This is the first admin account; you can add more people later. You can turn on two-factor authentication later under Settings → Security.",
       "username": "Username",
       "usernameHint": "3–32 characters: letters, digits, dot, dash, underscore.",
       "password": "Password",
@@ -263,9 +267,10 @@
       "more": "More for {{name}}",
       "default": "Default",
       "defaultHint": "The board Colony opens on",
-      "private": "Only people signed in to Colony can see this board",
+      "private": "Everyone signed in to Colony can see this board",
       "public": "Public kiosk board: anyone on your network can see it",
-      "empty": "Empty board"
+      "empty": "Empty board",
+      "restricted": "Only admins and people given access can see this board"
     },
     "toolbar": "Board editing",
     "add": "Add",
@@ -364,7 +369,8 @@
     },
     "tabs": {
       "general": "General",
-      "look": "Appearance"
+      "look": "Appearance",
+      "access": "Access"
     },
     "look": {
       "theme": "Theme",
@@ -454,6 +460,23 @@
       "resultAll_other": "Found icons for {{count}} tiles.",
       "none": "Every app tile on this board already has an icon.",
       "failed": "Couldn’t look for icons. Try again."
+    },
+    "access": {
+      "title": "Access",
+      "who": "Who can see this board",
+      "everyone": "Everyone who signs in",
+      "everyoneHint": "Every account can see it.",
+      "picked": "Only people I pick",
+      "pickedHint": "For everyone else it's not there: not in their list, not in search, not by its address.",
+      "publicNote": "This is a public kiosk board, so anyone on your network can still see it. Turn that off under General to restrict it.",
+      "people": "People",
+      "admins": "Admins always see and edit every board, so they aren't listed.",
+      "none": "No access",
+      "view": "Can see",
+      "edit": "Can edit",
+      "nobody": "There are no viewer accounts yet.",
+      "addUsers": "Add one under Users.",
+      "editHint": "Editing covers widgets, layout, name and look. An editor can add widgets for any integration and addresses for Colony to fetch, so give it to people you trust. Actions stay with admins. Hiding a board hides only the board: its devices still show under Devices."
     }
   },
   "schemaForm": {
@@ -806,8 +829,8 @@
   },
   "users": {
     "title": "Users",
-    "add": "Add viewer",
-    "intro": "Colony has one admin. Viewers can sign in and see every board, but can't change anything or run actions.",
+    "add": "Add user",
+    "intro": "Admins can do everything. Viewers see the boards open to everyone, can't run actions, and can edit only the boards you let them. Set that per board: on the Boards page, open a board's menu and choose Access.",
     "username": "Username",
     "usernameHint": "3–32 characters: letters, digits, dot, dash, underscore.",
     "role": "Role",
@@ -822,17 +845,29 @@
     },
     "resetPassword": "Reset password",
     "remove": "Remove",
-    "adminHint": "Change your own password and 2FA in Settings → Security.",
     "removeTitle": "Remove {{name}}?",
     "removeBody": "They're signed out at once and can't sign in again.",
-    "addTitle": "Add a viewer",
+    "addTitle": "Add a user",
     "addIntro": "You'll get a one-time password to hand over. They choose their own at the first sign-in.",
-    "create": "Create viewer",
+    "create": "Create user",
     "issuedTitle": "One-time password",
     "issuedBody": "Give this password to {{name}}. It's shown only now, and must be changed at the first sign-in.",
     "issuedHint": "Lost it? Reset the password to get a new one.",
     "copy": "Copy",
-    "done": "Done"
+    "done": "Done",
+    "makeAdmin": "Make admin",
+    "makeAdminTitle": "Make {{name}} an admin?",
+    "makeAdminBody": "An admin can do everything you can: see and change every board, run actions on your devices and containers, install modules, and add or remove people, you included.",
+    "makeViewer": "Make viewer",
+    "makeViewerTitle": "Make {{name}} a viewer?",
+    "makeViewerBody": "They can no longer change settings or run actions, and see only the boards viewers can see. API keys they made stop working.",
+    "you": "you",
+    "roleHints": {
+      "viewer": "Sees the boards open to everyone. You can let them edit a board, or see a restricted one, in that board's settings.",
+      "admin": "Can do everything you can, including adding and removing people."
+    },
+    "removeAdminBody": "They're signed out at once and can't sign in again. API keys they made stop working.",
+    "selfHint": "Change your own password and 2FA in Settings → Security."
   },
   "kiosk": {
     "loading": "Loading…",

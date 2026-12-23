@@ -173,3 +173,26 @@
 .menu-list button.is-danger {
   color: var(--colony-color-down);
 }
+
+/* BoardAccessForm.tsx */
+.access-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: var(--colony-space-2);
+}
+.access-list li {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--colony-space-3);
+}
+.access-list label {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.access-list select {
+  width: auto;
+  flex: none;
+}

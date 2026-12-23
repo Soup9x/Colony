@@ -16,7 +16,8 @@ Make one in **Admin → API**. It's shown once: copy it then. Colony keeps only 
 curl -H "Authorization: Bearer colony_…" https://colony.example/api/v1/devices
 ```
 
-A key acts as the admin who made it, limited to its scopes:
+A key acts as the admin who made it, limited to its scopes. It stops working when that admin is
+removed or made a viewer.
 
 | Scope     | Allows                                                                      |
 | --------- | --------------------------------------------------------------------------- |
@@ -24,7 +25,7 @@ A key acts as the admin who made it, limited to its scopes:
 | `write`   | Other methods: change boards, devices, integrations, alert rules …          |
 | `actions` | `POST /api/v1/actions/<key>/run`: run actions on hosts, containers, modules |
 
-Some things always need you, signed in, whatever a key's scopes: users and sign-in, API keys
+Some things always need you, signed in, whatever a key's scopes: users and sign-in, who has access to a board, API keys
 and webhooks, Colony's settings (including backup, update-check and heartbeat settings),
 installing modules or updates, restoring or deleting backups, agent enrollment tokens, and
 configuration import/export. Keys can't open the live WebSocket.
