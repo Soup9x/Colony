@@ -34,9 +34,9 @@ created on 2026-12-22 (`agent/internal/update/keys/release-2026.pem`).
   - Ford's outages answer like a refused sign-in: Colony asks for a new one only after six hours.
   - Ford's documentation needs an account there. Addresses and fields come from two open-source
     Home Assistant integrations; the names of warning lights and low-tire states are partly guesses.
-  - Tests: unit tests, and a real core in Chromium with a stand-in for Ford over https, signing in by
-    pasting the address. **Not tried: Ford itself, a 2019 Fusion, coming back over https.** An
-    older car may report less; what's missing is left out.
+  - Tests: unit tests, and a real core in Chromium with a stand-in for Ford over https, signing in
+    both ways (back to Colony over https, and by pasting the address). **Not tried: Ford itself, a 2019
+    Fusion.** An older car may report less; what's missing is left out.
 
 - **Docker host widget readings** (branch `claude/project-thread-pe84yo`, 2026-12-23): the widget
   showed "[object HTMLDivElement]" for each container's CPU and memory, because it joined the
