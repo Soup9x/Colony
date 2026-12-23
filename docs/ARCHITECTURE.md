@@ -47,23 +47,29 @@ colony/
   package.json, pnpm-workspace.yaml, tsconfig.base.json, eslint.config.js
   core/            @colony/core — Fastify server, services, supervisor, gateway, CLI (`colony`)
     src/
-      server/        http bootstrap, plugins (auth, csrf, ratelimit, openapi), routes/v1/*
-      services/      one folder per core service (devices, metrics, secrets, events, ...)
-      modules/       package store, loader, supervisor, ipc, permissions, lifecycle
-      gateway/       agent WSS endpoint, enrollment, protocol
+      server/        http bootstrap, access and proxy checks, routes/
+      hub/           core services: boards, devices, metrics, events, status, actions, jobs,
+                     integrations, checks, notifications, alerts, attention, YAML
+      auth/          passwords, sessions, 2FA, passkeys, API keys, external/ (Access, LDAP, RADIUS)
+      modules/       package store, marketplace, supervisor, ipc, permissions, lifecycle
+      agents/        agent endpoint, enrollment, certificate, builds, install scripts
+      updates/       build info, update checks, "Update now"
+      backup/  secrets/  settings/  setup/  scheduler/  activity/  icons/
       live/          WebSocket hub
-      db/            drizzle schema, migrations/ (SQL, committed), migrator
-      cli/           `colony setup-code | reset-admin | ...`
+      db/            drizzle schema, migrator
+      cli/           `colony setup-code | reset-admin | backup`
+  updater/         colony-updater sidecar: upgrades and rolls back (§5.13)
   web/             @colony/web — React shell
     src/design-system/   tokens.css, themes, custom-element components (shared with modules)
     src/app/             routes, board engine, wizard, admin pages, i18n
   sdk/             @colony/sdk — module types, worker runtime, test harness, CLI (`colony module ...`)
     templates/module/    scaffold used by `colony module create`
   modules/         official modules: hello/, apps/, essentials/, attention/, riskwatch/, docker/, hosts/, speedtest/, pulse/, media/, ups/, disks/, stratum/, local-ai/, spotify/, unifi/, planner/
-  agent/           Go module: cmd/colony-agent, internal/{conn,collectors,service,update}
+  agent/           Go module: cmd/colony-agent, internal/{agent,collectors,config,dc,protocol,transport,update}
   registry/        registry.json (+ JSON Schema for it)
   deploy/          install.sh, docker-compose.yml, .env.example, Dockerfile(s)
-  docs/            SPEC, PLAN, PROGRESS, ARCHITECTURE, INSTALL, MODULES, AGENT, THEMING, REVERSE_PROXY
+  docs/            SPEC, PLAN, PROGRESS, ARCHITECTURE, INSTALL, SIGN_IN, MODULES, AGENT, API, THEMING,
+                   REVERSE_PROXY, V1_CHECKLIST, releases/ (notes per release), images/
   e2e/             Playwright: first-run "nothing → dashboard < 5 min" test and later flows
   .github/workflows/
 ```
@@ -108,8 +114,8 @@ Each of these is a small amount of our own code.
 
 - `ghcr.io/soup9x/colony:<version>`: multi-stage build. The runtime is Node 26 Alpine (3.25)
   plus `postgresql18-client` for `pg_dump`/`pg_restore`, tini, and the built web assets. The
-  official module `.zip` packages are copied into `/app/bundled-modules` (§6.1).
-- `ghcr.io/soup9x/colony-agent:<version>`: the Docker build of the agent (distroless/static).
+  official module `.zip` packages are copied into `/app/registry` (§6.1).
+- `ghcr.io/soup9x/colony-agent:<version>`: the Docker build of the agent (Alpine).
 - `ghcr.io/soup9x/colony-updater:<version>`: the updater sidecar (`deploy/Dockerfile`, target
   `updater`): Node, the Docker CLI with Compose and Buildx, git, and `updater/` (no
   dependencies). §5.13.
@@ -692,9 +698,9 @@ hello-1.2.0.zip
   only with a valid signature (below).
 - Official modules ship inside the image as zips **and** in `registry.json`. On first boot
   the core installs them **through the same loader** (checksum-verified against the bundled
-  registry). This works offline and while the repo is private. The image build packs them
-  (`deploy/bundle-modules.mjs`, so the hashes always match the zips) and marks Apps and
-  Essentials `autoInstall`. Each is installed (permissions approved, enabled) only the first
+  registry). This works offline. The image build packs them
+  (`deploy/bundle-modules.mjs`, so the hashes always match the zips) and marks Apps,
+  Essentials and Needs attention `autoInstall`. Each is installed (permissions approved, enabled) only the first
   time it appears (`settings.bundledInstalled`), so one an admin uninstalls stays gone; newer
   bundled versions show up as upgrades in Admin → Modules. The wizard's "sample layout"
   fills an empty Home board with Essentials and Apps widgets (`core/src/hub/starter.ts`).
@@ -844,7 +850,7 @@ export default defineModule({
   integrations: { myType: { test: async (cfg, secrets, ctx) => Status } },
 });
 // sdk.*: log, settings, kv, db, secrets, http, devices, metrics, events, schedule,
-//        jobs, status, notify, actions, services, agents (list; readings are agent.sample
+//        checks, attention, jobs, status, notify, actions, services, agents (list; readings are agent.sample
 //        events; actions through ctx.agents.act in action handlers, §8.3), format, mock
 ```
 
@@ -981,8 +987,7 @@ Light`; admins save named themes. Stored in `core.settings` (`appearance`: mode
   budget; a slow one is dropped, not waited for. The palette adds app pages client-side,
   asks for action params with the schema form, confirms in place, and runs through the
   action service (`via: search`). Module results may carry `actionId` + `params`/`target`.
-  `!key words` web shortcuts come from the `bangs` setting (Settings → General). Device rows
-  are hidden until device pages exist (Phase 5).
+  `!key words` web shortcuts come from the `bangs` setting (Settings → General).
 - **PWA**: a static `manifest.webmanifest` and a small service worker that caches the shell
   (the API is never cached).
 - **Motion**: CSS transitions driven by tokens (`--motion-fast`, etc.), all set to 0 under
@@ -1008,7 +1013,7 @@ Light`; admins save named themes. Stored in `core.settings` (`appearance`: mode
   (agents send no `Origin` or cookies). Enrollment and connect have their own rate limits.
 - The enrollment command embeds the server URL (an address the admin picks: this page's, the
   LAN address the installer recorded as `COLONY_LAN_URL`, or typed; the server checks DNS and
-  `/readyz` for it), a one-time token and, always, the certificate's SHA-256 fingerprint. The
+  `/agent/install.sh` for it), a one-time token and, always, the certificate's SHA-256 fingerprint. The
   agent accepts the certificate if it is exactly the pinned one, or if its chain verifies
   against the system CAs for the dialed name (a reverse proxy). No option skips verification.
   The install one-liners do the same: curl with `--pinnedpubkey` (SPKI hash) on Colony's
@@ -1071,10 +1076,10 @@ topic. Messages are capped at 1 MiB.
 
 ### 8.4 Packaging
 
-goreleaser builds `linux/amd64`, `linux/arm64`, `windows/amd64`, `freebsd/amd64`
+goreleaser builds `linux/amd64`, `linux/arm64`, `linux/armv7`, `windows/amd64`, `freebsd/amd64`
 (CGO off). The core image bundles the agent binaries for the matching agent version, so
 install one-liners and self-update download them **from Colony itself**
-(`/agent/download/<os>/<arch>`). That works on air-gapped LANs and while the repo is private.
+(`/agent/download/<os>/<arch>`). That works on air-gapped LANs.
 Install scripts are served at `/agent/install.sh` and `/agent/install.ps1`. Self-update:
 `update.offer` → check the version is newer and the offer is signed → download → verify
 sha256 → verify the release signature (Ed25519 over `colony-agent update v1`, version,

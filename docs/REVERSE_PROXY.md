@@ -122,6 +122,9 @@ somewhere else): pick the public https address in the install dialog. If the Col
 own DNS doesn't know the public name, the dialog warns, but the command still works on a host
 that can resolve it.
 
+To also let people sign in to Colony with Cloudflare Access, see
+[SIGN_IN.md](SIGN_IN.md#cloudflare-access).
+
 If you protect the hostname with Cloudflare Access, agents can't sign in to it, so let `/agent/`
 through: edit the Access application, **Destinations** → **Manage public paths**, add
 `/agent/*`, apply and save. (A separate Access application for `colony.example.com/agent` with a

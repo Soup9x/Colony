@@ -5,7 +5,8 @@ means a test checks it on every pull request (CI); **Run** means it was done by 
 throwaway instance, with the date; **You** means only the maintainer can do it, on the real
 install.
 
-Run on 2026-12-18 against `main` + the Phase 8 part 4 branch.
+Run on 2026-12-18 against `main` + the Phase 8 part 4 branch. **v1.0.0 was published on
+2026-12-22** ([release notes](releases/v1.0.0.md)).
 
 | #   | Criterion                                                                                                          | How it's checked                                                                                                                                                                                                                                                                                                                                                           | Status          |
 | --- | ------------------------------------------------------------------------------------------------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------- |
@@ -29,9 +30,10 @@ Run on 2026-12-18 against `main` + the Phase 8 part 4 branch.
 - **Backups:** scheduled, copied to a share, restored with the password (`backup/*.test.ts`,
   `backups.spec.ts`).
 
-## Releasing v1.0.0
+## Releasing
 
-The same steps work for every later release, except 1 and 4, which are needed once.
+Written for v1.0.0, which is out. The same steps work for every later release (with its own
+version and `docs/releases/v<version>.md`), except 1 and 4, which were needed once.
 
 1. **Create the agent signing key** (once): run `deploy/agent-signing-key.sh` on your own
    machine, not on a Colony server. Keep the private key in an offline backup and commit the

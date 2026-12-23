@@ -1,19 +1,41 @@
 # Installing Colony
 
-You need Docker with Compose v2 (`docker compose version`). Colony runs on amd64 and arm64.
+You need a Linux machine (amd64 or arm64) with
+[Docker](https://docs.docker.com/engine/install/) and Compose v2 (`docker compose version`).
 
-## One command
+| Way                                       | Choose it when                                                |
+| ----------------------------------------- | ------------------------------------------------------------- |
+| [Installer](#installer) (recommended)     | You want the latest release, with updates from the web UI     |
+| [Docker Compose](#with-docker-compose)    | You prefer to manage the Compose file yourself                |
+| [From a clone](#from-a-clone-newest-code) | You want the newest code on `main`, or you're changing Colony |
+
+Also here: [first steps](#first-steps), [everyday tasks](#everyday-tasks),
+[updating](#updating-from-the-web-ui), [upgrading by hand](#upgrading), [backups](#backups),
+[uninstalling](#uninstalling) and [troubleshooting](#troubleshooting).
+
+## Installer
 
 ```sh
-curl -fsSL https://raw.githubusercontent.com/Soup9x/Colony/main/deploy/install.sh | bash
+curl -fsSL https://raw.githubusercontent.com/Soup9x/Colony/main/deploy/install.sh | sudo bash
 ```
 
 It asks for an install folder (default `/opt/colony`) and a port (default `8080`), starts
-Colony, and prints the URL and a **one-time setup code**. Open the URL, enter the code, and
-the setup wizard does the rest. Add `sudo` (`| sudo bash`) if your user can't write to `/opt`
-or use Docker.
+Colony, and prints the URL and a **one-time setup code**. You can leave out `sudo` if your user
+can use Docker and write to the install folder. With it, `.env` belongs to root, so put `sudo`
+in front of the `docker compose` commands on this page too.
 
-Without questions: `... | bash -s -- --dir /opt/colony --port 9000 --yes`
+Without questions: `... | sudo bash -s -- --dir /opt/colony --port 9000 --yes`
+
+| Option          | What it does                                                         |
+| --------------- | -------------------------------------------------------------------- |
+| `--dir DIR`     | Install folder                                                       |
+| `--port PORT`   | Web port. On an existing install: change the port                    |
+| `--version TAG` | An exact version such as `1.0.0` instead of the latest 1.x           |
+| `--build`       | Build from this clone, see [From a clone](#from-a-clone-newest-code) |
+| `--yes`         | Ask nothing: use the options given and the defaults                  |
+
+Running it again on an existing install changes nothing by itself: it offers to show the setup
+code or change the port.
 
 **One Colony per machine.** Every install is the same Compose project (`colony`: the
 containers `colony`, `colony-db`, `colony-updater` and their volumes), whatever its folder.
@@ -21,15 +43,9 @@ If one is already there, the installer stops before changing anything when you g
 another folder, and says where the existing install is: a second `.env` with new secrets
 would lock the first Colony out of its database. Run it with `--dir <that folder>` instead.
 To move an install, move its folder (`docker-compose.yml`, `.env` and, for a build from a
-clone, `agent-signing.key`) and use `--dir` with
-the new place.
+clone, `agent-signing.key`) and use `--dir` with the new place.
 
-**From a clone:** `./deploy/install.sh --build` builds the images on your machine instead of
-downloading them (the Colony image, the updater's, and the Docker agent's
-`ghcr.io/soup9x/colony-agent:local`). Such an install follows `main` instead of the releases;
-see [Upgrading](#upgrading).
-
-## Manual (Docker Compose)
+## With Docker Compose
 
 ```sh
 mkdir colony && cd colony
@@ -38,8 +54,55 @@ docker compose up -d
 docker logs colony        # shows the setup code
 ```
 
-Optional: put `COLONY_PORT=9000` (and other settings from
-[`.env.example`](../deploy/.env.example)) in a `.env` file next to `docker-compose.yml`.
+Then open `http://<this-machine>:8080`. No `.env` is needed: Colony makes its own master key in
+its data volume, and the database is reachable only from Colony. For another port or other
+settings, put them in a `.env` file next to `docker-compose.yml` (all of them are in
+[`.env.example`](../deploy/.env.example)) and run `docker compose up -d` again. Choose
+`COLONY_DB_PASSWORD` and `COLONY_MASTER_KEY` before the first start or not at all: the database
+and the stored secrets keep the ones they were made with.
+
+**Update now** in the web UI needs the updater, which is off until you add this to `.env`. Run
+it once, in the folder with `docker-compose.yml`, with the version you run:
+
+```sh
+cat >> .env <<EOF
+COLONY_VERSION=1.0.0
+COLONY_INSTALL_DIR=$PWD
+COMPOSE_PROFILES=updater
+COLONY_UPDATER_TOKEN=$(openssl rand -hex 32)
+EOF
+docker compose up -d
+```
+
+Without `COLONY_VERSION`, Colony follows the latest 1.x, and this upgrades it:
+`docker compose pull && docker compose up -d`.
+
+## From a clone (newest code)
+
+```sh
+git clone https://github.com/Soup9x/Colony.git && cd Colony
+sudo ./deploy/install.sh --build
+```
+
+This builds the images on your machine instead of downloading them (Colony's, the updater's, and
+the Docker agent's `ghcr.io/soup9x/colony-agent:local`), which takes a few minutes. Keep the
+clone: such an install follows `main` instead of the releases, and "Update now" builds from it
+([details](#installs-built-from-a-clone-installsh---build)). An install made one way can't be
+switched to the other by running the installer again.
+
+## First steps
+
+1. **Open the address and enter the setup code.** It proves that you're the one who installed
+   Colony, and works once. The wizard then creates your admin account.
+2. **Save the recovery kit** it shows. A backup holds your passwords and keys encrypted; without
+   the kit (or the master key in `.env`) they can't be read again.
+3. **Add your hosts**, the Colony machine too: **Devices → Add an agent**
+   ([AGENT.md](AGENT.md)).
+4. **Pick modules** under **Admin → Marketplace**, then add their widgets with **Edit** on a board.
+5. **Turn on 2FA** under **Settings → Security**, and set up HTTPS
+   ([REVERSE_PROXY.md](REVERSE_PROXY.md)) before you reach Colony from outside your network.
+6. **Keep a backup elsewhere:** Colony backs up every night, but on the same machine.
+   [Backups](#backups) shows how to copy them to a NAS.
 
 ## Everyday tasks
 
@@ -49,9 +112,11 @@ Optional: put `COLONY_PORT=9000` (and other settings from
 | Change the port       | Edit `COLONY_PORT` in `.env`, then `docker compose up -d`, or re-run installer |
 | Upgrade               | Admin → Updates → **Update now**, or see [Upgrading](#upgrading) below         |
 | Back up / restore     | `docker exec colony colony backup create`, see [Backups](#backups)             |
-| Forgot admin password | `docker exec colony colony reset-admin [username]`                             |
+| Forgot admin password | `docker exec colony colony reset-admin [username]` (also turns its 2FA off)    |
+| See the logs          | `docker logs colony`, and per module under Admin → Modules                     |
 | Start without modules | Set `COLONY_SAFE_MODE=1` in `.env`, then `docker compose up -d`                |
 | HTTPS / reverse proxy | See [REVERSE_PROXY.md](REVERSE_PROXY.md)                                       |
+| Other ways to sign in | Cloudflare Access, LDAP, RADIUS: see [SIGN_IN.md](SIGN_IN.md)                  |
 
 ## Checking for updates
 
@@ -131,7 +196,7 @@ removed after the update, as is the image of a build that was rolled back. Docke
 cache is shared with everything else you build on the machine, so the updater leaves it
 alone; `docker builder prune` clears it when it grows.
 
-**Turn it on:** run the upgrade once more by hand
+**Turn it on** for a `--build` install from before the updater: run the upgrade once more by hand
 (`cd <clone> && git pull && ./deploy/install.sh --build --dir <install folder>`). The
 installer adds `COMPOSE_PROFILES=updater`, `COLONY_UPDATER_TOKEN` and `COLONY_SOURCE_DIR`
 (the clone) to `.env`, and replaces `docker-compose.yml` with the version that mounts the
@@ -161,10 +226,8 @@ request) and, for builds from a clone, the clone (`COLONY_SOURCE_DIR`).
   installer adds both (and `COLONY_SOURCE_DIR` for `--build` installs).
 - **Turn it off:** delete the `COMPOSE_PROFILES=updater` line, then
   `docker compose up -d --remove-orphans`. Admin → Updates then shows only the commands.
-- **Older installs** (before the updater existed): copy the new `docker-compose.yml` into the
-  install folder, add `COMPOSE_PROFILES=updater` and
-  `COLONY_UPDATER_TOKEN=<64 random hex characters, e.g. openssl rand -hex 32>` to `.env`,
-  then `docker compose up -d`.
+- **Turn it on** for an install made without the installer: see
+  [With Docker Compose](#with-docker-compose).
 - If you use **private** images (a fork or a mirror), the updater can't download them (the registry login lives
   in your user's Docker config, not in the container): Update now then stops at step 2 with
   nothing changed, and you upgrade by hand as below.
@@ -187,8 +250,8 @@ request) and, for builds from a clone, the clone (`COLONY_SOURCE_DIR`).
 Colony keeps everything in its Docker volumes and `.env`; an upgrade only replaces the
 `colony` image. On start, the new version takes its own database backup (`pg_dump`, in the
 data volume under `/data/backups`) before applying any new migrations, and migrates nothing
-if that backup fails. Published-image installs can let the updater do all of this (above);
-by hand:
+if that backup fails. The updater can do all of this for you
+([above](#updating-from-the-web-ui)); by hand:
 
 ### 1. Back up the database
 
@@ -205,12 +268,12 @@ Which command depends on how you installed. Admin → Updates shows the right on
 folders; so does the installer at the end. `COLONY_VERSION=local` in `.env` means you built
 from a clone.
 
-**Published images (GHCR):** `.env` pins the exact version (`COLONY_VERSION=1.4.2`; the
+**Published images (GHCR):** `.env` pins the exact version (`COLONY_VERSION=1.0.0`; the
 installer pins `1`, "the latest 1.x", to the version it pulled), so an upgrade sets the new
-one first:
+one first (`docker compose pull` alone changes nothing). For example, to 1.1.0:
 
 ```sh
-cd /opt/colony && sed -i 's/^COLONY_VERSION=.*/COLONY_VERSION=1.5.0/' .env && docker compose pull && docker compose up -d
+cd /opt/colony && sed -i 's/^COLONY_VERSION=.*/COLONY_VERSION=1.1.0/' .env && docker compose pull && docker compose up -d
 ```
 
 **Built from a clone** (`./deploy/install.sh --build`): there is nothing to pull, so update
@@ -286,3 +349,35 @@ volumes:
 
 Restores always use the copy in the data folder; to restore from the share, copy the backup
 folder back into `/data/backups/` first.
+
+## Uninstalling
+
+This **deletes everything**: boards, settings, history and the backups in the data volume. Copy
+out what you want to keep first.
+
+```sh
+cd /opt/colony && docker compose down -v
+```
+
+Then delete the install folder (and the clone, if you built from one). Without `-v` the
+containers go but the data stays, and `docker compose up -d` brings Colony back.
+
+Agents are separate: on each host, run `sudo colony-agent uninstall --purge`
+([AGENT.md](AGENT.md#revoke-and-uninstall) has Windows and Docker).
+
+## Troubleshooting
+
+- **The page doesn't open.** `docker ps` should show `colony` as healthy. If it does, check that a
+  firewall on the machine lets the port through. If it doesn't, `docker logs colony` says why.
+- **"Port … is already in use".** Something else has the port: choose another with `--port`.
+- **"There is already a Colony on this machine".** Containers or volumes of an earlier install are
+  still there. The message lists them, and how to use that install or start over.
+- **Colony didn't become healthy in time.** Look at `docker logs colony`, and `docker logs
+colony-db` for the database. On a slow disk the first start can take longer than the installer
+  waits; run the installer again to see the address and code.
+- **A module keeps Colony from working.** Set `COLONY_SAFE_MODE=1` in `.env`, run
+  `docker compose up -d`, and remove the module in Admin → Modules. Then set it back to `0`.
+- **"Blocked a cross-site request"** behind a proxy: see
+  [REVERSE_PROXY.md](REVERSE_PROXY.md#checking-it).
+- **Update now is missing or refused.** Admin → Updates says why, and shows the command to
+  upgrade by hand.

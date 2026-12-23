@@ -3,18 +3,34 @@
 A new session should read `docs/SPEC.md` (source of truth), this file, `docs/PLAN.md` and
 `docs/ARCHITECTURE.md`, in that order.
 
-## Current state — 2026-12-18
+## Current state — 2026-12-23
+
+**v1.0.0 is published (2026-12-22)**: the images are public and the one-line installer works.
+`main` is ahead of it (module API revision 13, against 2 in v1.0.0); what was added since is
+under [After v1](#after-v1-2026-12-19). An install from the release gets none of it until the
+next release, apart from module versions that still run on revision 2.
 
 **Phases 1–8 are done.** Phase 8 (hardening) went in as four PRs merged once CI passed (the
 maintainer's choice, 2026-12-18): 1) notifications + alert rules (PR #16); 2) self-heartbeat,
 observability, scheduled backups + restore from the UI (PR #17); 3) API keys, webhooks,
-YAML export/import (PR #18); 4) passkeys, test hardening, README, v1 checklist. **Stopped for
-review.** The v1 acceptance checklist is in `docs/V1_CHECKLIST.md`: everything that can be
+YAML export/import (PR #18); 4) passkeys, test hardening, README, v1 checklist. The v1 acceptance checklist is in `docs/V1_CHECKLIST.md`: everything that can be
 automated passes; rebuilding the real Homarr board and the wall display are the
 maintainer's. The agent signing key was
 created on 2026-12-22 (`agent/internal/update/keys/release-2026.pem`).
 
 ### After v1 (2026-12-19)
+
+- **README, install docs and screenshots brought up to date** (branch
+  `claude/project-thread-b58719`, 2026-12-23): asked for by the owner. The README starts with the
+  install and lists the modules; `INSTALL.md` has three ways to install, first steps, uninstalling
+  and troubleshooting.
+  - The installer told people with a release to upgrade with `docker compose pull`, which does
+    nothing, as the version is pinned. It points to "Update now" now. Only its messages changed.
+  - `e2e/tests/readme-shots.spec.ts` brings its own stand-in agents, so the pictures show made-up
+    hosts and containers. Its icons are Simple Icons (CC0).
+  - Found, not fixed: the **Docker host** widget shows "[object HTMLDivElement]" where a
+    container's CPU and memory should be (`modules/docker/src/frontend.ts`: `cpu()` and `mem()`
+    return elements there, and the widget joins them as text).
 
 - **Needs attention** (branch `claude/project-thread-jsad2a`, 2026-12-23): asked for by the owner,
   for the top of a start page. One widget with everything that is wrong, worst first, each line a
@@ -1457,7 +1473,7 @@ weather, search, bookmarks, notes, iframe, RSS, calendar, images, and a Homarr i
 - The note-saving action shows up in the command palette's action search (described as "Used
   by the Notes widget"). Harmless; a "hidden from search" flag could come later.
 
-- **The agent Docker image isn't public while the repo is private** (GHCR inherits it). A
+- **The agent's Docker image**: a
   release's UI suggests `ghcr.io/soup9x/colony-agent:<version>`; an `install.sh --build` Colony
   suggests `:local`, which `--build` builds on that machine (other hosts: build it from a
   clone, as the UI and `docs/AGENT.md` explain). Tags are always pinned, never `latest`.
@@ -1479,9 +1495,6 @@ weather, search, bookmarks, notes, iframe, RSS, calendar, images, and a Homarr i
   `modules/`, as `docs/MODULES.md` says). `create` outside the repo writes `^0.1.0`, which
   won't install until the SDK is published. Publishing needs the owner's go-ahead, and the
   `colony-source` export condition must be stripped from the published `package.json`.
-- Module frontend loading (`/modules/<id>/<version>/frontend.js`, the `module.reload` push)
-  and widgets on boards are Phase 3. Until then a module is visible through Admin, actions,
-  search and the API.
 - Not tested yet: a dev reload whose upgrade fails. The automatic rollback restores the
   previous version's files, and for a same-version dev rebuild those were just overwritten.
   Dev mode only; uninstalling the module from Admin recovers.
@@ -1492,10 +1505,6 @@ weather, search, bookmarks, notes, iframe, RSS, calendar, images, and a Homarr i
   (never an issue in the image).
 - **Don't run `./e2e/first-run.sh` on the owner's host**: it installs with the fixed
   container names `colony`/`colony-db` and would clash with the real install there. CI runs it.
-- **Not yet run on GitHub:** the CI and release workflows pass `actionlint`, `goreleaser check`
-  and a goreleaser snapshot build locally, but they first run for real when the branch is pushed.
-  The **arm64 image** is built only in the release workflow (QEMU). It hasn't been built here,
-  because this host has no arm64 emulation.
 - The web bundle is ~200 KB gzipped (React, router, Query, i18n, grid). That's fine on a LAN.
   Revisit with route-level splitting when module UIs land.
 - Only English strings exist. The i18n plumbing is in place.

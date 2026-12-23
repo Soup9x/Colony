@@ -80,9 +80,11 @@ accepted. Packages are at most 20 MB.
     "devices": "read", // sdk.devices
     "checks": true, // sdk.checks: the core checks addresses (results only)
     "agentCollectors": ["docker"], // agent readings (agent.sample), sdk.agents
+    "attention": true, // sdk.attention: everything that is wrong now, from all modules
   },
   "requires": {
     "core": ">=1.0.0",
+    "apiRevision": 7, // the module API revision that brought what you use (see The marketplace)
     "modules": { "docker": "^1" },
     "collectors": { "docker": ">=1" },
   },
@@ -127,8 +129,12 @@ asks for more. Ask for as little as you can.
   module can't turn that off. For a service with its own CA or a self-signed certificate, let
   the admin paste it and pass it as `caCert`: it's trusted besides the usual CAs.
 - **secrets**: store values encrypted with `sdk.secrets`.
-- **actions**: offer actions (always admin-only, always logged).
+- **actions**: offer actions (admin-only unless marked `access: "user"`, always logged).
 - **devices**: `read` the device inventory.
+- **checks**: have the core check addresses with `sdk.checks`. You get up or down and timings,
+  never the answer's content.
+- **attention**: read the list of everything that is wrong now (`sdk.attention.list()`), from the
+  core and every module. Offering your own lines (the `attention` hook) needs no permission.
 - **agentCollectors**: read these agent collectors (`["docker"]`): their readings arrive as
   `agent.sample` events, and `sdk.agents.list()` lists the agents. Add the collector to
   `requires.collectors` too, so Colony turns it on in agents while your module is enabled.
