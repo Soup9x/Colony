@@ -23,6 +23,7 @@ const OPTIONAL_MODULES = [
   'ups',
   'disks',
   'stratum',
+  'local-ai',
 ];
 
 const [outArg, ...ids] = process.argv.slice(2);

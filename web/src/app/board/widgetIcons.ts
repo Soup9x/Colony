@@ -8,6 +8,7 @@ const MODULES: Record<string, string> = {
   docker: 'box',
   essentials: 'layout',
   hosts: 'server',
+  'local-ai': 'chat',
   media: 'film',
   pulse: 'activity',
   riskwatch: 'eye',

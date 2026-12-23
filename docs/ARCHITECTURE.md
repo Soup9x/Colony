@@ -59,7 +59,7 @@ colony/
     src/app/             routes, board engine, wizard, admin pages, i18n
   sdk/             @colony/sdk — module types, worker runtime, test harness, CLI (`colony module ...`)
     templates/module/    scaffold used by `colony module create`
-  modules/         official modules: hello/, apps/, essentials/, riskwatch/, docker/, hosts/, speedtest/, pulse/, media/, ups/, disks/, stratum/
+  modules/         official modules: hello/, apps/, essentials/, riskwatch/, docker/, hosts/, speedtest/, pulse/, media/, ups/, disks/, stratum/, local-ai/
   agent/           Go module: cmd/colony-agent, internal/{conn,collectors,service,update}
   registry/        registry.json (+ JSON Schema for it)
   deploy/          install.sh, docker-compose.yml, .env.example, Dockerfile(s)
@@ -672,7 +672,7 @@ node --permission --allow-fs-read=<package dir> --allow-fs-read=<sdk runtime dir
 
 There's **no** `--allow-net`, `--allow-child-process`, `--allow-worker`, `--allow-fs-write` or
 `--allow-addons`. So a module _physically cannot_ open sockets, spawn processes or write files.
-All outbound HTTP goes through `sdk.http.fetch()`, which the core runs after checking the
+All outbound HTTP goes through `sdk.http.fetch()` and `sdk.http.stream()`, which the core runs after checking the
 `network` allowlist and a per-module token-bucket rate limit, with timeout and response-size
 caps. Verified in Phase 2: the IPC channel works under `--permission` without
 `--allow-child-process`.
