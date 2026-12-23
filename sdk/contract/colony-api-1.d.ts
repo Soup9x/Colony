@@ -8,7 +8,7 @@ export * from './module.ts';
 export * from './format.ts';
 export * from './checks.ts';
 export type * from './frontend.ts';
-export { hostAllowed, integrationHosts, targetsProblem, videoProblem } from './network.ts';
+export { hostAllowed, integrationHosts, targetsProblem, tlsProblem, videoProblem, } from './network.ts';
 
 // ==== manifest.ts ====
 /** Types for manifest.json. Must stay in sync with ../schema/manifest.schema.json. */
@@ -127,7 +127,7 @@ export interface ManifestAction {
  * Counts the additions within `colonyApi: 1`. Raise it with every change to the module API
  * (contract.test.ts insists). A build from a clone has no version, but it always has this.
  */
-export declare const API_REVISION = 14;
+export declare const API_REVISION = 15;
 export interface Manifest {
     id: string;
     name: string;
@@ -387,6 +387,33 @@ export interface AgentSample<T = Json> {
     /** Set instead of `data` when the collector failed. */
     error?: string;
 }
+/** Where `sdk.tls.connect` goes. */
+export interface TlsTarget {
+    host: string;
+    port: number;
+    /**
+     * The name the certificate has to be for, when it isn't the host: devices are often named by
+     * their serial number there.
+     */
+    serverName?: string;
+    /** As for `sdk.http.fetch`: certificates to trust besides the usual ones. Always checked. */
+    caCert?: string;
+    /** For a device whose TLS 1.3 is broken. */
+    maxVersion?: 'TLSv1.2';
+    /** How long connecting may take (default 10 s, at most 60 s). */
+    timeoutMs?: number;
+}
+export interface TlsHandlers {
+    data(chunk: Uint8Array): void;
+    /** The connection is over: null when either side ended it, else what went wrong. */
+    close(error: Error | null): void;
+}
+export interface TlsConnection {
+    /** At most 64 KB at a time. What can't be sent ends the connection. */
+    write(data: Uint8Array | string): void;
+    /** End it. `on.close` isn't called. */
+    close(): void;
+}
 export interface Sdk {
     readonly module: {
         id: string;
@@ -433,6 +460,15 @@ export interface Sdk {
          * Same hosts and limits as `fetch`; at most 4 at a time.
          */
         stream(url: string, init: HttpStreamRequest, onText: (text: string) => void): Promise<HttpResponse>;
+    };
+    tls: {
+        /**
+         * Open an encrypted connection to a device that doesn't speak HTTP, such as MQTT over TLS
+         * (API revision 15). Same hosts as `http`; the certificate is always checked. Resolves once
+         * connected; `on.data` gets what arrives, cut anywhere, and `on.close` is called once when it
+         * ends. At most 16 at a time.
+         */
+        connect(to: TlsTarget, on: TlsHandlers): Promise<TlsConnection>;
     };
     schedule: {
         /** "30s", "5m", "1h" or milliseconds. Overlapping runs are skipped. */
@@ -639,6 +675,13 @@ export interface VideoSource {
     url: string;
     /** As for `sdk.http.fetch`: certificates to trust besides the usual ones. Always checked. */
     caCert?: string;
+    /** As for `sdk.tls.connect`: the name the certificate has to be for (API revision 15). */
+    serverName?: string;
+    /** For a device whose TLS 1.3 is broken (API revision 15). */
+    maxVersion?: 'TLSv1.2';
+    /** For a camera that asks who is there (API revision 15). Not in `url`. */
+    username?: string;
+    password?: string;
 }
 /** What an action handler gets: what every handler gets, plus agent actions. */
 export interface ActionContext extends HandlerContext {
@@ -859,8 +902,9 @@ import type { JsonSchemaObject } from './manifest.ts';
 /**
  * What `"integration"` in permissions.network allows for one integration: `hostname:port` of
  * each top-level config value that is an http(s) URL. Shared by the core and the fake core.
- * With the type's configSchema, fields marked `"x-colony-link": true` are left out: only the
- * browser opens those addresses.
+ * With the type's configSchema, fields marked `"x-colony-link": true` are left out (only the
+ * browser opens those addresses), and one marked `"x-colony-host": true` holds a bare host name
+ * or IPv4 address, which allows every port of it: a device that isn't reached over http.
  */
 export declare function integrationHosts(config: Record<string, unknown>, schema?: JsonSchemaObject): string[];
 export declare function hostAllowed(url: URL, allow: string[]): boolean;
@@ -871,6 +915,11 @@ export declare function hostAllowed(url: URL, allow: string[]): boolean;
  */
 export declare function videoProblem(raw: unknown, fixed: string[], integrations: string[]): string | null;
 /**
+ * May a module open `sdk.tls.connect` to this host and port? Null, or what is wrong. Shared by
+ * the core and the fake core.
+ */
+export declare function tlsProblem(host: string, port: number, allow: string[]): string | null;
+/**
  * What is wrong with an `sdk.agents.setTargets` call, or null. Shared by the core and the
  * fake core; the agent checks each target again before it connects anywhere.
  */
@@ -879,7 +928,7 @@ export declare function targetsProblem(collector: string, targets: unknown): str
 // ==== testing.ts ====
 import { type FormatPrefs } from './format.ts';
 import type { Manifest } from './manifest.ts';
-import type { Actor, AgentInfo, AgentTarget, AttentionItem, AttentionList, ColonyEvent, Device, DeviceColumnCells, DeviceSectionTarget, HttpRequest, HttpResponse, Json, CheckResult, MetricSample, ModuleDefinition, Notification, Sdk, Status, VideoSource, WidgetIntegration } from './module.ts';
+import type { Actor, AgentInfo, AgentTarget, AttentionItem, AttentionList, ColonyEvent, Device, DeviceColumnCells, DeviceSectionTarget, HttpRequest, HttpResponse, Json, CheckResult, MetricSample, ModuleDefinition, Notification, Sdk, Status, TlsTarget, VideoSource, WidgetIntegration } from './module.ts';
 export interface FakeHttpRequest extends HttpRequest {
     url: string;
 }
@@ -888,6 +937,21 @@ export interface FakeHttpResponse extends Partial<Omit<HttpResponse, 'json' | 'o
     chunks?: Iterable<string> | AsyncIterable<string>;
 }
 export type FakeHttpHandler = (req: FakeHttpRequest) => FakeHttpResponse | Promise<FakeHttpResponse>;
+/** The other end of an `sdk.tls.connect` connection in a test. */
+export interface FakeTlsPeer {
+    /** The module wrote something. */
+    data?(chunk: Uint8Array): void;
+    /** The module closed the connection. */
+    close?(): void;
+}
+/**
+ * Plays the device: `to.send` gives the module something, `to.end` ends the connection. Throw to
+ * refuse it.
+ */
+export type FakeTlsHandler = (target: TlsTarget, to: {
+    send(data: Uint8Array | string): void;
+    end(error?: Error): void;
+}) => FakeTlsPeer | Promise<FakeTlsPeer>;
 export interface FakeCoreOptions {
     /** The module's manifest (permissions, events, jobs are enforced from it). */
     manifest?: Partial<Manifest>;
@@ -900,6 +964,8 @@ export interface FakeCoreOptions {
      * For a request with `encoding: 'base64'`, give `body` as base64.
      */
     http?: FakeHttpHandler;
+    /** Answers sdk.tls.connect calls (after the allowlist check). Default: refused. */
+    tls?: FakeTlsHandler;
     /** Answers sdk.db.query. Default: throws (use an integration test for SQL). */
     db?: (sql: string, params: unknown[]) => {
         rows: unknown[];

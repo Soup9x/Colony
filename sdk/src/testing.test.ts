@@ -104,6 +104,66 @@ describe('fake core enforces the manifest like the real core', () => {
     ).rejects.toMatchObject({ code: 'ERR_PERMISSION' });
   });
 
+  it('sdk.tls reaches approved hosts only: a bare host name in the settings, on any port', async () => {
+    const got: string[] = [];
+    const core = createFakeCore(
+      defineModule({
+        integrations: {
+          printer: {
+            async test(config, _secrets, { sdk }) {
+              const c = await sdk.tls.connect(
+                { host: String(config.other ?? config.host), port: 8883, serverName: 'SN1' },
+                {
+                  data: (d) => void got.push(new TextDecoder().decode(d)),
+                  close: () => void got.push('closed'),
+                },
+              );
+              c.write('hi');
+              await new Promise((r) => setTimeout(r, 5));
+              return { state: 'up' as const };
+            },
+          },
+        },
+      }),
+      {
+        manifest: {
+          id: 'x',
+          permissions: { network: ['integration'] },
+          integrationTypes: [
+            {
+              id: 'printer',
+              name: 'Printer',
+              configSchema: {
+                type: 'object',
+                properties: { host: { type: 'string', 'x-colony-host': true } },
+              },
+            },
+          ],
+        },
+        tls: (to, me) => {
+          got.push(`${to.host}:${to.port} ${to.serverName}`);
+          return {
+            data(d) {
+              me.send(d);
+              me.end();
+            },
+          };
+        },
+      },
+    );
+    expect(await core.integrationTest('printer', { host: 'printer.lan' })).toEqual({ state: 'up' });
+    expect(got).toEqual(['printer.lan:8883 SN1', 'hi', 'closed']);
+    for (const config of [
+      { host: 'printer.lan', other: 'nas.lan' },
+      { host: 'printer.lan', other: 'x@printer.lan' },
+      { host: 'printer.lan/x', other: 'printer.lan' },
+    ]) {
+      await expect(core.integrationTest('printer', config)).rejects.toMatchObject({
+        code: 'ERR_PERMISSION',
+      });
+    }
+  });
+
   it('kv honours TTLs on the injected clock', async () => {
     let now = 1_000_000;
     const { sdk } = createFakeCore(mod, { now: () => now });

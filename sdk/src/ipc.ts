@@ -118,6 +118,10 @@ export interface CoreToWorkerNotify {
   prefsChanged: { prefs: FormatPrefs };
   /** A piece of the answer to the worker's `sdk.http.stream` call with this id. */
   httpText: { streamId: string; text: string };
+  /** What arrived on the worker's `sdk.tls.connect` connection with this id, as base64. */
+  tlsData: { id: string; data: string };
+  /** That connection is over. */
+  tlsClosed: { id: string; error: string | null; code?: string };
 }
 
 /** Notifications the worker sends (no response). */

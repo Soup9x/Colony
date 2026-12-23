@@ -209,6 +209,36 @@ export interface AgentSample<T = Json> {
   error?: string;
 }
 
+/** Where `sdk.tls.connect` goes. */
+export interface TlsTarget {
+  host: string;
+  port: number;
+  /**
+   * The name the certificate has to be for, when it isn't the host: devices are often named by
+   * their serial number there.
+   */
+  serverName?: string;
+  /** As for `sdk.http.fetch`: certificates to trust besides the usual ones. Always checked. */
+  caCert?: string;
+  /** For a device whose TLS 1.3 is broken. */
+  maxVersion?: 'TLSv1.2';
+  /** How long connecting may take (default 10 s, at most 60 s). */
+  timeoutMs?: number;
+}
+
+export interface TlsHandlers {
+  data(chunk: Uint8Array): void;
+  /** The connection is over: null when either side ended it, else what went wrong. */
+  close(error: Error | null): void;
+}
+
+export interface TlsConnection {
+  /** At most 64 KB at a time. What can't be sent ends the connection. */
+  write(data: Uint8Array | string): void;
+  /** End it. `on.close` isn't called. */
+  close(): void;
+}
+
 export interface Sdk {
   readonly module: { id: string; version: string };
   readonly mock: boolean;
@@ -251,6 +281,15 @@ export interface Sdk {
       init: HttpStreamRequest,
       onText: (text: string) => void,
     ): Promise<HttpResponse>;
+  };
+  tls: {
+    /**
+     * Open an encrypted connection to a device that doesn't speak HTTP, such as MQTT over TLS
+     * (API revision 15). Same hosts as `http`; the certificate is always checked. Resolves once
+     * connected; `on.data` gets what arrives, cut anywhere, and `on.close` is called once when it
+     * ends. At most 16 at a time.
+     */
+    connect(to: TlsTarget, on: TlsHandlers): Promise<TlsConnection>;
   };
   schedule: {
     /** "30s", "5m", "1h" or milliseconds. Overlapping runs are skipped. */
@@ -432,6 +471,13 @@ export interface VideoSource {
   url: string;
   /** As for `sdk.http.fetch`: certificates to trust besides the usual ones. Always checked. */
   caCert?: string;
+  /** As for `sdk.tls.connect`: the name the certificate has to be for (API revision 15). */
+  serverName?: string;
+  /** For a device whose TLS 1.3 is broken (API revision 15). */
+  maxVersion?: 'TLSv1.2';
+  /** For a camera that asks who is there (API revision 15). Not in `url`. */
+  username?: string;
+  password?: string;
 }
 
 /** What an action handler gets: what every handler gets, plus agent actions. */

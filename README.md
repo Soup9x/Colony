@@ -128,6 +128,7 @@ Apps, Essentials and Needs attention are installed for you. The rest are one cli
 | [Home Assistant](modules/home-assistant)  | Lights you can switch and dim, room temperatures, doors, batteries and more         |
 | [Morning brief](modules/brief)            | Weather, your day, the car and what broke overnight, on one card                    |
 | [Severe weather](modules/severe-weather)  | Official US weather warnings for your area, on the board and as notifications       |
+| [Bambu Lab](modules/bambu)                | 3D printers: progress, time left, filament and the camera                           |
 | [Calendar and reminders](modules/planner) | Calendar, to-dos and notes per person, with Google Calendar both ways               |
 | [GitHub](modules/github)                  | Open pull requests, failed checks and new releases of your projects                 |
 | [Local AI](modules/local-ai)              | Ask your own model: Ollama or any OpenAI-compatible server                          |

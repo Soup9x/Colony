@@ -35,10 +35,17 @@ import type {
   Notification,
   Sdk,
   Status,
+  TlsTarget,
   VideoSource,
   WidgetIntegration,
 } from './module.ts';
-import { hostAllowed, integrationHosts, targetsProblem, videoProblem } from './network.ts';
+import {
+  hostAllowed,
+  integrationHosts,
+  targetsProblem,
+  tlsProblem,
+  videoProblem,
+} from './network.ts';
 import { RpcError } from './rpc.ts';
 
 export interface FakeHttpRequest extends HttpRequest {
@@ -52,6 +59,22 @@ export type FakeHttpHandler = (
   req: FakeHttpRequest,
 ) => FakeHttpResponse | Promise<FakeHttpResponse>;
 
+/** The other end of an `sdk.tls.connect` connection in a test. */
+export interface FakeTlsPeer {
+  /** The module wrote something. */
+  data?(chunk: Uint8Array): void;
+  /** The module closed the connection. */
+  close?(): void;
+}
+/**
+ * Plays the device: `to.send` gives the module something, `to.end` ends the connection. Throw to
+ * refuse it.
+ */
+export type FakeTlsHandler = (
+  target: TlsTarget,
+  to: { send(data: Uint8Array | string): void; end(error?: Error): void },
+) => FakeTlsPeer | Promise<FakeTlsPeer>;
+
 export interface FakeCoreOptions {
   /** The module's manifest (permissions, events, jobs are enforced from it). */
   manifest?: Partial<Manifest>;
@@ -64,6 +87,8 @@ export interface FakeCoreOptions {
    * For a request with `encoding: 'base64'`, give `body` as base64.
    */
   http?: FakeHttpHandler;
+  /** Answers sdk.tls.connect calls (after the allowlist check). Default: refused. */
+  tls?: FakeTlsHandler;
   /** Answers sdk.db.query. Default: throws (use an integration test for SQL). */
   db?: (
     sql: string,
@@ -164,14 +189,16 @@ export function createFakeCore(def: ModuleDefinition, opts: FakeCoreOptions = {}
     return structuredClone(r);
   };
 
-  const checkHost = (url: string) => {
-    const allow = (perms.network ?? []).flatMap((h) =>
+  const allowedHosts = () =>
+    (perms.network ?? []).flatMap((h) =>
       h === 'integration'
         ? [...(opts.integrationHosts ?? []), ...testingHosts]
         : h === 'widgets'
           ? optionHosts
           : [h],
     );
+  const checkHost = (url: string) => {
+    const allow = allowedHosts();
     const u = new URL(url);
     if (!/^https?:$/.test(u.protocol)) throw invalid('Only http and https URLs are allowed.');
     if (!hostAllowed(u, allow)) throw denied(`network: ${u.host} is not in permissions.network`);
@@ -280,6 +307,41 @@ export function createFakeCore(def: ModuleDefinition, opts: FakeCoreOptions = {}
           };
         };
         return Promise.race([run(), stop]);
+      },
+    },
+    tls: {
+      async connect(to, on) {
+        const problem = tlsProblem(to.host, to.port, allowedHosts());
+        if (problem) throw denied(`network: ${problem}`);
+        if (!opts.tls) throw new RpcError(`${to.host} refused the connection.`, 'ERR_TLS');
+        let open = true;
+        const early: (() => void)[] = [];
+        let ready = false;
+        // Nothing arrives before connect() has resolved, as in Colony's own order.
+        const later = (fn: () => void) => (ready ? fn() : void early.push(fn));
+        const bytes = (d: Uint8Array | string) =>
+          typeof d === 'string' ? new TextEncoder().encode(d) : d;
+        const peer = await opts.tls(structuredClone(to), {
+          send: (d) => later(() => open && on.data(bytes(d))),
+          end: (err) =>
+            later(() => {
+              if (!open) return;
+              open = false;
+              on.close(err ?? null);
+            }),
+        });
+        setTimeout(() => {
+          ready = true;
+          for (const fn of early) fn();
+        }, 0);
+        return {
+          write: (d) => void (open && peer.data?.(bytes(d))),
+          close() {
+            if (!open) return;
+            open = false;
+            peer.close?.();
+          },
+        };
       },
     },
     schedule: {

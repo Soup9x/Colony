@@ -20,6 +20,25 @@ created on 2026-12-22 (`agent/internal/update/keys/release-2026.pem`).
 
 ### After v1 (2026-12-19)
 
+- **Bambu Lab 3D printers** (branch `claude/project-thread-yomd7d`, 2026-12-23): asked for by the
+  owner, for "a good handful of models". New module `bambu` 1.0.0: progress, time left, temperatures,
+  filament and camera for 16 models, told apart by serial number. Module API revision 15, no
+  migration, no new dependency.
+  - **Core: `sdk.tls.connect`**, because printers speak MQTT and send camera pictures over plain TLS
+    connections, not HTTP. Certificates are always checked, and there is no unencrypted variant.
+    `x-colony-host` marks an integration field with a bare address, and live video can sign in and
+    name the certificate it expects.
+  - **Decision: the printer on the local network, not Bambu's cloud.** It needs no Bambu account and
+    works with LAN Only mode off. It only reads: printing commands would need Developer Mode on.
+  - Printers' certificates name the serial number and are signed by Bambu Lab's own CA. Its
+    certificates are in `src/certs.ts`, taken from a copy of the file that Bambu Studio ships
+    (not compared with Bambu Studio's repository itself). Another one can be pasted.
+  - `src/mqtt.ts` is the small part of MQTT 3.1.1 that is needed, instead of a dependency.
+  - A printer that is off is `unknown`, never `down`: people switch printers off.
+  - A canceled print first looks failed, so a failure is reported after 5 seconds.
+  - Tests: unit tests, and a real core in Chromium with two pretend printers (Mosquitto over TLS,
+    port 6000 pictures, MediaMTX for video with a password). **Not tried: a real printer.** Field
+    meanings come from open-source tools; Bambu Lab documents none of it.
 - **Morning brief** (branch `claude/project-thread-j746jw`, 2026-12-23): asked for by the owner. New
   module `brief` 1.0.0, one widget: a sentence that sums up the day, the weather with the next hours,
   today's calendar and to-dos (to tick off), the car's gas, and what broke or was fixed overnight. No

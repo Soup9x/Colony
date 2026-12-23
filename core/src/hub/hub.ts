@@ -386,7 +386,7 @@ export class Hub {
     const integration = w.integrationId
       ? await this.integrations.forWidget(w.integrationId, w.moduleId)
       : null;
-    const { url, caCert, allow } = await this.contributions.widgetVideo(
+    const { url, caCert, allow, ...how } = await this.contributions.widgetVideo(
       w.key,
       w.options as Record<string, Json>,
       { widgetId: itemId, integration, ...(actor ? { actor } : {}) },
@@ -396,6 +396,7 @@ export class Hub {
     if (guard.denied) throw new ContributionError('failed', `Connecting to ${host} isn't allowed.`);
     return this.video.watch(
       {
+        ...how,
         url,
         lookup: guard.lookup as never,
         ...(caCert ? { ca: trustedWith(caCert) } : {}),

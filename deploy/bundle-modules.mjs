@@ -35,6 +35,7 @@ const OPTIONAL_MODULES = [
   'steam',
   'severe-weather',
   'brief',
+  'bambu',
 ];
 
 const [outArg, ...ids] = process.argv.slice(2);

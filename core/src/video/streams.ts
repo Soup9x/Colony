@@ -176,7 +176,14 @@ export class VideoStreams {
 
   /** Watch an address (already checked). Returns the function that stops. */
   watch(opts: RtspOptions, viewer: VideoViewer): () => void {
-    const key = JSON.stringify([opts.url.toString(), opts.ca ?? null]);
+    const key = JSON.stringify([
+      opts.url.toString(),
+      opts.ca ?? null,
+      opts.serverName ?? null,
+      opts.maxVersion ?? null,
+      opts.username ?? null,
+      opts.password ?? null,
+    ]);
     let source = this.sources.get(key);
     if (!source) {
       if (this.sources.size >= VIDEO_LIMITS.sources)

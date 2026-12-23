@@ -6,6 +6,7 @@ const MODULES: Record<string, string> = {
   apps: 'grid',
   attention: 'shield',
   brief: 'sun',
+  bambu: 'printer',
   cloudflare: 'cloud',
   disks: 'hard-drive',
   docker: 'box',
@@ -31,6 +32,7 @@ const MODULES: Record<string, string> = {
 
 const WIDGETS: Record<string, string> = {
   'apps.tile': 'external',
+  'bambu.camera': 'camera',
   'cloudflare.expiry': 'lock',
   'cloudflare.tunnels': 'link',
   'disks.pools': 'layers',

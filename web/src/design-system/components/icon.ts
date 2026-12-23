@@ -79,6 +79,8 @@ export const ICONS: Record<string, string> = {
   hash: '<path d="M9.5 4L7.5 20M16.5 4l-2 16M4.5 9h16M3.5 15h16"/>',
   bookmark: '<path d="M6 4h12v16l-6-4.5L6 20z"/>',
   camera: '<rect x="3" y="7" width="12" height="10" rx="2"/><path d="M15 11l6-3.5v9L15 13z"/>',
+  printer:
+    '<rect x="3.5" y="3.5" width="17" height="17" rx="2"/><path d="M3.5 8h17M12 8v3M10 11h4l-2 2.2zM7.5 17h9"/>',
   expand: '<path d="M4 9V4h5M15 4h5v5M20 15v5h-5M9 20H4v-5"/>',
   car: '<path d="M4 16.5H3v-4.2l2.4-1L7.6 7h7.8l3 4.3 2.6 1v4.2h-1.5M9.5 16.5h5"/><circle cx="6.8" cy="16.8" r="2"/><circle cx="17.2" cy="16.8" r="2"/>',
   branch:
