@@ -31,6 +31,14 @@ created on 2026-12-22 (`agent/internal/update/keys/release-2026.pem`).
     (as shipped with it) running a 360M model on a CPU, driven in Chromium. Not tried: LM Studio,
     vLLM, LocalAI, a real reasoning model, a GPU, https, the owner's own server.
 
+- **Adding an integration starts from cards** (branch `claude/project-thread-h5nody`,
+  2026-12-23): asked for by the owner, after Homarr's "New integration". A searchable card per
+  service with its logo, the widgets that can use it and how many are connected, down or not
+  checked; picking one opens its form. The list of existing integrations is unchanged. Logos of
+  the official modules' services are mapped in `IntegrationPicker.tsx` and come through the icon
+  library (cached by Colony); a module's own integration type can name one in its manifest's
+  `icon` (`di:<name>.svg`), and a glyph shows when there is none or the library can't be reached.
+
 - **A Boards page with a miniature of each board** (branch `claude/project-thread-e3w3e4`,
   2026-12-23): asked for by the owner, after Homarr's "Your boards". `/boards`, in the top bar
   and the search: a card per board with its tiles in place and their icons, who can see it

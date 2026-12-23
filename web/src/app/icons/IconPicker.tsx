@@ -1,5 +1,5 @@
 import { useMutation, useQuery } from '@tanstack/react-query';
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import { get, iconFromSite, upload } from '../api.js';
 import { ErrorNote } from '../components/ErrorNote.js';
@@ -13,20 +13,22 @@ interface Hit {
   url: string;
 }
 
-/** An icon (or nothing) from a reference; broken images hide themselves. */
+/** An icon from a reference; the fallback (or nothing) without one or when it doesn't load. */
 export function IconImg({
   icon,
   size = 20,
   className,
+  fallback = null,
 }: {
   icon: string | null | undefined;
   size?: number;
   className?: string;
+  fallback?: ReactNode;
 }) {
   const src = iconSrc(icon);
   const [broken, setBroken] = useState(false);
   useEffect(() => setBroken(false), [src]);
-  if (!src || broken) return null;
+  if (!src || broken) return fallback;
   return (
     <img
       className={`colony-icon-img ${className ?? ''}`}
