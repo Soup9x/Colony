@@ -1,8 +1,17 @@
 import type { FastifyPluginAsyncZod } from '@fastify/type-provider-zod';
+import type { FastifyRequest } from 'fastify';
 import { z } from 'zod';
-import { BoardCreate, BoardError, BoardPatch, publicOptions } from '../../hub/boards.js';
+import {
+  BoardAccessInput,
+  BoardCreate,
+  BoardError,
+  BoardPatch,
+  EDITOR_PATCH_KEYS,
+  publicOptions,
+  type BoardDoc,
+} from '../../hub/boards.js';
 import type { AppDeps } from '../app.js';
-import { HttpError } from '../errors.js';
+import { forbidden, HttpError } from '../errors.js';
 
 const Id = z.object({ id: z.coerce.number().int().positive() });
 const STATUS = { not_found: 404, invalid: 400, conflict: 409, last_board: 409 } as const;
@@ -17,7 +26,10 @@ function mapError(err: unknown): never {
 }
 
 /**
- * Boards: everyone signed in reads them; admins change them. Content (items + layouts) is
+ * Boards: everyone signed in reads those that aren't restricted; admins, and the people they
+ * let edit a board, change them (the rule is `boardLevel` in hub/boards.ts). Making, removing,
+ * ordering and sharing boards is for admins. A board someone may not see answers like one that
+ * doesn't exist. Content (items + layouts) is
  * saved whole with the revision it was based on, so concurrent edits can't overwrite each
  * other silently (409 board_conflict with the current revision).
  */
@@ -30,7 +42,24 @@ export const boardRoutes: FastifyPluginAsyncZod<AppDeps> = async (app, { hub, se
     ip: req.ip,
   });
 
-  app.get('/boards', async () => ({ items: await boards.list() }));
+  /**
+   * Routes for whoever may edit the board in `:id`. Checked before the input is looked at, and
+   * the same answer whether the board is hidden, read-only for them or missing.
+   */
+  const editor = {
+    config: { access: 'user' as const },
+    preValidation: async (req: FastifyRequest) => {
+      const user = req.auth!.user;
+      if (user.role === 'admin') return;
+      const id = Number((req.params as { id?: string }).id);
+      const ok = Number.isInteger(id) && id > 0 && id < 2 ** 31;
+      if (!ok || (await boards.levelOf(id, user)) !== 'edit') throw forbidden();
+    },
+  };
+  /** Only editors get here (see `editor`), so the answer says they can edit. */
+  const edited = (doc: BoardDoc) => ({ ...doc, canEdit: true });
+
+  app.get('/boards', async (req) => ({ items: await boards.listFor(req.auth!.user) }));
 
   /** By id, by slug, or "default". */
   app.get(
@@ -38,17 +67,23 @@ export const boardRoutes: FastifyPluginAsyncZod<AppDeps> = async (app, { hub, se
     { schema: { params: z.object({ ref: z.string().min(1).max(40) }) } },
     async (req) => {
       const ref = req.params.ref;
-      const key =
-        ref === 'default'
-          ? ((await boards.defaultBoard())?.id ?? -1)
-          : /^\d{1,9}$/.test(ref)
-            ? Number(ref)
-            : ref;
+      const user = req.auth!.user;
+      if (ref === 'default') {
+        // The default board, or the first one they may see when that one isn't for them.
+        const mine = await boards.listFor(user);
+        const pick = mine.find((b) => b.isDefault) ?? mine[0];
+        const doc = pick && (await boards.get(pick.id));
+        if (!doc) throw new HttpError(404, 'board_none', 'No board has been shared with you yet.');
+        return { ...doc, canEdit: pick.canEdit };
+      }
+      const key = /^\d{1,9}$/.test(ref) ? Number(ref) : ref;
       // A board made before all-digit addresses were refused is still found by its address.
       const doc =
         (await boards.get(key)) ?? (typeof key === 'number' ? await boards.get(ref) : null);
-      if (!doc) throw new HttpError(404, 'board_not_found', `There's no board "${ref}".`);
-      return doc;
+      const level = doc ? await boards.levelOf(doc.id, user) : 'none';
+      if (!doc || level === 'none')
+        throw new HttpError(404, 'board_not_found', `There's no board "${ref}".`);
+      return { ...doc, canEdit: level === 'edit' };
     },
   );
 
@@ -99,11 +134,26 @@ export const boardRoutes: FastifyPluginAsyncZod<AppDeps> = async (app, { hub, se
   );
 
   app.post('/boards', { ...admin, schema: { body: BoardCreate } }, (req) =>
-    boards.create(req.body, actor(req)).catch(mapError),
+    boards.create(req.body, actor(req)).then(edited).catch(mapError),
   );
 
-  app.patch('/boards/:id', { ...admin, schema: { params: Id, body: BoardPatch } }, (req) =>
-    boards.update(req.params.id, req.body, actor(req)).catch(mapError),
+  app.patch('/boards/:id', { ...editor, schema: { params: Id, body: BoardPatch } }, (req) => {
+    if (
+      req.auth!.user.role !== 'admin' &&
+      Object.keys(req.body).some((k) => !EDITOR_PATCH_KEYS.has(k))
+    ) {
+      throw new HttpError(403, 'board_admin_only', 'Only an admin can change that on a board.');
+    }
+    return boards.update(req.params.id, req.body, actor(req)).then(edited).catch(mapError);
+  });
+
+  app.get('/boards/:id/access', { ...admin, schema: { params: Id } }, (req) =>
+    boards.access(req.params.id).catch(mapError),
+  );
+  app.put(
+    '/boards/:id/access',
+    { ...admin, schema: { params: Id, body: BoardAccessInput } },
+    (req) => boards.setAccess(req.params.id, req.body, actor(req)).catch(mapError),
   );
 
   app.delete('/boards/:id', { ...admin, schema: { params: Id } }, async (req, reply) => {
@@ -123,7 +173,7 @@ export const boardRoutes: FastifyPluginAsyncZod<AppDeps> = async (app, { hub, se
   app.put(
     '/boards/:id/content',
     {
-      ...admin,
+      ...editor,
       bodyLimit: 4 * 1024 * 1024,
       schema: {
         params: Id,
@@ -138,17 +188,17 @@ export const boardRoutes: FastifyPluginAsyncZod<AppDeps> = async (app, { hub, se
         }),
       },
     },
-    (req) => boards.saveContent(req.params.id, req.body, actor(req)).catch(mapError),
+    (req) => boards.saveContent(req.params.id, req.body, actor(req)).then(edited).catch(mapError),
   );
 
-  app.get('/boards/:id/revisions', { ...admin, schema: { params: Id } }, async (req) => ({
+  app.get('/boards/:id/revisions', { ...editor, schema: { params: Id } }, async (req) => ({
     items: await boards.revisions(req.params.id).catch(mapError),
   }));
 
   app.post(
     '/boards/:id/revisions/:revision/restore',
     {
-      ...admin,
+      ...editor,
       schema: {
         params: z.object({
           id: z.coerce.number().int().positive(),
@@ -156,17 +206,18 @@ export const boardRoutes: FastifyPluginAsyncZod<AppDeps> = async (app, { hub, se
         }),
       },
     },
-    (req) => boards.restore(req.params.id, req.params.revision, actor(req)).catch(mapError),
+    (req) =>
+      boards.restore(req.params.id, req.params.revision, actor(req)).then(edited).catch(mapError),
   );
 
   app.post('/boards/:id/duplicate', { ...admin, schema: { params: Id } }, (req) =>
-    boards.duplicate(req.params.id, actor(req)).catch(mapError),
+    boards.duplicate(req.params.id, actor(req)).then(edited).catch(mapError),
   );
 
   app.post(
     '/boards/:id/copy-items',
     {
-      ...admin,
+      ...editor,
       schema: {
         params: Id,
         body: z.object({
@@ -175,7 +226,14 @@ export const boardRoutes: FastifyPluginAsyncZod<AppDeps> = async (app, { hub, se
         }),
       },
     },
-    (req) =>
-      boards.copyItems(req.params.id, req.body.itemIds, req.body.to, actor(req)).catch(mapError),
+    async (req) => {
+      const user = req.auth!.user;
+      // For an admin a missing target is reported as such below.
+      if (user.role !== 'admin' && (await boards.levelOf(req.body.to, user)) !== 'edit')
+        throw forbidden();
+      return boards
+        .copyItems(req.params.id, req.body.itemIds, req.body.to, actor(req))
+        .catch(mapError);
+    },
   );
 };

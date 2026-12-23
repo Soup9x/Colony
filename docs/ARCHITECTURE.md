@@ -214,13 +214,33 @@ tags jsonb)`. Continuous aggregates `samples_5m` and `samples_1h` (avg/min/max/l
   counter is stored. Turning TOTP off, an admin reset and `colony reset-admin` remove the
   user's passkeys. Tests use a software authenticator (`core/src/test/webauthn.ts`), so the
   real verification runs; e2e uses Chromium's virtual authenticator.
-- `colony reset-admin`: sets a random temporary password (printed once), clears the admin's
+- `colony reset-admin [username]` (the name is needed when there are several admins): sets a
+  random temporary password (printed once), clears the admin's
   2FA, revokes all their sessions, and forces a password change at next sign-in. Logged.
-- Roles: one `admin` and read-only `viewer`s, managed in Admin → Users (`/api/v1/users`). A
-  new or reset viewer gets a one-time password (shown once) and must pick their own at the
-  first sign-in; resetting also turns their 2FA off and signs them out everywhere. Viewers
-  read everything a board needs but can't write: every write route outside their own account
-  (`/auth/*`) is admin-only, which a test checks across the whole route table (`buildApp`
+- Roles: `admin`s and `viewer`s, managed in Admin → Users (`/api/v1/users`). A
+  new or reset account gets a one-time password (shown once) and must pick their own at the
+  first sign-in; resetting also turns their 2FA off and signs them out everywhere.
+  `PATCH /users/:id {role}` promotes and demotes; it counts from the next request, and demoting
+  deletes the API keys that person made. **There is always an admin**: nobody changes, resets or
+  removes their own account there, each such change first locks all admin rows (so two admins
+  removing each other take turns), and the last admin with a password can't lose the role.
+  First-run setup locks `setup_state`, so only one admin can come out of it.
+- Board access (`core.board_access`, `boards.restricted`; the rule is `boardLevel` in
+  `core/src/hub/boards.ts`): admins see and edit every board. Everyone else sees boards that
+  aren't restricted, plus restricted ones they have a grant for, and edits only with an `edit`
+  grant. Set with `GET/PUT /boards/:id/access` (admin, no API keys). A board someone may not see is
+  missing everywhere: list, search, by id or address (404), widget data and the live socket,
+  which checks again whenever a board, its access or someone's role changes. `/boards/default`
+  is the first board they may see when the default isn't. `public` wins over `restricted`.
+  Editors change content, name, icon, options, theme and background, and restore versions;
+  `public`, address, default, custom CSS, access, and making, copying or deleting boards stay
+  with admins, as do actions, uploads and fetching site icons. For the widget editor they
+  also get `GET /integration-choices` (names only) and `/lookups`. An editor can bind any
+  integration to a widget and enter addresses modules then may fetch (`permissions.network`
+  `"widgets"`), so it's a grant for trusted people. Restricting hides the board, not the
+  devices and module pages behind it, which every signed-in user can read.
+- Apart from board editing, viewers can't write: every write route outside their own account
+  (`/auth/*`) is admin-only or checks for an `edit` grant, which a test checks across the whole route table (`buildApp`
   records each route's access level). Access is checked in `preValidation`, so a caller
   without access never gets validation errors about their input. Fastify reads the body
   before that hook, so `buildApp` adds an `onRequest` check first: a write from a signed-out
@@ -381,7 +401,7 @@ ctx)` (30 s). Saved integrations are rechecked every 5 minutes (4 at a time); th
 name, config, secrets}`; `secrets` is filled only when the widget's module defines the type,
   so another module's widget never sees them. Changing or deleting an integration refreshes
   the widgets bound to it.
-- **API.** Admin only: `GET/POST /integrations`, `GET/PATCH/DELETE /integrations/:id`,
+- **API.** Admin only (board editors get names from `/integration-choices`): `GET/POST /integrations`, `GET/PATCH/DELETE /integrations/:id`,
   `POST /integrations/:id/test`, `POST /integrations/test`. Errors `integration_not_found`
   (404), `integration_invalid` (400), `integration_unavailable` (409, module not enabled).
   Create, update, delete and test are audited; `integration.created|updated|deleted` events.
@@ -737,7 +757,7 @@ The settings UI is auto-generated from JSON Schema. We support a documented **su
 `array` of primitives or objects, nested `object`, `default`, `description`, plus `x-colony-`
 hints (`x-colony-device`, `x-colony-integration`, `x-colony-timezone`, and
 `x-colony-lookup` + `x-colony-lookup-fills`: a search box answered by the module's
-`lookups.<name>` over IPC, `GET /api/v1/lookups/<module>.<name>?q=`, admins only, results
+`lookups.<name>` over IPC, `GET /api/v1/lookups/<module>.<name>?q=`, for whoever may edit a board, results
 sanitized to ≤ 20 flat objects). _Implemented so far
 (Phase 2): strings (enum → select, long → textarea), numbers, booleans, string and enum
 arrays, nested objects, and a JSON editor for anything else; the formats and `x-colony-`
@@ -844,7 +864,7 @@ devices, http, db, services, mock, now })` gives an in-memory `sdk` that enforce
 
 ## 7. Dashboard engine
 
-- **Boards** have a slug, name, icon, `isDefault`, `public` (kiosk), theme override, background,
+- **Boards** have a slug, name, icon, `isDefault`, `public` (kiosk), `restricted` (§5.2), theme override, background,
   custom CSS and options (title, favicon, columns, header, clock).
 - **Items** are `widget | section`. App tiles are widgets of the Apps module (SPEC lists Apps
   as a module installed through the loader), so the core needs no special case for them. A

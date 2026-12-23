@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { Ajv2020, type ValidateFunction } from 'ajv/dist/2020.js';
-import { and, asc, desc, eq, inArray, lt, sql } from 'drizzle-orm';
+import { and, asc, desc, eq, inArray, lt, ne, sql } from 'drizzle-orm';
 import { z } from 'zod';
 import {
   boardColumns,
@@ -18,7 +18,14 @@ import {
 import { integrationHosts } from '@colony/sdk';
 import { recordActivity, type ActivityEntry } from '../activity/activity.js';
 import type { Db } from '../db/client.js';
-import { boardItems, boardRevisions, boards, integrations } from '../db/schema/index.js';
+import {
+  boardAccess,
+  boardItems,
+  boardRevisions,
+  boards,
+  integrations,
+  users,
+} from '../db/schema/index.js';
 import type { WidgetType } from './contributions.js';
 import { ICON_REF } from '../icons/icons.js';
 import { Background, BoardTheme } from './appearance.js';
@@ -139,6 +146,30 @@ export const BoardCreate = z.object({
   icon: IconRef.nullish(),
 });
 
+/** Who may see and change a board; replaces what was set before. */
+export const BoardAccessInput = z
+  .object({
+    restricted: z.boolean(),
+    grants: z
+      .array(z.object({ userId: z.uuid(), level: z.enum(['view', 'edit']) }).strict())
+      .max(500),
+  })
+  .strict();
+
+/**
+ * What someone who may edit a board, but isn't an admin, can change with PATCH. The rest
+ * decides who sees the board (public, address, default) or reaches past it (custom CSS runs
+ * in the page of every admin who opens the board).
+ */
+export const EDITOR_PATCH_KEYS: ReadonlySet<string> = new Set([
+  'name',
+  'icon',
+  'options',
+  'theme',
+  'background',
+  'revision',
+]);
+
 export const BoardPatch = z
   .object({
     name: z.string().trim().min(1).max(60),
@@ -167,6 +198,8 @@ export interface BoardSummary {
   icon: string | null;
   isDefault: boolean;
   public: boolean;
+  /** Only admins and people given access see it. */
+  restricted: boolean;
   revision: number;
   updatedAt: Date;
 }
@@ -187,6 +220,7 @@ const summary = (b: BoardRow): BoardSummary => ({
   icon: b.icon,
   isDefault: b.isDefault,
   public: b.public,
+  restricted: b.restricted,
   revision: b.revision,
   updatedAt: b.updatedAt,
 });
@@ -240,6 +274,34 @@ export function ambiguousSlug(slug: string): boolean {
 }
 const AMBIGUOUS = 'An address needs a letter and can\'t be "default".';
 
+/** The signed-in user a board is for. */
+export interface BoardUser {
+  id: string;
+  role: 'admin' | 'viewer';
+}
+export type BoardLevel = 'none' | 'view' | 'edit';
+
+/**
+ * The rule for who may do what with a board. Admins: everything. Everyone else signed in sees
+ * boards that aren't restricted (and public ones, which show even signed out), and changes
+ * only those an admin let them edit.
+ */
+export function boardLevel(
+  user: BoardUser,
+  board: { public: boolean; restricted: boolean },
+  grant: 'view' | 'edit' | undefined,
+): BoardLevel {
+  if (user.role === 'admin' || grant === 'edit') return 'edit';
+  return !board.restricted || board.public || grant === 'view' ? 'view' : 'none';
+}
+
+export interface BoardAccessView {
+  restricted: boolean;
+  public: boolean;
+  /** Everyone who isn't an admin, with what they were given on this board. */
+  users: { id: string; username: string; level: 'view' | 'edit' | null }[];
+}
+
 // ---- service -----------------------------------------------------------------------------
 
 export class BoardService {
@@ -263,6 +325,109 @@ export class BoardService {
   async list(): Promise<BoardSummary[]> {
     const rows = await this.db.select().from(boards).orderBy(asc(boards.sortOrder), asc(boards.id));
     return rows.map(summary);
+  }
+
+  /** The boards a user may see, each with whether they may change it. */
+  async listFor(user: BoardUser): Promise<(BoardSummary & { canEdit: boolean })[]> {
+    const [all, grants] = await Promise.all([
+      this.list(),
+      user.role === 'admin'
+        ? []
+        : this.db.select().from(boardAccess).where(eq(boardAccess.userId, user.id)),
+    ]);
+    const byBoard = new Map(grants.map((g) => [g.boardId, g.level]));
+    return all.flatMap((b) => {
+      const level = boardLevel(user, b, byBoard.get(b.id));
+      return level === 'none' ? [] : [{ ...b, canEdit: level === 'edit' }];
+    });
+  }
+
+  /** What a user may do with a board; 'none' also when it doesn't exist. */
+  async levelOf(id: number, user: BoardUser): Promise<BoardLevel> {
+    const [r] = await this.db
+      .select({ public: boards.public, restricted: boards.restricted, grant: boardAccess.level })
+      .from(boards)
+      .leftJoin(
+        boardAccess,
+        and(eq(boardAccess.boardId, boards.id), eq(boardAccess.userId, user.id)),
+      )
+      .where(eq(boards.id, id));
+    return r ? boardLevel(user, r, r.grant ?? undefined) : 'none';
+  }
+
+  /** As the user is now (their role may have changed since they connected). */
+  async visibleTo(id: number, userId: string): Promise<boolean> {
+    const [u] = await this.db
+      .select({ id: users.id, role: users.role })
+      .from(users)
+      .where(eq(users.id, userId));
+    return u !== undefined && (await this.levelOf(id, u)) !== 'none';
+  }
+
+  /** May this user change at least one board? (The editor's lookups aren't tied to one.) */
+  async editsAny(user: BoardUser): Promise<boolean> {
+    if (user.role === 'admin') return true;
+    const rows = await this.db
+      .select({ id: boardAccess.boardId })
+      .from(boardAccess)
+      .where(and(eq(boardAccess.userId, user.id), eq(boardAccess.level, 'edit')))
+      .limit(1);
+    return rows.length > 0;
+  }
+
+  async access(id: number): Promise<BoardAccessView> {
+    const b = await this.require(id);
+    const rows = await this.db
+      .select({ id: users.id, username: users.username, level: boardAccess.level })
+      .from(users)
+      .leftJoin(boardAccess, and(eq(boardAccess.userId, users.id), eq(boardAccess.boardId, id)))
+      .where(ne(users.role, 'admin'))
+      .orderBy(asc(users.username));
+    return { restricted: b.restricted, public: b.public, users: rows };
+  }
+
+  async setAccess(
+    id: number,
+    input: z.infer<typeof BoardAccessInput>,
+    actor: Actor,
+  ): Promise<BoardAccessView> {
+    const levels = new Map(input.grants.map((g) => [g.userId, g.level]));
+    const row = await this.db.transaction(async (tx) => {
+      const [b] = await tx
+        .update(boards)
+        .set({ restricted: input.restricted })
+        .where(eq(boards.id, id))
+        .returning();
+      if (!b) throw new BoardError('not_found', `Board ${id} doesn't exist.`);
+      const known = levels.size
+        ? await tx
+            .select({ id: users.id })
+            .from(users)
+            .where(inArray(users.id, [...levels.keys()]))
+            .for('share')
+        : [];
+      if (known.length !== levels.size) {
+        throw new BoardError('invalid', 'One of these people no longer has an account.');
+      }
+      await tx.delete(boardAccess).where(eq(boardAccess.boardId, id));
+      if (levels.size) {
+        await tx
+          .insert(boardAccess)
+          .values([...levels].map(([userId, level]) => ({ boardId: id, userId, level })));
+      }
+      return b;
+    });
+    const view = await this.access(id);
+    const named = (level: 'view' | 'edit') =>
+      view.users.filter((u) => u.level === level).map((u) => u.username);
+    await this.audit(actor, 'board.access', id, {
+      restricted: input.restricted,
+      view: named('view'),
+      edit: named('edit'),
+    });
+    // Same revision: open boards keep their edits, but everyone following it is checked again.
+    await this.publish('board.updated', row);
+    return view;
   }
 
   private async row(idOrSlug: number | string): Promise<BoardRow | undefined> {
@@ -846,8 +1011,14 @@ export class BoardService {
           theme: src.theme,
           background: src.background,
           customCss: src.customCss,
+          restricted: src.restricted,
         })
         .returning();
+      // A copy shows the same things, so the same people see it.
+      const grants = await tx.select().from(boardAccess).where(eq(boardAccess.boardId, id));
+      if (grants.length) {
+        await tx.insert(boardAccess).values(grants.map((g) => ({ ...g, boardId: created!.id })));
+      }
       await this.writeItems(tx, created!.id, items);
       await this.snapshot(created!, items, actor, `Duplicated from ${src.name}`, tx);
       return created!;

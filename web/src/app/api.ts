@@ -306,8 +306,21 @@ export interface BoardSummary {
   icon: string | null;
   isDefault: boolean;
   public: boolean;
+  /** Only admins and people given access see it. */
+  restricted?: boolean;
+  /** The signed-in user may change it (absent on a kiosk, where nobody can). */
+  canEdit?: boolean;
   revision: number;
   updatedAt: string;
+}
+
+export type BoardLevel = 'view' | 'edit';
+
+/** Who may see and change a board. Admins always can and aren't listed. */
+export interface BoardAccess {
+  restricted: boolean;
+  public: boolean;
+  users: { id: string; username: string; level: BoardLevel | null }[];
 }
 
 export interface BoardOptions {

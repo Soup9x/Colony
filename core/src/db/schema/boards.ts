@@ -3,6 +3,7 @@ import { sql } from 'drizzle-orm';
 import {
   type AnyPgColumn,
   boolean,
+  check,
   index,
   integer,
   jsonb,
@@ -11,7 +12,9 @@ import {
   text,
   timestamp,
   uniqueIndex,
+  uuid,
 } from 'drizzle-orm/pg-core';
+import { users } from './auth.js';
 import { core } from './core.js';
 import { integrations } from './integrations.js';
 
@@ -30,6 +33,8 @@ export const boards = core.table(
     isDefault: boolean('is_default').notNull().default(false),
     /** Kiosk: readable signed out, read-only, actions hidden (Phase 3.8). */
     public: boolean('public').notNull().default(false),
+    /** Only admins and the people in board_access see it (unless it's public). */
+    restricted: boolean('restricted').notNull().default(false),
     sortOrder: integer('sort_order').notNull().default(0),
     revision: integer('revision').notNull().default(1),
     /** Title, favicon, columns, header, clock, which breakpoint layouts were customized. */
@@ -47,6 +52,28 @@ export const boards = core.table(
     uniqueIndex('boards_one_default')
       .on(t.isDefault)
       .where(sql`${t.isDefault}`),
+  ],
+);
+
+/**
+ * What an admin allowed one user on one board: see it (needed only on restricted boards) or
+ * change it too. Admins need no row; they see and change every board.
+ */
+export const boardAccess = core.table(
+  'board_access',
+  {
+    boardId: integer('board_id')
+      .notNull()
+      .references(() => boards.id, { onDelete: 'cascade' }),
+    userId: uuid('user_id')
+      .notNull()
+      .references(() => users.id, { onDelete: 'cascade' }),
+    level: text('level', { enum: ['view', 'edit'] }).notNull(),
+  },
+  (t) => [
+    primaryKey({ columns: [t.boardId, t.userId] }),
+    index('board_access_user').on(t.userId),
+    check('board_access_level', sql`${t.level} in ('view', 'edit')`),
   ],
 );
 

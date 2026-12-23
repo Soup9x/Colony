@@ -9,9 +9,10 @@
  *    board changes.
  *  - `board:<id>`: `{ revision }` when the board is saved, so other tabs can reload it.
  *
- * Guests (signed out, for kiosk boards) may only follow boards for which `canSee` says yes,
- * checked on subscription (the answer is remembered per socket for a few seconds) and again
- * whenever the board changes. Guest sockets are capped in total and per address, and every
+ * Every socket may only follow boards for which its `canSee` says yes (public boards for
+ * guests, signed out on a kiosk; the boards shared with them for users), checked on
+ * subscription (the answer is remembered per socket for a few seconds) and again whenever the
+ * board, or who may see it, changes. Guest sockets are capped in total and per address, and every
  * socket may only send so many messages per window.
  *  - `modules` is sent to every socket without subscribing: a module was installed, upgraded,
  *    enabled… The browser reloads widget types and, if it already ran that module's
@@ -43,8 +44,8 @@ export const LIVE_LIMITS = {
    */
   messagesPerWindow: 600,
   messageWindowMs: 10_000,
-  /** How long a guest socket remembers whether a board is public. */
-  guestBoardCacheMs: 5000,
+  /** How long a socket remembers whether it may follow a board. */
+  boardCacheMs: 5000,
 } as const;
 
 export type LiveStatus = 'ok' | 'loading' | 'error' | 'unavailable';
@@ -116,6 +117,8 @@ function boardOf(topic: string): number | null {
 
 class Client {
   readonly topics = new Set<string>();
+  /** Topics asked for whose board is still being checked. */
+  readonly checking = new Set<string>();
   alive = true;
   /** Start of the current message window and the messages received in it. */
   private windowStart = 0;
@@ -124,8 +127,10 @@ class Client {
   private readonly seen = new Map<number, { at: number; ok: Promise<boolean> }>();
   constructor(
     readonly socket: LiveSocket,
-    /** Set for guests: may this socket follow that board? */
+    /** May this socket follow that board? */
     readonly canSee?: (boardId: number) => Promise<boolean>,
+    /** Signed out, on a kiosk board. */
+    readonly guest = false,
     /** Set for guests: the address they connected from. */
     readonly ip?: string,
   ) {}
@@ -141,6 +146,9 @@ class Client {
   forget(boardId: number) {
     this.seen.delete(boardId);
   }
+  forgetAll() {
+    this.seen.clear();
+  }
   /**
    * `canSee`, asked at most once per board every few seconds: a board's widgets are subscribed
    * to one by one, and each would otherwise be a database query. `fresh` skips what is
@@ -148,7 +156,7 @@ class Client {
    */
   mayFollow(boardId: number, now: number, fresh = false): Promise<boolean> {
     const hit = this.seen.get(boardId);
-    if (!fresh && hit && now - hit.at < LIVE_LIMITS.guestBoardCacheMs) return hit.ok;
+    if (!fresh && hit && now - hit.at < LIVE_LIMITS.boardCacheMs) return hit.ok;
     const ok = this.canSee!(boardId);
     const entry = { at: now, ok };
     this.seen.set(boardId, entry);
@@ -198,10 +206,14 @@ export class LiveHub {
 
   /**
    * Serve one socket. `revalidate` is called every minute; when it returns false (signed out,
-   * session expired) the socket is closed with 4401.
+   * session expired) the socket is closed with 4401. `canSee`: the boards this user may follow.
    */
-  attach(socket: LiveSocket, revalidate?: () => Promise<boolean>): void {
-    this.serve(new Client(socket), revalidate);
+  attach(
+    socket: LiveSocket,
+    revalidate?: () => Promise<boolean>,
+    canSee?: (boardId: number) => Promise<boolean>,
+  ): void {
+    this.serve(new Client(socket, canSee), revalidate);
   }
 
   /** Serve a signed-out socket that may only follow boards `canSee` allows (kiosks). */
@@ -210,7 +222,7 @@ export class LiveHub {
     canSee: (boardId: number) => Promise<boolean>,
     ip?: string,
   ): void {
-    const guests = [...this.clients].filter((c) => c.canSee);
+    const guests = [...this.clients].filter((c) => c.guest);
     if (guests.length >= LIVE_LIMITS.guestSockets) return socket.close(1013, 'too many kiosks');
     if (
       ip !== undefined &&
@@ -218,7 +230,7 @@ export class LiveHub {
     ) {
       return socket.close(1013, 'too many kiosks');
     }
-    this.serve(new Client(socket, canSee, ip));
+    this.serve(new Client(socket, canSee, true, ip));
   }
 
   private serve(client: Client, revalidate?: () => Promise<boolean>): void {
@@ -269,19 +281,27 @@ export class LiveHub {
       return client.socket.close(1003, 'bad message');
     }
     for (const topic of msg.topics) {
-      if (msg.type === 'unsub') this.leave(client, topic);
-      else if (client.canSee && boardOf(topic) !== null) {
+      if (msg.type === 'unsub') {
+        client.checking.delete(topic);
+        this.leave(client, topic);
+      } else if (client.canSee && boardOf(topic) !== null) {
         const boardId = boardOf(topic)!;
+        client.checking.add(topic);
         client.mayFollow(boardId, this.now()).then(
           (ok) => {
-            if (!this.clients.has(client) || client.topics.has(topic)) return;
+            // Left meanwhile, or already following.
+            if (!client.checking.delete(topic) || !this.clients.has(client)) return;
+            if (client.topics.has(topic)) return;
             if (!ok) return client.send({ topic, status: 'error', error: 'forbidden' });
             if (client.topics.size >= LIVE_LIMITS.topicsPerSocket) {
               return client.send({ topic, status: 'error', error: 'too_many_topics' });
             }
             this.join(client, topic);
           },
-          () => client.send({ topic, status: 'error', error: 'forbidden' }),
+          () => {
+            if (client.checking.delete(topic))
+              client.send({ topic, status: 'error', error: 'forbidden' });
+          },
         );
       } else if (!client.topics.has(topic)) {
         if (client.topics.size >= LIVE_LIMITS.topicsPerSocket) {
@@ -444,12 +464,25 @@ export class LiveHub {
     feed.pending.unref?.();
   }
 
-  /** A board changed: guests following it lose it if it's no longer public. */
-  private recheckGuests(boardId: number) {
+  /** Someone's role changed or their account is gone: check every board being followed. */
+  recheckAll(): void {
+    const ids = new Set<number>();
+    for (const c of this.clients) {
+      c.forgetAll();
+      for (const t of [...c.topics, ...c.checking]) {
+        const id = boardOf(t);
+        if (id !== null) ids.add(id);
+      }
+    }
+    for (const id of ids) this.recheck(id);
+  }
+
+  /** A board changed, or who may see it: sockets following it lose it if they no longer may. */
+  private recheck(boardId: number) {
     for (const c of this.clients) {
       if (!c.canSee) continue;
       c.forget(boardId);
-      const mine = [...c.topics].filter((t) => boardOf(t) === boardId);
+      const mine = [...c.topics, ...c.checking].filter((t) => boardOf(t) === boardId);
       if (!mine.length) continue;
       void c.mayFollow(boardId, this.now(), true).then(
         (ok) => ok || this.revoke(c, boardId, mine),
@@ -459,7 +492,10 @@ export class LiveHub {
   }
 
   private revoke(c: Client, boardId: number, topics: string[]) {
-    for (const t of topics) this.leave(c, t);
+    for (const t of topics) {
+      c.checking.delete(t);
+      this.leave(c, t);
+    }
     c.send({ topic: `board:${boardId}`, status: 'error', error: 'forbidden' });
   }
 
@@ -488,7 +524,7 @@ export class LiveHub {
 
     if (e.type === 'board.updated' || e.type === 'board.deleted') {
       const id = Number(payload.id);
-      this.recheckGuests(id);
+      this.recheck(id);
       for (const f of this.feeds.values()) if (f.boardId === id) void this.resolve(f);
       const topic = `board:${id}`;
       const msg: LivePayload = {
@@ -511,7 +547,7 @@ export class LiveHub {
         status: 'ok',
         data: { id: String(payload.id ?? ''), event: e.type },
       };
-      for (const c of this.clients) if (!c.canSee) c.send(msg);
+      for (const c of this.clients) if (!c.guest) c.send(msg);
     }
 
     if (e.type.startsWith('module.') && e.source === 'core') {

@@ -3,7 +3,8 @@ import { apiOf, AUTH_FILE, buttonOf, ensureHello } from './helpers.js';
 
 /**
  * Phase 3.8: viewer accounts, public kiosk boards and board options. A kiosk board loads
- * signed out, read-only; a viewer sees boards but can't change them.
+ * signed out, read-only; a viewer sees boards but can't change them, unless an admin lets
+ * them edit one, and doesn't see one restricted to others.
  */
 test.describe.configure({ mode: 'serial' });
 
@@ -93,14 +94,14 @@ test('the kiosk board loads signed out, read-only', async ({ browser }) => {
   await buttonOf(admin)('Done').click();
 });
 
-test('a viewer gets a one-time password, picks their own, and can only look', async ({
+test('a viewer gets a one-time password, picks their own, and can only look until let in', async ({
   browser,
 }) => {
   await admin.goto('/admin/users');
-  await buttonOf(admin)('Add viewer').click();
-  const add = admin.locator('colony-modal', { hasText: 'Add a viewer' });
+  await buttonOf(admin)('Add user').click();
+  const add = admin.locator('colony-modal', { hasText: 'Add a user' });
   await add.getByLabel('Username').fill('wall');
-  await add.getByRole('button', { name: 'Create viewer' }).click();
+  await add.getByRole('button', { name: 'Create user' }).click();
   const temp = (await admin.getByTestId('one-time-password').textContent())!.trim();
   expect(temp).toMatch(/^[a-z2-9]{4}(-[a-z2-9]{4}){3}$/);
   await buttonOf(admin)('Done').click();
@@ -130,6 +131,46 @@ test('a viewer gets a one-time password, picks their own, and can only look', as
     data: { name: 'Mine now' },
   });
   expect(res.status()).toBe(403);
+
+  // Restricted: gone for the viewer at once. Then let in as an editor.
+  const lab = (await (await admin.request.get('/api/v1/auth/me')).json()) as { csrfToken: string };
+  const made = await admin.request.post('/api/v1/boards', {
+    headers: { 'x-colony-csrf': lab.csrfToken, origin: new URL(admin.url()).origin },
+    data: { name: 'Shared lab' },
+  });
+  expect(made.ok()).toBe(true);
+  await viewer.goto('/b/shared-lab');
+  await expect(viewer.getByRole('heading', { name: 'Shared lab', level: 1 })).toBeVisible();
+  await expect(viewer.getByRole('button', { name: 'Edit' })).toHaveCount(0);
+
+  await admin.goto('/boards');
+  await admin.getByRole('button', { name: 'More for Shared lab' }).click();
+  await admin.getByRole('menuitem', { name: 'Access' }).click();
+  const access = admin.locator('colony-modal', { hasText: 'Who can see this board' });
+  await access.getByRole('radio', { name: /Only people I pick/ }).check();
+  await access.getByRole('button', { name: 'Save' }).click();
+  await expect(access.getByText('Saved')).toBeVisible();
+  await expect(viewer.getByText("That board doesn't exist.")).toBeVisible();
+
+  await access.getByLabel('wall').selectOption('edit');
+  await access.getByRole('button', { name: 'Save' }).click();
+  await expect(access.getByText('Saved')).toBeVisible();
+  await viewer.goto('/b/shared-lab');
+  await viewer.getByRole('button', { name: 'Edit' }).click();
+  await viewer.getByRole('button', { name: 'Board settings' }).click();
+  const settings = viewer.locator('colony-modal', { hasText: 'Shared lab settings' });
+  await expect(settings.getByRole('tab', { name: 'Appearance' })).toBeVisible();
+  await expect(settings.getByRole('tab', { name: 'Access' })).toHaveCount(0);
+  await expect(settings.getByText('Public kiosk board')).toHaveCount(0);
+
+  const boards = (await (await admin.request.get('/api/v1/boards')).json()) as {
+    items: { id: number; slug: string }[];
+  };
+  await admin.request.delete(
+    `/api/v1/boards/${boards.items.find((b) => b.slug === 'shared-lab')!.id}`,
+    { headers: { 'x-colony-csrf': lab.csrfToken, origin: new URL(admin.url()).origin } },
+  );
+  await admin.goto('/admin/users');
 
   // Removed: signed out at once.
   await admin.locator('tr[data-user="wall"]').getByRole('button', { name: 'Remove' }).click();

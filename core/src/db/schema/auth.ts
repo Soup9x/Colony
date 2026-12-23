@@ -4,7 +4,10 @@ import { core } from './core.js';
 
 const ts = (name: string) => timestamp(name, { withTimezone: true });
 
-/** Local accounts. Single admin plus optional read-only viewers (SPEC: Access). */
+/**
+ * Local accounts: admins, plus viewers who change only the boards they were given
+ * (board_access). There is always at least one admin (server/routes/users.ts, SPEC: Access).
+ */
 export const users = core.table(
   'users',
   {

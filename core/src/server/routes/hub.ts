@@ -4,7 +4,7 @@ import { z } from 'zod';
 import { ActionError, type ActionActor } from '../../hub/actions.js';
 import { ContributionError } from '../../hub/contributions.js';
 import type { AppDeps } from '../app.js';
-import { HttpError } from '../errors.js';
+import { forbidden, HttpError } from '../errors.js';
 
 const ACTION_STATUS = {
   not_found: 404,
@@ -141,11 +141,24 @@ export const hubRoutes: FastifyPluginAsyncZod<AppDeps> = async (app, { hub }) =>
     },
   );
 
-  // A settings lookup (x-colony-lookup), for the widget settings editor: admins only.
+  /** For the widget settings editor: whoever may edit some board. */
+  const editors = {
+    config: { access: 'user' as const },
+    preValidation: async (req: FastifyRequest) => {
+      if (!(await hub.boards.editsAny(req.auth!.user))) throw forbidden();
+    },
+  };
+
+  // The integrations a widget can be bound to, by name only (GET /integrations is for admins).
+  app.get('/integration-choices', editors, async () => ({
+    items: (await hub.integrations.list()).map(({ id, name, type }) => ({ id, name, type })),
+  }));
+
+  // A settings lookup (x-colony-lookup), for the widget settings editor.
   app.get(
     '/lookups/:key',
     {
-      config: { access: 'admin' },
+      ...editors,
       schema: { params: Key, querystring: z.object({ q: z.string().max(200).default('') }) },
     },
     async (req) => ({
@@ -215,14 +228,18 @@ export const hubRoutes: FastifyPluginAsyncZod<AppDeps> = async (app, { hub }) =>
         querystring: z.object({ params: LoadParams }),
       },
     },
-    async (req) => ({
-      data: await hub
-        .widgetItemData(req.params.board, req.params.item, {
-          actor: user(req),
-          params: loadParams(req.query.params),
-        })
-        .catch(mapError),
-    }),
+    async (req) => {
+      if ((await hub.boards.levelOf(req.params.board, req.auth!.user)) === 'none')
+        throw new HttpError(404, 'module_not_found', "That widget isn't on this board.");
+      return {
+        data: await hub
+          .widgetItemData(req.params.board, req.params.item, {
+            actor: user(req),
+            params: loadParams(req.query.params),
+          })
+          .catch(mapError),
+      };
+    },
   );
 
   /**
@@ -244,7 +261,7 @@ export const hubRoutes: FastifyPluginAsyncZod<AppDeps> = async (app, { hub }) =>
         xs.some((x) => x?.toLowerCase().includes(lower));
       const admin = req.auth!.user.role === 'admin';
       const [boards, devices, modules, integrations] = await Promise.all([
-        hub.boards.list(),
+        hub.boards.listFor(req.auth!.user),
         hub.devices.list({ q }),
         hub.contributions.search(q, user(req)),
         admin ? hub.integrations.list() : Promise.resolve([]),

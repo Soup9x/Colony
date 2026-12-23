@@ -85,6 +85,8 @@ const FileSchema = z.object({
         name: z.string().trim().min(1).max(60),
         icon: z.string().max(500).nullish(),
         public: z.boolean().optional(),
+        /** Accounts aren't in the file, so on a new Colony only admins see it at first. */
+        restricted: z.boolean().optional(),
         default: z.boolean().optional(),
         options: BoardOptions.optional(),
         theme: BoardTheme.nullish(),
@@ -181,6 +183,7 @@ export class ConfigService {
         name: b.name,
         icon: b.icon,
         public: b.public,
+        restricted: b.restricted,
         default: b.isDefault,
         options: b.options,
         theme: b.theme ? { ...b.theme, use: themeRef(b.theme.use) ?? b.theme.use } : null,
@@ -394,6 +397,19 @@ export class ConfigService {
           },
           actor,
         );
+        // Before the content goes in. An import only ever closes a board: opening one to
+        // everyone is done where its access is shown.
+        if (b.restricted && !updated.restricted) {
+          const { users } = await boards.access(doc.id);
+          await boards.setAccess(
+            doc.id,
+            {
+              restricted: true,
+              grants: users.flatMap((u) => (u.level ? [{ userId: u.id, level: u.level }] : [])),
+            },
+            actor,
+          );
+        }
         const items = b.items.map(({ integration, ...it }) => ({
           ...it,
           integrationId:
