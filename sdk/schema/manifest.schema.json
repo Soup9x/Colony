@@ -203,6 +203,17 @@
               }
             }
           },
+          "video": {
+            "description": "Live video: a key in the backend's `videos`. The element plays it with context.playVideo.",
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["provider"],
+            "properties": {
+              "provider": {
+                "$ref": "#/$defs/localId"
+              }
+            }
+          },
           "appearance": {
             "description": "How the widget's items look until an admin changes them.",
             "type": "object",

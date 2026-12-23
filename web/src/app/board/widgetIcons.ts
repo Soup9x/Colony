@@ -66,6 +66,7 @@ const WIDGETS: Record<string, string> = {
   'stratum.restarts': 'refresh',
   'stratum.sites': 'home',
   'stratum.wireless': 'wifi',
+  'unifi.camera': 'camera',
   'unifi.clients': 'user',
   'unifi.devices': 'router',
   'ups.history': 'chart',

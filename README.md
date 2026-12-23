@@ -116,7 +116,7 @@ Apps, Essentials and Needs attention are installed for you. The rest are one cli
 | [Pulse](modules/pulse)                    | Uptime of your services: web, ping, port and DNS                                    |
 | [Speed test](modules/speedtest)           | Your internet connection, measured on a schedule                                    |
 | [UPS](modules/ups)                        | Battery, runtime and load, from NUT or apcupsd                                      |
-| [UniFi](modules/unifi)                    | Your UniFi network: what is offline, clients, traffic, firmware                     |
+| [UniFi](modules/unifi)                    | Your UniFi network and cameras: what is offline, clients, traffic, live video       |
 | [Cloudflare](modules/cloudflare)          | Whether your tunnels are up, and when certificates and domains expire               |
 | [Stratum](modules/stratum)                | Switches, firewalls and Wi-Fi, from a Stratum server                                |
 | [Media](modules/media)                    | Plex, Jellyfin, Tautulli, Tracearr, Sonarr, Radarr, Seerr, Prowlarr and qBittorrent |

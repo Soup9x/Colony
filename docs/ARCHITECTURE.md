@@ -382,6 +382,30 @@ staleAfterSec?, error? }`.
   `module.*` lifecycle event (installed, upgraded, enabled…).
 - Later phases add `status:*`, `jobs`, `activity`.
 
+### 5.8a Live video (`core/src/video/`)
+
+A widget with `video` in its manifest can show a camera (module API revision 14). The element calls
+`context.playVideo(videoElement, onState)`; the browser opens a WebSocket of its own,
+`/api/v1/widget-items/<board>/<item>/video`, so many cameras don't use up a browser's connections.
+
+- **Who**: checked like the live hub (own origin, no API keys, whoever may see the board, signed out
+  only on public boards), and again every 20 s together with the widget itself. The module's
+  `videos.<provider>` is then asked for the address on each start, without `ctx.actor` for a visitor
+  who is signed out, and may refuse.
+- **From where**: `rtsps://` only, to hosts in the module's approved `network` list; for
+  `"integration"` any port of an integration's host. The address guard and certificate checks are
+  those of `sdk.http.fetch` (`addressGuard`, `trustedWith`), with no off switch. The address, whose
+  path is a secret at UniFi, never leaves the core.
+- **How**: `rtsp.ts` plays the video track over the one TLS connection, `depacketize.ts` makes
+  pictures of the packets (H.264, H.265), `fmp4.ts` wraps each in a fragment of MP4, and
+  `streams.ts` shares a camera among its viewers. Nothing is decoded or stored, there is no sound,
+  and no ffmpeg. A viewer who falls 3 MB behind misses pictures until the next key picture.
+- **In the page** (`web/src/app/board/video.ts`): Media Source, close to live, reconnecting, and
+  disconnected while off screen or in a hidden tab. This is why the CSP has `media-src blob:`.
+- **Through Cloudflare** (`cf-ray`, `cf-connecting-ip`) the answer is `unavailable`: its terms don't
+  allow video there outside Enterprise plans. The module shows still pictures.
+- Limits: `VIDEO_LIMITS` (24 cameras, 100 viewers, 16 signed out per address).
+
 ### 5.9 Activity log
 
 `activity_log(id, time, actor_type, actor_id, action, subject, result, details jsonb)`.
@@ -889,7 +913,7 @@ without live services.
 - **Trust boundary (Q4):** frontend code runs in the page with the user's session. Manifest
   permissions limit the _backend_ only. For v1 this is mitigated by checksums, a strict CSP
   on every page (`script-src 'self'`: no inline scripts or eval; `connect-src 'self'`, so
-  data only goes back to Colony; `object-src 'none'`, `frame-ancestors 'self'`; inline styles
+  data only goes back to Colony; `media-src 'self' blob:` for live video; `object-src 'none'`, `frame-ancestors 'self'`; inline styles
   allowed for shadow-root `<style>`; images from anywhere for app icons; see `CSP` in
   `core/src/server/app.ts`), and official modules only. Before a third-party
   marketplace (v2) we decide on signing as a gate and/or sandboxed iframes.

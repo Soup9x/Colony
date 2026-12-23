@@ -1,8 +1,9 @@
 # UniFi
 
 Your UniFi network on the Colony dashboard: what is offline, how many clients are connected,
-internet traffic, firmware updates, and who is on the network. Colony only reads; it changes
-nothing in UniFi.
+internet traffic, firmware updates, who is on the network, and live video from your cameras.
+Colony only reads, with one exception: to show a camera live, it turns on that camera's RTSPS
+stream in UniFi Protect.
 
 ## Widgets
 
@@ -13,7 +14,10 @@ nothing in UniFi.
 - **UniFi clients**: who is connected, since when and with which address. It can show only
   Wi-Fi, wired, VPN or guests.
 
-Each can be limited to one controller or site in its settings.
+- **UniFi camera**: live video from one UniFi Protect camera, without sound. See
+  [Cameras](#cameras).
+
+The first three can be limited to one controller or site in their settings.
 
 ## Setting it up
 
@@ -66,6 +70,31 @@ controller's IP address. Then either:
 - give the controller a certificate for the address you use, or put a reverse proxy with one in
   front of it; or
 - use UniFi Site Manager, which needs no certificate.
+
+## Cameras
+
+The camera widget needs a **UniFi console** integration for the console that runs UniFi Protect
+(a Dream Machine, a Cloud Key, a Network Video Recorder). UniFi Site Manager can't be used: the
+video goes from the console to Colony over your own network. Choose the camera and the quality in
+the widget's settings; empty, it shows the first camera.
+
+- **What it uses.** Colony takes the camera's RTSPS stream (port 7441 of the console) and passes
+  it on without converting it, so it costs little processing. A camera is opened once however many
+  people watch, and only while someone does. The API key must be allowed to change cameras in
+  Protect the first time, to turn the stream on; or turn on Secure RTSPS yourself, in Protect
+  under the camera's settings.
+- **The certificate.** Port 7441 may use another certificate than the console's web page. Then the
+  widget says so. Get it like the other one, with `-connect 192.168.1.1:7441`, and paste it below
+  the first under **Certificate to trust**. It has to be for the address in the integration too.
+- **Away from home.** Cloudflare's terms don't allow live video through its proxy or a tunnel to a
+  public hostname, except on Enterprise plans. When Colony is opened that way, the widget shows a
+  new still picture every ten seconds instead. Through a VPN (WireGuard, Teleport, Tailscale) the
+  video is live.
+- **The format.** Cameras send H.264 or, with enhanced encoding on, H.265, which not every browser
+  can play. Where it can't, you get still pictures too. For live video there, set the camera to
+  standard encoding in Protect.
+- **Public boards.** People who aren't signed in don't see the camera, unless you turn on **Also on
+  public boards** in the widget's settings. Then anyone who can open the board does.
 
 ## Good to know
 

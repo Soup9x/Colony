@@ -20,6 +20,17 @@ import {
   type Device,
   type Problem,
 } from './unifi.ts';
+import {
+  camerasIfAny,
+  camerasOf,
+  choose,
+  consoleOnly,
+  pictureOf,
+  QUALITIES,
+  videoOf,
+  type Camera,
+  type Quality,
+} from './cameras.ts';
 
 /**
  * UniFi: the network as its controllers see it. A widget is bound to one integration, which is
@@ -59,6 +70,13 @@ export interface NetworkData extends Shown {
   problems: Device[];
   /** One line per controller, when there are several. */
   list: { name: string; offline: boolean; devices: number; up: number; clients: number | null }[];
+}
+
+/** The camera widget's data: everyone who sees the board shares it, so there is no picture. */
+export interface CameraData {
+  camera: Camera;
+  /** Of all the console's cameras, when none was chosen. */
+  others: number;
 }
 
 export interface DevicesData extends Shown {
@@ -191,6 +209,30 @@ const names = (kind: 'controllers' | 'sites', option: 'controller' | 'site') =>
 
 const plural = (n: number, one: string) => `${n} ${one}${n === 1 ? '' : 's'}`;
 
+/** A recorder (UNVR) has only Protect, a gateway perhaps only Network: either one will do. */
+async function testConsole(conn: Conn & { kind: 'console' }, sdk: Sdk): Promise<Status> {
+  const [network, protect] = await Promise.allSettled([
+    controllersOf(sdk, conn, '', true),
+    camerasIfAny(sdk, conn, true),
+  ]);
+  const cameras = protect.status === 'fulfilled' ? protect.value : null;
+  if (cameras?.length) {
+    await sdk.kv.set(`cameras:${conn.base}`, { cameras: cameras.map((c) => c.name) });
+  }
+  if (network.status === 'rejected') {
+    if (!cameras || (network.reason as UnifiError).status !== 404) throw network.reason;
+    return { state: 'up', reason: `UniFi Protect: ${plural(cameras.length, 'camera')}.` };
+  }
+  const [c] = network.value;
+  const version = await versionOf(sdk, conn);
+  return {
+    state: 'up',
+    reason:
+      `UniFi Network${version ? ` ${version}` : ''}: ${plural(c!.sites.length, 'site')}, ${plural(c!.devices.length, 'device')}.` +
+      (cameras?.length ? ` UniFi Protect: ${plural(cameras.length, 'camera')}.` : ''),
+  };
+}
+
 async function test(
   type: 'console' | 'cloud',
   config: Record<string, Json>,
@@ -199,15 +241,8 @@ async function test(
 ): Promise<Status> {
   try {
     const conn = connOf(type, config, secrets);
+    if (conn.kind === 'console') return await testConsole(conn, sdk);
     const all = await controllersOf(sdk, conn, '', true);
-    if (conn.kind === 'console') {
-      const [c] = all;
-      const version = await versionOf(sdk, conn);
-      return {
-        state: 'up',
-        reason: `UniFi Network${version ? ` ${version}` : ''}: ${plural(c!.sites.length, 'site')}, ${plural(c!.devices.length, 'device')}.`,
-      };
-    }
     if (!all.length) return { state: 'down', reason: 'This UniFi account has no controllers.' };
     const offline = all.filter((c) => c.offline).length;
     return {
@@ -289,8 +324,21 @@ function clientsOf(controllers: Controller[], options: Record<string, Json>, sho
 
 /** For "Needs attention": devices that are offline or in trouble, and offline controllers. */
 async function attentionOf(sdk: Sdk, i: WidgetIntegration): Promise<AttentionItem[]> {
-  const all = await controllersOf(sdk, connOf(i.type, i.config, i.secrets), i.name);
-  return all.flatMap((c) => [
+  const conn = connOf(i.type, i.config, i.secrets);
+  // No cameras, or a Protect that doesn't answer, doesn't hide what is wrong in the network.
+  const cameras = conn.kind === 'console' ? await camerasIfAny(sdk, conn).catch(() => null) : null;
+  const all = await controllersOf(sdk, conn, i.name).catch((err: unknown) => {
+    if (cameras && err instanceof UnifiError && err.status === 404) return [];
+    throw err;
+  });
+  const dark = (cameras ?? []).filter((c) => c.state === 'offline');
+  const items = dark.map((c): AttentionItem => ({
+    key: `${i.id}:camera:${c.id}`,
+    title: `Camera ${c.name} is offline`,
+    ...(c.model ? { detail: c.model } : {}),
+    severity: 'critical',
+  }));
+  const network = all.flatMap((c) => [
     ...(c.offline
       ? [
           {
@@ -317,6 +365,17 @@ async function attentionOf(sdk: Sdk, i: WidgetIntegration): Promise<AttentionIte
         severity: d.problem === 'down' ? ('critical' as const) : ('warning' as const),
       })),
   ]);
+  return [...items, ...network];
+}
+
+/** The console and the camera a camera widget is about. */
+async function cameraOf(options: Record<string, Json>, ctx: WidgetContext) {
+  const i = ctx.integration;
+  if (!i) throw new UnifiError('Choose a UniFi console integration for this widget.');
+  const conn = consoleOnly(connOf(i.type, i.config, i.secrets));
+  const cameras = await camerasOf(ctx.sdk, conn);
+  const wanted = text(options, 'camera');
+  return { conn, cameras, wanted, camera: choose(cameras, wanted) };
 }
 
 export default defineModule({
@@ -334,6 +393,20 @@ export default defineModule({
   lookups: {
     controllers: names('controllers', 'controller'),
     sites: names('sites', 'site'),
+    async cameras(query, { sdk }) {
+      const q = query.trim().toLowerCase();
+      const found = (await sdk.kv.list('cameras:')).flatMap(({ key, value }) =>
+        ((value as { cameras?: string[] }).cameras ?? []).map((name) => ({ name, key })),
+      );
+      return found
+        .filter(({ name }) => name.toLowerCase().includes(q))
+        .slice(0, 20)
+        .map(({ name, key }) => ({
+          label: name,
+          detail: key.replace(/^cameras:https:\/\//, ''),
+          value: { camera: name },
+        }));
+    },
   },
 
   widgets: {
@@ -369,6 +442,26 @@ export default defineModule({
       const { controllers, shown } = await scoped(options, ctx);
       return clientsOf(controllers, options, shown);
     },
+
+    async camera(options, ctx): Promise<CameraData | { picture: string }> {
+      const { conn, cameras, wanted, camera } = await cameraOf(options, ctx);
+      if (ctx.params.picture) return { picture: await pictureOf(ctx.sdk, conn, camera) };
+      await ctx.sdk.kv.set(`cameras:${conn.base}`, { cameras: cameras.map((c) => c.name) });
+      return { camera, others: wanted ? 0 : cameras.length - 1 };
+    },
+  },
+
+  videos: {
+    async camera(options, ctx) {
+      // A public board needs no sign-in: whoever has the address would look into the house.
+      if (!ctx.actor && options.signedOut !== true) {
+        throw new UnifiError('Sign in to see this camera.');
+      }
+      const { conn, camera } = await cameraOf(options, ctx);
+      if (!camera.online) throw new UnifiError(`${camera.name} is ${camera.state}.`);
+      const quality = QUALITIES.find((q) => q === options.quality) ?? 'medium';
+      return videoOf(ctx.sdk, conn, camera, quality satisfies Quality);
+    },
   },
 
   mock: {
@@ -382,6 +475,16 @@ export default defineModule({
         return { ...MOCK_SHOWN, counts: countsOf(devices), devices: devices.sort(byProblem) };
       },
       clients: (options) => clientsOf([mockController()], options ?? {}, MOCK_SHOWN),
+      camera: (): CameraData => ({
+        camera: {
+          id: 'c1',
+          name: 'Front door',
+          model: 'G5 Bullet',
+          online: true,
+          state: 'connected',
+        },
+        others: 0,
+      }),
     },
   },
 });
