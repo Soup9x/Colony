@@ -16,6 +16,12 @@ created on 2026-12-22 (`agent/internal/update/keys/release-2026.pem`).
 
 ### After v1 (2026-12-19)
 
+- **Quieter scrollbars in widgets and device windows** (branch `claude/project-thread-0ai1c2`,
+  2026-12-23): asked for by the owner. Slim and soft, and with a mouse only visible while the
+  pointer or keyboard focus is in that tile; on touch screens they stay as the browser draws them.
+  Web only, for every module without a new version: the color is inherited into their shadow
+  roots, the width is added by the shell (`scrollbars.ts`). Pages, dialogs and menus keep theirs.
+
 - **Ask your own AI from a board** (branch `claude/project-thread-idfdfu`, 2026-12-23): the owner
   plans a local model server, probably Ollama, and wants a box to query it. New module `local-ai`
   1.0.0: integrations for Ollama and for OpenAI-compatible servers (so the choice of software

@@ -276,6 +276,7 @@
   min-height: 0;
   padding: var(--colony-space-2);
   overflow: auto;
+  scrollbar-width: thin;
 }
 .section-grid {
   min-height: 100%;
