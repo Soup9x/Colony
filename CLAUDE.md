@@ -73,7 +73,7 @@ e2e/       Playwright tests (incl. the 5-minute first-run test)
   components and tokens.
 - Module tables live in schema `mod_<id>`. Migrations are numbered SQL files.
 - Modules never import each other. Shared data uses `provides`/`consumes` named services.
-- Modules report metrics, events and status. The core owns alerting, notifications and actions
+- Modules report metrics, events, status and what needs attention (`attention` hook). The core owns alerting, notifications and actions
   execution.
 
 ## Agent (details: docs/AGENT.md, ARCHITECTURE.md §8)

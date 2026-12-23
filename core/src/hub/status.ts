@@ -1,4 +1,4 @@
-import { and, eq, inArray, sql } from 'drizzle-orm';
+import { and, eq, inArray, ne, sql } from 'drizzle-orm';
 import type { StatusState } from '@colony/sdk';
 import { recordActivity } from '../activity/activity.js';
 import type { Db } from '../db/client.js';
@@ -159,6 +159,15 @@ export class StatusService {
     const out = new Map<string, RolledUp>();
     for (const s of subjects) out.set(s, await this.get(s));
     return out;
+  }
+
+  /** How many subjects have a known state. */
+  async known(): Promise<number> {
+    const [r] = await this.db
+      .select({ n: sql<number>`count(DISTINCT ${statusCurrent.subject})::int` })
+      .from(statusCurrent)
+      .where(ne(statusCurrent.state, 'unknown'));
+    return r?.n ?? 0;
   }
 
   /** Every subject that's currently degraded or down (worst report per subject). */

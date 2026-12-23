@@ -10,6 +10,7 @@ import {
   API_REVISION,
   targetsProblem,
   type AgentTarget,
+  type AttentionList,
   type FormatPrefs,
   type Json,
   type Manifest,
@@ -718,7 +719,15 @@ export class ModuleManager {
     );
   }
 
+  /** What needs attention, over every module; the hub sets it. */
+  attention: (() => Promise<AttentionList>) | null = null;
+
   private registerData() {
+    this.host.register('attention.list', z.object({}), async (ctx) => {
+      if (!ctx.permissions.attention) throw permissionError('attention');
+      if (!this.attention) throw new RpcError('Not available yet.', 'ERR_UNAVAILABLE');
+      return this.attention();
+    });
     const needDevices = (ctx: ModuleContext) => {
       if (!ctx.permissions.devices) throw permissionError('devices: read');
     };

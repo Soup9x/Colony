@@ -17,6 +17,8 @@ import type {
   ActionContext,
   AgentInfo,
   AgentTarget,
+  AttentionItem,
+  AttentionList,
   ColonyEvent,
   Device,
   DeviceColumnCells,
@@ -78,6 +80,8 @@ export interface FakeCoreOptions {
   widgetHosts?: string[];
   /** Results for sdk.checks by URL. Default: up in 12 ms (web: HTTP 200, connected in 1 ms). */
   checks?: (url: string) => Partial<Omit<CheckResult, 'key' | 'url' | 'intervalSec'>>;
+  /** Answers sdk.attention.list (permissions.attention). Default: nothing is wrong. */
+  attention?: () => Partial<AttentionList>;
   /** Agents for sdk.agents.list (permissions.agentCollectors). */
   agents?: AgentInfo[];
   /**
@@ -408,6 +412,12 @@ export function createFakeCore(def: ModuleDefinition, opts: FakeCoreOptions = {}
     async notify(n) {
       state.notifications.push(n);
     },
+    attention: {
+      async list() {
+        if (!perms.attention) throw denied('attention');
+        return { items: [], more: 0, unchecked: [], watching: 0, ...opts.attention?.() };
+      },
+    },
     services: {
       async call<T>(ref: string, method: string, args?: Json) {
         const name = ref.split('@')[0];
@@ -576,6 +586,9 @@ export function createFakeCore(def: ModuleDefinition, opts: FakeCoreOptions = {}
         .finally(agents.done);
     },
     search: (query: string) => Promise.resolve(def.search ? def.search(query, ctx()) : []),
+    /** What the module says needs attention, given its integrations. */
+    attention: (integrations: WidgetIntegration[] = []): Promise<AttentionItem[]> =>
+      Promise.resolve(def.attention ? def.attention({ ...ctx(), integrations }) : []),
     /** Run a settings lookup (the name an options field gives in `x-colony-lookup`). */
     lookup(name: string, query: string) {
       const fn = need(def.lookups?.[name], `settings lookup "${name}"`);

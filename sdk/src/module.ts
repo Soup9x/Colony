@@ -278,6 +278,11 @@ export interface Sdk {
     list(): Promise<CheckResult[]>;
     remove(key: string): Promise<void>;
   };
+  /**
+   * Everything that is wrong now, from the core and every module (permission `attention`, API
+   * revision 13).
+   */
+  attention: { list(): Promise<AttentionList> };
   /** Call a service another module provides ("host-metrics@^1"). */
   services: { call<T = Json>(ref: string, method: string, args?: Json): Promise<T> };
   /**
@@ -431,6 +436,51 @@ export interface LookupResult {
   value: Record<string, Json>;
 }
 
+/** Something that needs a person now (`ModuleDefinition.attention`). */
+export interface AttentionItem {
+  /** Yours, and the same every time for the same problem: hiding it goes by this. */
+  key: string;
+  /** What is wrong, in one line that makes sense on its own: "nginx on nas-01 is stopped". */
+  title: string;
+  detail?: string;
+  /** `critical`: it doesn't work. `warning`: it will, or it works only partly. */
+  severity: 'warning' | 'critical';
+  /** Since when (RFC 3339), if you know. */
+  since?: string;
+  /** Where to look into it: a path in Colony, or an http(s) address. */
+  href?: string;
+  /**
+   * What it is about, as in `sdk.status` (`device:12`, `container:…`). Maintenance windows go by
+   * it, and a status you reported for the same subject isn't listed a second time.
+   */
+  subject?: string;
+  /** The metric it is about: a firing alert rule on it, for `subject`, isn't listed too. */
+  metric?: string;
+}
+
+/** What `ModuleDefinition.attention` gets. */
+export interface AttentionContext extends HandlerContext {
+  /** The integrations of this module's own types, by name (at most 20). */
+  integrations: WidgetIntegration[];
+}
+
+/** One line of `sdk.attention.list`. Its `key` is unique over all modules. */
+export interface AttentionEntry extends AttentionItem {
+  /** Who says so: a module's name, or "Agents", "Integrations", "Alert rules", "Backups". */
+  source: string;
+}
+
+export interface AttentionList {
+  /** Worst first, then newest. */
+  items: AttentionEntry[];
+  /** How many more there are than `items` holds. */
+  more: number;
+  /** Modules that didn't answer: what is wrong there isn't known. */
+  unchecked: string[];
+  /** How many things Colony knows the state of, good or bad. */
+  watching: number;
+}
+
 export interface JobContext extends HandlerContext {
   jobId: string;
   /** Report progress 0..1 with an optional message (shown in Admin → Jobs). */
@@ -472,6 +522,14 @@ export interface ModuleDefinition {
     (target: string | null, params: Record<string, Json>, ctx: ActionContext) => unknown
   >;
   search?(query: string, ctx: HandlerContext): SearchResult[] | Promise<SearchResult[]>;
+  /**
+   * What needs a person now, for "Needs attention" (API revision 13). Asked about twice a
+   * minute while someone looks, with 8 seconds to answer, so answer from what you already
+   * know. Everyone who sees the board sees it: nothing of one user's. What you report with
+   * `sdk.status` is listed without this; use it for what has no status, or for a better text.
+   * An older Colony ignores it.
+   */
+  attention?(ctx: AttentionContext): AttentionItem[] | Promise<AttentionItem[]>;
   /**
    * Settings lookups, keyed by the name an options field gives in `x-colony-lookup`: the
    * field becomes a search box (a place by name or postal code, say), and the chosen result

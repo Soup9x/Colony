@@ -300,6 +300,17 @@ is the worst of its items; global is the count of non-`up` subjects ("media-01: 
 `unknown` never counts as a problem, `stale` is a freshness flag rather than a state, and
 the UI renders all of these through one `<colony-status>` component.
 
+### 5.4a What needs attention (`core/src/hub/attention.ts`)
+
+One list of what is wrong now, for the bundled `attention` module's widget: statuses that are
+degraded or down, firing alerts (not `info`), and what modules add with their `attention` hook,
+each once, worst first, with a link. A module's own words replace its status for the same subject,
+an alert is left out when what it watches is listed already, and maintenance windows apply. A
+module that fails or takes over 8 s is named in `unchecked`, so nobody reads silence as "all good".
+Nothing is stored; an answer is shared for 20 s, or until a status or alert changes. Modules read
+it with `sdk.attention.list()` (permission `attention`). Hidden lines belong to the widget's module
+(its kv), which only ever sees the list.
+
 ### 5.5 Event bus
 
 In-process and typed. Envelope: `{ id, type, source: 'core'|'module:<id>'|'agent:<id>',

@@ -219,6 +219,7 @@ function makeSdk(i: WorkerInit): Sdk {
       remove: async (key) => void (await call('checks.remove', { key })),
     },
     notify: async (n) => void (await call('notify', n)),
+    attention: { list: () => call('attention.list', {}, 15_000) },
     services: {
       call: (ref, method, args) =>
         call('services.call', { ref, method, args: args ?? null }, 30_000),
@@ -327,6 +328,10 @@ async function handle(method: string, params: unknown): Promise<unknown> {
       const p = params as P<'search'>;
       return def.search ? def.search(p.query, ctx(p.actor)) : [];
     }
+    case 'attention': {
+      const p = params as P<'attention'>;
+      return def.attention ? def.attention({ ...ctx(), integrations: p.integrations ?? [] }) : [];
+    }
     case 'lookup': {
       const p = params as P<'lookup'>;
       const fn = def.lookups?.[p.name] ?? notFound(`settings lookup "${p.name}"`);
@@ -413,6 +418,7 @@ async function start(i: WorkerInit): Promise<WorkerCapabilities> {
       Object.entries(def.services ?? {}).map(([n, m]) => [n, Object.keys(m)]),
     ),
     search: typeof def.search === 'function',
+    attention: typeof def.attention === 'function',
     lookups: keys(def.lookups),
     migrateSettings: typeof def.migrateSettings === 'function',
   };
