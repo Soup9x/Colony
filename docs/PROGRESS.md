@@ -20,6 +20,11 @@ created on 2026-12-22 (`agent/internal/update/keys/release-2026.pem`).
 
 ### After v1 (2026-12-19)
 
+- **UniFi recorders without UniFi Network** (branch `claude/project-thread-6mge49`, 2026-12-23): UniFi
+  1.2.1. The README says where the key is made on a recorder. When the cameras can be read but
+  UniFi Network gives an error other than 404, the integration is degraded instead of down, and
+  offline cameras stay in Needs attention. **Not known: what a real recorder answers there.**
+
 - **Cloudflare** (branch `claude/project-thread-qoew47`, 2026-12-23): asked for by the owner, whose
   public links depend on it. New module `cloudflare` 1.0.0: tunnels, certificates and domains of an
   account, in three widgets and in Needs attention. Read-only API token, one allowed host
