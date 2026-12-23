@@ -16,6 +16,11 @@ created on 2026-12-22 (`agent/internal/update/keys/release-2026.pem`).
 
 ### After v1 (2026-12-19)
 
+- **Quieter scrollbars in widgets and device windows** (branch `claude/project-thread-0ai1c2`,
+  2026-12-23): asked for by the owner. Slim and soft, and with a mouse only visible while the
+  pointer or keyboard focus is in that tile; on touch screens they stay as the browser draws them.
+  Web only, for every module without a new version: the color is inherited into their shadow
+  roots, the width is added by the shell (`scrollbars.ts`). Pages, dialogs and menus keep theirs.
 - **Riskwatch: scoreboard cards and who is watching** (branch `claude/project-thread-qb42m2`,
   2026-12-23): the owner found the live widgets bland and asked what Riskwatch could show.
   Riskwatch 1.2.0 adds two widgets from data its API already had; the existing three are

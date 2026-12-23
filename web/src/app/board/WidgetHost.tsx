@@ -4,6 +4,7 @@ import { useNavigate } from 'react-router';
 import { get, type BoardItem, type WidgetType } from '../api.js';
 import { withDefaults } from '../components/SchemaForm.js';
 import { useLive } from '../live.js';
+import { slimScrollbars } from '../scrollbars.js';
 import { useFormat } from '../useFormat.js';
 import { loadFrontend, runAction } from './modules.js';
 
@@ -63,6 +64,7 @@ export function WidgetHost({
         }
         const created = document.createElement(type.element) as WidgetElement;
         created.classList.add('widget-element');
+        slimScrollbars(created);
         host.current.replaceChildren(created);
         setEl(created);
       },
