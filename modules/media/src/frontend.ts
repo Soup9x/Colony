@@ -6,6 +6,8 @@ import type {
   HistoryData,
   IndexersData,
   LibraryData,
+  PopularData,
+  PopularKind,
   QueueData,
   RequestsData,
   StreamsData,
@@ -130,6 +132,17 @@ const CSS = `
   .foot select { font: inherit; color: var(--colony-color-text); background: var(--colony-color-surface-raised);
     border: 1px solid var(--colony-color-border); border-radius: var(--colony-radius-sm); padding: 2px var(--colony-space-1); }
   .foot b { color: var(--colony-color-text); font-weight: var(--colony-weight-medium); }
+
+  .tabs.icons { container-type: inline-size; }
+  @container (max-width: 340px) { .tabs.icons button span { display: none; } }
+  .rank { display: flex; align-items: center; gap: var(--colony-space-3); min-width: 0; flex: none; }
+  .rank .item { flex: 1; }
+  .rank .place { flex: none; width: 1.4em; text-align: center; font-size: var(--colony-text-lg); font-weight: var(--colony-weight-medium);
+    color: var(--colony-color-text-faint); font-variant-numeric: tabular-nums; }
+  .rank.first .place { color: var(--colony-color-accent); }
+  .rank .bar { margin-top: 2px; }
+  .rank:not(.first) .bar i { opacity: 0.55; }
+  .avatar.big { width: 32px; height: 32px; font-size: var(--colony-text-md); }
 
   .alert { display: flex; align-items: center; gap: var(--colony-space-3); flex: none; }
   .alert .item { flex: 1; }
@@ -364,6 +377,103 @@ class History extends Base<HistoryData> {
         ),
       );
     }
+    pad.append(list);
+    return [pad];
+  }
+}
+
+const POPULAR: Record<PopularKind, [label: string, icon: string, empty: string]> = {
+  movies: ['Movies', 'film', 'No movies were watched.'],
+  shows: ['Shows', 'monitor', 'No shows were watched.'],
+  people: ['People', 'user', 'Nobody watched anything.'],
+  devices: ['Devices', 'play', 'Nothing was watched.'],
+};
+
+class Popular extends Base<PopularData> {
+  #kind: PopularKind | null = null;
+
+  #select(kind: PopularKind) {
+    this.#kind = kind;
+    this.toTop = true;
+    this.queue();
+  }
+
+  protected view(d: PopularData) {
+    const pad = el('div', 'pad');
+    const current = d.lists.find((l) => l.kind === this.#kind) ?? d.lists[0];
+    if (!current)
+      return [el('p', 'empty', 'Names are switched off in the settings of this widget.')];
+    if (d.lists.length > 1) {
+      const tabs = el('div', 'tabs icons');
+      tabs.setAttribute('role', 'tablist');
+      d.lists.forEach(({ kind }, n) => {
+        const [label, glyph] = POPULAR[kind];
+        const b = el('button');
+        b.type = 'button';
+        b.dataset.key = kind;
+        b.title = label;
+        b.setAttribute('role', 'tab');
+        b.setAttribute('aria-label', label);
+        b.setAttribute('aria-selected', String(kind === current.kind));
+        b.tabIndex = kind === current.kind ? 0 : -1;
+        b.append(icon(glyph, 14), el('span', '', label));
+        b.addEventListener('click', () => this.#select(kind));
+        b.addEventListener('keydown', (e) => {
+          const step = e.key === 'ArrowRight' ? 1 : e.key === 'ArrowLeft' ? -1 : 0;
+          if (!step) return;
+          const next = d.lists[(n + step + d.lists.length) % d.lists.length]!.kind;
+          this.root.querySelector<HTMLElement>(`[data-key="${next}"]`)?.focus();
+          this.#select(next);
+        });
+        tabs.append(b);
+      });
+      pad.append(tabs);
+    }
+    const f = this.context?.format;
+    const n = (v: number) => (f ? f.number(v, { maximumFractionDigits: 0 }) : String(v));
+    const [label, , empty] = POPULAR[current.kind];
+    pad.append(
+      summary([
+        d.lists.length > 1 ? null : [label, ''],
+        `Last ${d.days} days`,
+        d.only ? `the latest ${n(d.only)} plays` : null,
+      ]),
+    );
+    if (!current.items.length) {
+      pad.append(el('p', 'empty', empty));
+      return [pad];
+    }
+    const titles = current.kind === 'movies' || current.kind === 'shows';
+    const most = Math.max(...current.items.map((i) => i.plays));
+    const list = el('div', 'list');
+    if (d.lists.length > 1) list.setAttribute('role', 'tabpanel');
+    current.items.forEach((i, at) => {
+      const row = el('div', `rank ${at === 0 ? 'first' : ''}`.trim());
+      row.append(el('span', 'place', String(at + 1)));
+      if (titles) row.append(this.poster(i.poster));
+      else if (current.kind === 'people') row.append(el('span', 'avatar big', [...i.name][0]));
+      const text = el('div', 'item');
+      const line = el('div', 'line');
+      line.append(
+        el('span', 'title', i.name),
+        el('span', 'side', `${n(i.plays)} ${i.plays === 1 ? 'play' : 'plays'}`),
+      );
+      const sub = [
+        i.detail,
+        i.people ? `${n(i.people)} ${i.people === 1 ? 'person' : 'people'}` : '',
+        i.hours === null ? '' : i.hours < 1 ? 'under an hour' : `${n(i.hours)} h`,
+      ].filter(Boolean);
+      text.append(line);
+      if (sub.length) text.append(el('span', 'sub', sub.join(' · ')));
+      const share = el('div', 'bar');
+      const fill = el('i');
+      fill.style.width = `${(i.plays / most) * 100}%`;
+      share.append(fill);
+      text.append(share);
+      text.title = [i.name, ...sub].join(' — ');
+      row.append(text);
+      list.append(row);
+    });
     pad.append(list);
     return [pad];
   }
@@ -999,6 +1109,7 @@ class Indexers extends Base<IndexersData> {
 export function register() {
   customElements.define('colony-media-streams', Streams);
   customElements.define('colony-media-history', History);
+  customElements.define('colony-media-popular', Popular);
   customElements.define('colony-media-alerts', Alerts);
   customElements.define('colony-media-library', Library);
   customElements.define('colony-media-upcoming', Upcoming);

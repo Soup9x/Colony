@@ -8,6 +8,7 @@ import module, {
   type HistoryData,
   type IndexersData,
   type LibraryData,
+  type PopularData,
   type QueueData,
   type RequestsData,
   type StreamsData,
@@ -132,6 +133,29 @@ const ANSWERS: Record<string, unknown> = {
   // Tautulli
   'tautulli /api/v2 get_tautulli_info': {
     response: { result: 'success', data: { tautulli_version: 'v2.15.1' } },
+  },
+  'tautulli /api/v2 get_home_stats': {
+    response: {
+      result: 'success',
+      data: [
+        {
+          stat_id: 'top_movies',
+          rows: [
+            {
+              title: 'Paper Boats',
+              year: 2021,
+              rating_key: 5,
+              total_plays: 6,
+              total_duration: 7200,
+              users_watched: '',
+            },
+          ],
+        },
+        { stat_id: 'popular_movies', rows: [{ rating_key: 5, users_watched: 3 }] },
+        { stat_id: 'top_users', rows: [{ friendly_name: 'Jo', user: 'jo', total_plays: 9 }] },
+        { stat_id: 'top_platforms', rows: [{ platform: 'Roku', total_plays: 9 }] },
+      ],
+    },
   },
   'tautulli /api/v2 get_activity': {
     response: {
@@ -590,6 +614,109 @@ describe('media', () => {
     const d = (await core.widget('history', {}, integration('tracearr'))) as HistoryData;
     expect(d).toMatchObject({ today: null, failures: [] });
     expect(d.items).toHaveLength(2);
+  });
+
+  describe('most watched', () => {
+    const play = (id: number, over: Record<string, unknown> = {}) => ({
+      id: String(id),
+      mediaType: 'movie',
+      mediaTitle: 'Night Train',
+      year: 2019,
+      durationMs: 3600_000,
+      posterUrl: '/api/v1/images/proxy?server=a&url=x',
+      platform: 'Android',
+      user: { id: 'u1', username: 'sam' },
+      ...over,
+    });
+    const show = { mediaType: 'episode', mediaTitle: 'Thaw', showTitle: 'Harbour', year: null };
+    const kim = { user: { id: 'u2', username: 'kim' } };
+    const history = (total: number, page: (n: number) => unknown[]) =>
+      setup((req, s) => {
+        const u = new URL(req.url);
+        if (s !== 'tracearr') return undefined;
+        const n = Number(u.searchParams.get('page'));
+        return { body: JSON.stringify({ data: page(n), meta: { total, page: n } }) };
+      });
+    const names = (d: PopularData, kind: string) =>
+      d.lists.find((l) => l.kind === kind)!.items.map((i) => [i.name, i.plays, i.people]);
+
+    it("counts Tracearr's history, once for several widgets", async () => {
+      const core = history(105, (n) =>
+        n === 1
+          ? [
+              play(1),
+              play(2, { ...kim, platform: 'Apple TV' }),
+              play(3, { ...show, posterUrl: 'javascript:alert(1)' }),
+              play(4, { durationMs: 60_000 }), // too short to count
+            ]
+          : [play(3, show), play(5, { ...show, ...kim }), play(6, show)],
+      );
+      const tracearr = integration('tracearr');
+      const [d, people] = (await Promise.all([
+        core.widget('popular', {}, tracearr),
+        core.widget('popular', { show: 'people' }, tracearr),
+      ])) as [PopularData, PopularData];
+      expect(core.httpCalls).toHaveLength(2);
+      expect(names(d, 'movies')).toEqual([['Night Train', 2, 2]]);
+      expect(names(d, 'shows')).toEqual([['Harbour', 3, 2]]);
+      expect(names(d, 'devices')).toEqual([
+        ['Android', 4, 2],
+        ['Apple TV', 1, 1],
+      ]);
+      expect(people.lists.map((l) => l.kind)).toEqual(['people']);
+      expect(names(people, 'people')).toEqual([
+        ['sam', 3, null],
+        ['kim', 2, null],
+      ]);
+      expect(d).toMatchObject({ days: 30, only: null });
+      expect(d.lists[0]!.items[0]).toMatchObject({
+        detail: '2019',
+        hours: 2,
+        poster: `http://${HOSTS.tracearr}/base/api/v1/images/proxy?server=a&url=x`,
+      });
+      expect(d.lists[1]!.items[0]!.poster).toBeNull();
+      const asked = new URL(core.httpCalls[0]!.url).searchParams;
+      const from = Date.now() - Date.parse(asked.get('startDate')!);
+      expect(Math.round(from / 86400_000)).toBe(30);
+    });
+
+    it('stops at the latest 1,000 plays, and says so', async () => {
+      const core = history(5000, (n) => [play(n)]);
+      const d = (await core.widget(
+        'popular',
+        { period: '90' },
+        integration('tracearr', {
+          name: 'Busy',
+          config: { url: `http://${HOSTS.tracearr}/base/busy` },
+        }),
+      )) as PopularData;
+      expect(core.httpCalls).toHaveLength(10);
+      expect(d).toMatchObject({ server: 'Busy', days: 90, only: 1000 });
+    });
+
+    it("takes Tautulli's rankings, and leaves the names out when asked to", async () => {
+      const core = setup();
+      const d = (await core.widget(
+        'popular',
+        { period: '7', showUsers: false },
+        integration('tautulli'),
+      )) as PopularData;
+      expect(d.lists.map((l) => l.kind)).toEqual(['movies', 'shows', 'devices']);
+      expect(names(d, 'movies')).toEqual([['Paper Boats', 6, 3]]);
+      expect(names(d, 'devices')).toEqual([['Roku', 9, null]]);
+      expect(JSON.stringify(d)).not.toContain('Jo');
+      const url = new URL(core.httpCalls[0]!.url);
+      expect(url.searchParams.get('time_range')).toBe('7');
+    });
+
+    it('tries again after a failure', async () => {
+      let down = true;
+      const core = setup(() => (down ? { status: 502 } : undefined));
+      const t = integration('tautulli');
+      await expect(core.widget('popular', {}, t)).rejects.toThrow('HTTP 502');
+      down = false;
+      expect(await core.widget('popular', {}, t)).toBeTruthy();
+    });
   });
 
   it('shows broken rules, by default those nobody acknowledged', async () => {

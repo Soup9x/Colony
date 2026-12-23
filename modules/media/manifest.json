@@ -384,6 +384,81 @@
       }
     },
     {
+      "id": "popular",
+      "name": "Most watched",
+      "description": "The most watched movies and shows, who watches most and on which devices, from Tracearr or Tautulli.",
+      "element": "colony-media-popular",
+      "sizes": ["4x4", "3x3", "3x4", "3x5", "4x3", "4x5", "5x4", "5x5", "6x4"],
+      "integrationTypes": ["tracearr", "tautulli"],
+      "data": {
+        "provider": "popular",
+        "intervalSec": 900,
+        "staleAfterSec": 4500
+      },
+      "optionsSchema": {
+        "type": "object",
+        "properties": {
+          "show": {
+            "type": "string",
+            "title": "Show",
+            "oneOf": [
+              {
+                "const": "all",
+                "title": "Everything, in tabs"
+              },
+              {
+                "const": "movies",
+                "title": "Movies"
+              },
+              {
+                "const": "shows",
+                "title": "Shows"
+              },
+              {
+                "const": "people",
+                "title": "People"
+              },
+              {
+                "const": "devices",
+                "title": "Devices"
+              }
+            ],
+            "default": "all"
+          },
+          "period": {
+            "type": "string",
+            "title": "Period",
+            "oneOf": [
+              {
+                "const": "7",
+                "title": "Last 7 days"
+              },
+              {
+                "const": "30",
+                "title": "Last 30 days"
+              },
+              {
+                "const": "90",
+                "title": "Last 90 days"
+              }
+            ],
+            "default": "30"
+          },
+          "showPosters": {
+            "type": "boolean",
+            "title": "Show posters",
+            "description": "Only with Tracearr. Your browser loads them from Tracearr's address.",
+            "default": true
+          },
+          "showUsers": {
+            "type": "boolean",
+            "title": "Show who watches most",
+            "default": true
+          }
+        }
+      }
+    },
+    {
       "id": "alerts",
       "name": "Rule alerts",
       "description": "Who broke one of your Tracearr rules, such as too many streams at once.",

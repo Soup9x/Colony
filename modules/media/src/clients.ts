@@ -459,6 +459,178 @@ export async function today(sdk: Sdk, c: Conn, timezone: string): Promise<Today>
   };
 }
 
+/** A poster Tracearr serves itself: a path on its own address, or a whole one. */
+function tracearrPoster(c: Conn, v: unknown): string | null {
+  const s = str(v);
+  if (!s || s.length > 1000 || /[\s"'<>\\]/.test(s)) return null;
+  if (s.startsWith('/') && !s.startsWith('//')) return c.base + s;
+  return picture(s);
+}
+
+export interface Ranked {
+  name: string;
+  /** A movie's year. */
+  detail: string;
+  plays: number;
+  /** How many different people; null when that isn't known. */
+  people: number | null;
+  hours: number | null;
+  poster: string | null;
+}
+export interface Popular {
+  movies: Ranked[];
+  shows: Ranked[];
+  people: Ranked[];
+  /** What it was watched on: "Apple TV", "Android". */
+  devices: Ranked[];
+  /** Set when there were more plays than Colony asks for: only the latest so many count. */
+  only: number | null;
+}
+
+const RANKED = 10;
+/** Tracearr has no ready-made ranking, so its history is counted here, up to this many plays. */
+const HISTORY_PAGES = 10;
+const HISTORY_PAGE = 100;
+
+export async function popular(
+  sdk: Sdk,
+  c: Conn,
+  days: number,
+  timezone: string,
+  now = Date.now(),
+): Promise<Popular> {
+  return c.service === 'tautulli'
+    ? tautulliPopular(sdk, c, days)
+    : tracearrPopular(sdk, c, days, timezone, now);
+}
+
+async function tautulliPopular(sdk: Sdk, c: Conn, days: number): Promise<Popular> {
+  const r = obj(
+    obj(await get(sdk, c, `/api/v2?cmd=get_home_stats&time_range=${days}&stats_count=${RANKED}`))
+      .response,
+  );
+  if (r.result !== 'success')
+    throw new MediaError(`Tautulli: ${str(r.message) || 'no statistics'}.`);
+  const rows = (id: string) => arr(arr(r.data).find((s) => s.stat_id === id)?.rows);
+  const ranked = (top: string, name: (row: Obj) => string, popularId = ''): Ranked[] => {
+    // Only the "popular" lists say how many people; a title may be missing there.
+    const people = new Map(rows(popularId).map((p) => [str(p.rating_key), num(p.users_watched)]));
+    return rows(top).map((row) => {
+      const seconds = num(row.total_duration);
+      return {
+        name: name(row) || 'Unknown',
+        detail: top === 'top_movies' ? str(row.year) : '',
+        plays: num(row.total_plays) ?? 0,
+        people: people.get(str(row.rating_key)) ?? null,
+        hours: seconds === null ? null : seconds / 3600,
+        poster: null, // Tautulli's need its key
+      };
+    });
+  };
+  return {
+    movies: ranked('top_movies', (x) => str(x.title), 'popular_movies'),
+    shows: ranked('top_tv', (x) => str(x.title), 'popular_tv'),
+    people: ranked('top_users', (x) => str(x.friendly_name) || str(x.user)),
+    devices: ranked('top_platforms', (x) => str(x.platform)),
+    only: null,
+  };
+}
+
+async function tracearrPopular(
+  sdk: Sdk,
+  c: Conn,
+  days: number,
+  timezone: string,
+  now: number,
+): Promise<Popular> {
+  const query = new URLSearchParams({
+    pageSize: String(HISTORY_PAGE),
+    startDate: new Date(now - days * 86400_000).toISOString(),
+    timezone,
+  }).toString();
+  const page = async (n: number) =>
+    obj(await get(sdk, c, `/api/v1/public/history?page=${n}&${query}`, 20_000));
+  const first = await page(1);
+  const total = num(obj(first.meta).total) ?? 0;
+  const pages = Math.min(HISTORY_PAGES, Math.ceil(total / HISTORY_PAGE));
+  const rest = await Promise.all(
+    Array.from({ length: Math.max(0, pages - 1) }, (_, n) => page(n + 2)),
+  );
+
+  interface Tally extends Ranked {
+    who: Set<string>;
+    ms: number;
+  }
+  const tallies = {
+    movies: new Map<string, Tally>(),
+    shows: new Map<string, Tally>(),
+    people: new Map<string, Tally>(),
+    devices: new Map<string, Tally>(),
+  };
+  // A play that starts while the pages are read moves the others: count each once.
+  const seen = new Set<string>();
+  for (const s of [first, ...rest].flatMap((p) => arr(p.data))) {
+    const id = str(s.id);
+    if (id && seen.has(id)) continue;
+    seen.add(id);
+    const ms = num(s.durationMs);
+    // Tracearr's own numbers leave out plays under two minutes too.
+    if (ms !== null && ms < 120_000) continue;
+    const user = obj(s.user);
+    const who = str(user.id) || str(user.username);
+    const count = (kind: keyof typeof tallies, key: string, name: string, more = {}) => {
+      if (!key || !name) return;
+      let t = tallies[kind].get(key);
+      if (!t) {
+        t = {
+          name,
+          detail: '',
+          plays: 0,
+          people: 0,
+          hours: 0,
+          poster: null,
+          who: new Set(),
+          ms: 0,
+        };
+        tallies[kind].set(key, Object.assign(t, more));
+      }
+      t.plays++;
+      t.ms += ms ?? 0;
+      if (who) t.who.add(who);
+    };
+    const type = str(s.mediaType);
+    const poster = tracearrPoster(c, s.posterUrl);
+    // By title, not id: the same movie may be on several servers.
+    if (type === 'movie') {
+      const title = str(s.mediaTitle);
+      const year = num(s.year) ? str(s.year) : '';
+      count('movies', `${title.toLowerCase()}|${year}`, title, { detail: year, poster });
+    } else if (type === 'episode') {
+      const show = str(s.showTitle);
+      count('shows', show.toLowerCase(), show, { poster });
+    }
+    count('people', who, str(user.username));
+    const device = str(s.platform) || str(s.product) || str(s.device);
+    count('devices', device.toLowerCase(), device);
+  }
+  const top = (kind: keyof typeof tallies): Ranked[] =>
+    [...tallies[kind].values()]
+      .sort((a, b) => b.plays - a.plays || b.who.size - a.who.size || b.ms - a.ms)
+      .slice(0, RANKED)
+      .map(({ who, ms, ...t }) => ({
+        ...t,
+        people: kind === 'people' ? null : who.size,
+        hours: ms / 3600_000,
+      }));
+  return {
+    movies: top('movies'),
+    shows: top('shows'),
+    people: top('people'),
+    devices: top('devices'),
+    only: total > HISTORY_PAGES * HISTORY_PAGE ? HISTORY_PAGES * HISTORY_PAGE : null,
+  };
+}
+
 export interface Alert {
   rule: string;
   user: string;
