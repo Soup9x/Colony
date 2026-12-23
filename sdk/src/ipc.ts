@@ -3,13 +3,7 @@
  * Only types and plain JS: the sandboxed worker runtime loads this file.
  */
 import type { FormatPrefs } from './format.ts';
-import type {
-  Actor,
-  ColonyEvent,
-  DeviceSectionTarget,
-  Json,
-  WidgetIntegration,
-} from './module.ts';
+import type { Actor, ColonyEvent, DeviceSectionTarget, Json, WidgetIntegration } from './module.ts';
 
 export * from './rpc.ts';
 

@@ -1,0 +1,450 @@
+{
+  "id": "planner",
+  "name": "Calendar and reminders",
+  "version": "1.0.0",
+  "description": "Your calendar, to-dos and notes, with reminders on your phone. Works with Google Calendar both ways.",
+  "author": "Colony",
+  "license": "MIT",
+  "colonyApi": 1,
+  "requires": {
+    "apiRevision": 12
+  },
+  "permissions": {
+    "network": ["www.googleapis.com", "oauth2.googleapis.com"],
+    "secrets": true,
+    "actions": true
+  },
+  "resources": {
+    "memoryMb": 128
+  },
+  "search": true,
+  "widgets": [
+    {
+      "id": "agenda",
+      "name": "Agenda",
+      "description": "Today at a glance and what comes next, with your Google calendars.",
+      "element": "colony-planner-agenda",
+      "sizes": ["4x4", "3x3", "3x4", "3x5", "4x3", "4x5", "4x6", "6x3", "6x4", "2x3"],
+      "appearance": {
+        "showTitle": false
+      },
+      "optionsSchema": {
+        "type": "object",
+        "properties": {
+          "days": {
+            "type": "integer",
+            "title": "Days ahead",
+            "minimum": 1,
+            "maximum": 60,
+            "default": 14
+          }
+        }
+      },
+      "data": {
+        "provider": "planner",
+        "intervalSec": 5,
+        "staleAfterSec": 120
+      }
+    },
+    {
+      "id": "month",
+      "name": "Month",
+      "description": "A month of your calendar. Click a day to see it or add to it.",
+      "element": "colony-planner-month",
+      "sizes": ["4x4", "3x4", "4x5", "5x5", "6x5", "6x6", "8x6", "12x7"],
+      "appearance": {
+        "showTitle": false
+      },
+      "data": {
+        "provider": "planner",
+        "intervalSec": 5,
+        "staleAfterSec": 120
+      }
+    },
+    {
+      "id": "todos",
+      "name": "To-dos",
+      "description": "Your to-do list: add in plain words, tick off, and see what's overdue.",
+      "element": "colony-planner-todos",
+      "sizes": ["3x4", "2x3", "2x4", "3x3", "3x5", "4x4", "4x5", "4x6"],
+      "appearance": {
+        "showTitle": false
+      },
+      "optionsSchema": {
+        "type": "object",
+        "properties": {
+          "show": {
+            "type": "string",
+            "title": "Show",
+            "default": "all",
+            "oneOf": [
+              {
+                "const": "all",
+                "title": "Everything"
+              },
+              {
+                "const": "today",
+                "title": "Today and overdue"
+              },
+              {
+                "const": "shared",
+                "title": "Shared ones only"
+              }
+            ]
+          }
+        }
+      },
+      "data": {
+        "provider": "planner",
+        "intervalSec": 5,
+        "staleAfterSec": 120
+      }
+    },
+    {
+      "id": "notes",
+      "name": "Quick notes",
+      "description": "Colored notes to jot something down for later.",
+      "element": "colony-planner-notes",
+      "sizes": ["4x3", "2x3", "3x3", "3x4", "4x4", "6x3", "6x4"],
+      "appearance": {
+        "showTitle": false
+      },
+      "data": {
+        "provider": "planner",
+        "intervalSec": 5,
+        "staleAfterSec": 120
+      }
+    }
+  ],
+  "pages": [
+    {
+      "id": "calendar",
+      "title": "Calendar",
+      "element": "colony-planner-page",
+      "icon": "calendar",
+      "nav": true,
+      "data": {
+        "provider": "planner",
+        "intervalSec": 10
+      }
+    }
+  ],
+  "actions": [
+    {
+      "id": "add",
+      "name": "Add a to-do or reminder",
+      "description": "In plain words: \"call the dentist tomorrow at 3pm\".",
+      "target": "none",
+      "access": "user",
+      "logParams": false,
+      "paramsSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["text"],
+        "properties": {
+          "text": {
+            "type": "string",
+            "maxLength": 1000,
+            "minLength": 1,
+            "title": "What and when"
+          },
+          "kind": {
+            "type": "string",
+            "enum": ["note"],
+            "title": "Kind"
+          },
+          "shared": {
+            "type": "boolean",
+            "title": "Share with everyone who signs in"
+          }
+        }
+      }
+    },
+    {
+      "id": "save",
+      "name": "Save an item",
+      "description": "Used by the calendar.",
+      "target": "none",
+      "access": "user",
+      "hidden": true,
+      "logParams": false,
+      "paramsSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["kind"],
+        "properties": {
+          "id": {
+            "type": "string",
+            "maxLength": 36,
+            "minLength": 36
+          },
+          "only": {
+            "type": "string",
+            "maxLength": 16
+          },
+          "kind": {
+            "type": "string",
+            "enum": ["task", "event", "note"]
+          },
+          "title": {
+            "type": "string",
+            "maxLength": 300
+          },
+          "body": {
+            "type": "string",
+            "maxLength": 8000
+          },
+          "day": {
+            "type": ["string", "null"],
+            "maxLength": 10
+          },
+          "time": {
+            "type": ["string", "null"],
+            "maxLength": 5
+          },
+          "minutes": {
+            "type": "integer"
+          },
+          "days": {
+            "type": "integer"
+          },
+          "rrule": {
+            "type": ["string", "null"],
+            "maxLength": 200
+          },
+          "remind": {
+            "type": "array",
+            "maxItems": 5,
+            "items": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 40320
+            }
+          },
+          "color": {
+            "type": ["string", "null"],
+            "maxLength": 20
+          },
+          "pinned": {
+            "type": "boolean"
+          },
+          "shared": {
+            "type": "boolean"
+          }
+        }
+      }
+    },
+    {
+      "id": "done",
+      "name": "Tick off a to-do",
+      "description": "Used by the calendar.",
+      "target": "none",
+      "access": "user",
+      "hidden": true,
+      "logParams": false,
+      "paramsSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["id"],
+        "properties": {
+          "id": {
+            "type": "string",
+            "maxLength": 36,
+            "minLength": 36
+          },
+          "key": {
+            "type": "string",
+            "maxLength": 16
+          },
+          "done": {
+            "type": "boolean"
+          }
+        }
+      }
+    },
+    {
+      "id": "remove",
+      "name": "Delete an item",
+      "description": "Used by the calendar.",
+      "target": "none",
+      "access": "user",
+      "hidden": true,
+      "logParams": false,
+      "paramsSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["id"],
+        "properties": {
+          "id": {
+            "type": "string",
+            "maxLength": 36,
+            "minLength": 36
+          },
+          "only": {
+            "type": "string",
+            "maxLength": 16
+          }
+        }
+      }
+    },
+    {
+      "id": "dismiss",
+      "name": "Put a reminder away",
+      "description": "Used by the calendar.",
+      "target": "none",
+      "access": "user",
+      "hidden": true,
+      "logParams": false,
+      "paramsSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["alert"],
+        "properties": {
+          "alert": {
+            "type": "string",
+            "maxLength": 20,
+            "minLength": 1
+          },
+          "minutes": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 10080
+          }
+        }
+      }
+    },
+    {
+      "id": "prefs",
+      "name": "Change reminder settings",
+      "description": "Used by the calendar.",
+      "target": "none",
+      "access": "user",
+      "hidden": true,
+      "logParams": false,
+      "paramsSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["morning"],
+        "properties": {
+          "morning": {
+            "type": "string",
+            "maxLength": 5,
+            "minLength": 5
+          }
+        }
+      }
+    },
+    {
+      "id": "calendars",
+      "name": "Choose Google calendars",
+      "description": "Used by the calendar.",
+      "target": "none",
+      "access": "user",
+      "hidden": true,
+      "logParams": false,
+      "paramsSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["shown"],
+        "properties": {
+          "shown": {
+            "type": "array",
+            "maxItems": 30,
+            "items": {
+              "type": "string",
+              "maxLength": 300
+            }
+          },
+          "popups": {
+            "type": "boolean"
+          }
+        }
+      }
+    },
+    {
+      "id": "connect",
+      "name": "Start signing in to Google",
+      "description": "Used by the calendar.",
+      "target": "none",
+      "access": "user",
+      "hidden": true,
+      "logParams": false,
+      "paramsSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["redirectUri"],
+        "properties": {
+          "redirectUri": {
+            "type": "string",
+            "maxLength": 500,
+            "minLength": 1
+          }
+        }
+      }
+    },
+    {
+      "id": "finish",
+      "name": "Finish signing in to Google",
+      "description": "Used by the calendar.",
+      "target": "none",
+      "access": "user",
+      "hidden": true,
+      "logParams": false,
+      "paramsSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["code", "state"],
+        "properties": {
+          "code": {
+            "type": "string",
+            "maxLength": 2000,
+            "minLength": 1
+          },
+          "state": {
+            "type": "string",
+            "maxLength": 200,
+            "minLength": 1
+          }
+        }
+      }
+    },
+    {
+      "id": "disconnect",
+      "name": "Disconnect Google Calendar",
+      "description": "Used by the calendar.",
+      "target": "none",
+      "access": "user",
+      "hidden": true,
+      "logParams": false,
+      "paramsSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {}
+      }
+    },
+    {
+      "id": "google-app",
+      "name": "Set up Google Calendar",
+      "description": "Used by the calendar.",
+      "target": "none",
+      "hidden": true,
+      "logParams": false,
+      "paramsSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["clientId"],
+        "properties": {
+          "clientId": {
+            "type": "string",
+            "maxLength": 300,
+            "minLength": 1
+          },
+          "clientSecret": {
+            "type": "string",
+            "maxLength": 300
+          }
+        }
+      }
+    }
+  ]
+}

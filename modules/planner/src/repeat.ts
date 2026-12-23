@@ -1,13 +1,4 @@
-import {
-  addDays,
-  dayNumber,
-  daysInMonth,
-  instantOf,
-  isDay,
-  wallOf,
-  weekday,
-  ymd,
-} from './time.ts';
+import { addDays, dayNumber, daysInMonth, instantOf, isDay, wallOf, weekday, ymd } from './time.ts';
 
 /**
  * Repeats, as the RRULE line calendars exchange (RFC 5545): what Colony's own form and Google

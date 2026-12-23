@@ -536,10 +536,7 @@ export function createFakeCore(def: ModuleDefinition, opts: FakeCoreOptions = {}
     ) {
       const fn = need(def.deviceSections?.[provider], `device section provider "${provider}"`);
       return Promise.resolve(
-        fn(
-          { typeId: null, agentId: null, ...device },
-          { ...ctx(user), params },
-        ),
+        fn({ typeId: null, agentId: null, ...device }, { ...ctx(user), params }),
       );
     },
     /** Run a Devices list column provider (manifest deviceColumns[].provider). */

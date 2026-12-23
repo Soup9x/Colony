@@ -402,11 +402,7 @@ export class ContributionService {
   }
 
   /** A module's settings lookup (`<module>.<name>`, from `x-colony-lookup`). */
-  async lookup(
-    key: string,
-    query: string,
-    actor?: Caller,
-  ): Promise<LookupHit[]> {
+  async lookup(key: string, query: string, actor?: Caller): Promise<LookupHit[]> {
     const [moduleId, name] = key.split('.') as [string, string];
     const m = this.enabled().find((x) => x.id === moduleId);
     if (!m || !m.run.capabilities?.lookups?.includes(name)) {
