@@ -59,7 +59,12 @@ test('board options: tab title, clock and a public kiosk link', async () => {
   await dialog.getByLabel('Tab title').press('Enter');
   await dialog.getByLabel('Show a clock').check();
   await expect(dialog.getByLabel('Show a clock')).toBeChecked();
+  // The link shows at once, before the board is saved as public; the next test opens it.
+  const saved = admin.waitForResponse(
+    (r) => r.request().method() === 'PATCH' && r.request().postDataJSON()?.public === true,
+  );
   await dialog.getByLabel(/Public kiosk board/).check();
+  expect((await saved).ok()).toBe(true);
   await expect(dialog.locator('.kiosk-link code')).toHaveText(/\/k\/hallway$/);
   await dialog.getByRole('button', { name: 'Close' }).click();
   await buttonOf(admin)('Done').click();
