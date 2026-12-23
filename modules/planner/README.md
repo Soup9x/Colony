@@ -12,13 +12,13 @@ Colony sees it, and can tick off a shared to-do.
 
 The quick-add box shows what it understood while you type:
 
-| You type                                       | You get                              |
-| ---------------------------------------------- | ------------------------------------ |
-| `call the dentist tomorrow at 3pm`             | A to-do with a reminder at 3:00 PM   |
-| `remind me in 20 minutes to check the oven`    | A reminder in 20 minutes             |
-| `water the plants every 3 days`                | A to-do that comes back              |
-| `pay rent on the 1st of every month`           | The same, monthly                    |
-| `note: the filter is 20x25x1`                  | A note                               |
+| You type                                    | You get                            |
+| ------------------------------------------- | ---------------------------------- |
+| `call the dentist tomorrow at 3pm`          | A to-do with a reminder at 3:00 PM |
+| `remind me in 20 minutes to check the oven` | A reminder in 20 minutes           |
+| `water the plants every 3 days`             | A to-do that comes back            |
+| `pay rent on the 1st of every month`        | The same, monthly                  |
+| `note: the filter is 20x25x1`               | A note                             |
 
 ## Reminders
 

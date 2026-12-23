@@ -251,7 +251,7 @@ function said(sdk: Sdk, q: Quick, now = Date.now()): string {
   const time = twelve
     ? `${Number(h) % 12 || 12}:${m} ${Number(h) < 12 ? 'AM' : 'PM'}`
     : `${h}:${m}`;
-  const repeat = q.rrule ? `, ${describeRule(q.rrule).toLowerCase()}` : '';
+  const repeat = q.rrule ? `, ${describeRule(q.rrule).replace(/^E/, 'e')}` : '';
   return `${q.title}, ${day}${q.time ? ` at ${time}` : ''}${repeat}`;
 }
 
@@ -289,6 +289,8 @@ export default defineModule({
     sdk.schedule.every('1m', () => sync.all(sdk), { name: 'Google Calendar' });
     sdk.schedule.every('12h', () => prune(sdk), { name: 'Old reminders' });
     if (await tick(sdk)) changed();
+    // What changed in Google meanwhile, without waiting for the first minute to pass.
+    sync.all(sdk).catch((err: Error) => sdk.log.warn(`First sync: ${err.message}`));
   },
   onDisable: () => sync.stop(),
 

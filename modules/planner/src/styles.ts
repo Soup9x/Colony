@@ -5,7 +5,7 @@
  * marks and faint backgrounds; text keeps the theme's colors.
  */
 export const BASE = `
-  :host { display: block; color: var(--colony-color-text); font-size: var(--colony-text-sm); line-height: 1.4;
+  :host { display: block; width: 100%; color: var(--colony-color-text); font-size: var(--colony-text-sm); line-height: 1.4;
     --p-red: #e5484d; --p-orange: #f5793b; --p-yellow: #e2b203; --p-green: #2f9e62; --p-blue: #1f9fdc;
     --p-indigo: #5b6ee1; --p-purple: #a04fc7; --p-pink: #e77f8f;
     --c: var(--colony-color-accent);
@@ -67,6 +67,7 @@ export const BASE = `
   .group:first-child { padding-top: 0; }
   .group.late { color: var(--colony-color-down); }
   .group i { font-style: normal; font-weight: var(--colony-weight-medium); opacity: 0.8; }
+  .task.plain, .entry.task-entry.plain, .chip.todo.plain, .ev.plain, .dots .plain { --c: color-mix(in srgb, var(--colony-color-text) 48%, transparent); }
   .task { display: flex; align-items: flex-start; gap: var(--colony-space-2); border-radius: var(--colony-radius); padding: 5px var(--colony-space-2); }
   .task:hover { background: var(--hover); }
   .tick { width: 20px; height: 20px; margin-top: 1px; border-radius: 50%; border: 2px solid var(--c); display: grid; place-items: center; flex: none;
@@ -139,7 +140,8 @@ export const BASE = `
 export const FORM = `
   .form {
   form { display: flex; flex-direction: column; gap: var(--colony-space-4); }
-  .f { display: flex; flex-direction: column; gap: 5px; min-width: 0; flex: 1 1 130px; }
+  .f { display: flex; flex-direction: column; gap: 5px; min-width: 0; }
+  .line > .f { flex: 1 1 130px; }
   .f > .l { font-size: var(--colony-text-xs); color: var(--soft); font-weight: var(--colony-weight-medium); }
   .line { display: flex; flex-wrap: wrap; gap: var(--colony-space-3); align-items: flex-end; }
   input:not([type='checkbox']), select, textarea { font: inherit; font-size: var(--colony-text-sm); color: var(--colony-color-text); background: var(--colony-color-surface-raised);
@@ -147,7 +149,7 @@ export const FORM = `
   textarea { padding: var(--colony-space-2) var(--colony-space-3); min-height: 74px; resize: vertical; line-height: 1.5; }
   input.big { font-size: var(--colony-text-lg); min-height: 44px; font-weight: var(--colony-weight-medium); }
   input[type='number'] { width: 76px; }
-  .seg { display: inline-flex; padding: 3px; gap: 2px; border-radius: var(--colony-radius); background: color-mix(in srgb, var(--colony-color-text) 7%, transparent); }
+  .seg { display: inline-flex; align-self: flex-start; padding: 3px; gap: 2px; border-radius: var(--colony-radius); background: color-mix(in srgb, var(--colony-color-text) 7%, transparent); }
   .seg button { padding: 5px var(--colony-space-3); border-radius: calc(var(--colony-radius) - 2px); font-size: var(--colony-text-xs); font-weight: var(--colony-weight-medium);
     color: var(--soft); white-space: nowrap; text-align: center; }
   .seg button:hover { color: var(--colony-color-text); }
@@ -163,8 +165,8 @@ export const FORM = `
   .colors button.none[aria-pressed='true'] { box-shadow: none; border: 2px solid var(--colony-color-text); }
   .sw { display: flex; gap: var(--colony-space-3); align-items: flex-start; cursor: pointer; }
   .sw input { width: 17px; height: 17px; margin: 1px 0 0; accent-color: var(--colony-color-accent); flex: none; }
-  .foot { display: flex; gap: var(--colony-space-2); align-items: center; }
-  .foot .sp { flex: 1; }
+  &.foot { display: flex; gap: var(--colony-space-2); align-items: center; width: 100%; }
+  &.foot .sp { flex: 1; }
   .err { color: var(--colony-color-down); font-size: var(--colony-text-xs); }
   .step { display: flex; flex-direction: column; gap: var(--colony-space-2); padding-left: 36px; position: relative; }
   .step::before { content: attr(data-n); position: absolute; left: 0; top: 0; width: 24px; height: 24px; border-radius: 50%; display: grid; place-items: center;
@@ -173,7 +175,8 @@ export const FORM = `
   code { font-family: var(--colony-font-mono); font-size: var(--colony-text-xs); overflow-wrap: anywhere; flex: 1; }
   a { color: var(--colony-color-accent-text); }
   .block { display: flex; flex-direction: column; gap: var(--colony-space-3); }
-  .block + .block { border-top: 1px solid var(--line); padding-top: var(--colony-space-4); }
+  .block + .block { border-top: 1px solid var(--line); padding-top: var(--colony-space-4); margin-top: var(--colony-space-5); }
+  .line.mid { align-items: center; }
   .block h3 { font-size: var(--colony-text-md); }
   .dot { width: 11px; height: 11px; border-radius: 3px; background: var(--c); flex: none; margin-top: 4px; }
   }

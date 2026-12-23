@@ -2,7 +2,7 @@ import type { Settings } from './backend.ts';
 import { button, modal } from './editor.ts';
 import { LOOPBACK, redirectProblem } from './redirect.ts';
 import { isTime } from './time.ts';
-import { h, icon, type PlannerElement } from './ui.ts';
+import { h, type PlannerElement } from './ui.ts';
 
 /** Reminders and Google Calendar, for the person looking; for admins also Google's app. */
 
@@ -224,7 +224,7 @@ export function openSettings(host: PlannerElement, root: ShadowRoot): void {
         }),
         h(
           'div',
-          { class: 'line' },
+          { class: 'line mid' },
           button('Connect Google Calendar', 'primary', () => void connect()),
           app,
         ),
@@ -280,7 +280,7 @@ export function openSettings(host: PlannerElement, root: ShadowRoot): void {
       })(),
       h(
         'div',
-        { class: 'line' },
+        { class: 'line mid' },
         button(
           'Disconnect',
           'secondary',
@@ -324,7 +324,6 @@ export function openSettings(host: PlannerElement, root: ShadowRoot): void {
           h(
             'p',
             { class: 'soft xs' },
-            icon('bell', 13),
             s.clientId === undefined
               ? 'Reminders go to the notification channels that are yours. Ask an admin of this Colony to add one for you.'
               : 'Reminders go to the notification channels that are yours: ',

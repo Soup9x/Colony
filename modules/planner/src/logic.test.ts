@@ -1,3 +1,6 @@
+import type { Sdk } from '@colony/sdk';
+import { columns } from './columns.ts';
+import { paced } from './google.ts';
 import { describe, expect, it } from 'vitest';
 import { addMonths, parseQuick } from './quick.ts';
 import { daysFrom, describeRule, parseRule, untilPart } from './repeat.ts';
@@ -116,6 +119,7 @@ describe('quick add', () => {
     ['remind me to take out the bins tonight', 'Take out the bins', '2026-12-23', '20:00'],
     ['Remind me in 20 minutes to check the oven', 'Check the oven', '2026-12-23', '14:31'],
     ['pay rent on the 1st', 'Pay rent', '2027-01-01', null],
+    ['Pay rent on the 1st of every month', 'Pay rent', '2027-01-01', null],
     ['Renew the domain Jan 15', 'Renew the domain', '2027-01-15', null],
     ['Dinner at 7pm on Friday', 'Dinner', '2026-12-25', '19:00'],
     ['Swap the disk 12/28 at 9:30', 'Swap the disk', '2026-12-28', '09:30'],
@@ -161,5 +165,49 @@ describe('quick add', () => {
     expect(addMonths('2027-01-31', 1)).toBe('2027-02-28');
     expect(addMonths('2026-12-15', 1)).toBe('2027-01-15');
     expect(addMonths('2026-11-30', 13)).toBe('2027-12-30');
+  });
+});
+
+describe('requests to Google', () => {
+  it('take turns when Colony wants fewer a second', async () => {
+    let running = 0;
+    let most = 0;
+    let refused = 0;
+    const sdk = {
+      http: {
+        fetch: async (url: string) => {
+          if (refused < 2) {
+            refused++;
+            throw Object.assign(new Error('Too many requests'), { code: 'ERR_RATE_LIMIT' });
+          }
+          most = Math.max(most, ++running);
+          await new Promise((r) => setTimeout(r, 1));
+          running--;
+          return { url };
+        },
+      },
+    } as unknown as Sdk;
+    const urls = Array.from({ length: 12 }, (_, i) => `https://www.googleapis.com/${i}`);
+    const got = await Promise.all(urls.map((u) => paced(sdk, u)));
+    expect(got).toEqual(urls.map((url) => ({ url })));
+    expect(most).toBeLessThanOrEqual(3);
+    const broken = { http: { fetch: () => Promise.reject(new Error('No route')) } };
+    await expect(paced(broken as unknown as Sdk, 'x')).rejects.toThrow('No route');
+  });
+});
+
+describe('things at the same time', () => {
+  it('stand side by side', () => {
+    const at = (start: number, end: number) => ({ start, end });
+    expect(columns([at(0, 60), at(60, 120)])).toEqual([
+      { col: 0, of: 1 },
+      { col: 0, of: 1 },
+    ]);
+    expect(columns([at(0, 90), at(30, 60), at(60, 120), at(200, 230)])).toEqual([
+      { col: 0, of: 2 },
+      { col: 1, of: 2 },
+      { col: 1, of: 2 },
+      { col: 0, of: 1 },
+    ]);
   });
 });

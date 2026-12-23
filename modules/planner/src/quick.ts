@@ -267,7 +267,7 @@ export function parseQuick(input: string, { now, zone, dayFirst = false }: Quick
       return pick(dayFirst ? coming(b, a, m[3]) : coming(a, b, m[3]));
     });
   if (!day)
-    take(/ (?:on |by )the (\d{1,2})(?:st|nd|rd|th)(?=[ ,.!?])/i, (m) => {
+    take(/ (?:on |by )the (\d{1,2})(?:st|nd|rd|th)(?: of)?(?=[ ,.!?])/i, (m) => {
       const d = Number(m[1]);
       const s = `${today.day.slice(0, 8)}${String(d).padStart(2, '0')}`;
       if (isDay(s) && s >= today.day) return pick(s);

@@ -45,7 +45,7 @@ const WIDGETS: Record<string, string> = {
   'media.requests': 'inbox',
   'media.streams': 'play',
   'media.upcoming': 'calendar',
-  'planner.agenda': 'list',
+  'planner.agenda': 'clock',
   'planner.notes': 'note',
   'planner.todos': 'check',
   'pulse.monitor': 'chart',

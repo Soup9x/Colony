@@ -270,10 +270,16 @@ than looking for a way around it.
   `context.load` is absent when signed out.
 - **actions**: `(target, params, ctx)` → `{ ok, message?, data? }`. Colony validates `params`
   against `paramsSchema`, checks the target (`device:<id>`, `container:…`, `integration:…`),
-  asks for confirmation when `confirm: true`, and logs every run. Only admins can run actions.
+  asks for confirmation when `confirm: true`, and logs every run. Only admins can run
+  actions, except those with `access: 'user'` (below).
   With an `integration` target, `ctx.integration` is that integration, with its secrets when it's
   of your own type. `hidden: true` keeps an action out of Ctrl+K, and `logParams: false` keeps
   its parameters out of the actions log (all three: API revision 7).
+  `access: "user"` (API revision 12) is for something of the person's own, such as their to-do
+  list: everyone who signs in may run it, viewers too. The handler finds who it is in `ctx.actor`
+  (`id`, `name`, `role`) and must only touch what's theirs. Such an action needs
+  `target: "none"`, can't act on agents, and the actions log says only that it ran: no
+  parameters, message or result. `modules/planner` works this way.
   While a handler runs, and only then, `ctx.agents.act(agentId, collector, action, params)`
   runs one of an agent collector's built-in actions (the Docker module's `restart` is
   `ctx.agents.act(id, 'docker', 'restart', { id: 'web' })`). Colony checks `actions`,
@@ -367,7 +373,9 @@ A widget with a background of its own can set the attribute `data-bleed` on its 
 inside your own padding.
 
 For viewers (also those who may edit the board) and on public kiosk boards the context has `readOnly: true` and no `runAction`:
-hide buttons that run actions then (the core refuses them anyway).
+hide buttons that run actions then (the core refuses them anyway). `context.runUserAction(key,
+params)` (API revision 12) runs an `access: "user"` action and is there for everyone who is
+signed in; it throws with the message when the action fails.
 
 **Pages** (`manifest.pages`) are served at `/m/<module>/<page>`; `nav: true` adds them to the
 top bar, `admin: true` hides them from viewers. A page with both is an admin tool: it's listed

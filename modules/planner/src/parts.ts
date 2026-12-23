@@ -192,7 +192,7 @@ export function taskRow(host: PlannerElement, t: Task, open: Opens): HTMLElement
   ].filter((x) => !!x);
   const row = h(
     'div',
-    { class: `task${t.done ? ' done' : ''}`, style: colorOf(t) },
+    { class: `task${t.done ? ' done' : ''}${t.color ? '' : ' plain'}`, style: colorOf(t) },
     tick,
     h(
       'button',
@@ -283,7 +283,7 @@ export function entryRow(host: PlannerElement, e: Entry, day: string, open: Open
   return h(
     'button',
     {
-      class: `entry${e.kind === 'task' ? ' task-entry' : ''}${over ? ' over' : ''}${e.done ? ' done' : ''}`,
+      class: `entry${e.kind === 'task' ? ` task-entry${e.color ? '' : ' plain'}` : ''}${over ? ' over' : ''}${e.done ? ' done' : ''}`,
       style: colorOf(e),
       key: `e-${e.id}-${e.key}-${day}`,
       onclick: () => open.entry(e),
@@ -324,24 +324,27 @@ export interface MonthView {
   start: number;
   entries: Entry[];
   picked: string | null;
-  /** How many lines fit in a day; 0 shows dots. */
-  lines: number;
+  /** How much height a day has for lines, in pixels; 0 shows dots. */
+  room: number;
   pick(day: string): void;
   add?(day: string): void;
 }
+
+const LINE = 22;
+const MORE = 15;
 
 export function monthGrid(host: PlannerElement, v: MonthView, open: Opens): HTMLElement[] {
   const days = monthDays(v.month, v.start);
   const out: HTMLElement[] = days
     .slice(0, 7)
     .map((d) =>
-      h('div', { class: 'wd', text: dayText(d, { weekday: v.lines ? 'short' : 'narrow' }) }),
+      h('div', { class: 'wd', text: dayText(d, { weekday: v.room ? 'short' : 'narrow' }) }),
     );
   // Long things first, so that their bars line up from day to day.
   const long = (e: Entry) => e.endDay > e.day;
   for (const [i, d] of days.entries()) {
     const list = on(v.entries, d).sort((a, b) => Number(long(b)) - Number(long(a)));
-    const fits = list.length > v.lines ? v.lines - 1 : v.lines;
+    const fits = Math.floor((v.room - (list.length * LINE > v.room ? MORE : 0)) / LINE);
     const cell = h('div', {
       class: `cell${d.slice(0, 7) === v.month ? '' : ' off'}${d === host.today ? ' today' : ''}${d === v.picked ? ' picked' : ''}`,
       onclick: () => v.pick(d),
@@ -357,9 +360,17 @@ export function monthGrid(host: PlannerElement, v: MonthView, open: Opens): HTML
         attrs: { 'aria-current': d === host.today ? 'date' : null },
       }),
     );
-    if (!v.lines) {
+    if (!v.room) {
       cell.append(
-        h('div', { class: 'dots' }, ...list.slice(0, 3).map((e) => h('i', { style: colorOf(e) }))),
+        h(
+          'div',
+          { class: 'dots' },
+          ...list
+            .slice(0, 3)
+            .map((e) =>
+              h('i', { class: e.kind === 'task' && !e.color ? 'plain' : '', style: colorOf(e) }),
+            ),
+        ),
       );
     } else {
       for (const e of list.slice(0, Math.max(0, fits))) {
@@ -367,7 +378,7 @@ export function monthGrid(host: PlannerElement, v: MonthView, open: Opens): HTML
         const to = e.endDay > d;
         const kind =
           e.kind === 'task'
-            ? ` todo timed${e.done ? ' done' : ''}`
+            ? ` todo timed${e.done ? ' done' : ''}${e.color ? '' : ' plain'}`
             : e.time && !long(e)
               ? ' timed'
               : '';

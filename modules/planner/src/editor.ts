@@ -2,7 +2,7 @@ import type { FullItem } from './backend.ts';
 import { addMonths } from './quick.ts';
 import { describeRule, parseRule, untilDay, untilPart } from './repeat.ts';
 import { COLORS, type Draft, type Entry, type Kind } from './store.ts';
-import { addDays, dayNumber, isDay, isTime, minutesOf, timeOf, weekday } from './time.ts';
+import { addDays, dayNumber, isDay, isTime, minutesOf, timeOf, wallOf, weekday } from './time.ts';
 import { clock, colorOf, dayText, h, icon, longDay, when, type PlannerElement } from './ui.ts';
 
 /** The window for one item: making it, changing it, deleting it. */
@@ -11,11 +11,7 @@ export function modal(host: ShadowRoot, heading: string, width = '480px') {
   const back = host.activeElement;
   const box = h('colony-modal', { attrs: { heading, width } });
   const body = h('div', { class: 'form' });
-  const foot = h('div', {
-    class: 'form foot',
-    style: { width: '100%' },
-    attrs: { slot: 'footer' },
-  });
+  const foot = h('div', { class: 'form foot', attrs: { slot: 'footer' } });
   box.append(body, foot);
   const close = () => box.removeAttribute('open');
   const gone = () => {
@@ -145,6 +141,13 @@ export function openEditor(host: PlannerElement, root: ShadowRoot, o: EditorOpti
   const first = { day: d.day, time: d.time };
   // Someone who never touched the reminders gets the fitting one for what they choose.
   let remindTouched = !!item;
+  /** A time the person didn't choose: it only makes sense for an event. */
+  let offered: string | null = null;
+  if (!item && d.kind === 'event' && !d.time) {
+    d.time = nextHour(d.day);
+    d.remind = [10];
+    offered = d.time;
+  }
   let custom: Custom | null = null;
   let ends: 'never' | 'on' | 'after' = 'never';
   let endDay = '';
@@ -184,6 +187,14 @@ export function openEditor(host: PlannerElement, root: ShadowRoot, o: EditorOpti
     e.preventDefault();
     void save();
   });
+
+  /** The next full hour today, nine o'clock on another day. */
+  function nextHour(day: string | null) {
+    const now = wallOf(Date.now(), host.home?.zone ?? 'UTC');
+    return day === now.day && now.time < '23'
+      ? timeOf((Number(now.time.slice(0, 2)) + 1) * 60)
+      : '09:00';
+  }
 
   const setDay = (day: string | null) => {
     const had = !!d.day;
@@ -253,11 +264,27 @@ export function openEditor(host: PlannerElement, root: ShadowRoot, o: EditorOpti
       if (!remindTouched && d.day) d.remind = [t && d.kind === 'event' ? 10 : 0];
       draw();
     };
+    if (d.kind === 'event')
+      out.push(
+        segmented(
+          'Time',
+          [
+            ['timed', 'At a time'],
+            ['all', 'All day'],
+          ] as const,
+          d.time ? 'timed' : 'all',
+          (v) => setTime(v === 'timed' ? nextHour(d.day) : null),
+        ),
+      );
     const line = h(
       'div',
       { class: 'line' },
       field('Day', dateInput(d.day, 'Day', setDay)),
-      field(d.kind === 'event' ? 'From' : 'Time (optional)', timeInput(d.time, 'Time', setTime)),
+      (d.kind === 'task' || d.time) &&
+        field(
+          d.kind === 'event' ? 'From' : 'Time (optional)',
+          timeInput(d.time, 'Time', (t) => (t || d.kind === 'task') && setTime(t)),
+        ),
     );
     if (d.kind === 'event' && d.time) {
       const from = minutesOf(d.time);
@@ -284,17 +311,8 @@ export function openEditor(host: PlannerElement, root: ShadowRoot, o: EditorOpti
       );
     }
     out.push(line);
-    if (d.kind === 'event')
-      out.push(
-        h('p', {
-          class: 'soft xs',
-          text: d.time
-            ? d.minutes >= 1440 || minutesOf(d.time) + d.minutes > 1440
-              ? 'Ends on a later day.'
-              : ''
-            : 'Leave the time empty for something that takes all day.',
-        }),
-      );
+    if (d.kind === 'event' && d.time && minutesOf(d.time) + d.minutes > 1440)
+      out.push(h('p', { class: 'soft xs', text: 'Ends on the next day.' }));
     return out;
   };
 
@@ -503,14 +521,17 @@ export function openEditor(host: PlannerElement, root: ShadowRoot, o: EditorOpti
           d.kind,
           (k) => {
             d.kind = k;
-            if (k === 'event' && !d.day) d.day = today;
+            if (k === 'event' && !d.time) {
+              d.day ??= today;
+              d.time = offered = nextHour(d.day);
+            } else if (k !== 'event' && d.time === offered) d.time = null;
             if (!remindTouched && d.day) d.remind = [d.time && k === 'event' ? 10 : 0];
             draw();
           },
         ),
       !!key &&
         field(
-          `It repeats ${describeRule(item!.rrule)}. Change`,
+          `It repeats ${describeRule(item!.rrule).replace(/^E/, 'e')}. Change`,
           segmented(
             'Change',
             [
@@ -670,7 +691,7 @@ export function openLook(
             .join(', '),
         )
       : null,
-    item?.rrule ? line('repeat', `Repeats ${item.repeats}`) : null,
+    item?.rrule ? line('repeat', item.repeats) : null,
     e.where ? line('place', e.where) : null,
     e.calendar ? line('calendar', `From your calendar “${e.calendar}”`) : null,
     item ? line('people', `Shared by ${item.by}`) : null,

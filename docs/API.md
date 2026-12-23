@@ -34,6 +34,21 @@ Keys can expire (30, 90 or 365 days, or never) and can be revoked at any time. E
 made with a key is in **Admin → Activity** (`api.request`), with the key's name. Wrong keys
 are rate-limited per address.
 
+### Add a to-do or reminder
+
+With the module Calendar and reminders and a key of yours with the `actions` scope, anything that
+can send a web request can add to your list, in plain words:
+
+```sh
+curl -X POST https://colony.example/api/v1/actions/planner.add/run \
+  -H "Authorization: Bearer colony_…" \
+  -H "Content-Type: application/json" \
+  -d '{"params": {"text": "call the dentist tomorrow at 3pm"}}'
+```
+
+The answer's `message` says what Colony understood. `"kind": "note"` makes it a note, and
+`"shared": true` lets everyone who signs in see it.
+
 ## Incoming webhooks
 
 Make one in **Admin → API → Incoming webhooks**. You get a URL and a token (shown once).

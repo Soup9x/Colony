@@ -127,7 +127,7 @@ export function redraw(box: HTMLElement, state: unknown, draw: () => Child[]): v
   if (back)
     [...box.querySelectorAll<HTMLElement>('[data-key]')]
       .find((e) => e.dataset.key === back)
-      ?.focus();
+      ?.focus({ preventScroll: true });
 }
 
 // ---- dates in words --------------------------------------------------------------------------

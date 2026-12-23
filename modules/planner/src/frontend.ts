@@ -12,11 +12,12 @@ import {
   todayRing,
   type Opens,
 } from './parts.ts';
+import { columns } from './columns.ts';
 import { addMonths } from './quick.ts';
 import { openSettings } from './settings.ts';
 import type { Entry, Kind } from './store.ts';
 import { BASE, FORM } from './styles.ts';
-import { addDays, dayNumber, dayOf, isDay, minutesOf, timeOf, wallOf, weekday } from './time.ts';
+import { addDays, dayNumber, minutesOf, timeOf, wallOf, weekday } from './time.ts';
 import {
   clock,
   colorOf,
@@ -100,7 +101,7 @@ abstract class Base extends PlannerElement {
 // ---- widgets ---------------------------------------------------------------------------------
 
 abstract class Widget extends Base {
-  protected readonly box = h('div', { class: 'w' });
+  protected readonly box = h('div', { class: 'w pad' });
   protected opts: Record<string, unknown> = {};
   #size: ResizeObserver | null = null;
   protected w = 0;
@@ -110,6 +111,7 @@ abstract class Widget extends Base {
     super();
     this.css(
       `:host { height: 100%; }
+      .pad { padding: var(--colony-space-3) var(--colony-space-4); }
       .w { height: 100%; display: flex; flex-direction: column; gap: var(--colony-space-2); min-height: 0; }
       .head { display: flex; align-items: center; gap: var(--colony-space-2); flex: none; }
       .head .t { flex: 1; min-width: 0; font-weight: var(--colony-weight-bold); font-size: var(--colony-text-md); }
@@ -295,8 +297,8 @@ class Month extends Widget {
     // Small ones show dots, and the day you pick below them.
     const small = this.w < 460;
     const below = small && this.hgt > 380;
-    const rows = this.days ? (dayNumber(this.days().to) - dayNumber(this.days().from) + 1) / 7 : 6;
-    const lines = small ? 0 : Math.max(1, Math.floor(((this.hgt - 72) / rows - 33) / 21));
+    const rows = (dayNumber(this.days().to) - dayNumber(this.days().from) + 1) / 7;
+    const room = small ? 0 : Math.max(23, Math.floor((this.hgt - 92) / rows) - 31);
     const day = this.#day ?? (below ? today : null);
     const minute = Math.floor(Date.now() / 60_000);
     redraw(
@@ -306,7 +308,7 @@ class Month extends Widget {
         range,
         this.#shown,
         day,
-        lines,
+        room,
         below,
         minute,
         this.notice,
@@ -389,6 +391,7 @@ class Month extends Widget {
             this.plus('event', day ?? undefined),
           ),
           this.said(),
+          this.trouble(() => this.toPage('?settings=1')),
           h(
             'div',
             { class: 'month' },
@@ -399,7 +402,7 @@ class Month extends Widget {
                 start: weekStart(this.format),
                 entries,
                 picked: below ? day : null,
-                lines,
+                room,
                 pick: (d) => {
                   this.#day = d;
                   this.draw();
@@ -421,7 +424,6 @@ class Todos extends Widget {
     super(
       `.sum { display: flex; align-items: center; gap: var(--colony-space-3); flex: 1; min-width: 0; } .sum b { display: block; font-size: var(--colony-text-md); line-height: 1.25; }`,
     );
-    this.box.classList.add('body');
     const list = h('div', { class: 'w' });
     this.box.append(this.#top, this.#add.form, this.#add.read, list);
     this.#list = list;
@@ -438,15 +440,7 @@ class Todos extends Widget {
     this.#add.form.hidden = !can;
     const show = this.opts.show ?? 'all';
     const tasks = (home?.tasks ?? []).filter((t) => show !== 'shared' || t.shared);
-    const common = [
-      home,
-      minute,
-      today,
-      this.notice,
-      !!this.ctx?.load,
-      this.format?.prefs,
-      show,
-    ];
+    const common = [home, minute, today, this.notice, !!this.ctx?.load, this.format?.prefs, show];
     redraw(this.#top, [...common, this.hgt > 210], () => {
       if (!home) return [];
       const r = todayRing({ ...home, tasks }, today);
@@ -559,31 +553,6 @@ class Notes extends Widget {
 type View = 'month' | 'week' | 'agenda';
 const HOUR = 46;
 
-/** Side by side when things overlap: which column, out of how many. */
-export function columns(list: { start: number; end: number }[]): { col: number; of: number }[] {
-  const out = list.map(() => ({ col: 0, of: 1 }));
-  let group: number[] = [];
-  let ends: number[] = [];
-  const close = () => {
-    for (const i of group) out[i]!.of = ends.length;
-    group = [];
-    ends = [];
-  };
-  for (const i of list
-    .map((_, n) => n)
-    .sort((a, b) => list[a]!.start - list[b]!.start || list[b]!.end - list[a]!.end)) {
-    const { start, end } = list[i]!;
-    if (group.length && ends.every((e) => e <= start)) close();
-    let col = ends.findIndex((e) => e <= start);
-    if (col < 0) col = ends.length;
-    ends[col] = end;
-    out[i]!.col = col;
-    group.push(i);
-  }
-  close();
-  return out;
-}
-
 class Page extends Base {
   #view: View = 'month';
   #day = '';
@@ -611,6 +580,7 @@ class Page extends Base {
       .top .sp { flex: 1; }
       .top .nav { display: flex; align-items: center; }
       .cols { display: grid; grid-template-columns: minmax(0, 1fr) 320px; gap: var(--colony-space-4); align-items: start; }
+      .left { display: flex; flex-direction: column; gap: var(--colony-space-4); min-width: 0; }
       .side { display: flex; flex-direction: column; gap: var(--colony-space-4); min-width: 0; }
       .panel { background: var(--colony-color-surface); border: var(--colony-card-border); border-radius: var(--colony-radius-lg); padding: var(--colony-space-4); box-shadow: var(--colony-shadow); min-width: 0; }
       .panel > .h { display: flex; align-items: center; gap: var(--colony-space-3); margin-bottom: var(--colony-space-3); }
@@ -619,7 +589,7 @@ class Page extends Base {
       .side .panel .rows { margin-inline: calc(-1 * var(--colony-space-2)); }
       .stack { display: flex; flex-direction: column; gap: var(--colony-space-2); }
       .cal { padding: var(--colony-space-3); }
-      .cal .month { grid-auto-rows: 116px; }
+      .cal .month { grid-auto-rows: 120px; }
       .cal .month .chip { font-size: 12px; height: 20px; }
       .cal .cell + .cell { border-left: 1px solid var(--line); }
       .cal .month > .cell:nth-child(7n + 1) { border-left: 0; }
@@ -640,20 +610,22 @@ class Page extends Base {
       .week .col { position: relative; border-left: 1px solid var(--line); cursor: cell;
         background: repeating-linear-gradient(to bottom, var(--line) 0 1px, transparent 1px ${HOUR}px); }
       .week .col.today { background-color: color-mix(in srgb, var(--colony-color-accent) 6%, transparent); }
-      .ev { position: absolute; overflow: hidden; padding: 2px 6px; border-radius: 6px; font-size: 12px; line-height: 1.25; cursor: pointer;
+      .ev { position: absolute; overflow: hidden; display: flex; flex-direction: column; padding: 2px 6px; border-radius: 6px; font-size: 12px; line-height: 1.25; cursor: pointer;
         background: color-mix(in srgb, var(--c) 28%, var(--colony-color-surface)); border-left: 3px solid var(--c); box-shadow: 0 0 0 1px var(--colony-color-surface); }
       .ev:hover { background: color-mix(in srgb, var(--c) 40%, var(--colony-color-surface)); z-index: 2; }
-      .ev b { display: block; font-weight: var(--colony-weight-medium); overflow: hidden; text-overflow: ellipsis; }
+      .ev b { display: block; flex: none; max-height: 2.6em; font-weight: var(--colony-weight-medium); overflow: hidden; text-overflow: ellipsis; }
       .ev.done b { text-decoration: line-through; opacity: 0.7; }
       .ev.over { opacity: 0.62; }
       .nowline { position: absolute; left: 0; right: 0; height: 2px; background: var(--colony-color-down); z-index: 3; pointer-events: none; }
       .nowline::before { content: ''; position: absolute; left: -4px; top: -3px; width: 8px; height: 8px; border-radius: 50%; background: inherit; }
+      .hintbox { background: var(--hover); color: var(--soft); }
       .hint { font-size: var(--colony-text-xs); }
       .notes-head { max-width: 420px; flex: 1 1 240px; }
       .narrow .cols { grid-template-columns: minmax(0, 1fr); }
-      .narrow .cal .month { grid-auto-rows: 88px; }
+      .narrow .left { display: contents; } .narrow .notes-panel { order: 2; }
+      .narrow .cal .month { grid-auto-rows: 92px; }
       .phone .cal .month { grid-auto-rows: 46px; }
-      .phone .top h2 { font-size: var(--colony-text-xl); }
+      .phone .top h2 { font-size: var(--colony-text-lg); white-space: nowrap; }
       .phone .top .sp { display: none; }
       .phone .top .seg { order: 9; flex: 1; } .phone .top .seg button { flex: 1; }
       .phone .top h2 { flex: 1; }
@@ -666,7 +638,7 @@ class Page extends Base {
       h(
         'div',
         { class: 'cols' },
-        this.#cal,
+        h('div', { class: 'left' }, this.#cal, this.#notesPanel()),
         h(
           'div',
           { class: 'side' },
@@ -681,17 +653,6 @@ class Page extends Base {
             this.#tasks,
           ),
         ),
-      ),
-      h(
-        'section',
-        { class: 'panel', label: 'Notes' },
-        h(
-          'div',
-          { class: 'h', style: { 'flex-wrap': 'wrap' } },
-          h('h3', { text: 'Notes', style: { flex: '1' } }),
-          h('div', { class: 'notes-head' }, this.#note.form),
-        ),
-        this.#notes,
       ),
     );
     this.root.append(this.#grid);
@@ -756,6 +717,24 @@ class Page extends Base {
     else openSettings(this, this.root);
   }
 
+  #notesPanel() {
+    return h(
+      'section',
+      { class: 'panel notes-panel', label: 'Notes' },
+      h(
+        'div',
+        { class: 'h', style: { 'flex-wrap': 'wrap' } },
+        h('h3', { text: 'Notes', style: { flex: '1' } }),
+        h('div', { class: 'notes-head' }, this.#note.form),
+      ),
+      this.#notes,
+    );
+  }
+
+  /** The height a day of the month has for things; 0 for dots. */
+  get #room() {
+    return this.#w < 560 ? 0 : this.#w < 860 ? 60 : 88;
+  }
   get #at() {
     return this.#day || this.today;
   }
@@ -802,6 +781,7 @@ class Page extends Base {
     const { home, range, today } = this;
     const f = this.format?.prefs;
     const day = this.#at;
+    if (!this.#w) return;
     const { from, to } = this.days();
     const minute = Math.floor(Date.now() / 60_000);
     const can = !!this.ctx?.runUserAction;
@@ -813,9 +793,13 @@ class Page extends Base {
       () => {
         const same = from.slice(0, 7) === to.slice(0, 7);
         const title =
-          this.#view === 'month' || same
-            ? dayText(day, { month: 'long', year: 'numeric' })
-            : `${dayText(from, { month: 'short' })} – ${dayText(to, { month: 'short', year: 'numeric' })}`;
+          this.#view === 'agenda'
+            ? day === today
+              ? 'Coming up'
+              : `From ${dayText(day, { month: 'long', day: 'numeric' })}`
+            : this.#view === 'month' || same
+              ? dayText(day, { month: 'long', year: 'numeric' })
+              : `${dayText(from, { month: 'short' })} – ${dayText(to, { month: 'short', year: 'numeric' })}`;
         return [
           h('h2', { text: title, attrs: { 'aria-live': 'polite' } }),
           h(
@@ -860,7 +844,7 @@ class Page extends Base {
       },
     );
 
-    const cal = [range, from, to, day, today, this.#view, this.#w < 560, minute, !!home, f];
+    const cal = [range, from, to, day, today, this.#view, this.#room, minute, !!home, f];
     const scroll = this.#cal.querySelector('.scroll')?.scrollTop;
     redraw(this.#cal, cal, () => {
       const blank = this.blank('calendar');
@@ -886,7 +870,7 @@ class Page extends Base {
               ? h(
                   'button',
                   {
-                    class: 'notice bad',
+                    class: 'notice hintbox',
                     key: 'silent',
                     onclick: () => openSettings(this, this.root),
                   },
@@ -1024,7 +1008,7 @@ class Page extends Base {
           start: weekStart(this.format),
           entries: this.range?.entries ?? [],
           picked: this.#at,
-          lines: this.#w < 560 ? 0 : this.#w < 860 ? 2 : 4,
+          room: this.#room,
           pick: (d) => this.#go(d),
           add: this.ctx?.runUserAction && ((d) => this.opens.create('event', d)),
         },
@@ -1113,7 +1097,7 @@ class Page extends Base {
               h(
                 'button',
                 {
-                  class: `chip${e.kind === 'task' ? ` todo${e.done ? ' done' : ''}` : ''}${e.day < d ? ' from' : ''}${e.endDay > d ? ' to' : ''}`,
+                  class: `chip${e.kind === 'task' ? ` todo${e.done ? ' done' : ''}${e.color ? '' : ' plain'}` : ''}${e.day < d ? ' from' : ''}${e.endDay > d ? ' to' : ''}`,
                   style: colorOf(e),
                   title: e.title,
                   key: `a-${e.id}-${d}`,
@@ -1159,7 +1143,7 @@ class Page extends Base {
           h(
             'button',
             {
-              class: `ev${e.done ? ' done' : ''}${Math.max(e.end, e.start) < Date.now() ? ' over' : ''}`,
+              class: `ev${e.done ? ' done' : ''}${e.kind === 'task' && !e.color ? ' plain' : ''}${Math.max(e.end, e.start) < Date.now() ? ' over' : ''}`,
               title: `${e.title}\n${when(e, format)}`,
               key: `v-${e.id}-${e.key}-${d}`,
               style: {

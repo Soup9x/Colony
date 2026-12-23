@@ -59,6 +59,36 @@ function parse(r: HttpResponse): Record<string, unknown> | null {
   }
 }
 
+const WAITING: (() => void)[] = [];
+let running = 0;
+
+/**
+ * Colony lets a module make five requests a second. A first sync or a board with several
+ * calendars needs more: those take turns, instead of failing.
+ */
+export async function paced(
+  sdk: Sdk,
+  ...request: Parameters<Sdk['http']['fetch']>
+): ReturnType<Sdk['http']['fetch']> {
+  if (running >= 3) await new Promise<void>((go) => WAITING.push(go));
+  else running++;
+  try {
+    for (let n = 0; ; n++) {
+      try {
+        return await sdk.http.fetch(...request);
+      } catch (err) {
+        if ((err as { code?: string }).code !== 'ERR_RATE_LIMIT' || n >= 30) throw err;
+        await new Promise((r) => setTimeout(r, 250));
+      }
+    }
+  } finally {
+    // The next one takes over this place.
+    const next = WAITING.shift();
+    if (next) next();
+    else running--;
+  }
+}
+
 export class Google {
   readonly #tokens = new Map<string, Token>();
   readonly #refreshing = new Map<string, Promise<string>>();
@@ -165,7 +195,7 @@ export class Google {
   }
 
   #post(sdk: Sdk, url: string, body: Record<string, string>): Promise<HttpResponse> {
-    return sdk.http.fetch(url, {
+    return paced(sdk, url, {
       method: 'POST',
       headers: { 'content-type': 'application/x-www-form-urlencoded' },
       body: form(body),
@@ -224,7 +254,7 @@ export class Google {
     const send = async () => {
       const token = await this.#access(sdk, user);
       const q = form(query);
-      return sdk.http.fetch(`${API}${path}${q ? `?${q}` : ''}`, {
+      return paced(sdk, `${API}${path}${q ? `?${q}` : ''}`, {
         method,
         headers: {
           authorization: `Bearer ${token}`,
