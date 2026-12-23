@@ -72,12 +72,12 @@ function kindOf(event: string, significance: string | undefined): Kind {
 
 const HAZARDS: [RegExp, Hazard][] = [
   [/tornado/i, 'tornado'],
-  [/thunderstorm/i, 'storm'],
-  [/flood|tsunami|surge|surf|rip current|beach|seiche|hydrologic/i, 'flood'],
+  [/thunderstorm|special marine/i, 'storm'],
+  [/flood|tsunami|surge|surf|rip current|beach|seiche|hydrologic|hazardous seas/i, 'flood'],
   [/winter|snow|blizzard|ice|freez|frost|cold|chill|avalanche|sleet/i, 'winter'],
   [/fire|red flag|smoke|air quality|ashfall/i, 'fire'],
   [/heat/i, 'heat'],
-  [/wind|gale|hurricane|tropical|typhoon|dust|squall|small craft/i, 'wind'],
+  [/wind|gale|hurricane|tropical|typhoon|dust|squall|small craft|storm w/i, 'wind'],
 ];
 const hazardOf = (event: string): Hazard => HAZARDS.find(([re]) => re.test(event))?.[1] ?? 'other';
 
@@ -98,18 +98,28 @@ function section(all: string[], name: string): string | null {
   return null;
 }
 
+/** Some parts still come in capitals, with dots for commas. */
+function calm(text: string): string {
+  if (/[a-z]/.test(text)) return text;
+  const t = text
+    .toLowerCase()
+    .replace(/(\s*\.{3,}\s*)+/g, ', ')
+    .replace(/^, |, $/g, '');
+  return t.charAt(0).toUpperCase() + t.slice(1);
+}
+
 function summaryOf(p: Properties, text: string[]): string {
   const hazard = section(text, 'HAZARD');
   const impact = section(text, 'IMPACT');
   const shout = p.parameters?.NWSheadline?.[0]?.replace(/\s+/g, ' ').trim();
-  const s =
+  const s = calm(
     section(text, 'WHAT') ??
-    (hazard ? [hazard, impact].filter(Boolean).join(' ') : null) ??
-    // All capitals; still better than a paragraph about the forecast office's radar.
-    (shout ? shout.charAt(0) + shout.slice(1).toLowerCase() : null) ??
-    text[0] ??
-    p.headline ??
-    '';
+      (hazard ? [hazard, impact].filter(Boolean).join(' ') : null) ??
+      shout ??
+      text[0] ??
+      p.headline ??
+      '',
+  );
   return s.length > 300 ? `${s.slice(0, 299).trimEnd()}…` : s;
 }
 
@@ -193,6 +203,8 @@ export async function activeAlerts(sdk: Sdk, at: Point, now: number): Promise<Al
     `https://api.weather.gov/alerts/active?point=${n(at.latitude)},${n(at.longitude)}`,
     { headers: { accept: 'application/geo+json' }, timeoutMs: 15_000 },
   );
+  if (r.status === 400 && r.body.includes('out of bounds'))
+    throw new Error('This place is outside the area the National Weather Service covers.');
   if (!r.ok) throw new Error(`The Weather Service answered HTTP ${r.status}.`);
   return alertsOf(r.json(), now);
 }

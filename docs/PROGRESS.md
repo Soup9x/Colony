@@ -32,8 +32,9 @@ created on 2026-12-22 (`agent/internal/update/keys/release-2026.pem`).
     again only when it gets worse. After ten minutes without an answer the widget and Needs
     attention say that nothing can be checked, instead of "No warnings".
   - Core: a module's settings can have a search box (`x-colony-lookup`), as widget settings do.
-  - Tests: unit tests, and a real core in Chromium with made-up answers in the Weather Service's
-    format. **Not tried: the real service**, which this container couldn't reach.
+  - Tests: unit tests, a real core in Chromium with made-up answers in the Weather Service's
+    format, and the module's reading of the real service's 970 alerts of 2026-12-23. **Not tried:**
+    a warning from start to end, and a notification on a phone.
 
 - **Ford car drawing** (branch `claude/project-thread-vkqi3z`, 2026-12-23): asked for by the owner.
   `ford` 1.1.0 draws the car from above in detail and shows open doors, trunk and hood; frontend only.

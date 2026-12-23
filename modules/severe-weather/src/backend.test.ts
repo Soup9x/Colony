@@ -162,6 +162,16 @@ describe('reading alerts', () => {
     });
   });
 
+  it('turns capitals into a sentence', () => {
+    const parameters = {
+      NWSheadline: ['...GALE WARNING UNTIL 6 PM...\n...HEAVY SPRAY TONIGHT...'],
+    };
+    const f = feature({ event: 'Gale Warning', description: 'TODAY...Wind.', parameters }, '');
+    expect(alertsOf({ features: [f] }, NOW)[0]!.summary).toBe(
+      'Gale warning until 6 pm, heavy spray tonight',
+    );
+  });
+
   it('knows "until further notice" from a message that expires', () => {
     const f = feature({
       event: 'Flood Warning',
@@ -209,6 +219,20 @@ describe('the module', () => {
   it('says so when the place is unknown', async () => {
     const core = await started({ place: 'Springfield, Norway' });
     expect((await alerts(core)).problem).toContain(`There's no "Springfield, Norway"`);
+  });
+
+  it('says so when the Weather Service does not cover the place', async () => {
+    const core = createFakeCore(module, {
+      manifest: manifest as unknown as Partial<Manifest>,
+      settings: { place: 'Oslo', latitude: 59.9, longitude: 10.7 },
+      http: () => ({
+        status: 400,
+        body: '{"detail":"Parameter \\"point\\" is invalid: out of bounds"}',
+      }),
+    });
+    await core.start();
+    await vi.advanceTimersByTimeAsync(0);
+    expect((await alerts(core)).problem).toContain('outside the area');
   });
 
   it('lists warnings and watches in Needs attention, or what was chosen', async () => {
