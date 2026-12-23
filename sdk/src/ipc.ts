@@ -33,6 +33,8 @@ export interface WorkerCapabilities {
   integrations: string[];
   services: Record<string, string[]>;
   search: boolean;
+  /** Absent from workers built with an SDK before it. */
+  attention?: boolean;
   /** Absent from workers built with an SDK before settings lookups. */
   lookups?: string[];
   migrateSettings: boolean;
@@ -93,6 +95,7 @@ export interface CoreToWorker {
     result: unknown;
   };
   search: { params: { query: string; actor?: Actor }; result: unknown };
+  attention: { params: { integrations: WidgetIntegration[] }; result: unknown };
   lookup: { params: { name: string; query: string; actor?: Actor }; result: unknown };
   integrationTest: {
     params: { type: string; config: Record<string, Json>; secrets: Record<string, string> };

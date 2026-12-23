@@ -4,6 +4,7 @@
  */
 const MODULES: Record<string, string> = {
   apps: 'grid',
+  attention: 'shield',
   disks: 'hard-drive',
   docker: 'box',
   essentials: 'layout',

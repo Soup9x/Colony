@@ -49,6 +49,11 @@ export function describePermissions(p: ManifestPermissions | undefined): Permiss
       key: 'checks',
       label: 'Have Colony check whether addresses answer (web, ping, port or DNS), and how fast',
     });
+  if (p?.attention)
+    out.push({
+      key: 'attention',
+      label: 'See everything Colony finds wrong (devices, services, integrations, backups)',
+    });
   if (p?.devices === 'read') out.push({ key: 'devices:read', label: 'Read your device inventory' });
   if (p?.devices === 'write') {
     out.push({

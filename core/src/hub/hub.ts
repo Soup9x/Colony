@@ -27,6 +27,7 @@ import { EventBus } from './events.js';
 import { MetricsService } from './metrics.js';
 import { NotifyService } from './notify.js';
 import { AlertService } from './alerts.js';
+import { AttentionService } from './attention.js';
 import { SubjectGraph } from './subjects.js';
 import { SelfMonitor } from './selfmon.js';
 import { BackupService } from '../backup/service.js';
@@ -60,6 +61,7 @@ export class Hub {
   readonly checks: CheckService;
   readonly notify: NotifyService;
   readonly alerts: AlertService;
+  readonly attention: AttentionService;
   readonly actions: ActionService;
   readonly contributions: ContributionService;
   readonly integrations: IntegrationService;
@@ -216,6 +218,19 @@ export class Hub {
         this.agents.setTargets(moduleId, collector, targets),
       act: (id, collector, action, params) => this.agents.act(id, collector, action, params),
     };
+    this.attention = new AttentionService(
+      {
+        status: this.status,
+        alerts: this.alerts,
+        notify: this.notify,
+        modules: this.modules,
+        integrations: this.integrations,
+        agents: this.agents,
+        log,
+      },
+      this.bus,
+    );
+    this.modules.attention = () => this.attention.list();
     this.actions.describeTarget = async (target) => {
       const container = /^container:([^/]+)\/(.+)$/.exec(target);
       if (container) {
@@ -340,7 +355,7 @@ export class Hub {
   }
 
   /**
-   * Official modules shipped in the image (Apps, Essentials) are installed and enabled once,
+   * Official modules shipped in the image (Apps, Essentials, Needs attention) are installed and enabled once,
    * with their permissions approved: they come with Colony itself. Each is installed only
    * the first time it's seen, so one an admin uninstalls stays uninstalled.
    */

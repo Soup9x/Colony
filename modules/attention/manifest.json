@@ -1,0 +1,82 @@
+{
+  "id": "attention",
+  "name": "Needs attention",
+  "version": "1.0.0",
+  "description": "One list of everything that is wrong right now, over all your devices, services and modules. When nothing is, it says so.",
+  "author": "Colony",
+  "license": "MIT",
+  "colonyApi": 1,
+  "permissions": {
+    "attention": true,
+    "actions": true
+  },
+  "requires": {
+    "apiRevision": 13
+  },
+  "resources": {
+    "memoryMb": 64
+  },
+  "widgets": [
+    {
+      "id": "list",
+      "name": "Needs attention",
+      "description": "Everything that is wrong right now, worst first, each with a link to where you look into it. Says \"All good\" when nothing is.",
+      "element": "colony-attention-list",
+      "sizes": [
+        "4x3",
+        "3x3",
+        "4x4",
+        "4x2",
+        "3x2",
+        "2x2",
+        "6x2",
+        "6x3",
+        "2x1",
+        "3x1",
+        "4x1",
+        "12x2"
+      ],
+      "appearance": {
+        "showTitle": false
+      },
+      "data": {
+        "provider": "list",
+        "intervalSec": 30,
+        "staleAfterSec": 180
+      }
+    }
+  ],
+  "actions": [
+    {
+      "id": "hide",
+      "name": "Hide a line",
+      "description": "Used by the widget: leaves one thing out of Needs attention for a day, until it's fixed, or always.",
+      "target": "none",
+      "hidden": true,
+      "paramsSchema": {
+        "type": "object",
+        "required": ["key", "for"],
+        "additionalProperties": false,
+        "properties": {
+          "key": { "type": "string", "minLength": 1, "maxLength": 500 },
+          "for": { "enum": ["day", "fixed", "always"] }
+        }
+      }
+    },
+    {
+      "id": "show",
+      "name": "Show a line again",
+      "description": "Used by the widget: brings back something that was hidden.",
+      "target": "none",
+      "hidden": true,
+      "paramsSchema": {
+        "type": "object",
+        "required": ["key"],
+        "additionalProperties": false,
+        "properties": {
+          "key": { "type": "string", "minLength": 1, "maxLength": 500 }
+        }
+      }
+    }
+  ]
+}

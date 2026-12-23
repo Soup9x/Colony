@@ -1,7 +1,7 @@
 {
   "id": "docker",
   "name": "Docker",
-  "version": "1.3.1",
+  "version": "1.4.0",
   "description": "Containers on every host with an agent: state, image, uptime, CPU and memory, grouped by host, with start, stop and restart after you confirm.",
   "author": "Colony",
   "license": "MIT",

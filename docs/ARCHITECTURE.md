@@ -59,7 +59,7 @@ colony/
     src/app/             routes, board engine, wizard, admin pages, i18n
   sdk/             @colony/sdk — module types, worker runtime, test harness, CLI (`colony module ...`)
     templates/module/    scaffold used by `colony module create`
-  modules/         official modules: hello/, apps/, essentials/, riskwatch/, docker/, hosts/, speedtest/, pulse/, media/, ups/, disks/, stratum/, local-ai/, spotify/, unifi/, planner/
+  modules/         official modules: hello/, apps/, essentials/, attention/, riskwatch/, docker/, hosts/, speedtest/, pulse/, media/, ups/, disks/, stratum/, local-ai/, spotify/, unifi/, planner/
   agent/           Go module: cmd/colony-agent, internal/{conn,collectors,service,update}
   registry/        registry.json (+ JSON Schema for it)
   deploy/          install.sh, docker-compose.yml, .env.example, Dockerfile(s)
@@ -299,6 +299,17 @@ the core: a device's status is the worst of its own state and anything linked to
 is the worst of its items; global is the count of non-`up` subjects ("media-01: 1 problem").
 `unknown` never counts as a problem, `stale` is a freshness flag rather than a state, and
 the UI renders all of these through one `<colony-status>` component.
+
+### 5.4a What needs attention (`core/src/hub/attention.ts`)
+
+One list of what is wrong now, for the bundled `attention` module's widget: statuses that are
+degraded or down, firing alerts (not `info`), and what modules add with their `attention` hook,
+each once, worst first, with a link. A module's own words replace its status for the same subject,
+an alert is left out when what it watches is listed already, and maintenance windows apply. A
+module that fails or takes over 8 s is named in `unchecked`, so nobody reads silence as "all good".
+Nothing is stored; an answer is shared for 20 s, or until a status or alert changes. Modules read
+it with `sdk.attention.list()` (permission `attention`). Hidden lines belong to the widget's module
+(its kv), which only ever sees the list.
 
 ### 5.5 Event bus
 

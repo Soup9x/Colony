@@ -1,4 +1,4 @@
-import type { AgentInfo, DeviceCell, Format, Json, MetricSample } from '@colony/sdk';
+import type { AgentInfo, AttentionItem, DeviceCell, Format, Json, MetricSample } from '@colony/sdk';
 
 /** Thresholds where a bar turns amber, then red. */
 export const WARN = { cpu: 80, mem: 85, disk: 85 } as const;
@@ -212,4 +212,24 @@ export function cellsOf(h: HostView, f: Format): Record<string, DeviceCell> {
       title: 'Received and sent, all physical interfaces',
     };
   return out;
+}
+
+/** For "Needs attention": disks that are nearly full, from the levels where the bars turn. */
+export function attentionOf(hosts: HostView[], f: Format): AttentionItem[] {
+  return hosts
+    .filter((h) => h.online && !h.stale)
+    .flatMap((h) =>
+      h.disks
+        .filter((d) => d.percent >= WARN.disk)
+        .map((d) => ({
+          key: `disk:${h.agentId}:${d.mount}`,
+          title: `${d.mount} on ${h.name} is ${percent(Math.floor(d.percent))} full`,
+          detail: `${f.bytes(d.total - d.used)} left of ${f.bytes(d.total)}`,
+          severity: d.percent >= CRIT.disk ? ('critical' as const) : ('warning' as const),
+          metric: 'host.disk',
+          ...(h.deviceId === null
+            ? {}
+            : { href: `/devices/${h.deviceId}`, subject: `device:${h.deviceId}` }),
+        })),
+    );
 }

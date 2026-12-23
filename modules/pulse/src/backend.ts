@@ -1,4 +1,10 @@
-import { defineModule, type ActionResult, type Json, type Sdk } from '@colony/sdk';
+import {
+  defineModule,
+  type ActionResult,
+  type AttentionItem,
+  type Json,
+  type Sdk,
+} from '@colony/sdk';
 import {
   describeUrl,
   LIMITS,
@@ -291,7 +297,28 @@ function mockMonitors(): MonitorView[] {
   ];
 }
 
+/** For "Needs attention": the monitors that are down, by name. */
+function attention(): AttentionItem[] {
+  return [...monitors.values()].flatMap((m) => {
+    const h = health.get(m.id);
+    if (h?.state !== 'down') return [];
+    return [
+      {
+        key: m.id,
+        title: `${m.name} is down`,
+        detail: `${h.reason ?? 'No answer'} · ${describeUrl(m.url)}`,
+        severity: 'critical' as const,
+        ...(h.since ? { since: h.since } : {}),
+        href: '/m/pulse/overview',
+        subject: subject(m.id),
+      },
+    ];
+  });
+}
+
 export default defineModule({
+  attention,
+
   async onEnable(sdk) {
     await load(sdk);
     sdk.schedule.every('30s', () => tick(sdk), { name: 'tick' });

@@ -213,6 +213,7 @@ its migrations.
 | `sdk.checks`             | `http` or `watch(key, {url, intervalSec?})`, `get(key)`, `list()`, `remove(key)`: see below                      |
 | `sdk.jobs`               | `enqueue(type, data)` for durable work; handlers in `jobs:` get `progress`                                       |
 | `sdk.notify`             | `notify({title, body, severity, subject?, dedupKey?, userId?, link?})`: to the admin's channels, or one person's |
+| `sdk.attention`          | `list()`: everything that is wrong now, from the core and all modules (permission `attention`)                   |
 | `sdk.services`           | `call('other-service@1', method, args)`                                                                          |
 | `sdk.agents`             | `list()`: agents with `online`, `allowActions`, `deviceId` and the collectors you may read; `setTargets()`       |
 | `sdk.format`             | dates, times, relative time, bytes, temperatures in the user's settings                                          |
@@ -299,6 +300,18 @@ params?, target? }`. Choosing a result with `actionId` runs that action with `pa
   (checked against its `paramsSchema`) and `target`. All modules share a 750 ms budget per
   query, so answer from your own tables, not remote calls.
   Results get 2 seconds; `href` must be a relative path or http(s) URL.
+- **attention**: `(ctx)` → what needs a person now, for the _Needs attention_ widget (API revision
+  13; an older Colony ignores the hook, so you needn't require it): a list of
+  `{ key, title, detail?, severity: 'warning' | 'critical', since?, href?, subject?, metric? }`.
+  The title says it all in one line ("nginx on nas-01 is stopped"), and `key` stays the same for
+  the same problem, as hiding a line goes by it. What you report with `sdk.status` is listed
+  without this, with the reason as its text; use the hook for what has no status or for better
+  words (give the same `subject`, and the status isn't listed twice). `metric` does the same for
+  alert rules on that metric. `ctx.integrations` holds the integrations of your own types. You
+  have 8 seconds and are asked about every 30 while a board shows the widget, so answer from what
+  you know. Everyone who sees the board sees it: leave out what belongs to one user. If you can't
+  tell, throw: the widget then names your module instead of saying "All good". `modules/docker`
+  and `modules/pulse` have one.
 - **lookups**: `{ <name>: (query, ctx) → [{ label, detail?, value }] }`, a search box for a
   string field of a widget's `optionsSchema` (`"x-colony-lookup": "<name>"`). The admin types
   at least 2 characters; picking a result merges its `value` (a flat object of strings,

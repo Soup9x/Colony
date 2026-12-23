@@ -82,6 +82,10 @@
         "checks": {
           "description": "sdk.checks: the core requests URLs on an interval and reports up/down, HTTP status and timings (never the response).",
           "type": "boolean"
+        },
+        "attention": {
+          "description": "sdk.attention: everything that is wrong now, from the core and every module.",
+          "type": "boolean"
         }
       }
     },

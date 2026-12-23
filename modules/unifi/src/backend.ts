@@ -1,4 +1,12 @@
-import { defineModule, type Json, type Sdk, type Status, type WidgetContext } from '@colony/sdk';
+import {
+  defineModule,
+  type AttentionItem,
+  type Json,
+  type Sdk,
+  type Status,
+  type WidgetContext,
+  type WidgetIntegration,
+} from '@colony/sdk';
 import {
   connOf,
   readControllers,
@@ -279,7 +287,45 @@ function clientsOf(controllers: Controller[], options: Record<string, Json>, sho
   } satisfies ClientsData;
 }
 
+/** For "Needs attention": devices that are offline or in trouble, and offline controllers. */
+async function attentionOf(sdk: Sdk, i: WidgetIntegration): Promise<AttentionItem[]> {
+  const all = await controllersOf(sdk, connOf(i.type, i.config, i.secrets), i.name);
+  return all.flatMap((c) => [
+    ...(c.offline
+      ? [
+          {
+            key: `${i.id}:controller:${c.name}`,
+            title: `UniFi controller ${c.name} is offline`,
+            ...(c.warning ? { detail: c.warning } : {}),
+            severity: 'critical' as const,
+          },
+        ]
+      : []),
+    ...c.devices
+      .filter((d) => d.problem === 'down' || d.problem === 'attention')
+      .map((d) => ({
+        key: `${i.id}:device:${d.id}`,
+        title: `${d.name} ${d.problem === 'down' ? 'is offline' : 'has a problem'}`,
+        detail: [
+          d.state,
+          d.model,
+          all.length > 1 ? c.name : null,
+          c.sites.length > 1 ? d.site : null,
+        ]
+          .filter(Boolean)
+          .join(' · '),
+        severity: d.problem === 'down' ? ('critical' as const) : ('warning' as const),
+      })),
+  ]);
+}
+
 export default defineModule({
+  async attention({ sdk, integrations }) {
+    // One that is down is listed by Colony itself.
+    const up = integrations.filter((i) => i.status?.state !== 'down');
+    return (await Promise.all(up.map((i) => attentionOf(sdk, i)))).flat();
+  },
+
   integrations: {
     console: { test: (config, secrets, { sdk }) => test('console', config, secrets, sdk) },
     cloud: { test: (config, secrets, { sdk }) => test('cloud', config, secrets, sdk) },

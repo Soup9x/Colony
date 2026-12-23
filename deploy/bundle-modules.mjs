@@ -11,7 +11,7 @@ import { copyFileSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 
 /** Installed and enabled on first boot. Hello is the SDK reference, not bundled. */
-const DEFAULT_MODULES = ['apps', 'essentials'];
+const DEFAULT_MODULES = ['apps', 'essentials', 'attention'];
 /** Bundled too, for admins to install from Admin → Modules. */
 const OPTIONAL_MODULES = [
   'docker',

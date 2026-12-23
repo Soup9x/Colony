@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs';
 import type { AgentInfo, Json, Manifest } from '@colony/sdk';
 import { createFakeCore } from '@colony/sdk/testing';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import module from './backend.ts';
 import { parseReading } from './hosts.ts';
 
@@ -288,4 +288,27 @@ describe('host stats', () => {
       disks: [{ mount: '/', total: 10, used: 10 }],
     });
   });
+});
+
+it('needs attention: disks that are nearly full, not the ones of a host that is silent', async () => {
+  const { core, sample } = setup();
+  await core.start();
+  const disk = (mount: string, used: number) => ({
+    mount,
+    total: 1000 * 2 ** 30,
+    used: used * 2 ** 30,
+  });
+  await sample('nas', { cpus: 4, disks: [disk('/', 500), disk('/data', 900), disk('/old', 999)] });
+  expect(await core.attention()).toMatchObject([
+    {
+      title: '/data on nas is 90% full',
+      severity: 'warning',
+      subject: 'device:1',
+      metric: 'host.disk',
+    },
+    { title: '/old on nas is 99% full', severity: 'critical', href: '/devices/1' },
+  ]);
+  vi.useFakeTimers({ now: Date.now() + 10 * 60_000 });
+  expect(await core.attention()).toEqual([]);
+  vi.useRealTimers();
 });

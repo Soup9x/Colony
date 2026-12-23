@@ -7,6 +7,7 @@ import {
   type Sdk,
 } from '@colony/sdk';
 import {
+  attentionOf,
   byName,
   cellsOf,
   hostView,
@@ -194,6 +195,10 @@ export default defineModule({
         empty: !host,
       };
     },
+  },
+
+  async attention({ sdk }) {
+    return attentionOf(await hosts(sdk), sdk.format);
   },
 
   lookups: {

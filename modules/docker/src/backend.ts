@@ -9,6 +9,7 @@ import {
   type Sdk,
 } from '@colony/sdk';
 import {
+  attentionOf,
   changes,
   hostView,
   isRunning,
@@ -322,6 +323,10 @@ export default defineModule({
   },
 
   actions: { start: action('start'), stop: action('stop'), restart: action('restart') },
+
+  async attention({ sdk }) {
+    return attentionOf(await hosts(sdk));
+  },
 
   async search(query, { sdk }) {
     const q = query.trim().toLowerCase();

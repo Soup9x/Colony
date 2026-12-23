@@ -1,4 +1,4 @@
-import type { AgentInfo, MetricSample } from '@colony/sdk';
+import type { AgentInfo, AttentionItem, MetricSample } from '@colony/sdk';
 
 /**
  * The Docker module's model, without the SDK: what the agent's `docker` collector reports,
@@ -231,6 +231,61 @@ export function metricsOf(
           ];
     }),
   );
+}
+
+/** Exit codes of a container that finished, or that someone stopped (Ctrl+C, kill, stop). */
+const STOPPED_ON_PURPOSE = new Set([0, 130, 137, 143]);
+
+/** What is wrong with a container, or null. */
+export function troubleOf(
+  c: Container,
+): (Pick<AttentionItem, 'severity'> & { what: string }) | null {
+  if (c.state === 'restarting') return { what: 'keeps restarting', severity: 'critical' };
+  if (c.state === 'dead') return { what: 'is dead', severity: 'critical' };
+  if (isRunning(c.state))
+    return c.health === 'unhealthy' ? { what: 'is unhealthy', severity: 'warning' } : null;
+  if (c.state !== 'exited') return null; // created, removing
+  const code = /^Exited \((\d+)\)/.exec(c.status)?.[1];
+  const failed = code !== undefined && !STOPPED_ON_PURPOSE.has(Number(code));
+  // One that Docker is told to keep running should be. Others may be jobs that are done.
+  if (c.restartPolicy === 'always' || c.restartPolicy === 'unless-stopped')
+    return failed
+      ? { what: 'stopped with an error', severity: 'critical' }
+      : { what: 'is stopped', severity: 'warning' };
+  return failed ? { what: 'stopped with an error', severity: 'warning' } : null;
+}
+
+/** For "Needs attention". A host that is offline is listed by Colony itself. */
+export function attentionOf(hosts: HostView[]): AttentionItem[] {
+  return hosts
+    .filter((h) => h.online && !h.stale)
+    .flatMap((h) => [
+      ...(h.error
+        ? [
+            {
+              key: `host:${h.agentId}`,
+              title: `Docker on ${h.name} doesn't answer`,
+              detail: h.error,
+              severity: 'critical' as const,
+              href: h.deviceId === null ? '/m/docker/containers' : `/devices/${h.deviceId}`,
+              ...(h.deviceId === null ? {} : { subject: `device:${h.deviceId}` }),
+            },
+          ]
+        : h.containers.flatMap((c) => {
+            const t = troubleOf(c);
+            if (!t) return [];
+            return [
+              {
+                key: c.target,
+                title: `${c.name} on ${h.name} ${t.what}`,
+                ...(c.status ? { detail: c.status } : {}),
+                severity: t.severity,
+                href: `/m/docker/containers?q=${encodeURIComponent(c.name)}`,
+                subject: c.target,
+              },
+            ];
+          })),
+    ]);
 }
 
 // ---- What the browser gets ---------------------------------------------------------------

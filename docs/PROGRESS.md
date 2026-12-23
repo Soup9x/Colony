@@ -16,6 +16,24 @@ created on 2026-12-22 (`agent/internal/update/keys/release-2026.pem`).
 
 ### After v1 (2026-12-19)
 
+- **Needs attention** (branch `claude/project-thread-jsad2a`, 2026-12-23): asked for by the owner,
+  for the top of a start page. One widget with everything that is wrong, worst first, each line a
+  link, and "All good" when nothing is. Admins hide a line for a day, until it's fixed, or always.
+  - The core collects it (`core/src/hub/attention.ts`, ARCHITECTURE §5.4a) from statuses, firing
+    alerts and a new module hook, `attention`. Docker 1.4.0, Host stats 1.3.0, Pulse 1.2.0, Apps
+    1.3.0, Stratum 1.3.0 and UniFi 1.1.0 have the hook; Disks, UPS and Spotify show up through the
+    status they report.
+  - Module API revision 13 (10 to 12 belong to other open branches: merge those first, or a Colony
+    says 13 without having them). No migration.
+  - **Decision: a module of its own, `attention`, bundled and installed by itself** like Apps and
+    Essentials, also on existing installs at the next update. It needs a permission to see
+    everything, which Essentials, with its feeds and web pages, shouldn't have.
+  - **Decision: modules answer when asked, instead of reporting more statuses**: a stopped
+    container as a status would turn its device red and set off alert rules.
+  - Broken network rules aren't in it: Stratum's API doesn't tell them.
+  - Tests: core, SDK and module tests, and a real core driven in Chromium with made-up agent
+    readings. Not tried with real agents, a real Stratum or a real UniFi.
+
 - **Calendar and reminders** (branch `claude/project-thread-jxsges`, 2026-12-23): asked for by the
   owner. New module `planner` 1.0.0: a calendar page (month, week, agenda), to-dos, notes and
   reminders for each person, Google Calendar both ways, and four widgets. Builds on the Teams,

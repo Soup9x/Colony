@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.3.0
+
+- **Needs attention** (the new widget) lists devices that don't answer Stratum, weren't read lately or only in part.
+
 ## 1.2.0
 
 - **Switch ports**: one switch drawn like its front panel, with a list of the ports in use

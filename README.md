@@ -13,7 +13,8 @@ minutes of `docker compose up`.
   backgrounds, undo and revision history, a phone layout, and public kiosk links for wall
   displays.
 - **Widgets from modules:** the bundled ones cover clocks, weather, search, bookmarks, notes,
-  RSS, calendars, web pages, app tiles with live status, and Docker containers. Modules run
+  RSS, calendars, web pages, app tiles with live status, Docker containers, and one list of
+  everything that needs attention. Modules run
   sandboxed, each in its own process with its own database schema, and only get the network
   access and data you approve.
 - **Devices and agents:** one inventory of hosts and devices. The Go agent (Linux, Windows,
