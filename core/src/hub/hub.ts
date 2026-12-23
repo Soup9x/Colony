@@ -30,6 +30,7 @@ import { MetricsService } from './metrics.js';
 import { NotifyService } from './notify.js';
 import { AlertService } from './alerts.js';
 import { AttentionService } from './attention.js';
+import { GlanceService } from './glance.js';
 import { SubjectGraph } from './subjects.js';
 import { SelfMonitor } from './selfmon.js';
 import { BackupService } from '../backup/service.js';
@@ -64,6 +65,7 @@ export class Hub {
   readonly notify: NotifyService;
   readonly alerts: AlertService;
   readonly attention: AttentionService;
+  readonly glance: GlanceService;
   readonly actions: ActionService;
   readonly contributions: ContributionService;
   readonly integrations: IntegrationService;
@@ -234,6 +236,12 @@ export class Hub {
       this.bus,
     );
     this.modules.attention = () => this.attention.list();
+    this.glance = new GlanceService({
+      modules: this.modules,
+      attention: this.attention,
+      contributions: this.contributions,
+      log,
+    });
     this.actions.describeTarget = async (target) => {
       const container = /^container:([^/]+)\/(.+)$/.exec(target);
       if (container) {

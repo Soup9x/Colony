@@ -35,6 +35,16 @@ created on 2026-12-22 (`agent/internal/update/keys/release-2026.pem`).
   - Tests: unit tests, a real core in Chromium with made-up answers in the Weather Service's
     format, and the module's reading of the real service's 970 alerts of 2026-12-23. **Not tried:**
     a warning from start to end, and a notification on a phone.
+- **iPhone and CarPlay widget** (branch `claude/project-thread-fjiuw5`, 2026-12-23): asked for by
+  the owner, who chose Scriptable over an app of our own and these three lines: home status, next
+  up, drive time (no gas). `GET /api/v1/glance`, the API key scope `glance`, and the script at
+  `/phone/colony-widget.js`. Guide: `docs/PHONE_WIDGET.md`. No migration, no module API revision, no
+  new dependency.
+  - A key on a phone gets a scope of its own because `read` shows everything in Colony.
+  - "Next" appears with `planner` 1.1.0 (service `planner-day@1`) and the drive with `commute`
+    (`commute@1`); until those are installed the lines are left out.
+  - Untried: Scriptable itself. It's unknown whether its widget shows, refreshes and can read the
+    keychain in CarPlay with the phone locked; the owner has a test script for that.
 
 - **Steam** (branch `claude/project-thread-6m3t39`, 2026-12-23): asked for by the owner. New module
   `steam` 1.0.0: which games friends are playing, and which wishlist games are on sale. One allowed
