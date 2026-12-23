@@ -96,6 +96,15 @@ describe('needs attention', () => {
     expect(await keys()).toEqual([]);
   });
 
+  it('tells other modules which lines are hidden', async () => {
+    const { core } = setup();
+    await core.action('hide', null, { key: 'a', for: 'day' });
+    await core.action('hide', null, { key: 'b', for: 'always' });
+    expect(await core.service('attention-hidden', 'keys')).toEqual(['a', 'b']);
+    later(24 * 60 + 1);
+    expect(await core.service('attention-hidden', 'keys')).toEqual(['b']);
+  });
+
   it("refuses to hide what isn't there", async () => {
     const { core } = setup();
     expect(await core.action('hide', null, { key: 'zzz', for: 'day' })).toMatchObject({

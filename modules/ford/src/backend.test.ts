@@ -336,6 +336,21 @@ describe('needs attention', () => {
     ]);
   });
 
+  it('tells other modules about gas and problems, not about locks', async () => {
+    const t = setup();
+    expect(await t.core.service('ford-car', 'summary')).toBeNull();
+    t.answers[T] = json(telemetry({ fuelLevel: { updateTime: iso(START), value: 9 } }));
+    await t.signIn();
+    expect(await t.core.service('ford-car', 'summary')).toEqual({
+      name: 'Your Ford',
+      color: '',
+      fuel: { percent: 9, low: true },
+      range: { value: 284, unit: 'mi' },
+      problems: ['gas is at 9%'],
+      at: expect.any(String) as string,
+    });
+  });
+
   it('goes by the level in the settings', async () => {
     const at20 = { fuelLevel: { value: 20 } };
     expect(await lines(at20)).toEqual([]);

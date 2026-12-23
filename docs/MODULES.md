@@ -359,7 +359,11 @@ params?, target? }`. Choosing a result with `actionId` runs that action with `pa
   provider then gets `ctx.integrations`, every integration it accepts by name (at most 20),
   instead of `ctx.integration`. Needs `requires.apiRevision: 8`; `modules/media` uses it.
 - **services**: `services: { 'nas-stats': { query(args, ctx) {...} } }` for `provides`.
-  Modules never import each other.
+  Modules never import each other. A caller only has to list the service in `consumes`, which the
+  admin isn't asked to approve, so leave out what is private. `ctx.actor` says which module calls
+  (`{ type: 'system', id: 'module:<id>' }`), not for which person: a service about someone's own
+  things has to name the callers it trusts with a user id, as `modules/planner` does for
+  `modules/brief`.
 
 ### Events
 
