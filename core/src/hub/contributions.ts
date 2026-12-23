@@ -17,6 +17,14 @@ import type { ModuleManager } from '../modules/manager.js';
  * results and integration types. Phase 3 renders them; this is the registry and data path.
  */
 
+/** The signed-in user a provider answers. */
+export interface Caller {
+  type: 'user';
+  id: string;
+  role?: 'admin' | 'viewer';
+  name?: string;
+}
+
 export interface WidgetType extends ManifestWidget {
   /** `<moduleId>.<widgetId>`. */
   key: string;
@@ -195,7 +203,7 @@ export class ContributionService {
    */
   async deviceColumnData(
     devices: DeviceSectionTarget[],
-    actor?: { type: 'user'; id: string },
+    actor?: Caller,
   ): Promise<{ cells: DeviceColumnData; failed: string[] }> {
     const groups = new Map<string, DeviceColumnInfo[]>();
     for (const c of this.deviceColumns()) {
@@ -230,7 +238,7 @@ export class ContributionService {
   async deviceSectionData(
     key: string,
     device: { id: number; typeId: string | null; agentId: string | null },
-    actor?: { type: 'user'; id: string },
+    actor?: Caller,
     params: Record<string, string> = {},
   ): Promise<unknown> {
     const s = this.deviceSections().find((x) => x.key === key);
@@ -250,7 +258,7 @@ export class ContributionService {
   /** Data for a module page (manifest pages[].data), from its module's provider. */
   async pageData(
     key: string,
-    viewer: { role: 'admin' | 'viewer'; actor?: { type: 'user'; id: string } },
+    viewer: { role: 'admin' | 'viewer'; actor?: Caller },
     params: Record<string, string> = {},
   ): Promise<unknown> {
     const p = this.pages().find((x) => x.key === key);
@@ -287,7 +295,7 @@ export class ContributionService {
     options: Record<string, Json>,
     ctx: {
       widgetId: string;
-      actor?: { type: 'user'; id: string };
+      actor?: Caller;
       integration?: WidgetIntegration | null;
       integrations?: WidgetIntegration[];
       params?: Record<string, string>;
@@ -317,7 +325,7 @@ export class ContributionService {
   }
 
   /** Ask every module with search: true; slow or failing modules are skipped. */
-  async search(query: string, actor?: { type: 'user'; id: string }): Promise<SearchHit[]> {
+  async search(query: string, actor?: Caller): Promise<SearchHit[]> {
     const q = query.trim().slice(0, 200);
     if (!q) return [];
     const providers = this.enabled().filter(
@@ -397,7 +405,7 @@ export class ContributionService {
   async lookup(
     key: string,
     query: string,
-    actor?: { type: 'user'; id: string },
+    actor?: Caller,
   ): Promise<LookupHit[]> {
     const [moduleId, name] = key.split('.') as [string, string];
     const m = this.enabled().find((x) => x.id === moduleId);

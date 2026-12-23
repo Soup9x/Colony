@@ -52,16 +52,23 @@ export const hubRoutes: FastifyPluginAsyncZod<AppDeps> = async (app, { hub }) =>
     type: 'user',
     id: req.auth!.user.id,
     role: req.auth!.user.role,
+    name: req.auth!.user.username,
     ip: req.ip,
   });
-  const user = (req: FastifyRequest) => ({ type: 'user' as const, id: req.auth!.user.id });
+  const user = (req: FastifyRequest) => ({
+    type: 'user' as const,
+    id: req.auth!.user.id,
+    role: req.auth!.user.role,
+    name: req.auth!.user.username,
+  });
 
   app.get('/actions', { config: { access: 'user' } }, async () => ({ items: hub.actions.list() }));
 
   app.post(
     '/actions/:key/run',
     {
-      config: { access: 'admin' },
+      // Which actions a viewer may run is the action's own `access` (ActionService.run).
+      config: { access: 'user' },
       schema: {
         params: Key,
         body: z

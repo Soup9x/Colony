@@ -106,13 +106,19 @@ export interface ManifestAction {
     hidden?: boolean;
     /** `false`: the actions log records each run, but not its parameters (private text). */
     logParams?: boolean;
+    /**
+     * `'user'`: every signed-in user may run it, viewers too (API revision 12); default: admins.
+     * For a person's own data: check `ctx.actor`. Only with `target: 'none'`; it can't act on
+     * agents, and the actions log keeps none of its parameters, message or data.
+     */
+    access?: 'admin' | 'user';
     paramsSchema?: JsonSchemaObject;
 }
 /**
  * Counts the additions within `colonyApi: 1`. Raise it with every change to the module API
  * (contract.test.ts insists). A build from a clone has no version, but it always has this.
  */
-export declare const API_REVISION = 9;
+export declare const API_REVISION = 12;
 export interface Manifest {
     id: string;
     name: string;
@@ -497,13 +503,19 @@ export interface ColonyEvent {
     time: string;
     payload: Json;
 }
+export interface Actor {
+    type: 'user' | 'apiKey' | 'system';
+    /** The user's id: stays the same when they're renamed, so keep someone's data under it. */
+    id?: string;
+    /** API revision 12. */
+    role?: 'admin' | 'viewer';
+    /** The user name (API revision 12). */
+    name?: string;
+}
 export interface HandlerContext {
     sdk: Sdk;
     /** The signed-in user who triggered this, when there is one. */
-    actor?: {
-        type: 'user' | 'apiKey' | 'system';
-        id?: string;
-    };
+    actor?: Actor;
 }
 /** What a page's or device section's data provider gets. */
 export interface ViewContext extends HandlerContext {
@@ -753,7 +765,7 @@ export declare function targetsProblem(collector: string, targets: unknown): str
 // ==== testing.ts ====
 import { type FormatPrefs } from './format.ts';
 import type { Manifest } from './manifest.ts';
-import type { AgentInfo, AgentTarget, ColonyEvent, Device, DeviceColumnCells, DeviceSectionTarget, HttpRequest, HttpResponse, Json, CheckResult, MetricSample, ModuleDefinition, Notification, Sdk, Status, WidgetIntegration } from './module.ts';
+import type { Actor, AgentInfo, AgentTarget, ColonyEvent, Device, DeviceColumnCells, DeviceSectionTarget, HttpRequest, HttpResponse, Json, CheckResult, MetricSample, ModuleDefinition, Notification, Sdk, Status, WidgetIntegration } from './module.ts';
 export interface FakeHttpRequest extends HttpRequest {
     url: string;
 }
@@ -837,6 +849,8 @@ export declare function createFakeCore(def: ModuleDefinition, opts?: FakeCoreOpt
     })[]): Promise<DeviceColumnCells>;
     /** Run a page's data provider (manifest pages[].data.provider), as for deviceSection. */
     page(provider: string, params?: Record<string, string>): Promise<unknown>;
+    /** Whose widget, page, search and action calls the next ones are (default: an admin). */
+    as(actor: Partial<Actor>): void;
     /**
      * Run an action as a confirmed user would (ctx.agents works while it runs); `integration`
      * is what an `integration:<id>` target stands for.
@@ -1013,6 +1027,13 @@ export declare class RpcPeer {
       "items": {
         "additionalProperties": false,
         "properties": {
+          "access": {
+            "description": "\"user\": every signed-in user may run it, on their own data (target \"none\" only). Default: admins.",
+            "enum": [
+              "admin",
+              "user"
+            ]
+          },
           "confirm": {
             "type": "boolean"
           },

@@ -305,10 +305,20 @@ export interface ColonyEvent {
   payload: Json;
 }
 
+export interface Actor {
+  type: 'user' | 'apiKey' | 'system';
+  /** The user's id: stays the same when they're renamed, so keep someone's data under it. */
+  id?: string;
+  /** API revision 12. */
+  role?: 'admin' | 'viewer';
+  /** The user name (API revision 12). */
+  name?: string;
+}
+
 export interface HandlerContext {
   sdk: Sdk;
   /** The signed-in user who triggered this, when there is one. */
-  actor?: { type: 'user' | 'apiKey' | 'system'; id?: string };
+  actor?: Actor;
 }
 
 /** What a page's or device section's data provider gets. */

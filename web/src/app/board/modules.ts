@@ -107,3 +107,7 @@ export async function runAction(
     throw err;
   }
 }
+
+/** `context.runUserAction`: for the actions every signed-in user may run (`access: 'user'`). */
+export const runUserAction = (key: string, params: Record<string, unknown> = {}) =>
+  runAction(key, null, params);

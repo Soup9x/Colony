@@ -17,7 +17,7 @@ import { CORE_VERSION } from '../version.js';
 import { LiveHub, type ResolvedWidget } from '../live/hub.js';
 import { BoardService, bindingTypes } from './boards.js';
 import { ActionService } from './actions.js';
-import { ContributionError, ContributionService } from './contributions.js';
+import { ContributionError, ContributionService, type Caller } from './contributions.js';
 import { IconService } from '../icons/icons.js';
 import { AppearanceService } from './appearance.js';
 import { IntegrationService } from './integrations.js';
@@ -310,7 +310,7 @@ export class Hub {
     options: Record<string, unknown>,
     widgetId: string,
     integrationId?: number | null,
-    asked: { actor?: { type: 'user'; id: string }; params?: Record<string, string> } = {},
+    asked: { actor?: Caller; params?: Record<string, string> } = {},
   ): Promise<unknown> {
     const moduleId = key.slice(0, key.indexOf('.'));
     const integration = integrationId
@@ -331,7 +331,7 @@ export class Hub {
   async widgetItemData(
     boardId: number,
     itemId: string,
-    asked: { actor: { type: 'user'; id: string }; params: Record<string, string> },
+    asked: { actor: Caller; params: Record<string, string> },
   ): Promise<unknown> {
     const w = await this.resolveWidget(boardId, itemId);
     if (!w.ok) throw new ContributionError('not_found', "That widget isn't on this board.");

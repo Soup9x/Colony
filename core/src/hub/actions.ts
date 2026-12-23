@@ -20,8 +20,9 @@ import { timedRegExp } from '../modules/schemaRegExp.js';
 export interface ActionActor {
   type: 'user' | 'system' | 'apikey';
   id: string | null;
-  /** Viewers (and kiosk sessions) can't run actions. */
+  /** Viewers only run actions with `access: 'user'`. */
   role: 'admin' | 'viewer' | 'system';
+  name?: string;
   ip?: string | null;
 }
 
@@ -118,8 +119,10 @@ export class ActionService {
       via?: string;
     },
   ): Promise<RunOutcome> {
-    if (actor.role === 'viewer') throw new ActionError('forbidden', "Viewers can't run actions.");
     const action = this.get(key);
+    const personal = action?.access === 'user' && action.target === 'none';
+    if (actor.role === 'viewer' && !personal)
+      throw new ActionError('forbidden', "Viewers can't run this action.");
     if (!action) throw new ActionError('not_found', `There's no action "${key}".`);
     if (!action.available)
       throw new ActionError('unavailable', action.reason ?? "This action can't run right now.");
@@ -161,7 +164,7 @@ export class ActionService {
         actionId: key,
         moduleId: action.moduleId,
         target,
-        params: action.logParams === false ? {} : params,
+        params: personal || action.logParams === false ? {} : params,
         state: 'pending',
         actorType: actor.type,
         actorId: actor.id,
@@ -174,7 +177,9 @@ export class ActionService {
     let message: string | null;
     let data: Json | null = null;
     // While this run lasts, the module may act on agents (ctx.agents.act); never after.
-    const grant = this.modules.grantAgentActions(action.moduleId, ACTION_LIMITS.timeoutMs);
+    const grant = personal
+      ? null
+      : this.modules.grantAgentActions(action.moduleId, ACTION_LIMITS.timeoutMs);
     try {
       const worker = this.modules.supervisor.worker(action.moduleId);
       if (!worker) throw new Error(`${action.moduleName} stopped.`);
@@ -192,8 +197,10 @@ export class ActionService {
           actor: {
             type: actor.type === 'apikey' ? 'apiKey' : actor.type,
             ...(actor.id ? { id: actor.id } : {}),
+            ...(actor.role !== 'system' ? { role: actor.role } : {}),
+            ...(actor.name ? { name: actor.name } : {}),
           },
-          runId: grant.runId,
+          ...(grant ? { runId: grant.runId } : {}),
         },
         ACTION_LIMITS.timeoutMs,
       );
@@ -205,17 +212,20 @@ export class ActionService {
       status = 'error';
       message = err instanceof Error ? err.message : String(err);
     } finally {
-      grant.revoke();
+      grant?.revoke();
     }
     await this.db
       .update(actionsLog)
       .set({
         state: status,
-        message: message?.slice(0, 2000) ?? null,
-        result: data,
+        // A person's own data stays theirs: admins read this log.
+        message: personal ? null : (message?.slice(0, 2000) ?? null),
+        result: personal ? null : data,
         finishedAt: new Date(),
       })
       .where(eq(actionsLog.id, logId));
+    // Ticking off a to-do isn't news for the activity log; the actions log has it.
+    if (personal) return { status, logId, message, data };
     await recordActivity(this.db, {
       actorType: actor.type === 'apikey' ? 'user' : actor.type,
       actorId: actor.id,
