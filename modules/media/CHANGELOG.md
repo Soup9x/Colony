@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.5.0
+
+- **Watch history** has a card per play with its poster, who watched it on which device and
+  whether they finished it, grouped by day. What is on now comes first, and today's plays, hours
+  and people have a tile each. _Show posters_ turns the pictures off.
+
 ## 1.4.0
 
 Needs a Colony with module API revision 9.

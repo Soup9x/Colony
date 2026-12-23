@@ -16,6 +16,14 @@ created on 2026-12-22 (`agent/internal/update/keys/release-2026.pem`).
 
 ### After v1 (2026-12-19)
 
+- **More flavor for Watch history and RiskWatch** (branch `claude/project-thread-d6plch`,
+  2026-12-23): the owner liked the RiskWatch scoreboard and asked for the same spirit elsewhere.
+  Media 1.5.0 redraws Watch history as cards with posters by day; RiskWatch 1.3.0 redraws games
+  and now watching with team colors, logos and scores. No module API change, no migration.
+  - Now watching shows scores now, so it asks for the user's spoiler-free setting like the others.
+  - Tried in a running Colony with stand-in servers and invented teams and titles. Not tried with
+    a real Tracearr or RiskWatch.
+
 - **Page file instead of "Swap" on Windows** (branch `claude/project-thread-sj7b88`, 2026-12-23):
   the owner saw "Swap 100%" on a Windows device. The agent took the commit limit beyond RAM as
   swap and reserved memory as its use. It now sends the page files' real size and use

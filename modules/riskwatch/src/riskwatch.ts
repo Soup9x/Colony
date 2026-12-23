@@ -215,12 +215,17 @@ export interface Game {
   followed?: boolean;
 }
 
-export interface GamesData {
+/** The games to show, before their teams are looked up. */
+export interface PickedGames {
   server: string;
   live: Game[];
   upcoming: Game[];
   /** More games matched than `limit` allowed. */
   more: number;
+}
+export interface GamesData extends PickedGames {
+  live: Card[];
+  upcoming: Card[];
 }
 
 /** The UI stops trusting a `live` status 3 h after the estimated end (Riskwatch's STALE_LIVE). */
@@ -302,7 +307,7 @@ export function pickGames(
   o: GamesOptions,
   now: number,
   spoilerFree: boolean,
-): GamesData {
+): PickedGames {
   const until = now + o.hours * 3_600_000;
   const live: Game[] = [];
   const upcoming: Game[] = [];
@@ -524,11 +529,10 @@ export function toCard(e: SportsEvent, game: Game, colors: Colors, logos: boolea
 
 // ---- Now watching ----------------------------------------------------------------------
 
-/** What a channel shows, from the schedule. */
-export interface OnChannel {
-  title: string;
-  league: string;
-  detail: string;
+/** The live games, and which of them (by index) each channel and provider stream shows. */
+export interface OnAir {
+  events: SportsEvent[];
+  on: Record<string, number>;
 }
 
 export interface WatchingData {
@@ -538,7 +542,7 @@ export interface WatchingData {
   channels: {
     name: string;
     /** The game on the channel, when the schedule knows it. */
-    game: OnChannel | null;
+    game: Card | null;
     /** "1080p60", or empty when Riskwatch hasn't measured the stream. */
     quality: string;
     watchUrl: string | null;
@@ -546,24 +550,30 @@ export interface WatchingData {
   }[];
 }
 
-/** Which live game each channel and each provider stream shows. */
-export function onAir(events: SportsEvent[], now: number): Record<string, OnChannel> {
-  const out: Record<string, OnChannel> = {};
+export function onAir(events: SportsEvent[], now: number): OnAir {
+  const out: OnAir = { events: [], on: {} };
   for (const e of events) {
     if (e.removed || !isLive(e, now)) continue;
-    const g = { title: title(e), league: e.league_abbreviation || e.league_name };
-    const on = { ...g, detail: e.status === 'live' ? e.status_detail : '' };
-    for (const s of e.streams) out[`s${s.stream_id}`] = on;
-    for (const c of e.channels) if (c.kind === 'event') out[`c${c.channel_id}`] = on;
+    const n = out.events.length;
+    for (const s of e.streams) out.on[`s${s.stream_id}`] = n;
+    for (const c of e.channels) if (c.kind === 'event') out.on[`c${c.channel_id}`] = n;
+    // Kept without them: a game can have dozens of streams.
+    out.events.push({ ...e, streams: [], channels: [] });
   }
   return out;
+}
+
+/** The game a relay shows, when the schedule knows it. */
+export function gameOn(live: OnAir, s: Pick<ActiveStream, 'channel_id' | 'stream_id'>) {
+  const n = live.on[`c${s.channel_id}`] ?? live.on[`s${s.stream_id}`];
+  return n === undefined ? null : (live.events[n] ?? null);
 }
 
 /** Channels people watch, busiest first. Relays that only background checks read are left out. */
 export function watching(
   server: Server,
   streams: ActiveStream[],
-  games: Record<string, OnChannel>,
+  gameOf: (s: ActiveStream) => Card | null,
   quality: Record<string, string>,
   showNames: boolean,
 ): WatchingData {
@@ -575,7 +585,7 @@ export function watching(
     if (!c) {
       c = {
         name: s.channel_name,
-        game: games[`c${s.channel_id}`] ?? games[`s${s.stream_id}`] ?? null,
+        game: gameOf(s),
         quality: s.preset ? '' : (quality[s.stream_id] ?? ''),
         // Negative ids are single feeds of a game, which have no player page.
         watchUrl: s.channel_id > 0 ? `${server.links}/watch/${s.channel_id}` : null,

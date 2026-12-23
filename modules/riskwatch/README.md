@@ -17,16 +17,18 @@ player.
 
 ## What it adds
 
-- **Widget "Riskwatch games"**: games on now (with the score, unless the key's user is
-  spoiler-free) and coming up within a number of hours, optionally only your teams and leagues
+- **Widget "Riskwatch games"**: a strip per game in its teams' colors, with their logos: games
+  on now (with the score, unless the key's user is spoiler-free) and coming up within a number of hours, optionally only your teams and leagues
   or only games a channel or feed carries. **Watch** opens Riskwatch's player for the game's
-  main channel in a new tab; the title opens the game's details (all ways to watch). From 48
+  main channel in a new tab; the rest of the strip opens the game's details (all ways to watch). From 48
   hours on, the list has a heading per day.
 - **Widget "Riskwatch scoreboard"**: the same games as cards in their teams' colors, with
   logos, the score (unless spoiler-free), the clock and **Watch**. Logos load in your browser
   from ESPN or TheSportsDB (never from another address, which could be your provider's); an
-  option turns them off, and teams without one show their initials.
-- **Widget "Riskwatch now watching"** (admin key): the channels people watch, the game on each,
+  option turns them off, and teams without one show their initials. The other two widgets with
+  logos work the same way.
+- **Widget "Riskwatch now watching"** (admin key): the channels people watch, the game on each
+  with its score (unless spoiler-free),
   the picture's quality when Riskwatch has measured it, and per viewer the device and how long.
   Everyone who can open the board sees the names; an option hides them. IP addresses are never
   passed to Colony's pages.
