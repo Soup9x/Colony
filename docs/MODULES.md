@@ -218,6 +218,13 @@ its migrations.
 | `sdk.format`             | dates, times, relative time, bytes, temperatures in the user's settings                                    |
 | `sdk.mock`, `sdk.module` | whether mock mode is on; your id and version                                                               |
 
+`sdk.http.fetch` with `encoding: 'base64'` (API revision 9) returns the body as base64, for
+pictures: `modules/media` puts posters from the media server on a board that way, as small
+`data:` addresses, so that neither the server's address nor its key reaches the browser. Ask the
+service for a small version: what a widget returns goes to every open board on each refresh.
+These requests have a rate limit of their own (10 per second, 40 at once after a pause; the others
+5 and 20).
+
 `sdk.http.stream` (API revision 7) reads a long answer while it arrives: `onText` gets the text of
 a 2xx answer in pieces, cut anywhere (so not at line ends), and the call resolves when it's
 complete. `idleTimeoutMs` is the longest silence to accept (default 60 s, at most 5 minutes) and

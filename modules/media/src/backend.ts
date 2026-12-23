@@ -18,6 +18,7 @@ import {
   plays,
   popular,
   queue,
+  recentlyAdded,
   releases,
   requests,
   serviceList,
@@ -26,6 +27,8 @@ import {
   today,
   torrents,
   upcoming,
+  withArt,
+  withPosters,
   type Alert,
   type Count,
   type Download,
@@ -35,6 +38,8 @@ import {
   type Missing,
   type Play,
   type Popular,
+  type Ranked,
+  type Recent,
   type Release,
   type Requests,
   type Service,
@@ -69,7 +74,7 @@ export interface PopularData {
   server: string;
   days: number;
   /** Only the lists that are shown. */
-  lists: { kind: PopularKind; items: Popular[PopularKind] }[];
+  lists: { kind: PopularKind; items: Ranked[] }[];
   only: number | null;
 }
 export interface AlertsData {
@@ -81,6 +86,8 @@ export interface AlertsData {
 export interface LibraryData {
   server: string;
   counts: Count[];
+  /** Newest first; empty when switched off or the server didn't say. */
+  recent: Recent[];
 }
 export interface UpcomingData {
   server: string;
@@ -120,6 +127,8 @@ export interface CalendarData {
 }
 export interface TorrentsData extends Torrents {
   servers: string[];
+  /** Bytes per second over the last minutes, oldest first, while someone was looking. */
+  history: { down: number[]; up: number[] };
   items: (Torrents['items'][number] & { server: string })[];
   failures: Failure[];
 }
@@ -133,8 +142,30 @@ export interface IndexersData {
 }
 
 /** Counting a Plex library takes a few requests per section, and it changes slowly. */
-const libraryCache = new Map<number, { at: number; counts: Count[] }>();
+const libraryCache = new Map<
+  number,
+  { at: number; counts: Promise<Count[]>; recent: Promise<Recent[]> | null }
+>();
 const LIBRARY_TTL_MS = 10 * 60_000;
+
+/** Now playing loads the pictures of this many streams. */
+const STREAMS_WITH_ART = 6;
+
+/** The speeds "Download client" saw, per set of clients, for the lines behind its numbers. */
+const speeds = new Map<string, { at: number; down: number; up: number }[]>();
+const SPEEDS_MS = 15 * 60_000;
+const SPEEDS_KEPT = 60;
+
+function speedHistory(key: string, down: number, up: number): TorrentsData['history'] {
+  const now = Date.now();
+  const seen = (speeds.get(key) ?? []).filter((s) => now - s.at < SPEEDS_MS);
+  // Several boards with the same widget: one of them is enough.
+  if (now - (seen.at(-1)?.at ?? 0) >= 4000) seen.push({ at: now, down, up });
+  if (speeds.size > 50) speeds.clear();
+  speeds.set(key, seen.slice(-SPEEDS_KEPT));
+  const kept = speeds.get(key)!;
+  return { down: kept.map((s) => s.down), up: kept.map((s) => s.up) };
+}
 
 /** Several of these widgets on a board count one history, once. */
 const popularCache = new Map<string, { at: number; answer: Promise<Popular> }>();
@@ -183,10 +214,13 @@ function interleave<T>(lists: T[][]): T[] {
 }
 
 const sum = (list: number[]) => list.reduce((a, b) => a + b, 0);
-const withoutPosters = <T extends { poster: string | null }>(
+const withoutPosters = <T extends { poster: string | null; backdrop?: string | null }>(
   items: T[],
   options: Record<string, Json>,
-) => (options.showPosters === false ? items.map((i) => ({ ...i, poster: null })) : items);
+) =>
+  options.showPosters === false
+    ? items.map((i) => ({ ...i, poster: null, ...('backdrop' in i ? { backdrop: null } : {}) }))
+    : items;
 
 const latestFirst = (a: { at: string }, b: { at: string }) => Date.parse(b.at) - Date.parse(a.at);
 
@@ -220,7 +254,12 @@ export default defineModule({
   widgets: {
     async streams(options, ctx): Promise<StreamsData> {
       const c = connFor(ctx.integration, ['plex', 'jellyfin', 'tautulli', 'tracearr']);
-      let list = await streams(ctx.sdk, c);
+      let list = await withArt(
+        ctx.sdk,
+        c,
+        await streams(ctx.sdk, c),
+        options.showPosters === false ? 0 : STREAMS_WITH_ART,
+      );
       // Left out here, not in the browser: a public board must not receive the names at all.
       if (options.showUsers === false) list = list.map((s) => ({ ...s, user: '' }));
       return {
@@ -279,7 +318,17 @@ export default defineModule({
       return {
         server: ctx.integration!.name,
         days,
-        lists: kinds.map((kind) => ({ kind, items: withoutPosters(all[kind], options) })),
+        lists: await Promise.all(
+          kinds.map(async (kind) => ({
+            kind,
+            items: await withPosters(
+              ctx.sdk,
+              c,
+              all[kind],
+              options.showPosters === false ? 0 : all[kind].length,
+            ),
+          })),
+        ),
         only: all.only,
       };
     },
@@ -298,15 +347,20 @@ export default defineModule({
       };
     },
 
-    async library(_options, ctx): Promise<LibraryData> {
+    async library(options, ctx): Promise<LibraryData> {
       const c = connFor(ctx.integration, ['plex', 'jellyfin']);
       const id = ctx.integration!.id;
-      const hit = libraryCache.get(id);
-      if (hit && Date.now() - hit.at < LIBRARY_TTL_MS)
-        return { server: ctx.integration!.name, counts: hit.counts };
-      const counts = await library(ctx.sdk, c);
-      libraryCache.set(id, { at: Date.now(), counts });
-      return { server: ctx.integration!.name, counts };
+      const wanted = options.showRecent !== false;
+      // Kept as promises: several of these widgets on a board ask once.
+      let hit = libraryCache.get(id);
+      if (!hit || Date.now() - hit.at > LIBRARY_TTL_MS) {
+        libraryCache.set(id, (hit = { at: Date.now(), counts: library(ctx.sdk, c), recent: null }));
+        hit.counts.catch(() => libraryCache.delete(id));
+      }
+      // A bonus: the numbers are still worth showing without them.
+      if (wanted) hit.recent ??= recentlyAdded(ctx.sdk, c).catch(() => []);
+      const [counts, recent] = await Promise.all([hit.counts, wanted ? hit.recent! : []]);
+      return { server: ctx.integration!.name, counts, recent };
     },
 
     async upcoming(options, ctx): Promise<UpcomingData> {
@@ -316,18 +370,18 @@ export default defineModule({
         server: ctx.integration!.name,
         service: serviceOf(ctx),
         days,
-        items: await upcoming(ctx.sdk, c, days),
+        items: withoutPosters(await upcoming(ctx.sdk, c, days), options),
       };
     },
 
-    async queue(_options, ctx): Promise<QueueData> {
+    async queue(options, ctx): Promise<QueueData> {
       const c = connFor(ctx.integration, ['sonarr', 'radarr']);
       const q = await queue(ctx.sdk, c);
       return {
         server: ctx.integration!.name,
         total: q.total,
         problems: q.items.filter((i) => i.problem).length,
-        items: q.items,
+        items: withoutPosters(q.items, options),
       };
     },
 
@@ -381,16 +435,20 @@ export default defineModule({
 
     async torrents(_options, ctx): Promise<TorrentsData> {
       const { results, failures } = await each(ctx, ['qbittorrent'], async (c, i) => ({
+        id: i.id,
         server: i.name,
         ...(await torrents(ctx.sdk, c)),
       }));
       const only = results.length === 1 ? results[0]! : null;
+      const down = sum(results.map((r) => r.down));
+      const up = sum(results.map((r) => r.up));
       const unfinished = (t: Torrents['items'][number]) => (t.progress < 1 ? 0 : 1);
       return {
         servers: results.map((r) => r.server),
         total: sum(results.map((r) => r.total)),
-        down: sum(results.map((r) => r.down)),
-        up: sum(results.map((r) => r.up)),
+        down,
+        up,
+        history: speedHistory(results.map((r) => r.id).join(), down, up),
         // Ratios of several clients don't add up.
         ratio: only ? only.ratio : null,
         // Unfinished first; each client's latest first within that.
@@ -475,10 +533,14 @@ export default defineModule({
           {
             title: 'The Long Winter',
             subtitle: 'S02E05 · Thaw',
+            kind: 'video',
             user: 'alex',
             player: 'Living room TV',
             state: 'playing',
             progress: 0.42,
+            left: 1680,
+            poster: null,
+            backdrop: null,
             transcoding: false,
           },
           {
@@ -486,8 +548,12 @@ export default defineModule({
             subtitle: '2019',
             user: 'sam',
             player: 'Phone',
+            kind: 'video',
             state: 'paused',
             progress: 0.8,
+            left: 1200,
+            poster: null,
+            backdrop: null,
             transcoding: true,
           },
         ],
@@ -571,17 +637,29 @@ export default defineModule({
           { label: 'Series', count: 96 },
           { label: 'Episodes', count: 4310 },
         ],
+        recent: [
+          { title: 'Harbour', poster: null },
+          { title: 'Night Train', poster: null },
+          { title: 'Signal', poster: null },
+        ],
       }),
       upcoming: (): UpcomingData => {
         const day = (n: number) => new Date(Date.now() + n * 86400_000).toISOString();
+        const art = { poster: null, backdrop: null };
         return {
           server: 'Sonarr',
           service: 'sonarr',
           days: 7,
           items: [
-            { title: 'The Long Winter', subtitle: 'S02E06 · Flood', at: day(0.2), have: false },
-            { title: 'Harbour', subtitle: 'S01E03 · Low Tide', at: day(1), have: false },
-            { title: 'Signal', subtitle: 'S04E10 · Static', at: day(3), have: false },
+            {
+              title: 'The Long Winter',
+              subtitle: 'S02E06 · Flood',
+              at: day(0.2),
+              have: false,
+              ...art,
+            },
+            { title: 'Harbour', subtitle: 'S01E03 · Low Tide', at: day(1), have: false, ...art },
+            { title: 'Signal', subtitle: 'S04E10 · Static', at: day(3), have: false, ...art },
           ],
         };
       },
@@ -598,6 +676,7 @@ export default defineModule({
             status: 'downloading',
             problem: null,
             poster: null,
+            backdrop: null,
           },
           {
             title: 'Paper Boats',
@@ -607,6 +686,7 @@ export default defineModule({
             status: 'completed',
             problem: 'No files found are eligible for import',
             poster: null,
+            backdrop: null,
           },
         ],
       }),
@@ -669,6 +749,7 @@ export default defineModule({
         down: 4_200_000,
         up: 310_000,
         ratio: 1.26,
+        history: { down: [2.1e6, 3.4e6, 3.9e6, 3.6e6, 4.2e6], up: [1e5, 2e5, 2.6e5, 3e5, 3.1e5] },
         failures: [],
         items: [
           {

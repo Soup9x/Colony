@@ -55,7 +55,10 @@ export interface FakeCoreOptions {
   prefs?: Partial<FormatPrefs>;
   mock?: boolean;
   devices?: Device[];
-  /** Answers sdk.http.fetch and sdk.http.stream calls (after the allowlist check). Default: 404. */
+  /**
+   * Answers sdk.http.fetch and sdk.http.stream calls (after the allowlist check). Default: 404.
+   * For a request with `encoding: 'base64'`, give `body` as base64.
+   */
   http?: FakeHttpHandler;
   /** Answers sdk.db.query. Default: throws (use an integration test for SQL). */
   db?: (

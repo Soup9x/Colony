@@ -37,6 +37,8 @@ export interface ModuleHttpRequest {
    * certificate. The certificate is still checked, name included.
    */
   caCert?: string;
+  /** The answer's body as base64 instead of text. */
+  encoding?: 'base64';
 }
 
 export interface ModuleHttpResponse {
@@ -259,7 +261,7 @@ export async function moduleFetch(
       HTTP_LIMITS.maxResponseBytes,
       opts.stream,
     );
-    const res = { ...raw, body: raw.body.toString('utf8') };
+    const res = { ...raw, body: raw.body.toString(req.encoding ?? 'utf8') };
     if ([301, 302, 303, 307, 308].includes(res.status) && res.headers.location) {
       if (hop >= HTTP_LIMITS.maxRedirects) throw new RpcError('Too many redirects.', 'ERR_HTTP');
       const next = new URL(res.headers.location, url);

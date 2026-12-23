@@ -90,6 +90,9 @@ export const ICONS: Record<string, string> = {
   music:
     '<path d="M9 18V6l11-2v12"/><circle cx="6.5" cy="18" r="2.5"/><circle cx="17.5" cy="16" r="2.5"/>',
   spacer: '<path d="M4 12h16M7.5 8.5L4 12l3.5 3.5M16.5 8.5L20 12l-3.5 3.5"/>',
+  tv: '<rect x="3" y="7" width="18" height="12" rx="2"/><path d="M8 3l4 4 4-4"/>',
+  pause: '<path d="M8.5 6v12M15.5 6v12"/>',
+  upload: '<path d="M12 15V4M7 9l5-5 5 5M5 20h14"/>',
   'chevron-up': '<path d="M6 15l6-6 6 6"/>',
 };
 

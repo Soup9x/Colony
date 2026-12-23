@@ -127,7 +127,9 @@ function certificateProblem(c: Conn, message: string): string | null {
  * way, and refuses more. A board of these widgets asks for more than that when it opens, so
  * requests take turns, a little below those limits.
  */
-const PACE = { burst: 15, everyMs: 220, concurrent: 8 };
+const PACE = { burst: 15, everyMs: 220, concurrent: 6 };
+/** Pictures have a count of their own: 10 per second, 40 at once after a pause. */
+const ART_PACE = { burst: 35, everyMs: 110, concurrent: 4 };
 interface Turns {
   /** When the next request may start, if the burst were used up. */
   next: number;
@@ -135,16 +137,19 @@ interface Turns {
   waiting: (() => void)[];
 }
 const turnsOf = new WeakMap<Sdk, Turns>();
+const artTurnsOf = new WeakMap<Sdk, Turns>();
 
-async function inTurn<T>(sdk: Sdk, run: () => Promise<T>): Promise<T> {
-  let t = turnsOf.get(sdk);
-  if (!t) turnsOf.set(sdk, (t = { next: 0, busy: 0, waiting: [] }));
+async function inTurn<T>(sdk: Sdk, art: boolean, run: () => Promise<T>): Promise<T> {
+  const pace = art ? ART_PACE : PACE;
+  const turns = art ? artTurnsOf : turnsOf;
+  let t = turns.get(sdk);
+  if (!t) turns.set(sdk, (t = { next: 0, busy: 0, waiting: [] }));
   // Whoever finishes hands its place on, so `busy` stays as it is then.
-  if (t.busy >= PACE.concurrent) await new Promise<void>((go) => t.waiting.push(go));
+  if (t.busy >= pace.concurrent) await new Promise<void>((go) => t.waiting.push(go));
   else t.busy++;
   try {
     const now = Date.now();
-    t.next = Math.max(t.next, now - PACE.burst * PACE.everyMs) + PACE.everyMs;
+    t.next = Math.max(t.next, now - pace.burst * pace.everyMs) + pace.everyMs;
     if (t.next > now) await new Promise((r) => setTimeout(r, t.next - now));
     return await run();
   } finally {
@@ -168,7 +173,7 @@ async function send(
       ? `${c.base}${path}${path.includes('?') ? '&' : '?'}apikey=${encodeURIComponent(c.key)}`
       : `${c.base}${path}`;
   try {
-    return await inTurn(sdk, () =>
+    return await inTurn(sdk, init.encoding !== undefined, () =>
       sdk.http.fetch(url, {
         timeoutMs: 10_000,
         ...init,
@@ -216,8 +221,169 @@ function poster(images: unknown): string | null {
   return url?.replace(/^(https:\/\/image\.tmdb\.org\/t\/p\/)original\//, '$1w185/') ?? null;
 }
 
+/** The wide picture of a series or movie, for behind its text. */
+function fanart(images: unknown): string | null {
+  const url = picture(arr(images).find((i) => str(i.coverType) === 'fanart')?.remoteUrl);
+  return url?.replace(/^(https:\/\/image\.tmdb\.org\/t\/p\/)original\//, '$1w780/') ?? null;
+}
+
 const tmdbPicture = (path: unknown, size: string): string | null =>
   /^\/[\w.-]{3,100}$/.test(str(path)) ? `https://image.tmdb.org/t/p/${size}${str(path)}` : null;
+
+// ── Artwork of the media server ─────────────────────────────────────────────────────────────
+
+/** Where a picture is: a path on the service, without the key. */
+export interface Art {
+  poster: string | null;
+  backdrop: string | null;
+}
+
+/**
+ * Pictures travel inside the widget's data, to every open board on each refresh. So they are
+ * asked for small, and one that comes back large is left out.
+ */
+const MAX_ART_BYTES = 90_000;
+const ART_TYPES = /^image\/(jpeg|png|webp)$/;
+const ART_TTL_MS = 6 * 3600_000;
+const ART_RETRY_MS = 5 * 60_000;
+const ART_KEPT = 150;
+/** How long a widget waits for its pictures. Late ones are there on the next refresh. */
+const ART_WAIT_MS = 5000;
+
+const artCache = new Map<string, { until: number; data: Promise<string | null> }>();
+
+/**
+ * A picture as a `data:` address, or null. The browser can't load it from the media server
+ * itself: that needs the key, and often the server is on plain http or out of its reach.
+ */
+export function artwork(sdk: Sdk, c: Conn, path: string | null): Promise<string | null> {
+  if (!path) return Promise.resolve(null);
+  const id = JSON.stringify([c.service, c.base, c.key, path]);
+  const hit = artCache.get(id);
+  if (hit && hit.until > Date.now()) return hit.data;
+  artCache.delete(id);
+  // The oldest goes first.
+  if (artCache.size >= ART_KEPT) artCache.delete(artCache.keys().next().value!);
+  const entry = { until: Date.now() + ART_TTL_MS, data: loadArt(sdk, c, path) };
+  artCache.set(id, entry);
+  void entry.data.then((d) => {
+    if (!d) entry.until = Date.now() + ART_RETRY_MS;
+  });
+  return entry.data;
+}
+
+async function loadArt(sdk: Sdk, c: Conn, path: string): Promise<string | null> {
+  try {
+    const res = await send(sdk, c, path, { encoding: 'base64', headers: { accept: 'image/*' } });
+    const type = (res.headers['content-type'] ?? '').split(';')[0]!.trim().toLowerCase();
+    if (!res.ok || !ART_TYPES.test(type) || !res.body) return null;
+    if (res.body.length * 0.75 > MAX_ART_BYTES || !/^[A-Za-z0-9+/]+=*$/.test(res.body)) return null;
+    return `data:${type};base64,${res.body}`;
+  } catch {
+    return null; // a picture is a bonus
+  }
+}
+
+const NO_ART: Art = { poster: null, backdrop: null };
+
+/** Load the pictures of a few things at once; those that take too long are null for now. */
+export async function withArt<T extends { art: Art }>(
+  sdk: Sdk,
+  c: Conn,
+  items: T[],
+  take: number,
+): Promise<(Omit<T, 'art'> & Art)[]> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const late = new Promise<null>((r) => (timer = setTimeout(r, ART_WAIT_MS, null)));
+  const load = (path: string | null) => Promise.race([artwork(sdk, c, path), late]);
+  try {
+    return await Promise.all(
+      items.map(async ({ art, ...rest }, n) => {
+        const [poster, backdrop] =
+          n < take ? await Promise.all([load(art.poster), load(art.backdrop)]) : [null, null];
+        return { ...rest, poster, backdrop };
+      }),
+    );
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+/** The same for things that show a poster only. */
+export async function withPosters<T extends { art: Art }>(
+  sdk: Sdk,
+  c: Conn,
+  items: T[],
+  take: number,
+): Promise<(Omit<T, 'art'> & Pick<Art, 'poster'>)[]> {
+  const bare = items.map((i) => ({ art: { ...i.art, backdrop: null } }));
+  const loaded = await withArt(sdk, c, bare, take);
+  return items.map(({ art: _art, ...rest }, n) => ({ ...rest, poster: loaded[n]!.poster }));
+}
+
+const POSTER = { width: 160, height: 240 };
+const COVER = { width: 200, height: 200 };
+const BACKDROP = { width: 400, height: 225 };
+type Box = { width: number; height: number };
+
+/** Plex (and Tautulli, which passes it on) resizes a picture given by its own path. */
+function plexArt(c: Conn, image: unknown, { width, height }: Box): string | null {
+  const path = str(image);
+  if (!/^\/library\/[\w/.:-]{1,300}$/.test(path)) return null;
+  const size = `width=${width}&height=${height}`;
+  return c.service === 'tautulli'
+    ? `/api/v2?cmd=pms_image_proxy&img=${encodeURIComponent(path)}&${size}&img_format=jpg`
+    : `/photo/:/transcode?${size}&minSize=1&upscale=1&url=${encodeURIComponent(path)}`;
+}
+
+/** An episode's own picture is a still: its series' poster is the one people know. */
+function plexArts(c: Conn, s: Obj, names: { show: string; album: string }): Art {
+  const music = str(s.type || s.media_type) === 'track';
+  const poster = music
+    ? s[names.album] || s[names.show] || s.thumb
+    : s[names.show] || s[names.album] || s.thumb;
+  return {
+    poster: plexArt(c, poster, music ? COVER : POSTER),
+    backdrop: plexArt(c, s.art, BACKDROP),
+  };
+}
+
+function jellyfinArt(item: Obj): Art {
+  const image = (id: unknown, kind: string, { width, height }: Box) =>
+    /^[\w-]{1,64}$/.test(str(id))
+      ? `/Items/${str(id)}/Images/${kind}?fillWidth=${width}&fillHeight=${height}&quality=80&format=Jpg`
+      : null;
+  const music = str(item.Type) === 'Audio';
+  const poster = item.SeriesPrimaryImageTag
+    ? item.SeriesId
+    : music && item.AlbumPrimaryImageTag
+      ? item.AlbumId
+      : obj(item.ImageTags).Primary
+        ? item.Id
+        : null;
+  const own = Array.isArray(item.BackdropImageTags) && item.BackdropImageTags.length > 0;
+  return {
+    poster: image(poster, 'Primary', music ? COVER : POSTER),
+    backdrop: image(own ? item.Id : item.ParentBackdropItemId, 'Backdrop', BACKDROP),
+  };
+}
+
+/** Tracearr gives an address of its own. Only one on the integration's server is asked. */
+function tracearrArt(c: Conn, s: Obj): Art {
+  if (!str(s.posterUrl)) return NO_ART;
+  try {
+    const base = new URL(c.base);
+    const url = new URL(str(s.posterUrl), `${c.base}/`);
+    if (url.origin !== base.origin) return NO_ART;
+    const prefix = base.pathname.replace(/\/+$/, '');
+    const path = url.pathname.startsWith(`${prefix}/`)
+      ? url.pathname.slice(prefix.length)
+      : url.pathname;
+    return { poster: `${path}${url.search}`, backdrop: null };
+  } catch {
+    return NO_ART;
+  }
+}
 
 // ── Health ─────────────────────────────────────────────────────────────────────────────────
 
@@ -278,16 +444,31 @@ export interface Stream {
   title: string;
   /** "S02E05 · The episode", a year, an album. */
   subtitle: string;
+  kind: 'video' | 'music';
   user: string;
   player: string;
   state: 'playing' | 'paused' | 'buffering';
   /** 0..1 */
   progress: number | null;
+  /** Seconds until it ends. */
+  left: number | null;
+  /** `data:` addresses. */
+  poster: string | null;
+  backdrop: string | null;
   /** The server converts the video for this player. */
   transcoding: boolean;
   /** The media server, when streams of several are listed together (Tracearr). */
   from?: string;
 }
+
+/** A stream whose pictures aren't loaded yet. */
+export type Playing = Omit<Stream, keyof Art> & { art: Art };
+
+const kindOf = (type: string): Stream['kind'] =>
+  type === 'track' || type === 'audio' ? 'music' : 'video';
+/** Seconds between two times in units of 1/`perSecond` s. */
+const leftOf = (at: number | null, end: number | null, perSecond: number): number | null =>
+  at === null || !end || end < at ? null : Math.round((end - at) / perSecond);
 
 const stateOf = (s: string): Stream['state'] =>
   s === 'paused' ? 'paused' : s === 'buffering' ? 'buffering' : 'playing';
@@ -307,7 +488,7 @@ function titles(
   return { title, subtitle: str(year) };
 }
 
-export async function streams(sdk: Sdk, c: Conn): Promise<Stream[]> {
+export async function streams(sdk: Sdk, c: Conn): Promise<Playing[]> {
   if (c.service === 'plex') {
     const m = obj(obj(await get(sdk, c, '/status/sessions')).MediaContainer);
     return arr(m.Metadata).map((s) => {
@@ -323,10 +504,13 @@ export async function streams(sdk: Sdk, c: Conn): Promise<Stream[]> {
           s.year,
           str(s.grandparentTitle),
         ),
+        kind: kindOf(str(s.type)),
         user: str(obj(s.User).title),
         player: str(player.title) || str(player.product),
         state: stateOf(str(player.state)),
         progress: fraction(num(s.viewOffset), num(s.duration)),
+        left: leftOf(num(s.viewOffset), num(s.duration), 1000),
+        art: plexArts(c, s, { show: 'grandparentThumb', album: 'parentThumb' }),
         transcoding: str(transcode.videoDecision) === 'transcode',
       };
     });
@@ -348,10 +532,13 @@ export async function streams(sdk: Sdk, c: Conn): Promise<Stream[]> {
             item.ProductionYear,
             str(item.AlbumArtist) || str(item.Album),
           ),
+          kind: kindOf(str(item.Type).toLowerCase()),
           user: str(s.UserName),
           player: str(s.DeviceName) || str(s.Client),
           state: play.IsPaused === true ? 'paused' : 'playing',
           progress: fraction(num(play.PositionTicks), num(item.RunTimeTicks)),
+          left: leftOf(num(play.PositionTicks), num(item.RunTimeTicks), 10_000_000),
+          art: jellyfinArt(item),
           transcoding: str(play.PlayMethod) === 'Transcode',
         };
       });
@@ -361,10 +548,13 @@ export async function streams(sdk: Sdk, c: Conn): Promise<Stream[]> {
     const several = new Set(list.map((s) => str(s.serverId))).size > 1;
     return list.map((s) => ({
       ...tracearrTitles(s),
+      kind: kindOf(str(s.mediaType)),
       user: str(s.username),
       player: tracearrPlayer(s),
       state: stateOf(str(s.state)),
       progress: fraction(num(s.progressMs), num(s.durationMs)),
+      left: leftOf(num(s.progressMs), num(s.durationMs), 1000),
+      art: tracearrArt(c, s),
       transcoding: str(s.videoDecision) === 'transcode',
       ...(several ? { from: str(s.serverName) } : {}),
     }));
@@ -383,10 +573,13 @@ export async function streams(sdk: Sdk, c: Conn): Promise<Stream[]> {
         s.year,
         str(s.grandparent_title),
       ),
+      kind: kindOf(str(s.media_type)),
       user: str(s.friendly_name) || str(s.user),
       player: str(s.player) || str(s.product),
       state: stateOf(str(s.state)),
       progress: percent === null ? null : Math.min(1, Math.max(0, percent / 100)),
+      left: leftOf(num(s.view_offset), num(s.duration), 1000),
+      art: plexArts(c, s, { show: 'grandparent_thumb', album: 'parent_thumb' }),
       transcoding: str(s.video_decision || s.transcode_decision) === 'transcode',
     };
   });
@@ -459,14 +652,6 @@ export async function today(sdk: Sdk, c: Conn, timezone: string): Promise<Today>
   };
 }
 
-/** A poster Tracearr serves itself: a path on its own address, or a whole one. */
-function tracearrPoster(c: Conn, v: unknown): string | null {
-  const s = str(v);
-  if (!s || s.length > 1000 || /[\s"'<>\\]/.test(s)) return null;
-  if (s.startsWith('/') && !s.startsWith('//')) return c.base + s;
-  return picture(s);
-}
-
 export interface Ranked {
   name: string;
   /** A movie's year. */
@@ -477,12 +662,14 @@ export interface Ranked {
   hours: number | null;
   poster: string | null;
 }
+/** One whose poster isn't loaded yet. */
+type Counted = Omit<Ranked, 'poster'> & { art: Art };
 export interface Popular {
-  movies: Ranked[];
-  shows: Ranked[];
-  people: Ranked[];
+  movies: Counted[];
+  shows: Counted[];
+  people: Counted[];
   /** What it was watched on: "Apple TV", "Android". */
-  devices: Ranked[];
+  devices: Counted[];
   /** Set when there were more plays than Colony asks for: only the latest so many count. */
   only: number | null;
 }
@@ -512,7 +699,7 @@ async function tautulliPopular(sdk: Sdk, c: Conn, days: number): Promise<Popular
   if (r.result !== 'success')
     throw new MediaError(`Tautulli: ${str(r.message) || 'no statistics'}.`);
   const rows = (id: string) => arr(arr(r.data).find((s) => s.stat_id === id)?.rows);
-  const ranked = (top: string, name: (row: Obj) => string, popularId = ''): Ranked[] => {
+  const ranked = (top: string, name: (row: Obj) => string, popularId = ''): Counted[] => {
     // Only the "popular" lists say how many people; a title may be missing there.
     const people = new Map(rows(popularId).map((p) => [str(p.rating_key), num(p.users_watched)]));
     return rows(top).map((row) => {
@@ -523,7 +710,10 @@ async function tautulliPopular(sdk: Sdk, c: Conn, days: number): Promise<Popular
         plays: num(row.total_plays) ?? 0,
         people: people.get(str(row.rating_key)) ?? null,
         hours: seconds === null ? null : seconds / 3600,
-        poster: null, // Tautulli's need its key
+        art: {
+          ...NO_ART,
+          poster: popularId ? plexArt(c, row.grandparent_thumb || row.thumb, POSTER) : null,
+        },
       };
     });
   };
@@ -557,7 +747,7 @@ async function tracearrPopular(
     Array.from({ length: Math.max(0, pages - 1) }, (_, n) => page(n + 2)),
   );
 
-  interface Tally extends Ranked {
+  interface Tally extends Counted {
     who: Set<string>;
     ms: number;
   }
@@ -588,7 +778,7 @@ async function tracearrPopular(
           plays: 0,
           people: 0,
           hours: 0,
-          poster: null,
+          art: NO_ART,
           who: new Set(),
           ms: 0,
         };
@@ -599,21 +789,21 @@ async function tracearrPopular(
       if (who) t.who.add(who);
     };
     const type = str(s.mediaType);
-    const poster = tracearrPoster(c, s.posterUrl);
+    const art = tracearrArt(c, s);
     // By title, not id: the same movie may be on several servers.
     if (type === 'movie') {
       const title = str(s.mediaTitle);
       const year = num(s.year) ? str(s.year) : '';
-      count('movies', `${title.toLowerCase()}|${year}`, title, { detail: year, poster });
+      count('movies', `${title.toLowerCase()}|${year}`, title, { detail: year, art });
     } else if (type === 'episode') {
       const show = str(s.showTitle);
-      count('shows', show.toLowerCase(), show, { poster });
+      count('shows', show.toLowerCase(), show, { art });
     }
     count('people', who, str(user.username));
     const device = str(s.platform) || str(s.product) || str(s.device);
     count('devices', device.toLowerCase(), device);
   }
-  const top = (kind: keyof typeof tallies): Ranked[] =>
+  const top = (kind: keyof typeof tallies): Counted[] =>
     [...tallies[kind].values()]
       .sort((a, b) => b.plays - a.plays || b.who.size - a.who.size || b.ms - a.ms)
       .slice(0, RANKED)
@@ -707,6 +897,40 @@ export async function library(sdk: Sdk, c: Conn): Promise<Count[]> {
     .map(([label, count]) => ({ label, count }));
 }
 
+/** Something new in the library, a series once however many of its episodes are. */
+export interface Recent {
+  title: string;
+  poster: string | null;
+}
+
+const RECENT = 10;
+
+export async function recentlyAdded(sdk: Sdk, c: Conn): Promise<Recent[]> {
+  const found: { title: string; art: Art }[] = [];
+  if (c.service === 'jellyfin') {
+    const q =
+      'recursive=true&includeItemTypes=Movie,Episode&sortBy=DateCreated&sortOrder=Descending&limit=50&enableTotalRecordCount=false';
+    for (const i of arr(obj(await get(sdk, c, `/Items?${q}`)).Items))
+      found.push({ title: str(i.SeriesName) || str(i.Name), art: jellyfinArt(i) });
+  } else {
+    const q = 'X-Plex-Container-Start=0&X-Plex-Container-Size=50';
+    const m = obj(obj(await get(sdk, c, `/library/recentlyAdded?${q}`)).MediaContainer);
+    for (const i of arr(m.Metadata)) {
+      // Seasons and episodes under their series' name.
+      const title = str(i.grandparentTitle) || str(i.parentTitle) || str(i.title);
+      found.push({
+        title,
+        art: plexArts(c, i, { show: 'grandparentThumb', album: 'parentThumb' }),
+      });
+    }
+  }
+  const seen = new Set<string>();
+  const items = found
+    .filter((i) => i.title && i.art.poster && !seen.has(i.title) && seen.add(i.title))
+    .slice(0, RECENT);
+  return withPosters(sdk, c, items, RECENT);
+}
+
 // ── Upcoming ───────────────────────────────────────────────────────────────────────────────
 
 export interface Upcoming {
@@ -716,6 +940,8 @@ export interface Upcoming {
   at: string;
   /** Already downloaded. */
   have: boolean;
+  poster: string | null;
+  backdrop: string | null;
 }
 
 const MOVIE_DATES: [string, string][] = [
@@ -745,6 +971,8 @@ export async function upcoming(
         subtitle: `${episodeCode(e.seasonNumber, e.episodeNumber)} · ${str(e.title)}`,
         at,
         have: e.hasFile === true,
+        poster: poster(obj(e.series).images),
+        backdrop: fanart(obj(e.series).images),
       });
     }
   } else {
@@ -761,6 +989,8 @@ export async function upcoming(
         subtitle: [hit.label, str(m.year)].filter(Boolean).join(' · '),
         at: hit.at,
         have: m.hasFile === true,
+        poster: poster(m.images),
+        backdrop: fanart(m.images),
       });
     }
   }
@@ -780,6 +1010,7 @@ export interface Download {
   /** Needs a look: the service flagged a warning or an error. */
   problem: string | null;
   poster: string | null;
+  backdrop: string | null;
 }
 
 export async function queue(sdk: Sdk, c: Conn): Promise<{ total: number; items: Download[] }> {
@@ -810,6 +1041,7 @@ export async function queue(sdk: Sdk, c: Conn): Promise<{ total: number; items: 
       status: str(r.status) || 'unknown',
       problem: flagged ? clip(str(r.errorMessage) || messages[0] || 'Needs attention', 200) : null,
       poster: poster(obj(c.service === 'sonarr' ? r.series : r.movie).images),
+      backdrop: fanart(obj(c.service === 'sonarr' ? r.series : r.movie).images),
     };
   });
   return { total: num(page.totalRecords) ?? items.length, items };

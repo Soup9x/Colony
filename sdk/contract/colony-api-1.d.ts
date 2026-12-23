@@ -112,7 +112,7 @@ export interface ManifestAction {
  * Counts the additions within `colonyApi: 1`. Raise it with every change to the module API
  * (contract.test.ts insists). A build from a clone has no version, but it always has this.
  */
-export declare const API_REVISION = 8;
+export declare const API_REVISION = 9;
 export interface Manifest {
     id: string;
     name: string;
@@ -209,9 +209,14 @@ export interface HttpRequest {
      * certificate. The certificate is always verified, name included; nothing turns that off.
      */
     caCert?: string;
+    /**
+     * `'base64'`: the answer's body as base64 instead of text, for pictures and other files that
+     * aren't text (API revision 9).
+     */
+    encoding?: 'base64';
 }
 /** A request whose answer is read while it arrives (`sdk.http.stream`). */
-export interface HttpStreamRequest extends Omit<HttpRequest, 'timeoutMs'> {
+export interface HttpStreamRequest extends Omit<HttpRequest, 'timeoutMs' | 'encoding'> {
     /**
      * The longest silence to accept, before the answer starts and between two pieces of it.
      * Default 60 000, max 300 000. A stream lasts at most 30 minutes.
@@ -224,7 +229,7 @@ export interface HttpResponse {
     status: number;
     ok: boolean;
     headers: Record<string, string>;
-    /** Response body as text, capped at 5 MB. */
+    /** Response body as text (or base64, see `encoding`), capped at 5 MB. */
     body: string;
     json<T = unknown>(): T;
 }
@@ -764,7 +769,10 @@ export interface FakeCoreOptions {
     prefs?: Partial<FormatPrefs>;
     mock?: boolean;
     devices?: Device[];
-    /** Answers sdk.http.fetch and sdk.http.stream calls (after the allowlist check). Default: 404. */
+    /**
+     * Answers sdk.http.fetch and sdk.http.stream calls (after the allowlist check). Default: 404.
+     * For a request with `encoding: 'base64'`, give `body` as base64.
+     */
     http?: FakeHttpHandler;
     /** Answers sdk.db.query. Default: throws (use an integration test for SQL). */
     db?: (sql: string, params: unknown[]) => {

@@ -51,6 +51,9 @@ export const SDK_LIMITS = {
   /** Outbound requests per module: sustained per second, and burst. */
   httpRate: 5,
   httpBurst: 20,
+  /** The same for pictures and other files (`encoding: 'base64'`), counted apart. */
+  fileRate: 10,
+  fileBurst: 40,
   httpConcurrency: 10,
   /** sdk.http.stream calls at a time (they count as requests too). */
   httpStreams: 4,
@@ -287,6 +290,7 @@ export class SdkHost {
       'http.fetch',
       request.extend({
         timeoutMs: z.number().int().positive().optional(),
+        encoding: z.literal('base64').optional(),
         /** Skipped the certificate check until API revision 2. Only read to explain that. */
         insecureTls: z.boolean().optional(),
       }),
@@ -396,15 +400,15 @@ export class SdkHost {
       h === 'integration' ? ctx.integrationHosts : h === 'widgets' ? ctx.widgetHosts : [h],
     );
     if (!allow.length) throw permissionError('network', 'no hosts approved');
-    let bucket = this.buckets.get(ctx.id);
-    if (!bucket)
-      this.buckets.set(
-        ctx.id,
-        (bucket = new TokenBucket(SDK_LIMITS.httpRate, SDK_LIMITS.httpBurst)),
-      );
+    const [kind, rate, burst] = p.encoding
+      ? ['file', SDK_LIMITS.fileRate, SDK_LIMITS.fileBurst]
+      : ['http', SDK_LIMITS.httpRate, SDK_LIMITS.httpBurst];
+    const key = `${ctx.id}:${kind}`;
+    let bucket = this.buckets.get(key);
+    if (!bucket) this.buckets.set(key, (bucket = new TokenBucket(rate, burst)));
     if (!bucket.take()) {
       throw new RpcError(
-        `Too many requests: modules may make ${SDK_LIMITS.httpRate} per second.`,
+        `Too many requests: modules may make ${rate} per second.`,
         'ERR_RATE_LIMIT',
       );
     }
