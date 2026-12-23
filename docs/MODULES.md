@@ -127,7 +127,8 @@ asks for more. Ask for as little as you can.
   new address), and never to a loopback or link-local address; `caCert`
   doesn't apply to those hosts. TLS certificates are always checked, name included, and a
   module can't turn that off. For a service with its own CA or a self-signed certificate, let
-  the admin paste it and pass it as `caCert`: it's trusted besides the usual CAs.
+  the admin paste it and pass it as `caCert`: it's trusted besides the usual CAs. (Cores after
+  1.1.0 also take a certificate that isn't self-signed but whose issuer you can't get.)
 - **secrets**: store values encrypted with `sdk.secrets`.
 - **actions**: offer actions (admin-only unless marked `access: "user"`, always logged).
 - **devices**: `read` the device inventory.

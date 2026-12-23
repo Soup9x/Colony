@@ -20,6 +20,32 @@ created on 2026-12-22 (`agent/internal/update/keys/release-2026.pem`).
 
 ### After v1 (2026-12-19)
 
+- **Virtual machines** (branch `claude/project-thread-7deg7s`, 2026-12-23): asked for by the owner.
+  New module `vms` 1.0.0: virtual machines on VMware ESXi and Proxmox VE, with Proxmox's
+  containers (LXC). Three widgets, a details dialog with history, start, shut down and restart, and
+  lines in Needs attention. No new API revision (it needs 8), no migration, no new dependency.
+  - Proxmox's own API with an API token, over https with its certificate checked: its CA
+    (`/etc/pve/pve-root-ca.pem`) goes in the integration. One request lists a whole cluster.
+  - ESXi (and vCenter) through the vSphere Web Services API, SOAP: a standalone host has no other.
+    `xml.ts` reads the answers instead of a dependency. A login is kept, and a refused one is tried
+    again hourly at most, because ESXi locks an account after a few wrong tries. With the free ESXi
+    license this API only reads, so start, shut down and restart say so.
+  - **Core: a certificate given as `caCert` is now trusted itself, also when another one issued it**
+    (`allowPartialTrustChain`). ESXi's own certificates are like that, and there is no CA to paste.
+    Its name and dates are still checked, so the integration's address must be the certificate's name.
+  - **Decision: widgets, no page.** A page's provider doesn't get integrations; that would be a new
+    API revision, and three other modules are being built at the same time.
+  - **Decision: the details dialog asks for confirmation itself**, naming the machine: the core's
+    question can only name the integration. The name goes along with the action and the backend
+    refuses when it doesn't match. There is no hard stop, only a shutdown.
+  - A stopped one needs attention only when it is set to start with its server.
+  - `modules/vms/src/vms.ts` has the shapes the widgets use; `connect.ts` is what a
+    platform has to offer, with `proxmox.ts` and `esxi.ts` as the two sources.
+    **Hyper-V isn't built**: it has no web API, so it would need an agent collector.
+  - Tests: unit tests, and a real core in Chromium with a stand-in for Proxmox and VMware's
+    own simulator (vcsim, as a standalone host) over https. **Not tried: a real Proxmox, ESXi or
+    vCenter.** The simulator has no autostart list, questions or load; those are unit-tested only.
+
 - **Home Assistant** (branch `claude/project-thread-z9vxyv`, 2026-12-23): asked for by the owner. New
   module `home-assistant` 1.0.0: lights by room (admins switch and dim them on the board), room
   temperatures, lists of doors, motion, alarms, batteries, power and air, and one sensor with a

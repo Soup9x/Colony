@@ -189,6 +189,30 @@ describe.skipIf(!lan)('sdk.http.fetch caCert', () => {
     ).rejects.toMatchObject({ code: 'ERR_HTTP' });
   });
 
+  it('trusts a given certificate that someone else issued, for its own name only', async () => {
+    const issued = createSelfSigned(new Date(), { dnsNames: ['esxi.test'], issuer: 'Installer' });
+    const esxi = https.createServer({ key: issued.key, cert: issued.cert }, (req, res) =>
+      res.end('verified'),
+    );
+    esxi.listen(0, lan);
+    await once(esxi, 'listening');
+    const at = (host: string) => `https://${host}:${(esxi.address() as AddressInfo).port}/`;
+    const get = (host: string, caCert?: string) =>
+      moduleFetch({ url: at(host), ...(caCert ? { caCert } : {}) }, [host], resolver);
+    try {
+      expect((await get('esxi.test', issued.cert)).body).toBe('verified');
+      for (const refused of [
+        get('esxi.test'),
+        get('esxi.test', own.cert),
+        get('other.test', issued.cert),
+      ]) {
+        await expect(refused).rejects.toMatchObject({ code: 'ERR_HTTP' });
+      }
+    } finally {
+      esxi.close();
+    }
+  });
+
   it('rejects text that is not a certificate', async () => {
     await expect(
       moduleFetch({ url: url(), caCert: 'not a cert' }, ['stratum.test'], resolver),

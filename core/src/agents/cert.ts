@@ -102,10 +102,13 @@ export function describe(key: string, cert: string): AgentCert {
 }
 
 /** A self-signed ECDSA P-256 certificate valid for 20 years. */
-/** `dnsNames` adds a subjectAltName (the agent certificate has none: agents pin it instead). */
+/**
+ * For tests: `dnsNames` adds a subjectAltName (the agent certificate has none: agents pin it
+ * instead), and `issuer` names another issuer, as on a certificate whose CA nobody has.
+ */
 export function createSelfSigned(
   now = new Date(),
-  opts: { dnsNames?: string[] } = {},
+  opts: { dnsNames?: string[]; issuer?: string } = {},
 ): { key: string; cert: string } {
   const { privateKey, publicKey } = generateKeyPairSync('ec', { namedCurve: 'prime256v1' });
   const spki = publicKey.export({ type: 'spki', format: 'der' });
@@ -114,7 +117,8 @@ export function createSelfSigned(
   notAfter.setUTCFullYear(notAfter.getUTCFullYear() + 20);
 
   const ecdsaSha256 = seq(oid('1.2.840.10045.4.3.2'));
-  const name = seq(set(seq(oid('2.5.4.3'), utf8('Colony agent gateway'))));
+  const nameOf = (cn: string) => seq(set(seq(oid('2.5.4.3'), utf8(cn))));
+  const name = nameOf('Colony agent gateway');
   const serial = randomBytes(16);
   // Positive, and never a leading zero byte: DER wants the shortest form, and a serial
   // starting 00 followed by a byte under 0x80 made a certificate Node refused to load.
@@ -123,7 +127,7 @@ export function createSelfSigned(
     tag(0xa0, int(Buffer.from([2]))), // v3
     int(serial),
     ecdsaSha256,
-    name,
+    opts.issuer ? nameOf(opts.issuer) : name,
     seq(time(notBefore), time(notAfter)),
     name,
     spki,
