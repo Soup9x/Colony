@@ -2,6 +2,7 @@ import { defineModule, type Json, type Sdk, type Status, type WidgetContext } fr
 import {
   connsOf,
   countsOf,
+  ports,
   scopeOf,
   scopeText,
   sites,
@@ -11,6 +12,7 @@ import {
   type Conn,
   type Counts,
   type NetDevice,
+  type Port,
   type Scope,
   type Site,
   type Summary,
@@ -53,6 +55,87 @@ export interface DevicesData extends Shown {
 
 export interface SitesData extends Shown {
   sites: Site[];
+}
+
+export interface PortsData extends Shown {
+  site: string | null;
+  device: NetDevice;
+  /** Null while the device doesn't answer: Stratum has no ports for it then. */
+  ports: Port[] | null;
+  /** No device is chosen in the settings, so this is the one with the most ports. */
+  automatic: boolean;
+}
+
+/** One wireless controller. */
+export interface Controller {
+  id: string;
+  organization: string;
+  site: string;
+  name: string;
+  problem: NetDevice['problem'];
+  reason: string | null;
+  lastOk: string | null;
+  clients: number | null;
+  joined: number | null;
+  total: number | null;
+}
+
+export interface WirelessData extends Shown {
+  site: string | null;
+  /** Over the controllers that report them; null when none does. */
+  clients: number | null;
+  accessPoints: { joined: number; total: number } | null;
+  controllers: Controller[];
+}
+
+export interface Restart {
+  id: string;
+  organization: string;
+  site: string;
+  name: string;
+  platform: string;
+  bootedAt: string;
+}
+
+export interface RestartsData extends Shown {
+  site: string | null;
+  days: number;
+  /** Until when the window runs (now), so the element and the list agree. */
+  until: string;
+  devices: number;
+  /** Newest first. A device's last restart only: Stratum's API has no older ones. */
+  restarts: Restart[];
+  /** The device that has been up longest. */
+  longest: Restart | null;
+  /** Devices that answer but don't report their uptime. */
+  silent: number;
+  /** Devices Stratum can't read now, so their uptime isn't known. */
+  unread: number;
+}
+
+export interface InventoryItem {
+  id: string;
+  organization: string;
+  site: string;
+  name: string;
+  release: string | null;
+  serial: string | null;
+}
+
+export interface InventoryModel {
+  model: string;
+  platform: string;
+  /** Most used first; null: not reported. */
+  releases: { release: string | null; count: number }[];
+  items: InventoryItem[];
+}
+
+export interface InventoryData extends Shown {
+  site: string | null;
+  devices: number;
+  models: InventoryModel[];
+  /** Devices Stratum can't read now: it has no model or release for them. */
+  unread: InventoryItem[];
 }
 
 const RANK: Record<NonNullable<NetDevice['problem']>, number> = {
@@ -142,11 +225,17 @@ async function sourcesFor(
   return { sources: chosen, warnings: [], picked: chosen[0]!.scope.organization };
 }
 
+interface Found extends Shown {
+  site: string | null;
+  devices: NetDevice[];
+  /** The token that reads a device. */
+  connOf(d: NetDevice): Conn;
+}
+
+const idOf = (d: { organization: string; id: string }) => `${d.organization} ${d.id}`;
+
 /** Every device the sources read, once each, from one site when the options name one. */
-async function devicesFor(
-  ctx: WidgetContext,
-  options: Record<string, Json>,
-): Promise<Shown & { site: string | null; devices: NetDevice[] }> {
+async function devicesFor(ctx: WidgetContext, options: Record<string, Json>): Promise<Found> {
   const { sources, warnings, picked } = await sourcesFor(ctx, options);
   const many = sources.length > 1;
   const got = await Promise.allSettled(
@@ -156,9 +245,9 @@ async function devicesFor(
       ),
     ),
   );
-  const answers: Summary[] = [];
+  const answers: { conn: Conn; summary: Summary }[] = [];
   got.forEach((r, n) => {
-    if (r.status === 'fulfilled') answers.push(r.value);
+    if (r.status === 'fulfilled') answers.push({ conn: sources[n]!.conn, summary: r.value });
     else
       warnings.push(
         many ? `Token ${tokenHint(sources[n]!.conn)}: ${why(r.reason)}` : why(r.reason),
@@ -168,16 +257,209 @@ async function devicesFor(
   const site = text(options, 'site') ?? null;
   // Two tokens of one organization (a whole one and a site of it) see some devices twice.
   const seen = new Map<string, NetDevice>();
+  const conns = new Map<string, Conn>();
   for (const a of answers)
-    for (const d of a.devices)
-      if (!site || d.site.toLowerCase() === site.toLowerCase())
-        seen.set(`${d.organization} ${d.id}`, d);
+    for (const d of a.summary.devices)
+      if (!site || d.site.toLowerCase() === site.toLowerCase()) {
+        seen.set(idOf(d), d);
+        conns.set(idOf(d), a.conn);
+      }
   return {
-    organizations: [...new Set(answers.map((a) => a.organization))].sort(),
+    organizations: [...new Set(answers.map((a) => a.summary.organization))].sort(),
     warnings,
     picked,
     site,
     devices: [...seen.values()],
+    connOf: (d) => conns.get(idOf(d))!,
+  };
+}
+
+const shownOf = (d: Found) => ({
+  organizations: d.organizations,
+  warnings: d.warnings,
+  picked: d.picked,
+  site: d.site,
+});
+
+/** A device the Switch ports widget can show, as it was when it last had ports. */
+interface KnownSwitch {
+  id: string;
+  organization: string;
+  site: string;
+  name: string;
+  ports: number;
+}
+
+/** What is in kv, to write only what changed. */
+const written = new Map<number, string>();
+
+/**
+ * Keep the devices with ports in kv (`switches:<integration id>`), for the settings' Switch
+ * lookup, and because Stratum has no port count for a device that doesn't answer: without
+ * it, the widget would jump to another switch just when its own goes down.
+ */
+async function switchesOf(ctx: WidgetContext, found: Found): Promise<KnownSwitch[]> {
+  const i = ctx.integration!;
+  const key = `switches:${i.id}`;
+  const before = (await ctx.sdk.kv.get(key)) as { switches?: KnownSwitch[] } | null | undefined;
+  const all = new Map((before?.switches ?? []).map((s) => [idOf(s), s]));
+  const here: KnownSwitch[] = [];
+  for (const d of found.devices) {
+    const count = d.ports?.total || all.get(idOf(d))?.ports || 0;
+    if (!count) continue;
+    const s = {
+      id: d.id,
+      organization: d.organization,
+      site: d.site,
+      name: d.name,
+      ports: count,
+    };
+    all.set(idOf(s), s);
+    here.push(s);
+  }
+  // Devices removed from Stratum go once everything was read without a filter or a failure.
+  const whole = !found.site && !found.picked && !found.warnings.length;
+  const switches = (whole ? here : [...all.values()]).slice(0, 1000);
+  const next = JSON.stringify([i.name, switches]);
+  if (written.get(i.id) !== next || !before) {
+    await ctx.sdk.kv.set(key, { integration: i.name, switches: switches as unknown as Json });
+    written.set(i.id, next);
+  }
+  return here;
+}
+
+/** The device the options name, or the one with the most ports. */
+function chooseSwitch(found: Found, known: KnownSwitch[], wanted: string | undefined): NetDevice {
+  if (!wanted) {
+    const best = known.reduce<KnownSwitch | null>(
+      (a, b) => (!a || b.ports > a.ports || (b.ports === a.ports && idOf(b) < idOf(a)) ? b : a),
+      null,
+    );
+    const device = best && found.devices.find((d) => idOf(d) === idOf(best));
+    if (!device) throw new StratumError('Stratum reports no device with ports here yet.');
+    return device;
+  }
+  const w = wanted.toLowerCase();
+  const hits = found.devices.filter((d) => d.name.toLowerCase() === w || d.id === wanted);
+  if (hits.length === 1) return hits[0]!;
+  const within = [found.picked, found.site].filter(Boolean).join(' / ');
+  if (!hits.length)
+    throw new StratumError(
+      `Stratum has no device named ${wanted}${within ? ` in ${within}` : ''}. Pick one in the widget's settings.`,
+    );
+  throw new StratumError(
+    `Several devices are named ${wanted} (${hits.map((d) => `${d.organization} / ${d.site}`).join(', ')}). Set the organization and site too.`,
+  );
+}
+
+const DAY_MS = 86_400_000;
+const itemOf = (d: NetDevice, serials: boolean): InventoryItem => ({
+  id: d.id,
+  organization: d.organization,
+  site: d.site,
+  name: d.name,
+  release: d.release,
+  serial: serials ? d.serial : null,
+});
+
+function wirelessOf(devices: NetDevice[]): Omit<WirelessData, keyof Shown | 'site'> {
+  const controllers = devices
+    .filter((d) => d.role === 'controller')
+    .map((d) => ({
+      id: d.id,
+      organization: d.organization,
+      site: d.site,
+      name: d.name,
+      problem: d.problem,
+      reason: d.reason,
+      lastOk: d.lastOk,
+      clients: d.clients,
+      joined: d.accessPoints?.joined ?? null,
+      total: d.accessPoints?.total ?? null,
+    }))
+    .sort(
+      (a, b) =>
+        (b.clients ?? -1) - (a.clients ?? -1) ||
+        a.organization.localeCompare(b.organization) ||
+        a.name.localeCompare(b.name),
+    );
+  const counted = controllers.filter((c) => c.clients !== null);
+  const aps = controllers.filter((c) => c.joined !== null && c.total !== null);
+  return {
+    clients: counted.length ? counted.reduce((n, c) => n + c.clients!, 0) : null,
+    accessPoints: aps.length
+      ? {
+          joined: aps.reduce((n, c) => n + c.joined!, 0),
+          total: aps.reduce((n, c) => n + Math.max(c.total!, c.joined!), 0),
+        }
+      : null,
+    controllers,
+  };
+}
+
+function restartsOf(
+  devices: NetDevice[],
+  days: number,
+  now = Date.now(),
+): Omit<RestartsData, keyof Shown | 'site'> {
+  const known = devices
+    .filter((d) => d.bootedAt !== null)
+    .map((d) => ({
+      id: d.id,
+      organization: d.organization,
+      site: d.site,
+      name: d.name,
+      platform: d.platform,
+      // Stratum's clock may be a little ahead of Colony's.
+      bootedAt: new Date(Math.min(now, Date.parse(d.bootedAt!))).toISOString(),
+    }))
+    .sort((a, b) => b.bootedAt.localeCompare(a.bootedAt) || a.name.localeCompare(b.name));
+  const without = devices.filter((d) => d.bootedAt === null);
+  const unread = without.filter((d) => d.status === 'error' || d.status === 'pending').length;
+  return {
+    days,
+    until: new Date(now).toISOString(),
+    devices: devices.length,
+    restarts: known.filter((d) => Date.parse(d.bootedAt) >= now - days * DAY_MS),
+    longest: known.at(-1) ?? null,
+    silent: without.length - unread,
+    unread,
+  };
+}
+
+function inventoryOf(
+  devices: NetDevice[],
+  serials: boolean,
+): Omit<InventoryData, keyof Shown | 'site'> {
+  const unread: InventoryItem[] = [];
+  const models = new Map<string, InventoryModel>();
+  for (const d of [...devices].sort(place)) {
+    const item = itemOf(d, serials);
+    if (!d.model && (d.status === 'error' || d.status === 'pending')) {
+      unread.push(item);
+      continue;
+    }
+    const model = d.model ?? 'Model not reported';
+    const key = `${d.platform} ${model}`;
+    const m = models.get(key) ?? { model, platform: d.platform, releases: [], items: [] };
+    m.items.push(item);
+    const r = m.releases.find((x) => x.release === d.release);
+    if (r) r.count++;
+    else m.releases.push({ release: d.release, count: 1 });
+    models.set(key, m);
+  }
+  for (const m of models.values())
+    m.releases.sort(
+      (a, b) =>
+        b.count - a.count ||
+        (b.release ?? '').localeCompare(a.release ?? '', 'en', { numeric: true }),
+    );
+  return {
+    devices: devices.length,
+    models: [...models.values()].sort(
+      (a, b) => b.items.length - a.items.length || a.model.localeCompare(b.model),
+    ),
+    unread,
   };
 }
 
@@ -237,6 +519,24 @@ export default defineModule({
           value: { organization: org },
         }));
     },
+
+    /** Devices with ports, by name, site or organization, as widgets last found them. */
+    async switches(query, { sdk }) {
+      const q = query.trim().toLowerCase();
+      const out = new Map<string, KnownSwitch>();
+      for (const { value } of await sdk.kv.list('switches:'))
+        for (const s of (value as { switches?: KnownSwitch[] }).switches ?? [])
+          if ([s.name, s.site, s.organization].some((x) => x.toLowerCase().includes(q)))
+            out.set(idOf(s), s);
+      return [...out.values()]
+        .sort((a, b) => a.name.localeCompare(b.name, 'en', { numeric: true }))
+        .slice(0, 20)
+        .map((s) => ({
+          label: s.name,
+          detail: `${s.organization} / ${s.site}, ${s.ports} ports`,
+          value: { device: s.name, organization: s.organization, site: s.site },
+        }));
+    },
   },
 
   widgets: {
@@ -262,6 +562,35 @@ export default defineModule({
         counts: countsOf(d.devices),
         devices: d.devices.sort(options.problemsFirst === false ? byName : byProblem),
       };
+    },
+
+    async ports(options, ctx): Promise<PortsData> {
+      const d = await devicesFor(ctx, options);
+      const wanted = text(options, 'device');
+      const device = chooseSwitch(d, await switchesOf(ctx, d), wanted);
+      const conn = d.connOf(device);
+      // A device that failed its last poll has no ports in Stratum until it answers again.
+      const list = device.ports
+        ? await shared(`ports ${keyOf(ctx.integration!.id, conn)} ${device.id}`, SHARE_MS, () =>
+            ports(ctx.sdk, conn, device.id),
+          )
+        : null;
+      return { ...shownOf(d), device, ports: list, automatic: !wanted };
+    },
+
+    async wireless(options, ctx): Promise<WirelessData> {
+      const d = await devicesFor(ctx, options);
+      return { ...shownOf(d), ...wirelessOf(d.devices) };
+    },
+
+    async restarts(options, ctx): Promise<RestartsData> {
+      const d = await devicesFor(ctx, options);
+      return { ...shownOf(d), ...restartsOf(d.devices, daysOf(options)) };
+    },
+
+    async inventory(options, ctx): Promise<InventoryData> {
+      const d = await devicesFor(ctx, options);
+      return { ...shownOf(d), ...inventoryOf(d.devices, options.serials !== false) };
     },
 
     async sites(options, ctx): Promise<SitesData> {
@@ -306,6 +635,18 @@ export default defineModule({
 
   mock: {
     widgets: {
+      ports: () => ({
+        ...MOCK_SHOWN,
+        device: mockDevices()[0]!,
+        ports: mockPorts(),
+        automatic: true,
+      }),
+      wireless: () => ({ ...MOCK_SHOWN, ...wirelessOf(mockDevices()) }),
+      restarts: (options) => ({ ...MOCK_SHOWN, ...restartsOf(mockDevices(), daysOf(options)) }),
+      inventory: (options) => ({
+        ...MOCK_SHOWN,
+        ...inventoryOf(mockDevices(), options.serials !== false),
+      }),
       network: () => {
         const d = mockDevices();
         return {
@@ -320,8 +661,7 @@ export default defineModule({
       devices: () => {
         const d = mockDevices();
         return {
-          organization: 'Home',
-          site: null,
+          ...MOCK_SHOWN,
           counts: countsOf(d),
           devices: d.sort(byProblem),
         };
@@ -343,6 +683,50 @@ export default defineModule({
     },
   },
 });
+
+/** The window of Recently restarted. */
+function daysOf(options: Record<string, Json>): number {
+  const n = Number(options.days);
+  return [1, 7, 30].includes(n) ? n : 7;
+}
+
+const MOCK_SHOWN = { organizations: ['home', 'lab'], warnings: [], picked: null, site: null };
+
+/** Ports of the sample switch: 48 access ports, 6 uplinks and two virtual interfaces. */
+function mockPorts(): Port[] {
+  const port = (name: string, state: Port['state'], over: Partial<Port> = {}): Port => ({
+    name,
+    state,
+    detail: { up: 'connected', down: 'notconnect', off: 'disabled', fault: 'err-disabled' }[state],
+    speed: state === 'up' ? '10G' : null,
+    description: null,
+    vlan: '10',
+    virtual: false,
+    ...over,
+  });
+  const names = ['nas-01', 'proxmox-1', 'proxmox-2', 'camera hub', 'desk', 'printer'];
+  return [
+    ...Array.from({ length: 48 }, (_, n) =>
+      n === 16
+        ? port('Eth1/17', 'fault', { description: 'lobby jack' })
+        : n > 45
+          ? port(`Eth1/${n + 1}`, 'off')
+          : port(`Eth1/${n + 1}`, n % 5 < 3 ? 'up' : 'down', {
+              description: names[n] ?? null,
+              vlan: n % 2 ? '20' : '10',
+            }),
+    ),
+    ...Array.from({ length: 6 }, (_, n) =>
+      port(`Eth1/${n + 49}`, n < 2 ? 'up' : 'down', {
+        speed: n < 2 ? '100G' : null,
+        description: n < 2 ? `uplink ${n + 1}` : null,
+        vlan: 'trunk',
+      }),
+    ),
+    port('Po1', 'up', { speed: '200G', description: 'uplinks', vlan: 'trunk', virtual: true }),
+    port('Vlan10', 'up', { speed: null, description: 'servers', virtual: true }),
+  ];
+}
 
 function totalsOfList(d: NetDevice[]): Totals {
   const n = (s: NetDevice['status']) => d.filter((x) => x.status === s).length;
@@ -366,6 +750,7 @@ function mockDevices(): NetDevice[] {
     lastOk: ago(0.01),
     model: null,
     release: null,
+    serial: null,
     ports: null,
     accessPoints: null,
     clients: null,
@@ -383,6 +768,7 @@ function mockDevices(): NetDevice[] {
       uptimeSec: 41 * 86400,
       model: 'N9K-C93180YC-FX',
       release: '10.3(4a)',
+      serial: 'SAMPLE0001',
       ports: { total: 54, up: 31, down: 21, disabled: 2 },
     },
     {
@@ -397,6 +783,7 @@ function mockDevices(): NetDevice[] {
       uptimeSec: 12 * 86400,
       model: 'FortiGate 60F',
       release: '7.4.4',
+      serial: 'SAMPLE0002',
       ports: { total: 10, up: 3, down: 7, disabled: 0 },
     },
     {

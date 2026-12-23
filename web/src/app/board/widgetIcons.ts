@@ -45,7 +45,11 @@ const WIDGETS: Record<string, string> = {
   'riskwatch.server': 'server',
   'speedtest.history': 'chart',
   'stratum.devices': 'router',
+  'stratum.inventory': 'layers',
+  'stratum.ports': 'grid',
+  'stratum.restarts': 'refresh',
   'stratum.sites': 'home',
+  'stratum.wireless': 'wifi',
   'ups.history': 'chart',
 };
 

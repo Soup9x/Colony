@@ -16,6 +16,18 @@ created on 2026-12-22 (`agent/internal/update/keys/release-2026.pem`).
 
 ### After v1 (2026-12-19)
 
+- **Four more Stratum widgets** (branch `claude/project-thread-10josq`, 2026-12-23): asked for by
+  the owner. Stratum 1.2.0 adds Switch ports, Wi-Fi, Recently restarted and Firmware and
+  inventory, all from the read API as it is: `/summary`, and `/devices/{id}` for the ports.
+  - Stratum drops ports, model, release and clients of a device whose last poll failed, so the
+    widgets say it can't be read. The port counts last seen are kept in kv
+    (`switches:<integration id>`), for the Switch lookup and so Switch ports without a choice
+    doesn't jump to another switch when its own goes down.
+  - No API revision or migration. Not tried with a real Stratum: tests use answers written from
+    its `main` (5daa2fa).
+  - Would need additions to Stratum's read API: open issues, internet quality, UPS, VPN tunnels,
+    top talkers, CVEs and IP addresses.
+
 - **Ask your own AI from a board** (branch `claude/project-thread-idfdfu`, 2026-12-23): the owner
   plans a local model server, probably Ollama, and wants a box to query it. New module `local-ai`
   1.0.0: integrations for Ollama and for OpenAI-compatible servers (so the choice of software

@@ -1,8 +1,17 @@
 import { readFileSync } from 'node:fs';
 import type { Manifest, WidgetIntegration } from '@colony/sdk';
 import { createFakeCore, type FakeHttpRequest } from '@colony/sdk/testing';
-import { describe, expect, it } from 'vitest';
-import module, { type DevicesData, type NetworkData, type SitesData } from './backend.ts';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import module, {
+  type DevicesData,
+  type InventoryData,
+  type NetworkData,
+  type PortsData,
+  type RestartsData,
+  type SitesData,
+  type WirelessData,
+} from './backend.ts';
+import { portState, speedText } from './stratum.ts';
 
 const manifest = JSON.parse(
   readFileSync(new URL('../manifest.json', import.meta.url), 'utf8'),
@@ -70,6 +79,15 @@ const DEVICES = [
   row({ id: 'e', name: 'new-sw', status: 'pending', last_poll: null, last_ok: null }),
   // A field from a newer Stratum is ignored.
   row({ id: 'f', name: 'access-1', status: 'partial', reason: 'no LLDP', future_field: 1 }),
+];
+
+const INTERFACES = [
+  { port: 'Eth1/10', state: 'notconnect', speed: 'auto', description: null, vlan: 1 },
+  { port: 'Eth1/2', state: 'connected', speed: '10000', description: 'nas', vlan: 'trunk' },
+  { port: 'Eth1/1', state: 'err-disabled', speed: null, description: 'lobby', vlan: 20 },
+  { port: 'Eth1/3', state: 'disabled', speed: null, description: null, vlan: null },
+  { port: 'Vlan10', state: 'up', speed: null, description: null, vlan: null },
+  { state: 'up' },
 ];
 
 const totals = {
@@ -174,6 +192,7 @@ function setup(
             ? DEVICES.filter((d) => d.site === u.searchParams.get('site'))
             : DEVICES,
         },
+        '/api/v1/devices/a': { ...DEVICES[0], interfaces: INTERFACES },
         '/api/v1/sites': {
           organization: 'Home',
           sites: [
@@ -200,6 +219,8 @@ function setup(
 }
 
 describe('stratum', () => {
+  afterEach(() => void vi.useRealTimers());
+
   it('tests the connection: who the token is and how many devices it sees', async () => {
     const { core } = setup();
     expect(
@@ -320,6 +341,225 @@ describe('stratum', () => {
     await expect(
       core.widget('network', {}, integration({ config: { url: 'https://elsewhere.lan' } })),
     ).rejects.toThrow();
+  });
+
+  describe('switch ports', () => {
+    it('reads the ports of the chosen switch, in the order of their numbers', async () => {
+      const { core, seen } = setup();
+      const d = (await core.widget('ports', { device: 'CORE-1' }, integration())) as PortsData;
+      expect(d.automatic).toBe(false);
+      expect(d.device.name).toBe('core-1');
+      expect(d.ports!.map((p) => [p.name, p.state, p.speed, p.vlan, p.virtual])).toEqual([
+        ['Eth1/1', 'fault', null, '20', false],
+        ['Eth1/2', 'up', '10G', 'trunk', false],
+        ['Eth1/3', 'off', null, null, false],
+        ['Eth1/10', 'down', 'auto', '1', false],
+        ['Vlan10', 'up', null, null, true],
+      ]);
+      expect(seen.at(-1)!.url).toBe(`https://${HOST}/api/v1/devices/a`);
+    });
+
+    it('shows the device with the most ports when none is chosen, also while it is down', async () => {
+      let down = false;
+      const { core } = setup((req) => {
+        if (!req.url.endsWith('/summary')) return undefined;
+        const devices = [
+          row({ id: 's', name: 'small', ports: { total: 8, up: 1, down: 7, disabled: 0 } }),
+          down
+            ? row({ id: 'a', name: 'core-1', status: 'error', reason: 'timeout', ports: null })
+            : row({ id: 'a', name: 'core-1' }),
+        ];
+        return { body: JSON.stringify({ organization: 'Home', site: null, totals, devices }) };
+      });
+      const i = integration();
+      const up = (await core.widget('ports', {}, i)) as PortsData;
+      expect([up.device.name, up.automatic, up.ports!.length]).toEqual(['core-1', true, 5]);
+      down = true;
+      // Later, so the answer shared for some seconds isn't used again.
+      vi.useFakeTimers({ toFake: ['Date'], now: Date.now() + 60_000 });
+      const d = (await core.widget('ports', {}, i)) as PortsData;
+      expect(d.device).toMatchObject({ name: 'core-1', problem: 'down', reason: 'timeout' });
+      expect(d.ports).toBeNull();
+    });
+
+    it('says so when the name is unknown, or not the only one', async () => {
+      const { core } = setup((req) =>
+        req.url.endsWith('/summary')
+          ? {
+              body: JSON.stringify({
+                organization: 'Home',
+                totals,
+                devices: [row({ id: '1', name: 'sw' }), row({ id: '2', name: 'sw', site: 'Lab' })],
+              }),
+            }
+          : undefined,
+      );
+      const i = integration();
+      await expect(core.widget('ports', { device: 'nope' }, i)).rejects.toThrow(
+        'Stratum has no device named nope.',
+      );
+      await expect(core.widget('ports', { device: 'sw' }, i)).rejects.toThrow(
+        'Several devices are named sw (Home / HQ, Home / Lab).',
+      );
+    });
+
+    it('asks with the token that reads the switch', async () => {
+      const { core, seen } = setup();
+      const i = integration({ secrets: { token: `${ACME} ${TOKEN}` } });
+      await core.widget('ports', { device: 'core-1' }, i);
+      expect(seen.at(-1)!.headers?.authorization).toBe(`Bearer ${TOKEN}`);
+    });
+
+    it('offers the switches it found in the widget settings', async () => {
+      const { core } = setup();
+      await core.widget('ports', {}, integration());
+      const hits = await core.lookup('switches', 'core');
+      expect(hits).toEqual([
+        {
+          label: 'core-1',
+          detail: 'Home / HQ, 54 ports',
+          value: { device: 'core-1', organization: 'Home', site: 'HQ' },
+        },
+      ]);
+      // A wireless controller has no ports to show.
+      expect(await core.lookup('switches', 'wlc')).toEqual([]);
+    });
+
+    it('reads states and speeds as the different platforms write them', () => {
+      expect(
+        ['Up', 'connected', 'admin-down', 'err-disabled', 'errdisabled', 'notconnect', ''].map(
+          portState,
+        ),
+      ).toEqual(['up', 'up', 'off', 'fault', 'fault', 'down', 'down']);
+      expect(
+        ['1000', '1000000000', '2500M', '1000mbps', '10Gbps', '100G', '100M', 'auto', null].map(
+          speedText,
+        ),
+      ).toEqual(['1G', '1G', '2.5G', '1G', '10G', '100G', '100M', 'auto', null]);
+    });
+  });
+
+  it('adds up Wi-Fi clients and access points, leaving out what is not known', async () => {
+    const { core } = setup((req) =>
+      req.url.endsWith('/summary')
+        ? {
+            body: JSON.stringify({
+              organization: 'Home',
+              totals,
+              devices: [
+                DEVICES[0],
+                DEVICES[3],
+                row({
+                  id: 'w2',
+                  name: 'wlc-2',
+                  role: 'controller',
+                  ports: null,
+                  access_points: { joined: 2, total: 2 },
+                  clients: 40,
+                }),
+                row({
+                  id: 'w3',
+                  name: 'wlc-3',
+                  role: 'controller',
+                  status: 'error',
+                  reason: 'timeout',
+                  ports: null,
+                  access_points: { joined: null, total: null },
+                  clients: null,
+                }),
+              ],
+            }),
+          }
+        : undefined,
+    );
+    const d = (await core.widget('wireless', {}, integration())) as WirelessData;
+    expect(d.clients).toBe(78);
+    expect(d.accessPoints).toEqual({ joined: 7, total: 8 });
+    expect(d.controllers.map((c) => [c.name, c.clients, c.problem])).toEqual([
+      ['wlc-2', 40, null],
+      ['wlc', 38, null],
+      ['wlc-3', null, 'down'],
+    ]);
+  });
+
+  it('has no Wi-Fi numbers without a controller', async () => {
+    const { core } = setup();
+    const d = (await core.widget('wireless', { site: 'Lab' }, integration())) as WirelessData;
+    expect(d).toMatchObject({ clients: null, accessPoints: null, controllers: [] });
+  });
+
+  it('lists what restarted in the period, newest first', async () => {
+    const boot = (id: string, hours: number | null, over = {}) =>
+      row({
+        id,
+        name: id,
+        booted_at: hours === null ? null : NOW - hours * 3600,
+        uptime_seconds: hours === null ? null : hours * 3600,
+        ...over,
+      });
+    const { core } = setup((req) =>
+      req.url.endsWith('/summary')
+        ? {
+            body: JSON.stringify({
+              organization: 'Home',
+              totals,
+              devices: [
+                boot('week', 100),
+                boot('fresh', 2),
+                boot('ahead', -1),
+                boot('old', 24 * 400),
+                boot('mute', null),
+                boot('gone', null, { status: 'error' }),
+              ],
+            }),
+          }
+        : undefined,
+    );
+    const i = integration();
+    const d = (await core.widget('restarts', {}, i)) as RestartsData;
+    expect(d.restarts.map((r) => r.name)).toEqual(['ahead', 'fresh', 'week']);
+    expect(d.restarts[0]!.bootedAt).toBe(d.until);
+    expect(d).toMatchObject({ days: 7, devices: 6, silent: 1, unread: 1 });
+    expect(d.longest!.name).toBe('old');
+    const day = (await core.widget('restarts', { days: 1 }, i)) as RestartsData;
+    expect(day.restarts.map((r) => r.name)).toEqual(['ahead', 'fresh']);
+  });
+
+  it('groups the inventory by model and release, and can leave out serial numbers', async () => {
+    const { core } = setup((req) =>
+      req.url.endsWith('/summary')
+        ? {
+            body: JSON.stringify({
+              organization: 'Home',
+              totals,
+              devices: [
+                row({ id: '1', name: 'fw', platform: 'fortios', model: '60F', release: '7.4.4' }),
+                row({ id: '2', name: 'sw1' }),
+                row({ id: '3', name: 'sw2', serial: 'FDO2' }),
+                row({ id: '4', name: 'sw3', release: '10.2(1)', serial: null }),
+                row({ id: '5', name: 'gone', status: 'error', model: null, release: null }),
+              ],
+            }),
+          }
+        : undefined,
+    );
+    const i = integration();
+    const d = (await core.widget('inventory', {}, i)) as InventoryData;
+    expect(d.models.map((m) => [m.model, m.items.length, m.releases])).toEqual([
+      [
+        'N9K',
+        3,
+        [
+          { release: '10.3(4a)', count: 2 },
+          { release: '10.2(1)', count: 1 },
+        ],
+      ],
+      ['60F', 1, [{ release: '7.4.4', count: 1 }]],
+    ]);
+    expect(d.models[0]!.items.map((x) => x.serial)).toEqual(['FDO1', 'FDO2', null]);
+    expect(d.unread.map((x) => x.name)).toEqual(['gone']);
+    const hidden = await core.widget('inventory', { serials: false }, i);
+    expect(JSON.stringify(hidden)).not.toContain('FDO');
   });
 
   describe('several organizations', () => {
