@@ -1,7 +1,7 @@
 {
   "id": "pulse",
   "name": "Pulse",
-  "version": "1.1.1",
+  "version": "1.2.0",
   "description": "Uptime monitoring: checks your services over the web, by ping, port or DNS, keeps uptime and response-time history, and tells you when one goes down.",
   "author": "Colony",
   "license": "MIT",

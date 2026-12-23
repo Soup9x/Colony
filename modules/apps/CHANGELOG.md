@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.3.0
+
+- **Needs attention** (the new widget) lists apps that don't answer, for tiles that show the status dot.
+
 ## 1.2.0
 
 - Hovering a tile shows the address it opens.

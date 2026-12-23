@@ -1,7 +1,7 @@
 {
   "id": "unifi",
   "name": "UniFi",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "description": "Your UniFi network on the dashboard: what is offline, how many clients are connected, internet traffic, firmware updates and who is on the network, for one controller or all of them.",
   "author": "Colony",
   "license": "MIT",

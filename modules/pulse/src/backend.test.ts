@@ -95,6 +95,9 @@ describe('pulse', () => {
     });
     expect(core.notifications).toHaveLength(1);
     expect(core.notifications[0]).toMatchObject({ title: 'Wiki is down', severity: 'critical' });
+    expect(await core.attention()).toMatchObject([
+      { title: 'Wiki is down', subject: 'pulse:wiki', href: '/m/pulse/overview' },
+    ]);
     let p = await page(core);
     expect(p.incidents).toMatchObject([
       { monitorId: 'wiki', to: null, reason: 'Connection refused' },
@@ -103,6 +106,7 @@ describe('pulse', () => {
 
     down.clear();
     await tick(2);
+    expect(await core.attention()).toEqual([]);
     expect(core.published.map((e) => e.type)).toEqual(['monitor.down', 'monitor.recovered']);
     expect((core.published[1]!.payload as { downForSec: number }).downForSec).toBe(240);
     expect(core.notifications.map((n) => n.title)).toEqual(['Wiki is down', 'Wiki is up again']);

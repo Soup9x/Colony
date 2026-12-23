@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.3.0
+
+- **Needs attention** (the new widget) lists disks from 85% full, in red from 95%.
+
 ## 1.2.2
 
 - Windows devices show their page file, with how much of it is in use, instead of "Swap". The

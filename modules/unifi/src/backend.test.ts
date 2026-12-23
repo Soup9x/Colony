@@ -447,3 +447,13 @@ it('has mock data for every widget', async () => {
   const core = createFakeCore(module, { manifest, mock: true });
   for (const w of manifest.widgets!) expect(await core.widget(w.id)).toBeTruthy();
 });
+
+it('needs attention: devices and controllers that are offline', async () => {
+  const { core } = setup();
+  expect(await core.attention([consoleOf()])).toMatchObject([
+    { title: 'ap1 is offline', severity: 'critical' },
+    { title: 'ap3 has a problem', severity: 'warning' },
+  ]);
+  const titles = (await core.attention([cloudOf()])).map((i) => i.title);
+  expect(titles).toContain('UniFi controller Shed is offline');
+});

@@ -1,4 +1,12 @@
-import { defineModule, type Json, type Sdk, type Status, type WidgetContext } from '@colony/sdk';
+import {
+  defineModule,
+  type AttentionItem,
+  type Json,
+  type Sdk,
+  type Status,
+  type WidgetContext,
+  type WidgetIntegration,
+} from '@colony/sdk';
 import {
   connsOf,
   countsOf,
@@ -463,7 +471,46 @@ function inventoryOf(
   };
 }
 
+const TROUBLE = {
+  down: "doesn't answer Stratum",
+  overdue: "hasn't been read by Stratum lately",
+  partial: 'could only be read in part',
+} as const;
+
+/** For "Needs attention": every device Stratum has a problem with, once. */
+async function attentionOf(sdk: Sdk, i: WidgetIntegration): Promise<AttentionItem[]> {
+  const got = await Promise.allSettled(
+    connsOf(i.config, i.secrets).map((c) =>
+      shared(`summary ${keyOf(i.id, c)}`, SHARE_MS, () => summary(sdk, c)),
+    ),
+  );
+  // A token that fails while others work makes the integration degraded, which is listed.
+  const ok = got.filter((r) => r.status === 'fulfilled').map((r) => r.value);
+  if (!ok.length) throw (got[0] as PromiseRejectedResult).reason;
+  const seen = new Map(ok.flatMap((s) => s.devices).map((d) => [idOf(d), d]));
+  const url = typeof i.config.url === 'string' ? i.config.url : '';
+  return [...seen.values()].flatMap((d) => {
+    if (!d.problem || d.problem === 'pending') return [];
+    return [
+      {
+        key: `${i.id}:${idOf(d)}`,
+        title: `${d.name} ${TROUBLE[d.problem]}`,
+        detail: [`${d.organization} / ${d.site}`, d.reason].filter(Boolean).join(' · '),
+        severity: d.problem === 'down' ? ('critical' as const) : ('warning' as const),
+        ...(d.problem !== 'partial' && d.lastOk ? { since: d.lastOk } : {}),
+        ...(url ? { href: url } : {}),
+      },
+    ];
+  });
+}
+
 export default defineModule({
+  async attention({ sdk, integrations }) {
+    // One that is down is listed by Colony itself.
+    const up = integrations.filter((i) => i.status?.state !== 'down');
+    return (await Promise.all(up.map((i) => attentionOf(sdk, i)))).flat();
+  },
+
   integrations: {
     stratum: {
       async test(config, secrets, { sdk }): Promise<Status> {

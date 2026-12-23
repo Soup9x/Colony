@@ -660,3 +660,20 @@ describe('stratum', () => {
     });
   });
 });
+
+it('needs attention: every device with a problem once, but not of an integration that is down', async () => {
+  const { core } = setup();
+  const items = await core.attention([integration()]);
+  expect(items.length).toBeGreaterThan(0);
+  expect(new Set(items.map((i) => i.key)).size).toBe(items.length);
+  expect(items.find((i) => i.severity === 'critical')).toMatchObject({
+    title: expect.stringContaining("doesn't answer Stratum"),
+    href: `https://${HOST}/`,
+  });
+  expect(await core.attention([integration({ status: { state: 'down', reason: 'x' } })])).toEqual(
+    [],
+  );
+  await expect(
+    core.attention([integration({ id: 99, secrets: { token: 'wrong' } })]),
+  ).rejects.toThrow();
+});

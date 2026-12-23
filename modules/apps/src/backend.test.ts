@@ -76,3 +76,34 @@ describe('apps tile', () => {
     });
   });
 });
+
+describe('needs attention', () => {
+  it('lists apps that are down once, by name, unless their status is off', async () => {
+    const core = createFakeCore(mod, {
+      manifest,
+      checks: (url) => (url.includes('down') ? { state: 'down', reason: 'Refused' } : {}),
+    });
+    await core.widget('tile', { name: 'Fine', url: 'https://fine.lan' });
+    expect(await core.attention()).toEqual([]);
+    await core.widget('tile', {
+      name: 'Sonarr',
+      url: 'https://tv.lan',
+      checkUrl: 'http://down.lan',
+    });
+    expect(await core.attention()).toEqual([
+      {
+        key: 'http://down.lan',
+        title: "Sonarr doesn't answer",
+        detail: 'Refused',
+        severity: 'critical',
+        href: 'https://tv.lan',
+      },
+    ]);
+  });
+
+  it('leaves out a tile that only shows the ping', async () => {
+    const core = createFakeCore(mod, { manifest, checks: () => ({ state: 'down' }) });
+    await core.widget('tile', { name: 'X', url: 'http://x.lan', status: false, ping: true });
+    expect(await core.attention()).toEqual([]);
+  });
+});

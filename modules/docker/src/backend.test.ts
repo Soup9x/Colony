@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs';
 import type { AgentInfo, Json, Manifest } from '@colony/sdk';
 import { createFakeCore } from '@colony/sdk/testing';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import module from './backend.ts';
 import { changes, parseReading, parseTarget, type Container, type Reading } from './docker.ts';
 
@@ -377,5 +377,53 @@ describe('docker model', () => {
     expect(changes(null, r)).toEqual([]);
     expect(changes({ available: false, containers: [] }, r)).toEqual([]);
     expect(changes(r, { available: false, containers: [] })).toEqual([]);
+  });
+});
+
+describe('needs attention', () => {
+  const items = async (...containers: Container[]) => {
+    const { core, sample } = setup();
+    await core.start();
+    await sample('nas', reading(...containers));
+    return (await core.attention()).map((i) => [i.title, i.severity]);
+  };
+
+  it('lists containers in trouble', async () => {
+    expect(
+      await items(
+        c('ok'),
+        c('loop', 'restarting', { status: 'Restarting (1) 5 seconds ago' }),
+        c('sick', 'running', { health: 'unhealthy' }),
+        c('crashed', 'exited', { status: 'Exited (1) 2 hours ago', restartPolicy: 'always' }),
+        c('halted', 'exited', {
+          status: 'Exited (0) 2 hours ago',
+          restartPolicy: 'unless-stopped',
+        }),
+        c('failed-job', 'exited', { status: 'Exited (2) 2 hours ago', restartPolicy: 'no' }),
+        // A job that is done, one that someone stopped, and one never started.
+        c('job', 'exited', { status: 'Exited (0) 2 hours ago', restartPolicy: 'no' }),
+        c('killed', 'exited', { status: 'Exited (137) 2 hours ago' }),
+        c('new', 'created', { status: 'Created', restartPolicy: 'always' }),
+      ),
+    ).toEqual([
+      ['loop on nas keeps restarting', 'critical'],
+      ['sick on nas is unhealthy', 'warning'],
+      ['crashed on nas stopped with an error', 'critical'],
+      ['halted on nas is stopped', 'warning'],
+      ['failed-job on nas stopped with an error', 'warning'],
+    ]);
+  });
+
+  it("says when Docker doesn't answer, and nothing about old readings", async () => {
+    const { core, sample } = setup();
+    await core.start();
+    await sample('nas', reading(c('sick', 'running', { health: 'unhealthy' })));
+    await sample('nas', null, 'Cannot connect to the Docker daemon');
+    expect(await core.attention()).toMatchObject([
+      { title: "Docker on nas doesn't answer", href: '/devices/1' },
+    ]);
+    vi.useFakeTimers({ now: Date.now() + 5 * 60_000 });
+    expect(await core.attention()).toEqual([]);
+    vi.useRealTimers();
   });
 });

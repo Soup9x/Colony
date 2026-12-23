@@ -1,7 +1,7 @@
 {
   "id": "stratum",
   "name": "Stratum",
-  "version": "1.2.0",
+  "version": "1.3.0",
   "description": "Your network from Stratum on the dashboard: switches, firewalls and wireless controllers, what is down or overdue, switch ports, Wi-Fi, restarts and firmware, for one organization or all of them.",
   "author": "Colony",
   "license": "MIT",
