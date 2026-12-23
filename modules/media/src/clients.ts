@@ -7,12 +7,21 @@ import type { HttpRequest, HttpResponse, Json, Sdk, WidgetIntegration } from '@c
  */
 
 export type Service =
-  'plex' | 'jellyfin' | 'tautulli' | 'sonarr' | 'radarr' | 'prowlarr' | 'overseerr' | 'qbittorrent';
+  | 'plex'
+  | 'jellyfin'
+  | 'tautulli'
+  | 'tracearr'
+  | 'sonarr'
+  | 'radarr'
+  | 'prowlarr'
+  | 'overseerr'
+  | 'qbittorrent';
 
 export const SERVICE_NAMES: Record<Service, string> = {
   plex: 'Plex',
   jellyfin: 'Jellyfin',
   tautulli: 'Tautulli',
+  tracearr: 'Tracearr',
   sonarr: 'Sonarr',
   radarr: 'Radarr',
   prowlarr: 'Prowlarr',
@@ -89,6 +98,7 @@ function headers(c: Conn): Record<string, string> {
   const h: Record<string, string> = { accept: 'application/json' };
   if (c.service === 'plex') h['x-plex-token'] = c.key;
   else if (c.service === 'jellyfin') h.authorization = `MediaBrowser Token="${c.key}"`;
+  else if (c.service === 'tracearr') h.authorization = `Bearer ${c.key}`;
   else if (c.service === 'qbittorrent') {
     if (usesApiKey(c)) h.authorization = `Bearer ${c.key}`;
   } else if (c.service !== 'tautulli') h['x-api-key'] = c.key;
@@ -232,6 +242,15 @@ export async function identify(sdk: Sdk, c: Conn): Promise<string> {
         throw new MediaError(`Tautulli: ${str(r.message) || 'the API key was refused'}.`);
       return `Tautulli ${str(obj(r.data).tautulli_version)}`.trim();
     }
+    case 'tracearr': {
+      const m = obj(await get(sdk, c, '/api/v1/public/health'));
+      if (!m.version || !Array.isArray(m.servers)) throw new MediaError('That is not Tracearr.');
+      const offline = arr(m.servers)
+        .filter((s) => s.online === false)
+        .map((s) => str(s.name));
+      const version = `Tracearr ${str(m.version)}`;
+      return clip(offline.length ? `${version}; it can't reach ${offline.join(', ')}` : version);
+    }
     case 'overseerr': {
       const m = obj(await get(sdk, c, '/api/v1/status'));
       await get(sdk, c, '/api/v1/request/count'); // the status is public: this checks the key
@@ -266,6 +285,8 @@ export interface Stream {
   progress: number | null;
   /** The server converts the video for this player. */
   transcoding: boolean;
+  /** The media server, when streams of several are listed together (Tracearr). */
+  from?: string;
 }
 
 const stateOf = (s: string): Stream['state'] =>
@@ -335,6 +356,19 @@ export async function streams(sdk: Sdk, c: Conn): Promise<Stream[]> {
         };
       });
   }
+  if (c.service === 'tracearr') {
+    const list = arr(obj(await get(sdk, c, '/api/v1/public/streams')).data);
+    const several = new Set(list.map((s) => str(s.serverId))).size > 1;
+    return list.map((s) => ({
+      ...tracearrTitles(s),
+      user: str(s.username),
+      player: tracearrPlayer(s),
+      state: stateOf(str(s.state)),
+      progress: fraction(num(s.progressMs), num(s.durationMs)),
+      transcoding: str(s.videoDecision) === 'transcode',
+      ...(several ? { from: str(s.serverName) } : {}),
+    }));
+  }
   const r = obj(obj(await get(sdk, c, '/api/v2?cmd=get_activity')).response);
   if (r.result !== 'success') throw new MediaError(`Tautulli: ${str(r.message) || 'no activity'}.`);
   return arr(obj(r.data).sessions).map((s) => {
@@ -354,6 +388,274 @@ export async function streams(sdk: Sdk, c: Conn): Promise<Stream[]> {
       state: stateOf(str(s.state)),
       progress: percent === null ? null : Math.min(1, Math.max(0, percent / 100)),
       transcoding: str(s.video_decision || s.transcode_decision) === 'transcode',
+    };
+  });
+}
+
+// ── Tracearr ───────────────────────────────────────────────────────────────────────────────
+
+// Its public API, version 1: every Tracearr has it, also those that have version 2 as well.
+
+const tracearrTitles = (s: Obj) =>
+  titles(
+    str(s.mediaType),
+    str(s.mediaTitle) || 'Unknown title',
+    str(s.showTitle),
+    s.seasonNumber,
+    s.episodeNumber,
+    s.year,
+    str(s.artistName),
+  );
+const tracearrPlayer = (s: Obj) => str(s.player) || str(s.device) || str(s.product);
+
+export interface Play {
+  title: string;
+  subtitle: string;
+  user: string;
+  player: string;
+  /** The media server. */
+  from: string;
+  /** ISO time: when it stopped, or when it started while it is still on. */
+  at: string;
+  playing: boolean;
+  /** Tracearr counts it as watched (85% or more). */
+  watched: boolean;
+  /** How far they got, 0..1 */
+  progress: number | null;
+}
+export interface Today {
+  plays: number;
+  hours: number;
+  users: number;
+}
+
+const TRACEARR_ITEMS = 20;
+
+export async function plays(sdk: Sdk, c: Conn): Promise<Play[]> {
+  const page = obj(await get(sdk, c, `/api/v1/public/history?page=1&pageSize=${TRACEARR_ITEMS}`));
+  return arr(page.data).map((s) => {
+    const playing = !s.stoppedAt && str(s.state) !== 'stopped';
+    return {
+      ...tracearrTitles(s),
+      user: str(obj(s.user).username),
+      player: tracearrPlayer(s),
+      from: str(s.serverName),
+      at: str(s.stoppedAt) || str(s.startedAt),
+      playing,
+      watched: s.watched === true,
+      progress: fraction(num(s.progressMs), num(s.totalDurationMs)),
+    };
+  });
+}
+
+export async function today(sdk: Sdk, c: Conn, timezone: string): Promise<Today> {
+  const m = obj(
+    await get(sdk, c, `/api/v1/public/stats/today?timezone=${encodeURIComponent(timezone)}`),
+  );
+  return {
+    plays: num(m.todayPlays) ?? 0,
+    hours: num(m.watchTimeHours) ?? 0,
+    users: num(m.activeUsersToday) ?? 0,
+  };
+}
+
+/** A poster Tracearr serves itself: a path on its own address, or a whole one. */
+function tracearrPoster(c: Conn, v: unknown): string | null {
+  const s = str(v);
+  if (!s || s.length > 1000 || /[\s"'<>\\]/.test(s)) return null;
+  if (s.startsWith('/') && !s.startsWith('//')) return c.base + s;
+  return picture(s);
+}
+
+export interface Ranked {
+  name: string;
+  /** A movie's year. */
+  detail: string;
+  plays: number;
+  /** How many different people; null when that isn't known. */
+  people: number | null;
+  hours: number | null;
+  poster: string | null;
+}
+export interface Popular {
+  movies: Ranked[];
+  shows: Ranked[];
+  people: Ranked[];
+  /** What it was watched on: "Apple TV", "Android". */
+  devices: Ranked[];
+  /** Set when there were more plays than Colony asks for: only the latest so many count. */
+  only: number | null;
+}
+
+const RANKED = 10;
+/** Tracearr has no ready-made ranking, so its history is counted here, up to this many plays. */
+const HISTORY_PAGES = 10;
+const HISTORY_PAGE = 100;
+
+export async function popular(
+  sdk: Sdk,
+  c: Conn,
+  days: number,
+  timezone: string,
+  now = Date.now(),
+): Promise<Popular> {
+  return c.service === 'tautulli'
+    ? tautulliPopular(sdk, c, days)
+    : tracearrPopular(sdk, c, days, timezone, now);
+}
+
+async function tautulliPopular(sdk: Sdk, c: Conn, days: number): Promise<Popular> {
+  const r = obj(
+    obj(await get(sdk, c, `/api/v2?cmd=get_home_stats&time_range=${days}&stats_count=${RANKED}`))
+      .response,
+  );
+  if (r.result !== 'success')
+    throw new MediaError(`Tautulli: ${str(r.message) || 'no statistics'}.`);
+  const rows = (id: string) => arr(arr(r.data).find((s) => s.stat_id === id)?.rows);
+  const ranked = (top: string, name: (row: Obj) => string, popularId = ''): Ranked[] => {
+    // Only the "popular" lists say how many people; a title may be missing there.
+    const people = new Map(rows(popularId).map((p) => [str(p.rating_key), num(p.users_watched)]));
+    return rows(top).map((row) => {
+      const seconds = num(row.total_duration);
+      return {
+        name: name(row) || 'Unknown',
+        detail: top === 'top_movies' ? str(row.year) : '',
+        plays: num(row.total_plays) ?? 0,
+        people: people.get(str(row.rating_key)) ?? null,
+        hours: seconds === null ? null : seconds / 3600,
+        poster: null, // Tautulli's need its key
+      };
+    });
+  };
+  return {
+    movies: ranked('top_movies', (x) => str(x.title), 'popular_movies'),
+    shows: ranked('top_tv', (x) => str(x.title), 'popular_tv'),
+    people: ranked('top_users', (x) => str(x.friendly_name) || str(x.user)),
+    devices: ranked('top_platforms', (x) => str(x.platform)),
+    only: null,
+  };
+}
+
+async function tracearrPopular(
+  sdk: Sdk,
+  c: Conn,
+  days: number,
+  timezone: string,
+  now: number,
+): Promise<Popular> {
+  const query = new URLSearchParams({
+    pageSize: String(HISTORY_PAGE),
+    startDate: new Date(now - days * 86400_000).toISOString(),
+    timezone,
+  }).toString();
+  const page = async (n: number) =>
+    obj(await get(sdk, c, `/api/v1/public/history?page=${n}&${query}`, 20_000));
+  const first = await page(1);
+  const total = num(obj(first.meta).total) ?? 0;
+  const pages = Math.min(HISTORY_PAGES, Math.ceil(total / HISTORY_PAGE));
+  const rest = await Promise.all(
+    Array.from({ length: Math.max(0, pages - 1) }, (_, n) => page(n + 2)),
+  );
+
+  interface Tally extends Ranked {
+    who: Set<string>;
+    ms: number;
+  }
+  const tallies = {
+    movies: new Map<string, Tally>(),
+    shows: new Map<string, Tally>(),
+    people: new Map<string, Tally>(),
+    devices: new Map<string, Tally>(),
+  };
+  // A play that starts while the pages are read moves the others: count each once.
+  const seen = new Set<string>();
+  for (const s of [first, ...rest].flatMap((p) => arr(p.data))) {
+    const id = str(s.id);
+    if (id && seen.has(id)) continue;
+    seen.add(id);
+    const ms = num(s.durationMs);
+    // Tracearr's own numbers leave out plays under two minutes too.
+    if (ms !== null && ms < 120_000) continue;
+    const user = obj(s.user);
+    const who = str(user.id) || str(user.username);
+    const count = (kind: keyof typeof tallies, key: string, name: string, more = {}) => {
+      if (!key || !name) return;
+      let t = tallies[kind].get(key);
+      if (!t) {
+        t = {
+          name,
+          detail: '',
+          plays: 0,
+          people: 0,
+          hours: 0,
+          poster: null,
+          who: new Set(),
+          ms: 0,
+        };
+        tallies[kind].set(key, Object.assign(t, more));
+      }
+      t.plays++;
+      t.ms += ms ?? 0;
+      if (who) t.who.add(who);
+    };
+    const type = str(s.mediaType);
+    const poster = tracearrPoster(c, s.posterUrl);
+    // By title, not id: the same movie may be on several servers.
+    if (type === 'movie') {
+      const title = str(s.mediaTitle);
+      const year = num(s.year) ? str(s.year) : '';
+      count('movies', `${title.toLowerCase()}|${year}`, title, { detail: year, poster });
+    } else if (type === 'episode') {
+      const show = str(s.showTitle);
+      count('shows', show.toLowerCase(), show, { poster });
+    }
+    count('people', who, str(user.username));
+    const device = str(s.platform) || str(s.product) || str(s.device);
+    count('devices', device.toLowerCase(), device);
+  }
+  const top = (kind: keyof typeof tallies): Ranked[] =>
+    [...tallies[kind].values()]
+      .sort((a, b) => b.plays - a.plays || b.who.size - a.who.size || b.ms - a.ms)
+      .slice(0, RANKED)
+      .map(({ who, ms, ...t }) => ({
+        ...t,
+        people: kind === 'people' ? null : who.size,
+        hours: ms / 3600_000,
+      }));
+  return {
+    movies: top('movies'),
+    shows: top('shows'),
+    people: top('people'),
+    devices: top('devices'),
+    only: total > HISTORY_PAGES * HISTORY_PAGE ? HISTORY_PAGES * HISTORY_PAGE : null,
+  };
+}
+
+export interface Alert {
+  rule: string;
+  user: string;
+  severity: 'low' | 'warning' | 'high';
+  /** Someone has marked it as seen in Tracearr. */
+  acknowledged: boolean;
+  /** The media server. */
+  from: string;
+  /** ISO time. */
+  at: string;
+}
+
+/** The latest rule violations. What exactly happened differs per rule and is left to Tracearr. */
+export async function alerts(sdk: Sdk, c: Conn): Promise<Alert[]> {
+  const page = obj(await get(sdk, c, '/api/v1/public/violations?page=1&pageSize=100'));
+  return arr(page.data).map((v) => {
+    const rule = obj(v.rule);
+    const severity = str(v.severity);
+    return {
+      rule: clip(str(rule.name) || str(rule.type).replace(/_/g, ' ') || 'A rule', 120),
+      user: str(obj(v.user).username),
+      severity: severity === 'high' || severity === 'low' ? severity : 'warning',
+      acknowledged: v.acknowledged === true,
+      from: str(v.serverName),
+      at: str(v.createdAt),
     };
   });
 }
