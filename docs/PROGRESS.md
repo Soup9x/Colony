@@ -16,6 +16,14 @@ created on 2026-12-22 (`agent/internal/update/keys/release-2026.pem`).
 
 ### After v1 (2026-12-19)
 
+- **Public address for integration links** (branch `claude/project-thread-ctdffq`, 2026-12-23):
+  the owner's Watch links opened RiskWatch's LAN address. The setting for that existed
+  ("Address for links", RiskWatch 1.1.0) but was hard to spot, and filling it in asked for the API
+  key again. It's now "Public address (for links)" (RiskWatch 1.2.1), and `"x-colony-link": true`
+  on an integration field (module API revision 10) says only the browser opens it: no key asked,
+  and the module can't reach it. No migration.
+  - No other module's widgets link to their service, so none got the field. App tiles already
+    have both addresses ("Address" and "Check this address instead").
 - **Wider settings window for board items** (branch `claude/project-thread-e5p6xf`, 2026-12-23):
   the owner found an app tile's settings one long, thin column. A widget's look ("Appearance")
   and its own settings ("Options", with the integration) now sit side by side, and short fields
