@@ -59,6 +59,25 @@ test('containers from two agent hosts, grouped by host', async () => {
   ).toBeVisible();
 });
 
+test('a host folds, stays folded after a reload, and a filter opens it', async () => {
+  const filter = page.getByLabel('Filter containers');
+  const web = row(host('e2e-dock-b'), 'colony-e2e-web');
+  await filter.fill('');
+  const toggle = page.getByRole('button', { name: 'e2e-dock-b', exact: true });
+  await toggle.click();
+  await expect(toggle).toHaveAttribute('aria-expanded', 'false');
+  await expect(web).toHaveCount(0);
+  await expect(row(host('e2e-dock-a'), 'colony-e2e-web')).toBeVisible();
+  await page.reload();
+  await expect(toggle).toHaveAttribute('aria-expanded', 'false');
+  await filter.fill('colony-e2e');
+  await expect(web).toBeVisible();
+  await filter.fill('');
+  await toggle.click();
+  await expect(web).toBeVisible();
+  await filter.fill('colony-e2e');
+});
+
 test('restart, stop and start a container, each after confirming', async () => {
   const a = host('e2e-dock-a');
   const status = page.getByRole('status');

@@ -814,10 +814,21 @@ class HostCard extends Base<{ host: HostView | null }> {
 
 type PageData = { hosts: HostView[]; totals: Totals };
 
+/** The hosts folded on the Containers page (by agent id), kept per browser. */
+const FOLDED = 'colony-docker:folded-hosts';
+function loadFolded(): Record<string, boolean> {
+  try {
+    return (JSON.parse(localStorage.getItem(FOLDED) ?? '{}') ?? {}) as Record<string, boolean>;
+  } catch {
+    return {};
+  }
+}
+
 /** Containers page: totals, a filter, and each host's containers with actions. */
 class Page extends WithDetail<PageData> {
   #filter = new URLSearchParams(location.search).get('q') ?? '';
   #stopped = true;
+  #folded = loadFolded();
   #message: { text: string; ok: boolean } | null = null;
 
   find(agentId: string) {
@@ -825,6 +836,18 @@ class Page extends WithDetail<PageData> {
   }
   changed() {
     (this.context as { refresh?: () => void } | null)?.refresh?.();
+  }
+
+  /** Fold or open hosts; `refocus` finds the button again after the re-render. */
+  #fold(patch: Record<string, boolean>, refocus: string) {
+    this.#folded = { ...this.#folded, ...patch };
+    try {
+      localStorage.setItem(FOLDED, JSON.stringify(this.#folded));
+    } catch {
+      // Storage is full or blocked: it still works until the page is reloaded.
+    }
+    this.queue();
+    queueMicrotask(() => this.root.querySelector<HTMLElement>(refocus)?.focus());
   }
 
   protected override css() {
@@ -837,7 +860,10 @@ class Page extends WithDetail<PageData> {
       input:focus-visible { outline: 2px solid var(--colony-color-focus); outline-offset: 1px; }
       label { display: inline-flex; gap: var(--colony-space-2); align-items: center; color: var(--colony-color-text-muted); }
       .hosthead { display: flex; align-items: center; gap: var(--colony-space-2); flex-wrap: wrap; }
-      .hosthead .ctitle { font-size: var(--colony-text-md); }
+      .hosthead h2 { margin: 0; font-size: var(--colony-text-md); font-weight: var(--colony-weight-medium); }
+      .hosthead button { all: unset; cursor: pointer; display: flex; align-items: center; gap: var(--colony-space-2); }
+      .hosthead button:focus-visible { outline: 2px solid var(--colony-color-focus); outline-offset: 2px; border-radius: var(--colony-radius); }
+      .foldall { margin-inline-start: auto; }
       .msg { margin: 0; } .msg.error { color: var(--colony-color-down); }`;
   }
 
@@ -913,18 +939,48 @@ class Page extends WithDetail<PageData> {
       this.changed();
       this.queue();
     };
-    for (const h of d.hosts) {
+    // A filter opens every host: folding must not hide what it found.
+    const fold = !q;
+    if (fold && d.hosts.length > 1) {
+      const anyOpen = d.hosts.some((h) => !this.#folded[h.agentId]);
+      const all = make(
+        'colony-button',
+        { size: 'sm', variant: 'ghost', class: 'foldall' },
+        anyOpen ? 'Collapse all' : 'Expand all',
+      );
+      all.addEventListener('click', () =>
+        this.#fold(Object.fromEntries(d.hosts.map((h) => [h.agentId, anyOpen])), '.foldall'),
+      );
+      bar.append(all);
+    }
+    for (const [i, h] of d.hosts.entries()) {
+      const open = !fold || !this.#folded[h.agentId];
       const card = make('colony-card', {});
       const head = el('div', 'hosthead');
-      head.append(el('span', 'ctitle', h.name));
+      const title = el('h2');
+      if (fold) {
+        const toggle = el('button');
+        toggle.type = 'button';
+        toggle.id = `host-${i}`;
+        toggle.setAttribute('aria-expanded', String(open));
+        toggle.append(
+          make('colony-icon', { name: open ? 'chevron-down' : 'chevron-right', size: '14' }),
+          el('span', '', h.name),
+        );
+        toggle.addEventListener('click', () => this.#fold({ [h.agentId]: open }, `#host-${i}`));
+        title.append(toggle);
+      } else title.textContent = h.name;
+      head.append(title);
       head.append(
         badge(h.online ? 'online' : 'offline', h.online ? 'up' : 'down'),
         el('span', 'nums', `${h.running} running · ${h.stopped} stopped`),
       );
       if (h.engine) head.append(el('span', 'faint', `Docker ${h.engine}`));
       if (!h.allowActions) head.append(badge('read-only', 'neutral'));
+      // Folded, the heading says what the hidden rows would have.
+      if (!open && h.unhealthy) head.append(badge(`${h.unhealthy} unhealthy`, 'down'));
       card.append(head, ...hostNotes(h, f));
-      if (h.available) {
+      if (open && h.available) {
         const list = h.containers.filter(
           (c) =>
             (this.#stopped || c.state === 'running') &&
