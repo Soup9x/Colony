@@ -2,7 +2,7 @@ import { createSocket, type Socket } from 'node:dgram';
 import { createServer, type Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { probe, probePing, type RunPing } from './probe.js';
+import { describe as reasonFor, probe, probePing, type RunPing } from './probe.js';
 
 describe('web checks', () => {
   let server: Server;
@@ -170,5 +170,13 @@ describe('DNS checks', () => {
       state: 'down',
       reason: "The DNS server didn't answer",
     });
+  });
+});
+
+describe('a failed name lookup', () => {
+  it("is described as the Colony server's own", () => {
+    const reason = (code: string) => reasonFor(Object.assign(new Error(code), { code }));
+    expect(reason('ENOTFOUND')).toBe("The Colony server's DNS doesn't know this name");
+    expect(reason('EAI_AGAIN')).toBe("The Colony server's DNS didn't answer");
   });
 });

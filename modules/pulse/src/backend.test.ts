@@ -306,6 +306,19 @@ describe('the pure parts', () => {
     expect(step(s.health, good, 3).transition).toBe('recovered');
   });
 
+  it('says why a check failed before calling it down', () => {
+    const at = '2026-01-01T00:00:00Z';
+    const none = { httpStatus: null, responseMs: null, checkedAt: at };
+    const failed = { ...none, state: 'down' as const, reason: 'Timed out' };
+    const first = step(NEW_HEALTH, failed, 2).health;
+    expect(first).toMatchObject({ state: 'unknown', reason: null, failure: 'Timed out' });
+    const cannot = step(first, { ...none, state: 'unknown', reason: 'Not allowed' }, 2).health;
+    expect(cannot).toMatchObject({ state: 'unknown', reason: 'Not allowed', failure: null });
+    const down = step(first, failed, 2).health;
+    expect(down).toMatchObject({ state: 'down', reason: 'Timed out' });
+    expect(down.failure).toBeUndefined();
+  });
+
   it('works out uptime and never rounds an outage away', () => {
     const now = Date.parse('2026-06-01T12:00:00Z');
     const at = (hoursAgo: number, value: number) => ({

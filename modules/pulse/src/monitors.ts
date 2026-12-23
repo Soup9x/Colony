@@ -23,6 +23,8 @@ export interface Health {
   fails: number;
   failingSince?: string | null;
   reason: string | null;
+  /** Why the last check failed, while that isn't enough yet to call it down. */
+  failure?: string | null;
   httpStatus: number | null;
   responseMs: number | null;
   /** The check result this was last updated from. */
@@ -159,6 +161,7 @@ export function step(
       state,
       since: state === 'down' ? prev.since : null,
       reason: r.reason,
+      failure: null,
       httpStatus: null,
       responseMs: null,
       checkedAt: r.checkedAt,
@@ -192,7 +195,10 @@ export function step(
     };
   }
   // Not down yet: keep the state, remember the miss.
-  return { health: { ...prev, ...base, fails, failingSince }, transition: null };
+  return {
+    health: { ...prev, ...base, fails, failingSince, reason: null, failure: reason },
+    transition: null,
+  };
 }
 
 export interface Uptime {

@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.1.1
+
+- A new monitor whose first check failed says why, instead of "Waiting for the first check…".
+
 ## 1.1.0
 
 - More ways to check a service than a web address: **ping**, a **TCP port**, and **DNS** (does

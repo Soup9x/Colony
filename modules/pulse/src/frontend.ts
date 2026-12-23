@@ -100,6 +100,7 @@ function number(label: string, value: string) {
 }
 
 function sinceText(m: MonitorView, ctx: ElementContext | null) {
+  if (m.state === 'unknown' && m.failure) return `Last check failed: ${m.failure}. Checking again…`;
   if (m.state === 'unknown' && m.reason) return `Can't check this: ${m.reason}`;
   if (m.state === 'unknown' || !m.since) return 'Waiting for the first check…';
   const when = ctx?.format ? ctx.format.relative(m.since) : '';
