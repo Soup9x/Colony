@@ -34,6 +34,7 @@ export function useLogout() {
   const qc = useQueryClient();
   return async () => {
     await post('/auth/logout').catch(() => {});
+    // A fresh page, so nothing of this session stays in memory.
     qc.clear();
     window.location.assign('/login');
   };

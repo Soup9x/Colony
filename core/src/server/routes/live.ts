@@ -20,9 +20,10 @@ export const liveRoutes: FastifyPluginAsync<AppDeps> = async (app, deps) => {
     const token = req.cookies[SESSION_COOKIE];
     deps.hub.live.attach(socket, async () => {
       if (!token) return false;
-      const found = await loadSession(deps.db, token);
+      const settings = await deps.settings.get();
+      const found = await loadSession(deps.db, token, settings);
       if (!found) return false;
-      return sessionState(found.user, found.session, await deps.settings.get()) === 'ok';
+      return sessionState(found.user, found.session, settings) === 'ok';
     });
   });
 };

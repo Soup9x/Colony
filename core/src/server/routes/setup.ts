@@ -3,6 +3,7 @@ import { z } from 'zod';
 import { recordActivity } from '../../activity/activity.js';
 import { hashPassword, PASSWORD_MAX, passwordProblem } from '../../auth/passwords.js';
 import { setSessionCookie } from '../../auth/plugin.js';
+import { signInOrigin } from '../../auth/signIn.js';
 import { createSession } from '../../auth/sessions.js';
 import { meta, users } from '../../db/schema/index.js';
 import { generateRecoveryCode, wrapMasterKey } from '../../secrets/secretBox.js';
@@ -89,17 +90,18 @@ export const setupRoutes: FastifyPluginAsyncZod<AppDeps> = async (app, deps) => 
 
       const { token, session } = await createSession(db, user.id, {
         mfaPassed: true,
+        policy: await deps.settings.get(),
         ip: req.ip,
         userAgent: req.headers['user-agent'],
       });
-      setSessionCookie(req, reply, token);
+      setSessionCookie(req, reply, token, session);
       await recordActivity(db, {
         actorType: 'user',
         actorId: user.id,
         action: 'setup.admin_created',
         subject: `user:${user.id}`,
         result: 'ok',
-        details: { username: user.username },
+        details: { username: user.username, ...signInOrigin(req) },
         ip: req.ip,
       });
       req.log.info({ username: user.username }, 'admin account created; setup code expired');

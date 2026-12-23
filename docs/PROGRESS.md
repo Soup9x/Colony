@@ -16,6 +16,25 @@ created on 2026-12-22 (`agent/internal/update/keys/release-2026.pem`).
 
 ### After v1 (2026-12-19)
 
+- **Sign-in log, session timeouts, and 2FA you can find** (branch
+  `claude/project-thread-9xxbzy`, 2026-12-23): asked for by the owner, who reaches Colony through
+  a Cloudflare tunnel. 2FA and passkeys existed already (Settings → Security) and sign-ins were in
+  the activity log, but its page never showed the address.
+  - **Admin → Sign-ins**: who, when, address, browser, method, refusals and lockouts, and who is
+    signed in now, with a button to sign them out. Your own browsers are in Settings → Security.
+  - **Session limits** (Settings → Security, admins): idle time and longest time.
+    **Decision: both start at 30 days**, about what the cookie allowed before, so an update signs
+    nobody out; the owner picks shorter ones. Only a person using the page counts as use. Public
+    kiosk boards never time out.
+  - **Trusted proxies from the UI**, with a warning while a proxy hides visitors' addresses.
+    `COLONY_TRUST_PROXY=1` no longer believes a public address that the visitor sent in the
+    header: before, anyone could choose the address they were logged and rate-limited by.
+    Behind two proxies of which one has a public address, name them instead of `1`.
+  - The user name in the top bar opens Settings → Security, now called "Security and 2FA".
+  - No migration. New sign-in methods must go through `core/src/auth/signIn.ts`.
+  - Tests: core and web tests, a new e2e spec, and a real core driven in Chromium behind a
+    stand-in proxy (trust, log, warning, time-out, kiosk going on). Not tried with a real
+    `cloudflared`.
 - **Agents through a public address** (branch `claude/project-thread-svdwpy`, 2026-12-23): a
   Windows host on a VPN couldn't reach the LAN address. Installing through the owner's Cloudflare
   tunnel address already worked by design; a read-only check against it got the script, the
