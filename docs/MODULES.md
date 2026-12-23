@@ -347,6 +347,10 @@ navigate }`). Render into shadow DOM, use the design-system elements (`<colony-s
 (`timezone`, `timeFormat`, `temperatureUnit`, …) for widgets that format themselves (clocks
 in other zones, compact temperatures).
 
+A widget with a background of its own can set the attribute `data-bleed` on its element (in
+`connectedCallback`): it then fills the card to its rounded edges. Keep text and scrolling lists
+inside your own padding.
+
 For viewers and on public kiosk boards the context has `readOnly: true` and no `runAction`:
 hide buttons that run actions then (the core refuses them anyway).
 

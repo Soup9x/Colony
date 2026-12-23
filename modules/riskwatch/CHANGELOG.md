@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.2.0
+
+- New widget "Riskwatch scoreboard": a card per game in its teams' colors, with logos, the
+  score, the clock and a Watch button. Scores stay hidden for spoiler-free users.
+- New widget "Riskwatch now watching" (admin key): who is watching which channel or game, on
+  what device, for how long, and the picture's quality. Names can be turned off.
+
 ## 1.1.0
 
 - "Address for links" on the Riskwatch server integration: Watch, game and search links open
