@@ -94,7 +94,8 @@
     "signOut": "Sign out",
     "toggleTheme": "Switch light/dark theme",
     "admin": "Admin",
-    "devices": "Devices"
+    "devices": "Devices",
+    "boards": "Boards"
   },
   "setup": {
     "progress": "Step {{step}} of {{total}}",
@@ -242,6 +243,17 @@
     "emptyEditing": "Edit mode is on. Use Add to place a section or a widget, then drag it into place.",
     "boards": "Boards",
     "newBoard": "New board",
+    "overview": {
+      "title": "Your boards",
+      "open": "Open board",
+      "openName": "Open {{name}}",
+      "more": "More for {{name}}",
+      "default": "Default",
+      "defaultHint": "The board Colony opens on",
+      "private": "Only people signed in to Colony can see this board",
+      "public": "Public kiosk board: anyone on your network can see it",
+      "empty": "Empty board"
+    },
     "toolbar": "Board editing",
     "add": "Add",
     "addTitle": "Add to this board",

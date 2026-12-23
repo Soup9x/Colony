@@ -37,6 +37,10 @@ export function Shell() {
             <colony-icon name="grid" size={16}></colony-icon>
             <span>{t('nav.dashboard')}</span>
           </NavLink>
+          <NavLink to="/boards">
+            <colony-icon name="layout" size={16}></colony-icon>
+            <span>{t('nav.boards')}</span>
+          </NavLink>
           <NavLink to="/devices">
             <colony-icon name="server" size={16}></colony-icon>
             <span>{t('nav.devices')}</span>

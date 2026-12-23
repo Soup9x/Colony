@@ -21,6 +21,7 @@ import { NotificationsPage } from './pages/admin/NotificationsPage.js';
 import { DevicePage } from './pages/devices/DevicePage.js';
 import { DevicesPage } from './pages/devices/DevicesPage.js';
 import { BoardPage } from './pages/BoardPage.js';
+import { BoardsPage } from './pages/BoardsPage.js';
 import { KioskPage } from './pages/KioskPage.js';
 import { ModuleRoutePage } from './pages/ModuleRoutePage.js';
 import { LoginPage } from './pages/LoginPage.js';
@@ -59,6 +60,7 @@ export const router = createBrowserRouter([
         children: [
           { index: true, Component: BoardPage },
           { path: '/b/:slug', Component: BoardPage },
+          { path: '/boards', Component: BoardsPage },
           { path: '/m/:moduleId/:pageId', Component: ModuleRoutePage },
           { path: '/devices', Component: DevicesPage },
           { path: '/devices/:id', Component: DevicePage },
