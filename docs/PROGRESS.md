@@ -33,8 +33,10 @@ created on 2026-12-22 (`agent/internal/update/keys/release-2026.pem`).
     integration): friends once a minute, prices every half hour.
   - Names and pictures of friends can be left out for public boards; then they aren't sent at all.
   - Game art and avatars load in the browser from Steam's image servers, as Spotify's covers do.
-  - Tests: unit tests, and a real core in Chromium with a stand-in for Steam over https, dark, light
-    and phone. **Not tried: Steam itself**; its hosts were blocked where this was built.
+  - Tests: unit tests, a real core in Chromium with a stand-in for Steam over https (dark, light and
+    phone), and the price lookup against the real Steam store: discounts, prices, end dates and art
+    were the store's own. **Not tried: friends and a filled wishlist of a real account**, which
+    need a key.
 - **Ford car drawing** (branch `claude/project-thread-vkqi3z`, 2026-12-23): asked for by the owner.
   `ford` 1.1.0 draws the car from above in detail and shows open doors, trunk and hood; frontend only.
   The owner's 2019 Fusion now works with 1.0.0 and reports every reading the widget shows. When Ford
