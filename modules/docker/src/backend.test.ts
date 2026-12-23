@@ -57,10 +57,12 @@ function setup(opts: { agentAct?: (...a: unknown[]) => unknown; kv?: [string, Js
     core.emit({
       type: 'agent.sample',
       subject: `agent:${agentId}`,
+      // When Colony got it: a second ago, as metrics queries end at "now", exclusive.
+      time: new Date(Date.now() - 1000).toISOString(),
       payload: {
         agentId,
         collector: 'docker',
-        at: new Date(Date.now() + hostClockMs).toISOString(),
+        at: new Date(Date.now() - 1000 + hostClockMs).toISOString(),
         ...(error ? { error } : { data: data as Json }),
       },
     });

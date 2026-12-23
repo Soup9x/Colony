@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.2.2
+
+- Windows devices show their page file, with how much of it is in use, instead of "Swap". The
+  old reading counted memory that programs had only reserved, so it could say 100% with an
+  almost empty page file. It appears once the device's agent is updated; until then neither
+  is shown. A device without a page file has no such meter.
+
 ## 1.2.1
 
 - Newer versions of Colony leave the System section off the page of a device without an agent.

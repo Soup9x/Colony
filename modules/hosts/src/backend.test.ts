@@ -50,6 +50,7 @@ const windows = {
   cpus: 4,
   memTotal: 8 * GiB,
   memUsed: 2 * GiB,
+  pageFile: { total: 4 * GiB, used: 0.5 * GiB },
   disks: [{ mount: 'C:', total: 200 * GiB, used: 50 * GiB }],
   netRxBps: 0,
   netTxBps: 0,
@@ -82,6 +83,7 @@ type View = {
   mem: number | null;
   disk: number | null;
   swap: number | null;
+  pageFile: { total: number; used: number; percent: number } | null;
   disks: { mount: string; percent: number }[];
   netRx: number | null;
   load: number[] | null;
@@ -119,6 +121,32 @@ describe('host stats', () => {
     expect(await core.widget('host', { host: 'dc' })).toMatchObject({ host: { name: 'MH-DC01' } });
     expect(await core.widget('host', { host: 'gone' })).toEqual({ host: null });
     expect((await core.lookup('hosts', 'mh')).map((x) => x.label)).toEqual(['MH-DC01']);
+  });
+
+  it('shows the page file on Windows, and never swap', async () => {
+    const { core, sample } = setup();
+    await core.start();
+    const dc = async (reading: object) => {
+      await sample('dc', reading);
+      return ((await core.widget('host', { host: 'dc' })) as { host: View }).host;
+    };
+    expect(await dc(windows)).toMatchObject({ swap: null, pageFile: { percent: 12.5 } });
+    // In use, but nothing in it yet.
+    expect(await dc({ ...windows, pageFile: { total: GiB, used: 0 } })).toMatchObject({
+      pageFile: { percent: 0 },
+    });
+    // No page file: no meter.
+    const { pageFile: _, ...none } = windows;
+    expect(await dc(none)).toMatchObject({ swap: null, pageFile: null });
+    // An older agent sends reserved memory as swap, often "full": left out.
+    expect(await dc({ ...none, swapTotal: 2 * GiB, swapUsed: 2 * GiB })).toMatchObject({
+      swap: null,
+      pageFile: null,
+    });
+
+    await sample('nas', linux);
+    const nas = ((await core.widget('host', { host: 'nas' })) as { host: View }).host;
+    expect(nas).toMatchObject({ swap: 25, pageFile: null });
   });
 
   it('fills the Devices list columns for devices with a host agent', async () => {

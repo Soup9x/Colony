@@ -34,13 +34,13 @@ Collectors in v1:
   name, and nothing else: no exec, logs, create, remove or pulls.
 - `system` (on while the Host stats module is installed; Linux, Windows, FreeBSD and the
   Docker agent): every 15 seconds, CPU use (share of all CPU time since the last reading),
-  CPU count, load average (not on Windows), memory and swap (on Windows, the page file beyond
-  RAM), disks and network receive/send rates, plus uptime. Disks are local filesystems (on
+  CPU count, load average (not on Windows), memory and swap (on Windows, the page files
+  added up: their current size and what is in them), disks and network receive/send rates, plus uptime. Disks are local filesystems (on
   Windows, fixed drives); a filesystem mounted twice counts once, and a ZFS pool is one disk
   named after the pool (its datasets' data added up, plus the pool's free space). Network
   leaves out loopback and the virtual interfaces of containers, VMs, bridges, VLANs and
   tunnels, whose traffic also passes a real interface. Linux reads `/proc` and `statfs`;
-  Windows uses `GetSystemTimes`, `GlobalMemoryStatusEx`, `GetDiskFreeSpaceEx` and
+  Windows uses `GetSystemTimes`, `GlobalMemoryStatusEx`, `EnumPageFiles`, `GetDiskFreeSpaceEx` and
   `GetIfTable`; FreeBSD reads sysctl (`kern.cp_time`, `vm.loadavg`, the interface MIB) and
   `getfsstat`. In the Docker agent, CPU, memory and load are the host's, disks are `/` only,
   and network is the container's own unless it runs with `--network host`. Agents older
