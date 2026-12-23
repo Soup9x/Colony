@@ -96,9 +96,23 @@ const CSS = `
   .above .low { fill: var(--colony-color-degraded); }
   .above .rubber { fill: color-mix(in srgb, var(--colony-color-text) 55%, var(--colony-color-surface)); }
   .above .rubber.low { fill: var(--colony-color-degraded); }
-  .above .body { fill: var(--paint, var(--colony-color-unknown)); stroke: color-mix(in srgb, var(--colony-color-text) 40%, transparent); }
-  .above .glass { fill: color-mix(in srgb, var(--colony-color-bg) 72%, transparent); }
-  .above .roof { fill: color-mix(in srgb, var(--colony-color-text) 10%, transparent); }
+  .above .body { fill: var(--paint, var(--colony-color-unknown)); stroke: color-mix(in srgb, var(--colony-color-text) 40%, transparent); stroke-width: 0.8; }
+  .above .open { stroke: var(--colony-color-degraded); stroke-width: 1.4; }
+  /* A car is lit the same in a light and a dark theme, so these don't follow it. */
+  .above .dark { stop-color: black; stop-opacity: 0.38; }
+  .above .none { stop-color: black; stop-opacity: 0; }
+  .above .light { stop-color: white; stop-opacity: 0.13; }
+  .above .glass { fill: color-mix(in srgb, black 80%, var(--paint, var(--colony-color-unknown))); stroke: color-mix(in srgb, white 22%, transparent); stroke-width: 0.6; }
+  .above .inside, .above .grille, .above .fin { fill: color-mix(in srgb, black 82%, transparent); }
+  .above .roof { fill: color-mix(in srgb, white 9%, transparent); }
+  .above :is(.seam, .crease, .shine, .handle, .wiper) { fill: none; stroke-width: 0.8; stroke-linecap: round; stroke-linejoin: round; }
+  .above .seam { stroke: color-mix(in srgb, black 55%, transparent); }
+  .above .crease { stroke: color-mix(in srgb, black 22%, transparent); }
+  .above .shine { stroke: color-mix(in srgb, white 30%, transparent); }
+  .above .handle { stroke: color-mix(in srgb, white 65%, transparent); stroke-width: 1.2; }
+  .above .wiper { stroke: color-mix(in srgb, white 35%, transparent); }
+  .above .headlight { fill: color-mix(in srgb, white 88%, var(--colony-color-accent)); stroke: color-mix(in srgb, black 45%, transparent); stroke-width: 0.6; }
+  .above .taillight { fill: var(--colony-color-down); stroke: color-mix(in srgb, black 45%, transparent); stroke-width: 0.6; }
   .line { margin: 0; flex: none; display: flex; align-items: center; gap: var(--colony-space-2); font-size: var(--colony-text-xs); color: var(--soft); }
   .line svg { flex: none; width: 15px; height: 15px; color: var(--colony-color-degraded); }
   .line span { overflow: hidden; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
@@ -158,19 +172,92 @@ function gauge(d: CarData) {
   return e;
 }
 
-/** The car from above, front up, with each tire's pressure next to it. */
+/** The left half of what is the same on both sides; the right half is its mirror image. */
+const HALF: [string, string][] = [
+  ['crease', 'M86 20C84 32 82 45 81.5 57M94 18L92.5 54'],
+  ['shine', 'M72 48C73.5 78 73 108 71.5 146'],
+  ['glass', 'M76 66L81.5 84L81 101H74.500C74 88 74.5 75 76 66z'],
+  ['glass', 'M74.5 104H81L80.5 121L77 137C75 127 74.5 115 74.5 104z'],
+  ['seam', 'M69.7 66H75.500M70 102.500H74.500M69.3 125C71 127 73 128 75.5 128'],
+  ['handle', 'M72 93.500V99M72 117V121.5'],
+  ['headlight', 'M72.5 20C74.5 13 80 9.5 87.5 8.500L85.5 12.500C80 14 76 18 73.5 26z'],
+  ['taillight', 'M70.5 154C71 164 75 171 83.5 173L85.5 169C79 167 76 162 75.5 153z'],
+];
+/** What the car has once. */
+const MIDDLE: [string, string][] = [
+  ['grille', 'M89.5 7.300C96 6.3 104 6.3 110.5 7.300L108 10.800C103 10 97 10 92 10.800z'],
+  ['seam', 'M75.5 58L76.5 27C82 16.5 118 16.5 123.5 27L124.5 58'],
+  ['seam', 'M77.5 146C80 152 79 160 79.5 166C90 170 110 170 120.5 166C121 160 120 152 122.5 146'],
+  ['glass', 'M77 63C90 56 110 56 123 63L117 83C108 79.5 92 79.5 83 83z'],
+  ['glass', 'M82.5 123.500C92 126.5 108 126.5 117.5 123.500L122 142C110 147 90 147 78 142z'],
+  ['wiper', 'M86 61.500L99 66M102 60.500L114 64.5'],
+  ['roof', 'M83 84.500C92 81 108 81 117 84.500L118 121C108 124 92 124 82 121z'],
+  ['fin', 'M100 114L98.8 120H101.200z'],
+];
+const BODY =
+  'M100 5C86 5 76 8 72 17C69 24 68 32 68 44L69 64C70 80 70 100 69 114C68 126 68 138 69 150C70 163 75 172 84 174Q92 175.5 100 175.500Q108 175.5 116 174C125 172 130 163 131 150C132 138 132 126 131 114C130 100 130 80 131 64L132 44C132 32 131 24 128 17C124 8 114 5 100 5z';
+const MIRROR = 'M70 67C66 64.5 62 65 61 68.500C61 71 63 71.5 70 71z';
+/** The opened lids, seen from above: what's under them, and the lid standing up. */
+const LIDS: Record<string, [string, string]> = {
+  Hood: [
+    'M76 56L77 27C83 17 117 17 123 27L124 56C110 51 90 51 76 56z',
+    'M76 56L75 45C88 38 112 38 125 45L124 56C110 51 90 51 76 56z',
+  ],
+  Trunk: [
+    'M78.5 147C80.5 152 79.5 160 80 165.500C90 169.5 110 169.5 120 165.500C120.5 160 119.5 152 121.5 147C110 151 90 151 78.5 147z',
+    'M78.5 147C90 151 110 151 121.5 147L122.5 153C110 158 90 158 77.5 153z',
+  ],
+};
+/** Ford names some front doors by who sits there: the driver is on the left, as in North America. */
+const DOOR_AT: Record<string, { left: boolean; front: boolean }> = {
+  'Front left door': { left: true, front: true },
+  "Driver's door": { left: true, front: true },
+  'Front right door': { left: false, front: true },
+  'Front passenger door': { left: false, front: true },
+  'Rear left door': { left: true, front: false },
+  'Rear right door': { left: false, front: false },
+};
+const FLIP = 'translate(200 0) scale(-1 1)';
+const shape = ([cls, d]: [string, string]) => svg('path', { class: cls, d });
+
+/** One side of the car, drawn as the left one: mirror and any open doors. */
+function side(left: boolean, open: string[]) {
+  const has = (front: boolean) =>
+    open.some((name) => DOOR_AT[name]?.left === left && DOOR_AT[name].front === front);
+  const door = (y: number, length: number, ...more: Node[]) => [
+    svg('path', { class: 'inside', d: `M69.5 ${y}H75V${y + length}H69.500z` }),
+    svg(
+      'g',
+      { transform: `rotate(52 70 ${y})` },
+      svg('rect', { class: 'body open', x: 68.5, y, width: 5, height: length, rx: 1.8 }),
+      svg('rect', { class: 'glass', x: 70.1, y: y + 7, width: 1.8, height: length - 10, rx: 0.9 }),
+      ...more,
+    ),
+  ];
+  const mirror = svg('path', { class: 'body', d: MIRROR });
+  return svg(
+    'g',
+    left ? {} : { transform: FLIP },
+    ...HALF.map(shape),
+    ...(has(true) ? door(66, 36, mirror) : [mirror]),
+    ...(has(false) ? door(102.5, 24) : []),
+  );
+}
+
+/** The car from above, front up, with each tire's pressure next to it and what's open. */
 function above(d: CarData) {
-  const at = { FL: [62, 34], FR: [128, 34], RL: [62, 118], RR: [128, 118] } as const;
+  const at = { FL: [64, 30], FR: [126, 30], RL: [64, 120], RR: [126, 120] } as const;
+  const open = d.open ?? [];
   const wheels = (Object.keys(at) as (keyof typeof at)[]).flatMap((w) => {
     const [x, y] = at[w];
     const t = d.tires.find((v) => v.wheel === w);
     const low = t?.low ? ' low' : '';
     const out: Node[] = [
-      svg('rect', { class: `rubber${low}`, x, y, width: 10, height: 26, rx: 4 }),
+      svg('rect', { class: `rubber${low}`, x, y, width: 10, height: 27, rx: 3 }),
     ];
     if (t) {
       const left = w.endsWith('L');
-      const place = { x: left ? 54 : 146, 'text-anchor': left ? 'end' : 'start' };
+      const place = { x: left ? 56 : 144, 'text-anchor': left ? 'end' : 'start' };
       const big = svg('text', { ...place, class: low.trim(), y: y + 14 });
       big.textContent = t.pressure ? String(t.pressure.value) : t.low ? 'Low' : 'OK';
       const unit = svg('text', { ...place, class: 'unit', y: y + 25 });
@@ -179,26 +266,41 @@ function above(d: CarData) {
     }
     return out;
   });
+  const stop = (offset: number, cls: string) => svg('stop', { offset, class: cls });
   const box = el('div', 'above');
   const drawing = svg(
     'svg',
     { viewBox: '0 0 200 180', role: 'img' },
+    // Light from above: the sides of the car fall away into shade.
+    svg(
+      'linearGradient',
+      { id: 'round' },
+      stop(0, 'dark'),
+      stop(0.16, 'none'),
+      stop(0.5, 'light'),
+      stop(0.84, 'none'),
+      stop(1, 'dark'),
+    ),
     ...wheels,
-    svg('path', {
-      class: 'body',
-      d: 'M100 6c16 0 26 5 29 17 2 9 2 20 2 32v74c0 14 0 24-3 34-3 8-13 11-28 11s-25-3-28-11c-3-10-3-20-3-34V55c0-12 0-23 2-32C74 11 84 6 100 6z',
+    svg('path', { class: 'body', d: BODY }),
+    svg('path', { d: BODY, fill: 'url(#round)' }),
+    ...MIDDLE.map(shape),
+    side(true, open),
+    side(false, open),
+    ...open.flatMap((name) => {
+      const lid = LIDS[name];
+      return lid ? [shape(['inside', lid[0]]), shape(['body open', lid[1]])] : [];
     }),
-    svg('path', { class: 'glass', d: 'M77 66c14-7 32-7 46 0l-5 17c-11-3-25-3-36 0z' }),
-    svg('path', { class: 'glass', d: 'M80 142c12 4 28 4 40 0l-4-13c-10 2-22 2-32 0z' }),
-    svg('path', { class: 'glass', d: 'M75 74l5 15v32l-5 12zM125 74l-5 15v32l5 12z' }),
-    svg('rect', { class: 'roof', x: 82, y: 86, width: 36, height: 40, rx: 5 }),
   );
-  drawing.setAttribute(
-    'aria-label',
-    d.tires.length
-      ? `Tire pressure: ${d.tires.map((t) => `${WHERE[t.wheel]} ${t.pressure ? amount(t.pressure) : t.low ? 'low' : 'OK'}`).join(', ')}`
-      : 'The car from above',
-  );
+  const said = [
+    ...(d.tires.length
+      ? [
+          `Tire pressure: ${d.tires.map((t) => `${WHERE[t.wheel]} ${t.pressure ? amount(t.pressure) : t.low ? 'low' : 'OK'}`).join(', ')}`,
+        ]
+      : []),
+    ...(open.length ? [`Open: ${open.join(', ')}`] : []),
+  ];
+  drawing.setAttribute('aria-label', said.join('. ') || 'The car from above');
   box.append(drawing);
   return box;
 }
@@ -282,7 +384,7 @@ class CarWidget extends HTMLElement {
     main.append(gauge(d), info);
 
     const out: Node[] = [main];
-    if (this.#tall && d.tires.length) out.push(above(d));
+    if (this.#tall && (d.tires.length || d.open)) out.push(above(d));
     if (d.warnings.length) out.push(note(d.warnings.join(', ')));
     if (d.note) out.push(note(d.note));
     this.#in.replaceChildren(...out);
