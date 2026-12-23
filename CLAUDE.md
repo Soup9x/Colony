@@ -58,7 +58,7 @@ modules/   official modules, one folder each
 agent/     Go agent + collectors
 registry/  registry.json
 deploy/    install.sh, docker-compose.yml, .env.example, Dockerfiles
-docs/      SPEC, PLAN, PROGRESS, ARCHITECTURE, INSTALL, SIGN_IN, MODULES, AGENT, THEMING, REVERSE_PROXY, API
+docs/      SPEC, PLAN, PROGRESS, ARCHITECTURE, INSTALL, SIGN_IN, MODULES, AGENT, THEMING, REVERSE_PROXY, API, PHONE_WIDGET
 e2e/       Playwright tests (incl. the 5-minute first-run test)
 ```
 

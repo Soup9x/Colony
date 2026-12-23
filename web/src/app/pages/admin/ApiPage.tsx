@@ -7,8 +7,8 @@ import { ErrorNote } from '../../components/ErrorNote.js';
 import { Field, SelectField } from '../../components/Field.js';
 import { useFormat } from '../../useFormat.js';
 
-type Scope = 'read' | 'write' | 'actions';
-const SCOPES: Scope[] = ['read', 'write', 'actions'];
+type Scope = 'read' | 'write' | 'actions' | 'glance';
+const SCOPES: Scope[] = ['read', 'write', 'actions', 'glance'];
 
 interface ApiKey {
   id: string;
@@ -117,6 +117,12 @@ export function ApiPage() {
           {t('api.openapi')}
         </a>
       </p>
+      <p className="colony-muted">
+        {t('api.phoneIntro')}{' '}
+        <a href="/phone/colony-widget.js" target="_blank" rel="noreferrer">
+          {t('api.phoneScript')}
+        </a>
+      </p>
       {shownKey ? (
         <OneTimeSecret label={t('api.newKey')} value={shownKey} onDone={() => setShownKey(null)} />
       ) : null}
@@ -145,7 +151,10 @@ export function ApiPage() {
                   <td>
                     <div className="colony-row">
                       {k.scopes.map((s) => (
-                        <colony-badge key={s} tone={s === 'read' ? 'neutral' : 'accent'}>
+                        <colony-badge
+                          key={s}
+                          tone={s === 'read' || s === 'glance' ? 'neutral' : 'accent'}
+                        >
                           {t(`api.scope.${s}`)}
                         </colony-badge>
                       ))}

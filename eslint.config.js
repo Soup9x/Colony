@@ -34,6 +34,18 @@ export default tseslint.config(
     },
   },
   {
+    // The phone widget: plain JS run by Scriptable on an iPhone.
+    files: ['web/public/phone/*.js'],
+    languageOptions: {
+      globals: Object.fromEntries(
+        [
+          ...['Alert', 'Color', 'DateFormatter', 'FileManager', 'Font', 'Keychain', 'ListWidget'],
+          ...['Request', 'SFSymbol', 'Script', 'Size', 'config'],
+        ].map((name) => [name, 'readonly']),
+      ),
+    },
+  },
+  {
     rules: {
       '@typescript-eslint/no-unused-vars': [
         'error',

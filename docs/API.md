@@ -19,11 +19,12 @@ curl -H "Authorization: Bearer colony_…" https://colony.example/api/v1/devices
 A key acts as the admin who made it, limited to its scopes. It stops working when that admin is
 removed or made a viewer.
 
-| Scope     | Allows                                                                      |
-| --------- | --------------------------------------------------------------------------- |
-| `read`    | `GET` requests: boards, devices, status, metrics, activity …                |
-| `write`   | Other methods: change boards, devices, integrations, alert rules …          |
-| `actions` | `POST /api/v1/actions/<key>/run`: run actions on hosts, containers, modules |
+| Scope     | Allows                                                                       |
+| --------- | ---------------------------------------------------------------------------- |
+| `read`    | `GET` requests: boards, devices, status, metrics, activity …                 |
+| `write`   | Other methods: change boards, devices, integrations, alert rules …           |
+| `actions` | `POST /api/v1/actions/<key>/run`: run actions on hosts, containers, modules  |
+| `glance`  | Only `GET /api/v1/glance`, the summary for a [phone widget](PHONE_WIDGET.md) |
 
 Some things always need you, signed in, whatever a key's scopes: users and sign-in, who has access to a board, API keys
 and webhooks, Colony's settings (including backup, update-check and heartbeat settings),
