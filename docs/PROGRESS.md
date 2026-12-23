@@ -16,17 +16,37 @@ created on 2026-12-22 (`agent/internal/update/keys/release-2026.pem`).
 
 ### After v1 (2026-12-19)
 
-- **Four more Stratum widgets** (branch `claude/project-thread-10josq`, 2026-12-23): asked for by
-  the owner. Stratum 1.2.0 adds Switch ports, Wi-Fi, Recently restarted and Firmware and
-  inventory, all from the read API as it is: `/summary`, and `/devices/{id}` for the ports.
-  - Stratum drops ports, model, release and clients of a device whose last poll failed, so the
-    widgets say it can't be read. The port counts last seen are kept in kv
-    (`switches:<integration id>`), for the Switch lookup and so Switch ports without a choice
-    doesn't jump to another switch when its own goes down.
-  - No API revision or migration. Not tried with a real Stratum: tests use answers written from
-    its `main` (5daa2fa).
-  - Would need additions to Stratum's read API: open issues, internet quality, UPS, VPN tunnels,
-    top talkers, CVEs and IP addresses.
+- **Riskwatch: scoreboard cards and who is watching** (branch `claude/project-thread-qb42m2`,
+  2026-12-23): the owner found the live widgets bland and asked what Riskwatch could show.
+  Riskwatch 1.2.0 adds two widgets from data its API already had; the existing three are
+  unchanged. No API revision, no migration, no change to Riskwatch.
+  - Logos load in the browser, only from ESPN's and TheSportsDB's hosts: any other host could be
+    the IPTV provider's, which Riskwatch never lets a browser contact.
+  - Viewers' IP addresses are dropped in the backend. Names show by default, like Media's Now
+    playing, with an option to hide them.
+  - Tests: the module's tests; both widgets' backends against a real Riskwatch (b7dca22) holding
+    made-up games and three viewers of a test stream; the result drawn in Chromium, dark and
+    light. Not tried: real ESPN logos (blocked where it was built), a RedZone channel or a
+    transcoded one being watched, the owner's own server.
+
+- **Spotify on a board** (branch `claude/project-thread-bkuf1v`, 2026-12-23): asked for by the
+  owner. New module `spotify` 1.0.0, named "Player for Spotify" because Spotify's design rules
+  don't allow an app called Spotify. One account: live track with cover, progress and playback
+  buttons, and a menu with up next, recent tracks, playlists and devices. Not installed by
+  itself; it's in the marketplace. No module API revision, no migration.
+  - **Decision: PKCE with the owner's own Spotify app**, so Colony holds no client secret.
+    Spotify returns only to https or loopback addresses: with https (or 127.0.0.1) the account
+    page finishes by itself, otherwise the owner pastes the address the browser ended up on.
+  - **Decision: ask every 10 s while playing, 30 s while quiet, only while a board is open.**
+    Spotify's quota per developer account isn't published; after a 429 the module waits as long
+    as Spotify says and the widget shows until when.
+  - Spotify ends each sign-in after six months; the module reminds a week before.
+  - Shell: a widget element with the attribute `data-bleed` fills its card to the edges, and
+    there's a `music` icon.
+  - Tests: module tests, and a real core with a stand-in for Spotify's servers, driven in
+    Chromium. **Not tried with Spotify itself**: the build environment can't reach it. Whether
+    Spotify's image server lets a page read the cover's color is unknown too; without it the
+    card keeps its normal background.
 
 - **Media widgets like Homarr's** (branch `claude/project-thread-o3q6fa`, 2026-12-23): asked for
   by the owner with a picture of their Homarr board. Media 1.2.0: Missing and queued, Release
@@ -77,6 +97,18 @@ created on 2026-12-22 (`agent/internal/update/keys/release-2026.pem`).
     have (each board has its own phone layout instead).
   - Tests: the layout function, and the page driven in Chromium against a mocked API; an e2e
     step for CI.
+
+- **Four more Stratum widgets** (branch `claude/project-thread-10josq`, 2026-12-23): asked for by
+  the owner. Stratum 1.2.0 adds Switch ports, Wi-Fi, Recently restarted and Firmware and
+  inventory, all from the read API as it is: `/summary`, and `/devices/{id}` for the ports.
+  - Stratum drops ports, model, release and clients of a device whose last poll failed, so the
+    widgets say it can't be read. The port counts last seen are kept in kv
+    (`switches:<integration id>`), for the Switch lookup and so Switch ports without a choice
+    doesn't jump to another switch when its own goes down.
+  - No API revision or migration. Not tried with a real Stratum: tests use answers written from
+    its `main` (5daa2fa).
+  - Would need additions to Stratum's read API: open issues, internet quality, UPS, VPN tunnels,
+    top talkers, CVEs and IP addresses.
 
 - **Hovering an app shows its address** (branch `claude/project-thread-9jmi5c`, 2026-12-23):
   asked for by the owner. Apps 1.2.0, the browser's own tooltip like the rest of Colony. It is
