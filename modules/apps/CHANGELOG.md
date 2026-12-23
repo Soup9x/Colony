@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.2.0
+
+- Hovering a tile shows the address it opens.
+
 ## 1.1.1
 
 - Add apps: a name that looks like a domain ("Draw.io | https://draw.example.com") stays

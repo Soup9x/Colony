@@ -16,6 +16,11 @@ created on 2026-12-22 (`agent/internal/update/keys/release-2026.pem`).
 
 ### After v1 (2026-12-19)
 
+- **Hovering an app shows its address** (branch `claude/project-thread-9jmi5c`, 2026-12-23):
+  asked for by the owner. Apps 1.2.0, the browser's own tooltip like the rest of Colony. It is
+  the address the tile opens, not "Check this address instead", and leaves out a user name or
+  password in it. The status dot keeps its own tooltip.
+
 - **Pulse says whose DNS failed** (branch `claude/project-thread-2vvjfr`, 2026-12-23; Pulse
   1.1.1): the owner saw working sites as "Host not found". Their local DNS server had its own
   zone for the domain without those names, so the Colony server couldn't look them up while a
