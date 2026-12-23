@@ -1,8 +1,17 @@
 import type { Format, WidgetElementContext } from '@colony/sdk';
-import type { Game, GamesData, RedZoneData, ServerData } from './riskwatch.ts';
+import type {
+  Card,
+  Game,
+  GamesData,
+  RedZoneData,
+  ScoreboardData,
+  ServerData,
+  Side,
+  WatchingData,
+} from './riskwatch.ts';
 
 /**
- * Riskwatch in the browser: three widget elements built from design-system elements and
+ * Riskwatch in the browser: widget elements built from design-system elements and
  * tokens. Text goes in through textContent. Watch links open Riskwatch's own player in a new
  * tab (Riskwatch refuses to be framed, and video never passes through Colony).
  */
@@ -208,6 +217,213 @@ class Games extends Widget<GamesData> {
   }
 }
 
+// ---- Scoreboard ------------------------------------------------------------------------
+
+/** Team colors arrive as "#rrggbb"; anything else falls back to the accent color. */
+const teamColor = (s: Side) =>
+  s.color && /^#[0-9a-f]{6}$/i.test(s.color) ? s.color : 'var(--colony-color-accent)';
+
+class Scoreboard extends Widget<ScoreboardData> {
+  protected css = `
+    .grid { display: grid; gap: var(--colony-space-3); grid-template-columns: repeat(auto-fill, minmax(min(100%, 210px), 1fr)); }
+    .card { --away: var(--colony-color-accent); --home: var(--colony-color-accent);
+      display: flex; flex-direction: column; gap: var(--colony-space-2); min-width: 0; box-sizing: border-box;
+      padding: var(--colony-space-3); border: 1px solid var(--colony-color-border); border-radius: var(--colony-radius);
+      background:
+        linear-gradient(115deg, color-mix(in srgb, var(--away) 26%, transparent), transparent 48%),
+        linear-gradient(295deg, color-mix(in srgb, var(--home) 26%, transparent), transparent 48%),
+        var(--colony-color-surface-raised); }
+    .top, .foot2 { display: flex; align-items: center; gap: var(--colony-space-2); min-width: 0;
+      font-size: var(--colony-text-xs); color: var(--colony-color-text-muted); }
+    .foot2 { margin-top: auto; justify-content: space-between; min-height: 24px; }
+    .clock { margin-left: auto; white-space: nowrap; font-variant-numeric: tabular-nums; overflow: hidden; text-overflow: ellipsis; }
+    .live { display: inline-flex; align-items: center; gap: var(--colony-space-1); color: var(--colony-color-down); font-weight: var(--colony-weight-bold); }
+    .dot { width: 7px; height: 7px; border-radius: 50%; background: var(--colony-color-down); flex: none; }
+    @media (prefers-reduced-motion: no-preference) {
+      .dot { animation: pulse 2s var(--colony-ease) infinite; }
+      @keyframes pulse { 50% { opacity: 0.35; } }
+    }
+    .team { display: flex; align-items: center; gap: var(--colony-space-2); min-width: 0; }
+    .mark { flex: none; width: 32px; height: 32px; display: grid; place-items: center; }
+    .mark img { max-width: 100%; max-height: 100%; object-fit: contain; }
+    .mono { width: 100%; height: 100%; box-sizing: border-box; display: grid; place-items: center; border-radius: 50%;
+      border: 2px solid color-mix(in srgb, var(--team) 72%, var(--colony-color-text)); background: color-mix(in srgb, var(--team) 30%, var(--colony-color-surface));
+      font-size: 10px; font-weight: var(--colony-weight-bold); }
+    .name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--colony-text-md); }
+    .score { font-size: var(--colony-text-xl); line-height: 1; font-variant-numeric: tabular-nums; color: var(--colony-color-text-muted); }
+    .leading { font-weight: var(--colony-weight-bold); color: var(--colony-color-text); }
+    .solo { font-size: var(--colony-text-md); font-weight: var(--colony-weight-medium); }
+  `;
+
+  private mark(s: Side) {
+    const box = el('span', 'mark');
+    const mono = el('span', 'mono', s.abbreviation.slice(0, 4));
+    mono.style.setProperty('--team', teamColor(s));
+    if (s.logo && /^https:\/\//i.test(s.logo)) {
+      const img = el('img');
+      img.alt = '';
+      img.loading = 'lazy';
+      img.referrerPolicy = 'no-referrer';
+      img.addEventListener('error', () => box.replaceChildren(mono));
+      img.src = s.logo;
+      box.append(img);
+    } else box.append(mono);
+    return box;
+  }
+
+  private team(s: Side) {
+    const row = el('div', 'team');
+    const lead = s.leading ? ' leading' : '';
+    row.append(this.mark(s), el('span', `name${lead}`, s.name));
+    if (s.score !== null) row.append(el('span', `score${lead}`, s.score));
+    return row;
+  }
+
+  private when(c: Card) {
+    const f = this.format;
+    if (c.timeTbd) return f ? `${f.date(c.start)}, time TBD` : 'Time TBD';
+    if (!f) return c.start.slice(11, 16);
+    const today = f.date(new Date().toISOString()) === f.date(c.start);
+    return today ? f.time(c.start) : f.dateTime(c.start);
+  }
+
+  private card(c: Card) {
+    const card = el('article', 'card');
+    const top = el('div', 'top');
+    top.append(badge(c.league));
+    if (c.live) {
+      const live = el('span', 'live');
+      live.append(el('span', 'dot'), document.createTextNode('LIVE'));
+      top.append(live, el('span', 'clock', c.detail));
+    } else top.append(el('span', 'clock', this.when(c)));
+    card.append(top);
+    if (c.away && c.home) {
+      card.style.setProperty('--away', teamColor(c.away));
+      card.style.setProperty('--home', teamColor(c.home));
+      card.append(this.team(c.away), this.team(c.home));
+    } else card.append(el('div', 'solo', c.title));
+    const foot = el('div', 'foot2');
+    foot.append(link(c.detailsUrl, 'Details'));
+    if (c.waiting && c.live) foot.append(el('span', '', 'Waiting for signal'));
+    else if (!c.live && !c.timeTbd && this.format)
+      foot.append(el('span', '', this.format.relative(c.start)));
+    if (c.watchUrl) {
+      const watch = link(c.watchUrl, 'Watch', c.live ? 'watch live' : 'watch');
+      watch.setAttribute('aria-label', `Watch ${c.title}`);
+      foot.append(watch);
+    }
+    card.append(foot);
+    return card;
+  }
+
+  protected view(d: ScoreboardData) {
+    const wrap = el('div', 'scroll');
+    if (!d.cards.length) {
+      wrap.append(el('div', 'muted', 'No games on now or coming up.'));
+      return wrap;
+    }
+    const grid = el('div', 'grid');
+    for (const c of d.cards) grid.append(this.card(c));
+    wrap.append(grid);
+    if (d.more > 0) wrap.append(el('div', 'foot', `${d.more} more not shown`));
+    return wrap;
+  }
+}
+
+// ---- Now watching ----------------------------------------------------------------------
+
+class Watching extends Widget<WatchingData> {
+  protected css = `
+    .sum { display: flex; align-items: baseline; gap: var(--colony-space-2); margin-bottom: var(--colony-space-3); color: var(--colony-color-text-muted); }
+    .sum b { font-size: var(--colony-text-2xl); line-height: 1; color: var(--colony-color-text); font-variant-numeric: tabular-nums; }
+    .grid { display: grid; gap: var(--colony-space-3); grid-template-columns: repeat(auto-fill, minmax(min(100%, 240px), 1fr)); }
+    .ch { min-width: 0; padding: var(--colony-space-3); border-radius: var(--colony-radius); border: 1px solid var(--colony-color-border);
+      border-left: 3px solid var(--colony-color-accent); background: var(--colony-color-surface-raised); }
+    .head { display: flex; align-items: center; gap: var(--colony-space-2); }
+    .title { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--colony-text-md); font-weight: var(--colony-weight-medium); }
+    .sub { display: flex; flex-wrap: wrap; align-items: center; gap: var(--colony-space-2); margin: var(--colony-space-1) 0 var(--colony-space-2);
+      font-size: var(--colony-text-xs); color: var(--colony-color-text-muted); }
+    ul { list-style: none; margin: 0; padding: 0; display: grid; gap: var(--colony-space-2); }
+    li { display: flex; align-items: center; gap: var(--colony-space-2); min-width: 0; }
+    .face { flex: none; width: 26px; height: 26px; border-radius: 50%; display: grid; place-items: center; text-transform: uppercase;
+      font-size: var(--colony-text-xs); font-weight: var(--colony-weight-bold);
+      background: color-mix(in srgb, var(--colony-color-accent) 22%, var(--colony-color-surface)); }
+    .who { flex: 1; min-width: 0; display: flex; flex-direction: column; line-height: 1.25; }
+    .who > * { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .small { font-size: var(--colony-text-xs); color: var(--colony-color-text-muted); }
+    .time { flex: none; font-variant-numeric: tabular-nums; }
+  `;
+
+  /** "1h 36m": whole minutes, so the seconds don't jump at every refresh. */
+  private since(iso: string) {
+    const min = Math.floor((Date.now() - Date.parse(iso)) / 60_000);
+    if (!(min >= 1)) return 'just now';
+    return this.format ? this.format.duration(min * 60_000) : `${min}m`;
+  }
+
+  private viewer(v: WatchingData['channels'][number]['viewers'][number]) {
+    const li = el('li');
+    const face = el('span', 'face');
+    face.setAttribute('aria-hidden', 'true');
+    if (v.name) face.textContent = [...v.name][0] ?? '';
+    else {
+      const icon = document.createElement('colony-icon');
+      icon.setAttribute('name', 'user');
+      face.append(icon);
+    }
+    const who = el('span', 'who');
+    const device = v.device || 'Unknown device';
+    if (v.name) who.append(el('span', '', v.name), el('span', 'small', device));
+    else who.append(el('span', '', device));
+    li.append(face, who, el('span', 'small time', this.since(v.startedAt)));
+    return li;
+  }
+
+  protected view(d: WatchingData) {
+    const wrap = el('div', 'scroll');
+    if (!d.admin) {
+      wrap.append(el('div', 'muted', "Who is watching needs an admin's API key."));
+      return wrap;
+    }
+    if (!d.channels.length) {
+      wrap.append(el('div', 'muted', 'Nobody is watching right now.'));
+      return wrap;
+    }
+    const sum = el('div', 'sum');
+    const n = d.channels.length;
+    sum.append(
+      el('b', '', String(d.viewers)),
+      el('span', '', `watching ${n} ${n === 1 ? 'channel' : 'channels'}`),
+    );
+    const grid = el('div', 'grid');
+    for (const c of d.channels) {
+      const box = el('article', 'ch');
+      const head = el('div', 'head');
+      const name = el('span', 'title', c.game?.title ?? c.name);
+      name.title = c.name;
+      head.append(name);
+      if (c.watchUrl) {
+        const watch = link(c.watchUrl, 'Watch', 'watch');
+        watch.setAttribute('aria-label', `Watch ${c.name}`);
+        head.append(watch);
+      }
+      box.append(head);
+      const sub = el('div', 'sub');
+      if (c.game) sub.append(badge(c.game.league));
+      if (c.game?.detail) sub.append(el('span', '', c.game.detail));
+      if (c.quality) sub.append(badge(c.quality, 'accent'));
+      if (sub.childElementCount) box.append(sub);
+      else head.style.marginBottom = 'var(--colony-space-2)';
+      const ul = el('ul');
+      for (const v of c.viewers) ul.append(this.viewer(v));
+      box.append(ul);
+      grid.append(box);
+    }
+    wrap.append(sum, grid);
+    return wrap;
+  }
+}
+
 // ---- Server ----------------------------------------------------------------------------
 
 class Server extends Widget<ServerData> {
@@ -324,6 +540,8 @@ class RedZone extends Widget<RedZoneData> {
 export function register() {
   const defs: [string, CustomElementConstructor][] = [
     ['games', Games],
+    ['scoreboard', Scoreboard],
+    ['watching', Watching],
     ['server', Server],
     ['redzone', RedZone],
   ];
