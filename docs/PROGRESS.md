@@ -20,6 +20,11 @@ created on 2026-12-22 (`agent/internal/update/keys/release-2026.pem`).
 
 ### After v1 (2026-12-19)
 
+- **UniFi recorders without UniFi Network** (branch `claude/project-thread-6mge49`, 2026-12-23): UniFi
+  1.2.1. The README says where the key is made on a recorder. When the cameras can be read but
+  UniFi Network gives an error other than 404, the integration is degraded instead of down, and
+  offline cameras stay in Needs attention. **Not known: what a real recorder answers there.**
+
 - **Live UniFi cameras** (branch `claude/project-thread-6mge49`, 2026-12-23): asked for by the owner.
   UniFi 1.2.0 has a camera widget with live video from UniFi Protect. Module API revision 14
   (`videos`, `context.playVideo`), no migration, no new dependency. ARCHITECTURE §5.8a.

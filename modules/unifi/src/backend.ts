@@ -220,8 +220,12 @@ async function testConsole(conn: Conn & { kind: 'console' }, sdk: Sdk): Promise<
     await sdk.kv.set(`cameras:${conn.base}`, { cameras: cameras.map((c) => c.name) });
   }
   if (network.status === 'rejected') {
-    if (!cameras || (network.reason as UnifiError).status !== 404) throw network.reason;
-    return { state: 'up', reason: `UniFi Protect: ${plural(cameras.length, 'camera')}.` };
+    if (!cameras) throw network.reason;
+    const found = `UniFi Protect: ${plural(cameras.length, 'camera')}.`;
+    const why = network.reason as UnifiError;
+    if (why.status === 404) return { state: 'up', reason: found };
+    // The address, key and certificate work, so the cameras do too.
+    return { state: 'degraded', reason: `${found} UniFi Network: ${why.message}` };
   }
   const [c] = network.value;
   const version = await versionOf(sdk, conn);
@@ -328,7 +332,8 @@ async function attentionOf(sdk: Sdk, i: WidgetIntegration): Promise<AttentionIte
   // No cameras, or a Protect that doesn't answer, doesn't hide what is wrong in the network.
   const cameras = conn.kind === 'console' ? await camerasIfAny(sdk, conn).catch(() => null) : null;
   const all = await controllersOf(sdk, conn, i.name).catch((err: unknown) => {
-    if (cameras && err instanceof UnifiError && err.status === 404) return [];
+    // Colony shows the integration's own state; the cameras are still worth listing.
+    if (cameras && err instanceof UnifiError) return [];
     throw err;
   });
   const dark = (cameras ?? []).filter((c) => c.state === 'offline');

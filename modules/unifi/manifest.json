@@ -1,7 +1,7 @@
 {
   "id": "unifi",
   "name": "UniFi",
-  "version": "1.2.0",
+  "version": "1.2.1",
   "description": "Your UniFi network and cameras on the dashboard: what is offline, how many clients are connected, internet traffic, firmware updates, who is on the network, and live video from UniFi Protect.",
   "author": "Colony",
   "license": "MIT",
@@ -36,7 +36,7 @@
           "apiKey": {
             "type": "string",
             "title": "API key",
-            "description": "From the controller itself: UniFi Network › Integrations › Create New API Key (on a recorder: the console's settings). A key from unifi.ui.com goes with the UniFi Site Manager integration instead.",
+            "description": "From the controller itself: UniFi Network › Integrations › Create New API Key (on a recorder: UniFi Protect › Integrations). A key from unifi.ui.com goes with the UniFi Site Manager integration instead.",
             "format": "password",
             "minLength": 8,
             "maxLength": 500
