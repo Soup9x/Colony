@@ -27,9 +27,10 @@ const backend = `export default {
     }),
   },
   actions: {
+    poke: async (target, params, ctx) => ({ ok: true, data: { got: ctx.integration ?? null } }),
     check: async (target, params, ctx) => ({
       ok: true,
-      message: target + ' ' + ctx.integration.name + ' ' + ctx.integration.secrets.apiKey.length,
+      message: ctx.integration.name + ' ' + ctx.integration.secrets.apiKey.length,
     }),
   },
 };`;
@@ -52,7 +53,10 @@ describe.runIf(TEST_DB_URL)('integrations API (integration)', () => {
     const manifest = testManifest({
       id: 'svc',
       permissions: { network: ['integration'], actions: true },
-      actions: [{ id: 'check', name: 'Check', target: 'integration' }],
+      actions: [
+        { id: 'poke', name: 'Poke', target: 'integration' },
+        { id: 'check', name: 'Check', target: 'integration' },
+      ],
       integrationTypes: [
         {
           id: 'server',
@@ -127,6 +131,27 @@ describe.runIf(TEST_DB_URL)('integrations API (integration)', () => {
     );
     expect(stored.rows).toHaveLength(1);
     expect(JSON.stringify(stored.rows)).not.toContain('k3y');
+  });
+
+  it('gives an action run on an integration its settings and secret', async () => {
+    const run = (target: string) => admin.post('/api/v1/actions/svc.poke/run', { target });
+    expect((await run(`integration:${id}`)).body.data.got).toMatchObject({
+      id,
+      type: 'svc.server',
+      name: 'NAS',
+      config: { url: 'http://127.0.0.1:9/' },
+      secrets: { apiKey: 'k3y' },
+    });
+    expect((await run('integration:999999')).body.data.got).toBeNull();
+    expect((await run('integration:99999999999999')).body.data.got).toBeNull();
+  });
+
+  it("keeps the integration's secret out of the actions log", async () => {
+    const r = await admin.post('/api/v1/actions/svc.check/run', { target: `integration:${id}` });
+    expect(r.body).toMatchObject({ status: 'ok', message: 'NAS 3' });
+    const [entry] = (await admin.get('/api/v1/actions/log')).body.items;
+    expect(entry).toMatchObject({ actionId: 'svc.check' });
+    expect(JSON.stringify(entry)).not.toContain('k3y');
   });
 
   it('tests the connection: the module may reach the configured host, and gets the secret', async () => {
@@ -272,15 +297,6 @@ describe.runIf(TEST_DB_URL)('integrations API (integration)', () => {
     await admin.req('DELETE', `/api/v1/integrations/${other.body.id}`);
     await vi.waitFor(() => expect(last.get(both)).toEqual({ one: null, all: [['NAS 2', 'k3y']] }));
     ws.terminate();
-  });
-
-  it('runs an action on an integration, with its settings', async () => {
-    const run = (target: string) => admin.post('/api/v1/actions/svc.check/run', { target });
-    const r = await run(`integration:${id}`);
-    expect(r.body).toMatchObject({ status: 'ok', message: `integration:${id} NAS 2 3` });
-    expect(JSON.stringify((await admin.get('/api/v1/actions/log')).body)).not.toContain('k3y');
-    for (const bad of ['integration:99999', 'integration:x', 'integration:99999999999999'])
-      expect((await run(bad)).status, bad).toBe(400);
   });
 
   it('refuses live sockets from other origins', async () => {

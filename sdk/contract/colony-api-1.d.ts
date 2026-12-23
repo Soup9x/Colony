@@ -102,6 +102,10 @@ export interface ManifestAction {
     icon?: string;
     target: 'none' | 'device' | 'container' | 'integration';
     confirm?: boolean;
+    /** Not offered by Ctrl+K: it only makes sense from the module's own elements. */
+    hidden?: boolean;
+    /** `false`: the actions log records each run, but not its parameters (private text). */
+    logParams?: boolean;
     paramsSchema?: JsonSchemaObject;
 }
 /**
@@ -205,6 +209,16 @@ export interface HttpRequest {
      * certificate. The certificate is always verified, name included; nothing turns that off.
      */
     caCert?: string;
+}
+/** A request whose answer is read while it arrives (`sdk.http.stream`). */
+export interface HttpStreamRequest extends Omit<HttpRequest, 'timeoutMs'> {
+    /**
+     * The longest silence to accept, before the answer starts and between two pieces of it.
+     * Default 60 000, max 300 000. A stream lasts at most 30 minutes.
+     */
+    idleTimeoutMs?: number;
+    /** Abort it to stop the request; the call then rejects with `ERR_ABORTED`. */
+    signal?: AbortSignal;
 }
 export interface HttpResponse {
     status: number;
@@ -375,6 +389,13 @@ export interface Sdk {
     /** Outbound HTTP, limited to `permissions.network` hosts and rate-limited. */
     http: {
         fetch(url: string, init?: HttpRequest): Promise<HttpResponse>;
+        /**
+         * Read a long answer piece by piece (API revision 7): `onText` gets the text of a 2xx
+         * answer as it arrives, cut anywhere, and the call resolves at its end with an empty
+         * `body`. Any other status resolves like `fetch`, with the body and without `onText`.
+         * Same hosts and limits as `fetch`; at most 4 at a time.
+         */
+        stream(url: string, init: HttpStreamRequest, onText: (text: string) => void): Promise<HttpResponse>;
     };
     schedule: {
         /** "30s", "5m", "1h" or milliseconds. Overlapping runs are skipped. */
@@ -538,6 +559,12 @@ export interface WidgetIntegration {
 }
 export interface WidgetContext extends HandlerContext {
     widgetId: string;
+    /**
+     * What the element asked for with `context.load(params)` (API revision 7), as for pages;
+     * then `actor` is the signed-in user. Empty for the widget's regular `data`, which everyone
+     * who sees the board shares.
+     */
+    params: Record<string, string>;
     integrationId?: number;
     /** Set when the widget is bound to an integration (manifest widgets[].integrationTypes). */
     integration?: WidgetIntegration;
@@ -550,8 +577,8 @@ export interface WidgetContext extends HandlerContext {
 /** What an action handler gets: what every handler gets, plus agent actions. */
 export interface ActionContext extends HandlerContext {
     /**
-     * The integration an action with `target: "integration"` runs on: always one of this
-     * module's own types, with its secrets (API revision 8).
+     * The integration the action was run on (target `integration:<id>`), with its settings; the
+     * secrets only for this module's own types (API revision 7).
      */
     integration?: WidgetIntegration;
     agents: {
@@ -725,7 +752,11 @@ import type { AgentInfo, AgentTarget, ColonyEvent, Device, DeviceColumnCells, De
 export interface FakeHttpRequest extends HttpRequest {
     url: string;
 }
-export type FakeHttpHandler = (req: FakeHttpRequest) => Partial<Omit<HttpResponse, 'json' | 'ok'>> | Promise<Partial<Omit<HttpResponse, 'json' | 'ok'>>>;
+export interface FakeHttpResponse extends Partial<Omit<HttpResponse, 'json' | 'ok'>> {
+    /** For sdk.http.stream: the pieces to hand over one by one (default: `body` in one piece). */
+    chunks?: Iterable<string> | AsyncIterable<string>;
+}
+export type FakeHttpHandler = (req: FakeHttpRequest) => FakeHttpResponse | Promise<FakeHttpResponse>;
 export interface FakeCoreOptions {
     /** The module's manifest (permissions, events, jobs are enforced from it). */
     manifest?: Partial<Manifest>;
@@ -733,7 +764,7 @@ export interface FakeCoreOptions {
     prefs?: Partial<FormatPrefs>;
     mock?: boolean;
     devices?: Device[];
-    /** Answers sdk.http.fetch calls (after the allowlist check). Default: 404. */
+    /** Answers sdk.http.fetch and sdk.http.stream calls (after the allowlist check). Default: 404. */
     http?: FakeHttpHandler;
     /** Answers sdk.db.query. Default: throws (use an integration test for SQL). */
     db?: (sql: string, params: unknown[]) => {
@@ -780,10 +811,11 @@ export declare function createFakeCore(def: ModuleDefinition, opts?: FakeCoreOpt
     hook: (name: "onInstall" | "onEnable" | "onDisable" | "onUninstall") => unknown;
     upgrade: (from: string, to: string) => unknown;
     /**
-     * Run a data provider; pass `integration` to test a bound widget, or a list to test one
-     * that combines them (manifest widgets[].combinesIntegrations).
+     * Run a data provider; pass `integration` to test a bound widget (a list for one that
+     * combines them: manifest widgets[].combinesIntegrations), and `params` for what the
+     * element passes to `context.load`.
      */
-    widget(provider: string, options?: Record<string, Json>, integration?: WidgetIntegration | WidgetIntegration[]): Promise<unknown>;
+    widget(provider: string, options?: Record<string, Json>, integration?: WidgetIntegration | WidgetIntegration[], params?: Record<string, string>): Promise<unknown>;
     /**
      * Run a device section's data provider (manifest deviceSections[].provider); `params` is
      * what the element passes to `context.load`.
@@ -798,8 +830,8 @@ export declare function createFakeCore(def: ModuleDefinition, opts?: FakeCoreOpt
     /** Run a page's data provider (manifest pages[].data.provider), as for deviceSection. */
     page(provider: string, params?: Record<string, string>): Promise<unknown>;
     /**
-     * Run an action as a confirmed user would (ctx.agents works while it runs); pass
-     * `integration` for an action on one, whose target is then filled in.
+     * Run an action as a confirmed user would (ctx.agents works while it runs); `integration`
+     * is what an `integration:<id>` target stands for.
      */
     action(actionId: string, target?: string | null, params?: Record<string, Json>, integration?: WidgetIntegration): Promise<unknown>;
     search: (query: string) => Promise<import("./module.ts").SearchResult[]>;
@@ -979,11 +1011,19 @@ export declare class RpcPeer {
           "description": {
             "type": "string"
           },
+          "hidden": {
+            "description": "Not offered by Ctrl+K: only for the module's own elements.",
+            "type": "boolean"
+          },
           "icon": {
             "type": "string"
           },
           "id": {
             "$ref": "#/$defs/localId"
+          },
+          "logParams": {
+            "description": "false: the actions log records each run without its parameters.",
+            "type": "boolean"
           },
           "name": {
             "maxLength": 60,

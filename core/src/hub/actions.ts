@@ -65,7 +65,7 @@ export class ActionService {
   private readonly validators = new Map<string, ValidateFunction>();
   /** How a target reads in the confirmation ("web on nas"); set by the hub. */
   describeTarget: (target: string) => Promise<string | null> = async () => null;
-  /** The integration an action targets, as its module may see it; set by the hub. */
+  /** What an `integration:<id>` target is, for a module's handler; set by the hub. */
   integrationFor: (id: number, moduleId: string) => Promise<WidgetIntegration | null> = async () =>
     null;
   /** One-time confirmation tokens: sha256(token) → what they confirm. */
@@ -126,7 +126,6 @@ export class ActionService {
 
     const target = await this.checkTarget(action, input.target ?? null);
     const params = this.checkParams(action, input.params ?? {});
-    const integration = await this.targetIntegration(action, target);
 
     if (action.confirm) {
       const fingerprint = hash(JSON.stringify([actor.type, actor.id, key, target, params]));
@@ -162,7 +161,7 @@ export class ActionService {
         actionId: key,
         moduleId: action.moduleId,
         target,
-        params,
+        params: action.logParams === false ? {} : params,
         state: 'pending',
         actorType: actor.type,
         actorId: actor.id,
@@ -179,17 +178,21 @@ export class ActionService {
     try {
       const worker = this.modules.supervisor.worker(action.moduleId);
       if (!worker) throw new Error(`${action.moduleName} stopped.`);
+      const integration =
+        action.target === 'integration' && target
+          ? await this.integrationFor(Number(target.split(':')[1]), action.moduleId)
+          : null;
       const raw = await worker.call(
         'action',
         {
           id: action.id,
           target,
           params,
+          ...(integration ? { integration } : {}),
           actor: {
             type: actor.type === 'apikey' ? 'apiKey' : actor.type,
             ...(actor.id ? { id: actor.id } : {}),
           },
-          ...(integration ? { integration } : {}),
           runId: grant.runId,
         },
         ACTION_LIMITS.timeoutMs,
@@ -259,21 +262,6 @@ export class ActionService {
         throw new ActionError('invalid', `Device ${m[2]} doesn't exist.`);
     }
     return target;
-  }
-
-  /** Never logged or returned: it holds the integration's secrets. */
-  private async targetIntegration(
-    action: ActionInfo,
-    target: string | null,
-  ): Promise<WidgetIntegration | null> {
-    if (action.target !== 'integration') return null;
-    const id = Number(target?.slice('integration:'.length));
-    const found =
-      Number.isSafeInteger(id) && id > 0 && id <= 0x7fffffff
-        ? await this.integrationFor(id, action.moduleId)
-        : null;
-    if (!found) throw new ActionError('invalid', "That integration doesn't exist.");
-    return found;
   }
 
   private checkParams(action: ActionInfo, params: Record<string, unknown>): Record<string, Json> {

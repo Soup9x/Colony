@@ -34,6 +34,17 @@ export interface HttpRequest {
   caCert?: string;
 }
 
+/** A request whose answer is read while it arrives (`sdk.http.stream`). */
+export interface HttpStreamRequest extends Omit<HttpRequest, 'timeoutMs'> {
+  /**
+   * The longest silence to accept, before the answer starts and between two pieces of it.
+   * Default 60 000, max 300 000. A stream lasts at most 30 minutes.
+   */
+  idleTimeoutMs?: number;
+  /** Abort it to stop the request; the call then rejects with `ERR_ABORTED`. */
+  signal?: AbortSignal;
+}
+
 export interface HttpResponse {
   status: number;
   ok: boolean;
@@ -204,7 +215,20 @@ export interface Sdk {
     delete(name: string): Promise<void>;
   };
   /** Outbound HTTP, limited to `permissions.network` hosts and rate-limited. */
-  http: { fetch(url: string, init?: HttpRequest): Promise<HttpResponse> };
+  http: {
+    fetch(url: string, init?: HttpRequest): Promise<HttpResponse>;
+    /**
+     * Read a long answer piece by piece (API revision 7): `onText` gets the text of a 2xx
+     * answer as it arrives, cut anywhere, and the call resolves at its end with an empty
+     * `body`. Any other status resolves like `fetch`, with the body and without `onText`.
+     * Same hosts and limits as `fetch`; at most 4 at a time.
+     */
+    stream(
+      url: string,
+      init: HttpStreamRequest,
+      onText: (text: string) => void,
+    ): Promise<HttpResponse>;
+  };
   schedule: {
     /** "30s", "5m", "1h" or milliseconds. Overlapping runs are skipped. */
     every(interval: string | number, fn: () => unknown, opts?: { name?: string }): ScheduleHandle;
@@ -339,6 +363,12 @@ export interface WidgetIntegration {
 
 export interface WidgetContext extends HandlerContext {
   widgetId: string;
+  /**
+   * What the element asked for with `context.load(params)` (API revision 7), as for pages;
+   * then `actor` is the signed-in user. Empty for the widget's regular `data`, which everyone
+   * who sees the board shares.
+   */
+  params: Record<string, string>;
   integrationId?: number;
   /** Set when the widget is bound to an integration (manifest widgets[].integrationTypes). */
   integration?: WidgetIntegration;
@@ -352,8 +382,8 @@ export interface WidgetContext extends HandlerContext {
 /** What an action handler gets: what every handler gets, plus agent actions. */
 export interface ActionContext extends HandlerContext {
   /**
-   * The integration an action with `target: "integration"` runs on: always one of this
-   * module's own types, with its secrets (API revision 8).
+   * The integration the action was run on (target `integration:<id>`), with its settings; the
+   * secrets only for this module's own types (API revision 7).
    */
   integration?: WidgetIntegration;
   agents: {

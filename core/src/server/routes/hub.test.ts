@@ -12,7 +12,11 @@ const backend = `export default {
     broken: async () => { throw new Error('the frobnicator is jammed'); },
     soft: async () => ({ ok: false, message: 'Nothing to do' }),
   },
-  widgets: { clock: async (options) => ({ now: 'noon', tz: options.tz ?? 'UTC' }) },
+  widgets: {
+    clock: async (options, { params, actor }) => ({
+      now: 'noon', tz: options.tz ?? 'UTC', ...(params.ask ? { asked: params.ask, by: actor?.id } : {}),
+    }),
+  },
   search: async (q) => [
     { title: 'Greeting for ' + q, actionId: 'greet' },
     { title: 'Evil link', href: 'javascript:alert(1)' },
@@ -55,7 +59,7 @@ describe.runIf(TEST_DB_URL)('actions, widgets and search API (integration)', () 
         },
         { id: 'reboot', name: 'Reboot', target: 'device', confirm: true },
         { id: 'broken', name: 'Broken', target: 'none' },
-        { id: 'soft', name: 'Soft failure', target: 'none' },
+        { id: 'soft', name: 'Soft failure', target: 'none', hidden: true, logParams: false },
         { id: 'missing', name: 'Not implemented', target: 'none' },
       ],
       widgets: [
@@ -181,6 +185,41 @@ describe.runIf(TEST_DB_URL)('actions, widgets and search API (integration)', () 
     expect((await admin.post('/api/v1/widgets/greeter.nope/data', { widgetId: 'w1' })).status).toBe(
       404,
     );
+  });
+
+  it('answers what a widget on a board asks for itself, as the signed-in user', async () => {
+    const board = (await admin.get('/api/v1/boards')).body.items[0];
+    const doc = (await admin.get(`/api/v1/boards/${board.id}`)).body;
+    const item = {
+      id: 'clock-1',
+      kind: 'widget',
+      widget: 'greeter.clock',
+      options: { tz: 'Asia/Tokyo' },
+      layout: { lg: { x: 0, y: 40, w: 2, h: 1 } },
+    };
+    const items = [...doc.items.map(({ effective: _e, ...i }: { effective: unknown }) => i), item];
+    const saved = await admin.req('PUT', `/api/v1/boards/${board.id}/content`, {
+      revision: doc.revision,
+      items,
+    });
+    expect(saved.status).toBe(200);
+    const ask = (at: string, params: unknown) =>
+      `/api/v1/widget-items/${at}/data?params=${encodeURIComponent(JSON.stringify(params))}`;
+    const me = (await admin.get('/api/v1/auth/me')).body.user.id;
+    expect((await admin.get(ask(`${board.id}/clock-1`, { ask: 'date' }))).body).toEqual({
+      data: { now: 'noon', tz: 'Asia/Tokyo', asked: 'date', by: me },
+    });
+    expect((await admin.get(ask(`${board.id}/nope`, {}))).status).toBe(404);
+    expect((await admin.get(ask(`${board.id}/clock-1`, { ask: { no: 1 } }))).status).toBe(400);
+    expect((await new TestClient(t.app).get(ask(`${board.id}/clock-1`, {}))).status).toBe(401);
+  });
+
+  it('keeps private parameters out of the log, and hidden actions out of search', async () => {
+    const r = await admin.post('/api/v1/actions/greeter.soft/run', { params: { text: 'secret' } });
+    const log = await admin.get('/api/v1/actions/log?action=greeter.soft');
+    expect(log.body.items[0]).toMatchObject({ id: r.body.logId, params: {} });
+    const hits = (await admin.get('/api/v1/search?q=soft')).body.items;
+    expect(hits.filter((h: { kind: string }) => h.kind === 'action')).toEqual([]);
   });
 
   it('searches devices, actions and modules, dropping unsafe links', async () => {

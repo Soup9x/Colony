@@ -82,6 +82,10 @@ export interface ManifestAction {
   icon?: string;
   target: 'none' | 'device' | 'container' | 'integration';
   confirm?: boolean;
+  /** Not offered by Ctrl+K: it only makes sense from the module's own elements. */
+  hidden?: boolean;
+  /** `false`: the actions log records each run, but not its parameters (private text). */
+  logParams?: boolean;
   paramsSchema?: JsonSchemaObject;
 }
 

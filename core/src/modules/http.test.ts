@@ -5,7 +5,7 @@ import type { AddressInfo } from 'node:net';
 import { networkInterfaces } from 'node:os';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { createSelfSigned } from '../agents/cert.js';
-import { moduleFetch, type Resolver } from './http.js';
+import { moduleFetch, type Resolver, type StreamSink } from './http.js';
 
 /** The guard refuses loopback, so the test server listens on this machine's LAN address. */
 const lan = Object.values(networkInterfaces())
@@ -176,5 +176,76 @@ describe.skipIf(!lan)('sdk.http.fetch caCert', () => {
     await expect(
       moduleFetch({ url: url(), caCert: 'not a cert' }, ['stratum.test'], resolver),
     ).rejects.toMatchObject({ code: 'ERR_INVALID' });
+  });
+});
+
+describe.skipIf(!lan)('sdk.http.stream', () => {
+  let closed: Promise<unknown> = Promise.resolve();
+  const server = http.createServer((req, res) => {
+    closed = once(res, 'close');
+    if (req.url === '/busy') return res.writeHead(503).end('{"error":"busy"}');
+    res.writeHead(200);
+    if (req.url === '/silent') return res.flushHeaders();
+    // "é" cut in half between two writes.
+    const bytes = Buffer.from('café ');
+    res.write(bytes.subarray(0, 4));
+    setTimeout(() => {
+      res.write(bytes.subarray(4));
+      if (req.url === '/open') return;
+      setTimeout(() => res.end('noir'), 30);
+    }, 30);
+  });
+  const resolver: Resolver = (_hostname, cb) => cb(null, [{ address: lan!, family: 4 }]);
+  const run = (path: string, stream: Partial<StreamSink> & Pick<StreamSink, 'onText'>) =>
+    moduleFetch(
+      { url: `http://ai.test:${(server.address() as AddressInfo).port}${path}` },
+      ['ai.test'],
+      resolver,
+      { stream },
+    );
+
+  beforeAll(async () => {
+    server.listen(0, lan);
+    await once(server, 'listening');
+  });
+  afterAll(() => {
+    server.closeAllConnections();
+    server.close();
+  });
+
+  it('hands over the text as it arrives, characters whole', async () => {
+    const got: string[] = [];
+    const r = await run('/', { onText: (t) => got.push(t) });
+    expect(got).toEqual(['caf', 'é ', 'noir']);
+    expect(r).toMatchObject({ status: 200, ok: true, body: '' });
+  });
+
+  it('returns the body of a refusal instead of streaming it', async () => {
+    const got: string[] = [];
+    const r = await run('/busy', { onText: (t) => got.push(t) });
+    expect(r).toMatchObject({ status: 503, ok: false, body: '{"error":"busy"}' });
+    expect(got).toEqual([]);
+  });
+
+  it('gives up on a server that falls silent', async () => {
+    await expect(run('/silent', { onText() {}, idleTimeoutMs: 100 })).rejects.toMatchObject({
+      code: 'ERR_TIMEOUT',
+    });
+  });
+
+  it('stops when asked, and hangs up on the server', async () => {
+    const abort = new AbortController();
+    let text = '';
+    await expect(
+      run('/open', {
+        signal: abort.signal,
+        onText: (t) => {
+          text += t;
+          if (text === 'café ') abort.abort();
+        },
+      }),
+    ).rejects.toMatchObject({ code: 'ERR_ABORTED' });
+    await closed;
+    expect(text).toBe('café ');
   });
 });

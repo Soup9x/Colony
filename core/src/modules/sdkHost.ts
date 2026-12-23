@@ -6,7 +6,7 @@ import type { Db } from '../db/client.js';
 import { moduleKv, secrets } from '../db/schema/index.js';
 import type { Scheduler } from '../scheduler/scheduler.js';
 import type { SecretBox } from '../secrets/secretBox.js';
-import { moduleFetch, type Resolver } from './http.js';
+import { moduleFetch, type ModuleHttpRequest, type Resolver, type StreamSink } from './http.js';
 import type { ModuleWorker } from './worker.js';
 
 /**
@@ -52,6 +52,8 @@ export const SDK_LIMITS = {
   httpRate: 5,
   httpBurst: 20,
   httpConcurrency: 10,
+  /** sdk.http.stream calls at a time (they count as requests too). */
+  httpStreams: 4,
 };
 
 export const permissionError = (perm: string, why = '') =>
@@ -91,6 +93,8 @@ export class SdkHost {
   private readonly handlers = new Map<string, SdkHandler>();
   private readonly buckets = new Map<string, TokenBucket>();
   private readonly inFlight = new Map<string, number>();
+  /** moduleId → worker stream id → how to stop it */
+  private readonly streams = new Map<string, Map<string, AbortController>>();
   /** moduleId → worker schedule id → scheduler id */
   private readonly schedules = new Map<string, Map<string, string>>();
 
@@ -128,6 +132,8 @@ export class SdkHost {
     this.deps.scheduler.cancelAll(`module:${moduleId}`);
     this.schedules.delete(moduleId);
     this.inFlight.delete(moduleId);
+    for (const s of this.streams.get(moduleId)?.values() ?? []) s.abort();
+    this.streams.delete(moduleId);
   }
 
   private registerCore() {
@@ -270,47 +276,23 @@ export class SdkHost {
     });
 
     // ---- http: needs permissions.network (the host allowlist) ----
+    const request = z.object({
+      url: z.string().max(8192),
+      method: z.enum(['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'HEAD']).optional(),
+      headers: z.record(z.string(), z.string()).optional(),
+      body: z.string().optional(),
+      caCert: z.string().max(65_536).optional(),
+    });
     this.register(
       'http.fetch',
-      z.object({
-        url: z.string().max(8192),
-        method: z.enum(['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'HEAD']).optional(),
-        headers: z.record(z.string(), z.string()).optional(),
-        body: z.string().optional(),
+      request.extend({
         timeoutMs: z.number().int().positive().optional(),
         /** Skipped the certificate check until API revision 2. Only read to explain that. */
         insecureTls: z.boolean().optional(),
-        caCert: z.string().max(65_536).optional(),
       }),
       async (ctx, { insecureTls, ...p }) => {
-        const allow = (ctx.permissions.network ?? []).flatMap((h) =>
-          h === 'integration' ? ctx.integrationHosts : h === 'widgets' ? ctx.widgetHosts : [h],
-        );
-        if (!allow.length) throw permissionError('network', 'no hosts approved');
-        let bucket = this.buckets.get(ctx.id);
-        if (!bucket)
-          this.buckets.set(
-            ctx.id,
-            (bucket = new TokenBucket(SDK_LIMITS.httpRate, SDK_LIMITS.httpBurst)),
-          );
-        if (!bucket.take()) {
-          throw new RpcError(
-            `Too many requests: modules may make ${SDK_LIMITS.httpRate} per second.`,
-            'ERR_RATE_LIMIT',
-          );
-        }
-        const n = this.inFlight.get(ctx.id) ?? 0;
-        if (n >= SDK_LIMITS.httpConcurrency) {
-          throw new RpcError(
-            `Too many concurrent requests (max ${SDK_LIMITS.httpConcurrency}).`,
-            'ERR_RATE_LIMIT',
-          );
-        }
-        this.inFlight.set(ctx.id, n + 1);
         try {
-          return await moduleFetch(p, allow, this.deps.resolver, {
-            openRedirectsFrom: ctx.permissions.network?.includes('widgets') ? ctx.widgetHosts : [],
-          });
+          return await this.request(ctx, p);
         } catch (err) {
           if (
             insecureTls === true &&
@@ -323,11 +305,42 @@ export class SdkHost {
             );
           }
           throw err;
-        } finally {
-          this.inFlight.set(ctx.id, (this.inFlight.get(ctx.id) ?? 1) - 1);
         }
       },
     );
+    // The answer's text goes to the worker as notifications, all of them before the reply.
+    const streamId = z.string().min(1).max(50);
+    this.register(
+      'http.stream',
+      request.extend({ streamId, idleTimeoutMs: z.number().int().positive().optional() }),
+      async (ctx, { streamId, idleTimeoutMs, ...p }) => {
+        let running = this.streams.get(ctx.id);
+        if (!running) this.streams.set(ctx.id, (running = new Map()));
+        if (running.has(streamId)) throw new RpcError('That stream is running.', 'ERR_INVALID');
+        if (running.size >= SDK_LIMITS.httpStreams) {
+          throw new RpcError(
+            `Too many streams at a time (max ${SDK_LIMITS.httpStreams}).`,
+            'ERR_RATE_LIMIT',
+          );
+        }
+        const worker = this.deps.getWorker(ctx.id);
+        const abort = new AbortController();
+        running.set(streamId, abort);
+        try {
+          return await this.request(ctx, p, {
+            signal: abort.signal,
+            onText: (text) => worker?.notify('httpText', { streamId, text }),
+            ...(idleTimeoutMs ? { idleTimeoutMs } : {}),
+          });
+        } finally {
+          running.delete(streamId);
+        }
+      },
+    );
+    this.register('http.abort', z.object({ streamId }), (ctx, p) => {
+      this.streams.get(ctx.id)?.get(p.streamId)?.abort();
+      return null;
+    });
 
     // ---- schedule: callbacks fire inside the worker ----
     this.register(
@@ -376,5 +389,40 @@ export class SdkHost {
       this.schedules.get(ctx.id)?.delete(p.id);
       return null;
     });
+  }
+  /** One outbound request for a module: approved hosts and rate limits, then the fetch. */
+  private async request(ctx: ModuleContext, p: ModuleHttpRequest, stream?: StreamSink) {
+    const allow = (ctx.permissions.network ?? []).flatMap((h) =>
+      h === 'integration' ? ctx.integrationHosts : h === 'widgets' ? ctx.widgetHosts : [h],
+    );
+    if (!allow.length) throw permissionError('network', 'no hosts approved');
+    let bucket = this.buckets.get(ctx.id);
+    if (!bucket)
+      this.buckets.set(
+        ctx.id,
+        (bucket = new TokenBucket(SDK_LIMITS.httpRate, SDK_LIMITS.httpBurst)),
+      );
+    if (!bucket.take()) {
+      throw new RpcError(
+        `Too many requests: modules may make ${SDK_LIMITS.httpRate} per second.`,
+        'ERR_RATE_LIMIT',
+      );
+    }
+    const n = this.inFlight.get(ctx.id) ?? 0;
+    if (n >= SDK_LIMITS.httpConcurrency) {
+      throw new RpcError(
+        `Too many concurrent requests (max ${SDK_LIMITS.httpConcurrency}).`,
+        'ERR_RATE_LIMIT',
+      );
+    }
+    this.inFlight.set(ctx.id, n + 1);
+    try {
+      return await moduleFetch(p, allow, this.deps.resolver, {
+        openRedirectsFrom: ctx.permissions.network?.includes('widgets') ? ctx.widgetHosts : [],
+        ...(stream ? { stream } : {}),
+      });
+    } finally {
+      this.inFlight.set(ctx.id, (this.inFlight.get(ctx.id) ?? 1) - 1);
+    }
   }
 }

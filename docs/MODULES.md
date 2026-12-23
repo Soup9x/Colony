@@ -204,7 +204,7 @@ its migrations.
 | `sdk.kv`                 | `get/set(key, value, {ttlSec?})/delete/list(prefix)`: small JSON values                                    |
 | `sdk.db`                 | `query(sql, params)` in your schema, created by `migrations/`                                              |
 | `sdk.secrets`            | `get/set/delete(name)`: encrypted at rest                                                                  |
-| `sdk.http`               | `fetch(url, {method, headers, body, timeoutMs, caCert})`                                                   |
+| `sdk.http`               | `fetch(url, {method, headers, body, timeoutMs, caCert})`; `stream(url, init, onText)`: see below           |
 | `sdk.schedule`           | `every('5m', fn)` (or milliseconds), `cron('0 3 * * *', fn)`; overlapping runs are skipped                 |
 | `sdk.status`             | `set({state, reason, subject?})`: `up`, `degraded`, `down`, `unknown`                                      |
 | `sdk.events`             | `publish(type, payload)` for declared types; `subscribe('device.*', fn)`                                   |
@@ -217,6 +217,14 @@ its migrations.
 | `sdk.agents`             | `list()`: agents with `online`, `allowActions`, `deviceId` and the collectors you may read; `setTargets()` |
 | `sdk.format`             | dates, times, relative time, bytes, temperatures in the user's settings                                    |
 | `sdk.mock`, `sdk.module` | whether mock mode is on; your id and version                                                               |
+
+`sdk.http.stream` (API revision 7) reads a long answer while it arrives: `onText` gets the text of
+a 2xx answer in pieces, cut anywhere (so not at line ends), and the call resolves when it's
+complete. `idleTimeoutMs` is the longest silence to accept (default 60 s, at most 5 minutes) and
+`signal` stops it (`ERR_ABORTED`). Any other status resolves like `fetch`, with the body. At most
+4 at a time, 5 MB and 30 minutes each. An action or data provider has to answer sooner than that:
+start the stream, return, and let the element ask for what has arrived with `context.load`.
+`modules/local-ai` does this. In tests, the fake core's `http` handler may return `chunks`.
 
 `sdk.checks` has the core check addresses on an interval; you get up or down and timings.
 `http` takes web addresses. `watch` (API revision 3) also takes `ping://host`,
@@ -240,10 +248,17 @@ than looking for a way around it.
 
 - **widgets**: a data provider per manifest widget (`data.provider`). It gets the widget's
   options and returns JSON; the shell refreshes it every `intervalSec`. Return `mock.widgets`
-  fixtures for mock mode.
+  fixtures for mock mode. That result is shared by everyone who sees the board, visitors of a
+  public one included. For something of one user's, the element calls
+  `await context.load({ … })` (API revision 7): the provider runs with those strings as
+  `ctx.params` and the signed-in user as `ctx.actor`, and only the caller gets the answer.
+  `context.load` is absent when signed out.
 - **actions**: `(target, params, ctx)` → `{ ok, message?, data? }`. Colony validates `params`
   against `paramsSchema`, checks the target (`device:<id>`, `container:…`, `integration:…`),
   asks for confirmation when `confirm: true`, and logs every run. Only admins can run actions.
+  With an `integration` target, `ctx.integration` is that integration, with its secrets when it's
+  of your own type. `hidden: true` keeps an action out of Ctrl+K, and `logParams: false` keeps
+  its parameters out of the actions log (all three: API revision 7).
   While a handler runs, and only then, `ctx.agents.act(agentId, collector, action, params)`
   runs one of an agent collector's built-in actions (the Docker module's `restart` is
   `ctx.agents.act(id, 'docker', 'restart', { id: 'web' })`). Colony checks `actions`,
@@ -282,9 +297,7 @@ params?, target? }`. Choosing a result with `actionId` runs that action with `pa
   `modules/hello` (the `endpoint` type and the Greeting widget).
   With `combinesIntegrations: true` a widget shows all of them until the admin chooses one: its
   provider then gets `ctx.integrations`, every integration it accepts by name (at most 20),
-  instead of `ctx.integration`. An action with `target: "integration"` gets the one it runs on
-  as `ctx.integration`, only ever one of your own types. Both need `requires.apiRevision: 8`;
-  `modules/media` uses them.
+  instead of `ctx.integration`. Needs `requires.apiRevision: 8`; `modules/media` uses it.
 - **services**: `services: { 'nas-stats': { query(args, ctx) {...} } }` for `provides`.
   Modules never import each other.
 

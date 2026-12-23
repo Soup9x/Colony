@@ -290,6 +290,7 @@ export class ContributionService {
       actor?: { type: 'user'; id: string };
       integration?: WidgetIntegration | null;
       integrations?: WidgetIntegration[];
+      params?: Record<string, string>;
     },
   ): Promise<unknown> {
     const w = this.widgets().find((x) => x.key === key);
@@ -303,6 +304,7 @@ export class ContributionService {
           provider: w.data.provider,
           options,
           widgetId: ctx.widgetId,
+          params: ctx.params ?? {},
           ...(ctx.integration ? { integration: ctx.integration } : {}),
           ...(ctx.integrations ? { integrations: ctx.integrations } : {}),
           ...(ctx.actor ? { actor: ctx.actor } : {}),

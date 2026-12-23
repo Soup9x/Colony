@@ -436,6 +436,14 @@
           "confirm": {
             "type": "boolean"
           },
+          "hidden": {
+            "description": "Not offered by Ctrl+K: only for the module's own elements.",
+            "type": "boolean"
+          },
+          "logParams": {
+            "description": "false: the actions log records each run without its parameters.",
+            "type": "boolean"
+          },
           "paramsSchema": {
             "$ref": "#/$defs/objectSchema"
           }

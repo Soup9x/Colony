@@ -9,6 +9,7 @@ import { pathToFileURL } from 'node:url';
 import { createFormat, DEFAULT_FORMAT_PREFS, type FormatPrefs } from '../format.ts';
 import {
   HOOKS,
+  HTTP_STREAM_MAX_MS,
   RPC_METHOD_NOT_FOUND,
   RpcError,
   RpcPeer,
@@ -70,6 +71,8 @@ let settings: Record<string, Json> = {};
 let prefs: FormatPrefs = DEFAULT_FORMAT_PREFS;
 const settingsListeners: ((s: Record<string, Json>) => void)[] = [];
 const scheduled = new Map<string, () => unknown>();
+/** Running sdk.http.stream calls: where their text goes. */
+const streams = new Map<string, (text: string) => void>();
 const subscriptions = new Map<string, (e: ColonyEvent) => unknown>();
 let seq = 0;
 
@@ -126,6 +129,37 @@ function makeSdk(i: WorkerInit): Sdk {
           timeoutMs + 5_000,
         );
         return { ...r, json: <T>() => JSON.parse(r.body) as T };
+      },
+      async stream(url, { signal, ...req }, onText) {
+        const aborted = () => new RpcError('The request was aborted.', 'ERR_ABORTED');
+        if (signal?.aborted) throw aborted();
+        const streamId = `h${++seq}`;
+        const abort = () => void call('http.abort', { streamId }).catch(() => {});
+        // A listener that throws ends the stream; its error is what the caller gets.
+        let failure: { error: unknown } | null = null;
+        streams.set(streamId, (text) => {
+          if (failure || signal?.aborted) return;
+          try {
+            onText(text);
+          } catch (error) {
+            failure = { error };
+            abort();
+          }
+        });
+        signal?.addEventListener('abort', abort, { once: true });
+        try {
+          const r = await call<Omit<HttpResponse, 'json'>>(
+            'http.stream',
+            { ...req, url, streamId },
+            HTTP_STREAM_MAX_MS + 5_000,
+          );
+          return { ...r, json: <T>() => JSON.parse(r.body) as T };
+        } catch (err) {
+          throw failure ? (failure as { error: unknown }).error : err;
+        } finally {
+          streams.delete(streamId);
+          signal?.removeEventListener('abort', abort);
+        }
       },
     },
     schedule: {
@@ -245,6 +279,7 @@ async function handle(method: string, params: unknown): Promise<unknown> {
       return fn(p.options, {
         ...ctx(p.actor),
         widgetId: p.widgetId,
+        params: p.params ?? {},
         ...(p.integrationId !== undefined ? { integrationId: p.integrationId } : {}),
         ...(p.integration ? { integration: p.integration, integrationId: p.integration.id } : {}),
         ...(p.integrations ? { integrations: p.integrations } : {}),
@@ -337,6 +372,11 @@ async function handle(method: string, params: unknown): Promise<unknown> {
           log('error')(`settings.onChange handler failed: ${(e as Error).message}`);
         }
       }
+      return null;
+    }
+    case 'httpText': {
+      const p = params as CoreToWorkerNotify['httpText'];
+      streams.get(p.streamId)?.(p.text);
       return null;
     }
     case 'prefsChanged':

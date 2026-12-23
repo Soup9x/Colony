@@ -61,6 +61,14 @@ describe.runIf(TEST_DB_URL)('SDK host (integration, real sandboxed workers)', ()
         res.writeHead(302, { location: 'http://evil.example/' }).end();
       } else if (req.url === '/redirect-in') {
         res.writeHead(302, { location: '/json' }).end();
+      } else if (req.url === '/stream') {
+        res.writeHead(200).write('one ');
+        setTimeout(() => res.write('two '), 30);
+        setTimeout(() => res.end('three'), 60);
+      } else if (req.url === '/endless') {
+        res.writeHead(200).write('tick ');
+        const more = setInterval(() => res.write('tick '), 20);
+        res.on('close', () => clearInterval(more));
       } else if (req.url === '/big') {
         res.writeHead(200);
         res.end(Buffer.alloc(6 * 1024 * 1024, 120));
@@ -253,6 +261,36 @@ describe.runIf(TEST_DB_URL)('SDK host (integration, real sandboxed workers)', ()
       expect(await run({ url: `http://127.0.0.1:${port}/big` })).toMatchObject({
         ok: false,
         code: 'ERR_TOO_LARGE',
+      });
+    });
+
+    it('streams an answer into the sandbox, and stops one when asked', async () => {
+      const run = await h.start(
+        'streamer',
+        backend(`
+          const got = [];
+          const abort = new AbortController();
+          const r = await sdk.http.stream(opts.url, { signal: abort.signal }, (text) => {
+            got.push(text);
+            if (opts.stopAt === got.length) abort.abort();
+            if (opts.throwAt === got.length) throw new Error('enough');
+          });
+          return { got, status: r.status, body: r.body };
+        `),
+        { network: ['127.0.0.1'] },
+      );
+      expect(await run({ url: `http://127.0.0.1:${port}/stream` })).toEqual({
+        ok: true,
+        value: { got: ['one ', 'two ', 'three'], status: 200, body: '' },
+      });
+      const endless = `http://127.0.0.1:${port}/endless`;
+      // More than fit at a time, one after another: each one stopped is let go.
+      for (let i = 0; i < 5; i++) {
+        expect(await run({ url: endless, stopAt: 2 })).toMatchObject({ code: 'ERR_ABORTED' });
+      }
+      expect(await run({ url: endless, throwAt: 1 })).toMatchObject({ ok: false, error: 'enough' });
+      expect(await run({ url: 'http://elsewhere.example/' })).toMatchObject({
+        code: 'ERR_PERMISSION',
       });
     });
 
