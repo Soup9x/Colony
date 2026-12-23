@@ -85,6 +85,8 @@ export const ICONS: Record<string, string> = {
   cloud: '<path d="M7 18.5a4.25 4.25 0 01-.3-8.5 5.75 5.75 0 0111-.2A4.4 4.4 0 0117.5 18.5z"/>',
   inbox: '<path d="M3 13l3-8h12l3 8v6H3z"/><path d="M3 13h5.5l1.5 2.5h4l1.5-2.5H21"/>',
   chat: '<path d="M4 5h16v11h-9l-4 4v-4H4z"/><path d="M8 9h8M8 12.5h5"/>',
+  music:
+    '<path d="M9 18V6l11-2v12"/><circle cx="6.5" cy="18" r="2.5"/><circle cx="17.5" cy="16" r="2.5"/>',
   spacer: '<path d="M4 12h16M7.5 8.5L4 12l3.5 3.5M16.5 8.5L20 12l-3.5 3.5"/>',
   'chevron-up': '<path d="M6 15l6-6 6 6"/>',
 };

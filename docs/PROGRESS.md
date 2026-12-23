@@ -84,6 +84,25 @@ created on 2026-12-22 (`agent/internal/update/keys/release-2026.pem`).
   pointer or keyboard focus is in that tile; on touch screens they stay as the browser draws them.
   Web only, for every module without a new version: the color is inherited into their shadow
   roots, the width is added by the shell (`scrollbars.ts`). Pages, dialogs and menus keep theirs.
+- **Spotify on a board** (branch `claude/project-thread-bkuf1v`, 2026-12-23): asked for by the
+  owner. New module `spotify` 1.0.0, named "Player for Spotify" because Spotify's design rules
+  don't allow an app called Spotify. One account: live track with cover, progress and playback
+  buttons, and a menu with up next, recent tracks, playlists and devices. Not installed by
+  itself; it's in the marketplace. No module API revision, no migration.
+  - **Decision: PKCE with the owner's own Spotify app**, so Colony holds no client secret.
+    Spotify returns only to https or loopback addresses: with https (or 127.0.0.1) the account
+    page finishes by itself, otherwise the owner pastes the address the browser ended up on.
+  - **Decision: ask every 10 s while playing, 30 s while quiet, only while a board is open.**
+    Spotify's quota per developer account isn't published; after a 429 the module waits as long
+    as Spotify says and the widget shows until when.
+  - Spotify ends each sign-in after six months; the module reminds a week before.
+  - Shell: a widget element with the attribute `data-bleed` fills its card to the edges, and
+    there's a `music` icon.
+  - Tests: module tests, and a real core with a stand-in for Spotify's servers, driven in
+    Chromium. **Not tried with Spotify itself**: the build environment can't reach it. Whether
+    Spotify's image server lets a page read the cover's color is unknown too; without it the
+    card keeps its normal background.
+
 - **Media widgets like Homarr's** (branch `claude/project-thread-o3q6fa`, 2026-12-23): asked for
   by the owner with a picture of their Homarr board. Media 1.2.0: Missing and queued, Release
   calendar and Download client (qBittorrent, new) are added; Requests and Indexers are redrawn,

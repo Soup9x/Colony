@@ -24,6 +24,7 @@ const OPTIONAL_MODULES = [
   'disks',
   'stratum',
   'local-ai',
+  'spotify',
   'unifi',
 ];
 
