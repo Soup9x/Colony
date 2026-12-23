@@ -28,6 +28,7 @@ const OPTIONAL_MODULES = [
   'unifi',
   'planner',
   'ford',
+  'cloudflare',
   'home-assistant',
 ];
 

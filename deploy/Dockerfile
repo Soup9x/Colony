@@ -55,6 +55,7 @@ COPY modules/spotify/package.json modules/spotify/
 COPY modules/unifi/package.json modules/unifi/
 COPY modules/planner/package.json modules/planner/
 COPY modules/ford/package.json modules/ford/
+COPY modules/cloudflare/package.json modules/cloudflare/
 COPY modules/home-assistant/package.json modules/home-assistant/
 RUN pnpm install --frozen-lockfile --filter @colony/core... --filter @colony/web... \
       --filter @colony/updater... \
@@ -67,7 +68,7 @@ RUN pnpm install --frozen-lockfile --filter @colony/core... --filter @colony/web
       --filter colony-module-stratum... --filter colony-module-local-ai... \
       --filter colony-module-spotify... \
       --filter colony-module-unifi... --filter colony-module-planner... \
-      --filter colony-module-ford... --filter colony-module-home-assistant...
+      --filter colony-module-ford... --filter colony-module-cloudflare... --filter colony-module-home-assistant...
 COPY tsconfig.base.json ./
 COPY sdk sdk
 COPY core core
@@ -91,6 +92,7 @@ COPY modules/spotify modules/spotify
 COPY modules/unifi modules/unifi
 COPY modules/planner modules/planner
 COPY modules/ford modules/ford
+COPY modules/cloudflare modules/cloudflare
 COPY modules/home-assistant modules/home-assistant
 COPY deploy/bundle-modules.mjs deploy/
 # "@colony/core..." builds core's workspace dependencies (the SDK) first. The official

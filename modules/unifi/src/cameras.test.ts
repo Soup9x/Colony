@@ -34,7 +34,7 @@ const CAMERAS = [
 ];
 
 /** A recorder: Protect, and no Network application. */
-function setup(streams: Record<string, string | null> = {}, protect = true) {
+function setup(streams: Record<string, string | null> = {}, protect = true, other = 404) {
   const seen: FakeHttpRequest[] = [];
   const made: Record<string, string | null> = {
     high: null,
@@ -49,7 +49,7 @@ function setup(streams: Record<string, string | null> = {}, protect = true) {
     http: (req) => {
       seen.push(req);
       const path = new URL(req.url).pathname;
-      if (!protect || !path.startsWith(API)) return { status: 404, body: '{}' };
+      if (!protect || !path.startsWith(API)) return { status: other, body: '{}' };
       if (path === `${API}/cameras`) return { body: JSON.stringify(CAMERAS) };
       if (path.endsWith('/snapshot')) return { body: JPEG };
       if (req.method === 'POST') {
@@ -154,8 +154,17 @@ describe('a recorder without UniFi Network', () => {
     });
   });
 
-  it('lists its offline cameras in Needs attention', async () => {
-    const { core } = setup();
+  it('passes with a note when it answers for UniFi Network with an error', async () => {
+    const { core } = setup({}, true, 502);
+    const config = { url: `https://${HOST}` };
+    expect(await core.integrationTest('console', config, { apiKey: 'local-key-1234' })).toEqual({
+      state: 'degraded',
+      reason: 'UniFi Protect: 2 cameras. UniFi Network: UniFi answered HTTP 502.',
+    });
+  });
+
+  it.each([404, 502])('lists its offline cameras in Needs attention (%i)', async (other) => {
+    const { core } = setup({}, true, other);
     const i = console_();
     expect(await core.attention([i])).toEqual([
       {

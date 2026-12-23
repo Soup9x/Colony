@@ -5,6 +5,7 @@
 const MODULES: Record<string, string> = {
   apps: 'grid',
   attention: 'shield',
+  cloudflare: 'cloud',
   disks: 'hard-drive',
   docker: 'box',
   essentials: 'layout',
@@ -25,6 +26,8 @@ const MODULES: Record<string, string> = {
 
 const WIDGETS: Record<string, string> = {
   'apps.tile': 'external',
+  'cloudflare.expiry': 'lock',
+  'cloudflare.tunnels': 'link',
   'disks.pools': 'layers',
   'disks.temperature': 'thermometer',
   'docker.summary': 'hash',
