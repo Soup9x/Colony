@@ -1,15 +1,18 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { del, get, post } from '../../api.js';
+import { del, get, patch, post } from '../../api.js';
+import { useMe } from '../../auth.js';
 import { ErrorNote } from '../../components/ErrorNote.js';
-import { Field } from '../../components/Field.js';
+import { Field, SelectField } from '../../components/Field.js';
 import { useFormat } from '../../useFormat.js';
+
+type Role = 'admin' | 'viewer';
 
 interface UserRow {
   id: string;
   username: string;
-  role: 'admin' | 'viewer';
+  role: Role;
   twoFactorEnabled: boolean;
   mustChangePassword: boolean;
   createdAt: string;
@@ -23,13 +26,15 @@ interface Issued {
 }
 
 /**
- * Admin → Users: the admin plus read-only viewer accounts (SPEC: Access). New and reset
- * viewers get a one-time password that must be changed at the first sign-in.
+ * Admin → Users: admins and viewers (SPEC: Access). New and reset accounts get a one-time
+ * password that must be changed at the first sign-in. What a viewer may see or edit is set on
+ * each board. Nobody changes their own account here, so there's always an admin left.
  */
 export function UsersPage() {
   const { t } = useTranslation();
   const fmt = useFormat();
   const qc = useQueryClient();
+  const myId = useMe().data?.user.id;
   const list = useQuery({
     queryKey: ['users'],
     queryFn: () => get<{ items: UserRow[] }>('/users'),
@@ -38,6 +43,15 @@ export function UsersPage() {
   const [adding, setAdding] = useState(false);
   const [issued, setIssued] = useState<Issued | null>(null);
   const [removing, setRemoving] = useState<UserRow | null>(null);
+  const [changing, setChanging] = useState<UserRow | null>(null);
+  const change = useMutation({
+    mutationFn: (u: UserRow) =>
+      patch<UserRow>(`/users/${u.id}`, { role: u.role === 'admin' ? 'viewer' : 'admin' }),
+    onSuccess: () => {
+      setChanging(null);
+      refresh();
+    },
+  });
   const reset = useMutation({
     mutationFn: (id: string) => post<Issued>(`/users/${id}/reset-password`),
     onSuccess: (r) => {
@@ -79,6 +93,9 @@ export function UsersPage() {
               <tr key={u.id} data-user={u.username}>
                 <td>
                   <strong>{u.username}</strong>
+                  {u.id === myId ? (
+                    <small className="colony-muted"> · {t('users.you')}</small>
+                  ) : null}
                   {u.twoFactorEnabled ? (
                     <small className="colony-muted"> · {t('users.twoFactor')}</small>
                   ) : null}
@@ -89,8 +106,18 @@ export function UsersPage() {
                 <td>{t(`users.roles.${u.role}`)}</td>
                 <td>{u.lastLoginAt ? fmt.relative(u.lastLoginAt) : t('users.never')}</td>
                 <td className="end">
-                  {u.role === 'viewer' ? (
+                  {myId !== undefined && u.id !== myId ? (
                     <div className="colony-row row-end">
+                      <colony-button
+                        size="sm"
+                        variant="ghost"
+                        onClick={() => {
+                          change.reset();
+                          setChanging(u);
+                        }}
+                      >
+                        {t(u.role === 'admin' ? 'users.makeViewer' : 'users.makeAdmin')}
+                      </colony-button>
                       <colony-button
                         size="sm"
                         variant="ghost"
@@ -99,12 +126,19 @@ export function UsersPage() {
                       >
                         {t('users.resetPassword')}
                       </colony-button>
-                      <colony-button size="sm" variant="ghost" onClick={() => setRemoving(u)}>
+                      <colony-button
+                        size="sm"
+                        variant="ghost"
+                        onClick={() => {
+                          remove.reset();
+                          setRemoving(u);
+                        }}
+                      >
                         {t('users.remove')}
                       </colony-button>
                     </div>
                   ) : (
-                    <small className="colony-muted">{t('users.adminHint')}</small>
+                    <small className="colony-muted">{t('users.selfHint')}</small>
                   )}
                 </td>
               </tr>
@@ -114,7 +148,7 @@ export function UsersPage() {
       </div>
 
       {adding ? (
-        <AddViewerDialog
+        <AddUserDialog
           onClose={() => setAdding(false)}
           onCreated={(r) => {
             setAdding(false);
@@ -124,6 +158,32 @@ export function UsersPage() {
         />
       ) : null}
       {issued ? <IssuedDialog issued={issued} onClose={() => setIssued(null)} /> : null}
+      {changing ? (
+        <colony-modal
+          open
+          heading={t(changing.role === 'admin' ? 'users.makeViewerTitle' : 'users.makeAdminTitle', {
+            name: changing.username,
+          })}
+          oncolony-close={() => setChanging(null)}
+        >
+          <div className="colony-stack">
+            <p>{t(changing.role === 'admin' ? 'users.makeViewerBody' : 'users.makeAdminBody')}</p>
+            <ErrorNote error={change.error} />
+            <div className="colony-row">
+              <colony-button
+                variant="primary"
+                loading={change.isPending || undefined}
+                onClick={() => change.mutate(changing)}
+              >
+                {t(changing.role === 'admin' ? 'users.makeViewer' : 'users.makeAdmin')}
+              </colony-button>
+              <colony-button variant="ghost" onClick={() => setChanging(null)}>
+                {t('common.cancel')}
+              </colony-button>
+            </div>
+          </div>
+        </colony-modal>
+      ) : null}
       {removing ? (
         <colony-modal
           open
@@ -131,7 +191,7 @@ export function UsersPage() {
           oncolony-close={() => setRemoving(null)}
         >
           <div className="colony-stack">
-            <p>{t('users.removeBody')}</p>
+            <p>{t(removing.role === 'admin' ? 'users.removeAdminBody' : 'users.removeBody')}</p>
             <ErrorNote error={remove.error} />
             <div className="colony-row">
               <colony-button
@@ -152,7 +212,7 @@ export function UsersPage() {
   );
 }
 
-function AddViewerDialog({
+function AddUserDialog({
   onClose,
   onCreated,
 }: {
@@ -161,8 +221,9 @@ function AddViewerDialog({
 }) {
   const { t } = useTranslation();
   const [username, setUsername] = useState('');
+  const [role, setRole] = useState<Role>('viewer');
   const create = useMutation({
-    mutationFn: () => post<Issued>('/users', { username }),
+    mutationFn: () => post<Issued>('/users', { username, role }),
     onSuccess: onCreated,
   });
   return (
@@ -183,6 +244,16 @@ function AddViewerDialog({
           maxLength={32}
           required
           onChange={(e) => setUsername(e.target.value)}
+        />
+        <SelectField
+          label={t('users.role')}
+          value={role}
+          onChange={(v) => setRole(v as Role)}
+          options={(['viewer', 'admin'] as const).map((r) => ({
+            value: r,
+            label: t(`users.roles.${r}`),
+          }))}
+          hint={t(`users.roleHints.${role}`)}
         />
         <ErrorNote error={create.error} />
         <div className="colony-row">

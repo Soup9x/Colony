@@ -10,10 +10,10 @@ test('sign-ins are logged with their address, and a browser can be signed out fr
 }) => {
   const button = buttonOf(page);
   await page.goto('/admin/users');
-  await button('Add viewer').click();
-  const add = page.locator('colony-modal', { hasText: 'Add a viewer' });
+  await button('Add user').click();
+  const add = page.locator('colony-modal', { hasText: 'Add a user' });
   await add.getByLabel('Username').fill('visitor');
-  await add.getByRole('button', { name: 'Create viewer' }).click();
+  await add.getByRole('button', { name: 'Create user' }).click();
   const temp = (await page.getByTestId('one-time-password').textContent())!.trim();
   await button('Done').click();
 

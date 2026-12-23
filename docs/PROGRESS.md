@@ -16,6 +16,19 @@ created on 2026-12-22 (`agent/internal/update/keys/release-2026.pem`).
 
 ### After v1 (2026-12-19)
 
+- **Several admins, and access per board** (branch `claude/project-thread-x93b1v`, 2026-12-23):
+  asked for by the owner. Admin → Users adds admins as well as viewers and switches people between
+  the two. Each board has an Access tab: everyone signed in, or only people picked, and who may
+  edit it. Migration 0022 drops the one-admin index and adds `boards.restricted` (off) and
+  `board_access` (empty), so existing boards, viewers and kiosks work as before.
+  - **Decision: roles stay admin and viewer**, and editing is a grant per board, instead of a third
+    role. Editors can't run actions, publish a board, write custom CSS or upload.
+  - **Decision: a hidden board is "not found"**, and restricting hides the board only. Devices and
+    module pages stay readable for every signed-in user.
+  - An export says a board is restricted; an import closes a board but never opens one.
+  - `colony reset-admin`: with several admins it wants a username.
+  - Tests: route tests for every rule (also two admins demoting each other at once, and the live
+    socket), an upgrade from main in place, both roles driven in Chromium; an e2e step for CI.
 - **UniFi controllers** (branch `claude/project-thread-np74kf`, 2026-12-23): asked for by the
   owner. New module `unifi` 1.0.0, not installed by itself; it's in the marketplace. Two
   integrations, because the owner's setup isn't known: a UniFi console on the network, and UniFi

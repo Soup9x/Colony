@@ -155,6 +155,13 @@
       "when": 1797984494499,
       "tag": "0021_device_layout",
       "breakpoints": true
+    },
+    {
+      "idx": 22,
+      "version": "7",
+      "when": 1798004330222,
+      "tag": "0022_board_access",
+      "breakpoints": true
     }
   ]
 }

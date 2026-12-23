@@ -1,11 +1,12 @@
 import type { FastifyPluginAsyncZod } from '@fastify/type-provider-zod';
+import { eq } from 'drizzle-orm';
 import { z } from 'zod';
 import { recordActivity } from '../../activity/activity.js';
 import { hashPassword, PASSWORD_MAX, passwordProblem } from '../../auth/passwords.js';
 import { setSessionCookie } from '../../auth/plugin.js';
 import { signInOrigin } from '../../auth/signIn.js';
 import { createSession } from '../../auth/sessions.js';
-import { meta, users } from '../../db/schema/index.js';
+import { meta, setupState, users } from '../../db/schema/index.js';
 import { generateRecoveryCode, wrapMasterKey } from '../../secrets/secretBox.js';
 import {
   expireSetupCode,
@@ -77,6 +78,11 @@ export const setupRoutes: FastifyPluginAsyncZod<AppDeps> = async (app, deps) => 
 
       const passwordHash = await hashPassword(req.body.password);
       const user = await db.transaction(async (tx) => {
+        // The lock makes two browsers finishing setup at once take turns; the second finds an
+        // admin and stops.
+        await tx.select().from(setupState).where(eq(setupState.id, 1)).for('update');
+        if (await tx.$count(users, eq(users.role, 'admin')))
+          throw new HttpError(409, 'setup_complete', 'Setup is already complete.');
         const [created] = await tx
           .insert(users)
           .values({ username: req.body.username, passwordHash, role: 'admin' })

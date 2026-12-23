@@ -218,6 +218,18 @@ describe('live hub', () => {
     expect(hub.stats.feeds).toBe(0);
   });
 
+  it('drops a subscription that was withdrawn while its board was being checked', async () => {
+    const u = new FakeSocket();
+    hub.attach(u, undefined, async () => true);
+    u.msg('sub', T);
+    u.msg('unsub', T);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(hub.stats.feeds).toBe(0);
+    u.msg('sub', T);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(u.last(T)?.status).toBe('ok');
+  });
+
   it('caps guest sockets', () => {
     for (let i = 0; i < LIVE_LIMITS.guestSockets; i++)
       hub.attachGuest(new FakeSocket(), async () => true);
@@ -253,7 +265,7 @@ describe('live hub', () => {
     expect(g.last(T)?.status).toBe('ok');
 
     // Remembered only briefly.
-    await vi.advanceTimersByTimeAsync(LIVE_LIMITS.guestBoardCacheMs);
+    await vi.advanceTimersByTimeAsync(LIVE_LIMITS.boardCacheMs);
     g.msg('sub', 'widget:1:fourth');
     await vi.advanceTimersByTimeAsync(0);
     expect(asked).toBe(2);

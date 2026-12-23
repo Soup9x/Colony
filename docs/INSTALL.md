@@ -49,7 +49,7 @@ Optional: put `COLONY_PORT=9000` (and other settings from
 | Change the port       | Edit `COLONY_PORT` in `.env`, then `docker compose up -d`, or re-run installer |
 | Upgrade               | Admin → Updates → **Update now**, or see [Upgrading](#upgrading) below         |
 | Back up / restore     | `docker exec colony colony backup create`, see [Backups](#backups)             |
-| Forgot admin password | `docker exec colony colony reset-admin`                                        |
+| Forgot admin password | `docker exec colony colony reset-admin [username]`                             |
 | Start without modules | Set `COLONY_SAFE_MODE=1` in `.env`, then `docker compose up -d`                |
 | HTTPS / reverse proxy | See [REVERSE_PROXY.md](REVERSE_PROXY.md)                                       |
 
