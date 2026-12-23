@@ -96,7 +96,7 @@ function words(s: Session, v: Seen): string {
   if (v.state === 'waiting') return NEEDS[s.need ?? 'input'];
   if (v.state === 'failed') return ERRORS[s.error ?? ''] ?? 'Stopped on an error';
   if (v.state === 'done') {
-    if (v.unsure) return 'Finished, or waiting for you';
+    if (v.unsure) return 'Done or waiting for you';
     return s.interrupted ? 'Interrupted' : 'Finished';
   }
   if (v.tool) return TOOLS.find(([re]) => re.test(v.tool!))?.[1] ?? 'Using a tool';

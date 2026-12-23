@@ -139,7 +139,7 @@ describe.runIf(URL_)('claude-code', () => {
       url: 'https://claude.ai/code/session_01AbC',
     });
     pass(2 * MIN);
-    expect(await one()).toMatchObject({ state: 'done', what: 'Finished, or waiting for you' });
+    expect(await one()).toMatchObject({ state: 'done', what: 'Done or waiting for you' });
     await logs(event('user_prompt', { ...cloud, 'prompt.id': 'p2' }));
     expect((await one()).state).toBe('working');
   });

@@ -712,7 +712,7 @@ class Setup extends HTMLElement {
         el(
           'li',
           '',
-          'New sessions report from then on. Sessions that already run don’t. Cloud sessions can’t say whether they finished or have a question, so Colony shows “Finished, or waiting for you”. They don’t report plan limits either.',
+          'New sessions report from then on. Sessions that already run don’t. Cloud sessions can’t say whether they finished or have a question, so Colony shows “Done or waiting for you”. They don’t report plan limits either.',
         ),
       );
     } else {

@@ -73,6 +73,15 @@ curl -X POST https://colony.example/api/v1/hooks/<id> \
 Answers: `202` accepted, `401` unknown webhook or wrong token, `409` turned off, `429` too
 many calls.
 
+## Addresses that modules receive on
+
+A module can have addresses of its own, such as the ones Claude Code reports to:
+`POST /api/v1/inbox/<id>`, or anything below it. The module shows the address and its token when it
+makes one. The token goes in the same header as for webhooks and can do nothing else.
+
+Answers: what the module says (`200`), `401` unknown address or wrong token, `413` more than 1 MB,
+`429` too many calls, `502` the module failed, `503` it isn't running.
+
 ## Configuration as YAML
 
 **Admin → Backups → Configuration** exports your setup (boards, devices, integrations, module

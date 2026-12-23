@@ -161,7 +161,6 @@ export const apiRoutes: FastifyPluginAsyncZod<AppDeps> = async (app, { hub, limi
   // ---- what other machines send to modules (sdk.inbox) ---------------------------------------
 
   await app.register(async (scope) => {
-    const inbox = hub.modules.inbox;
     const targets = new WeakMap<FastifyRequest, InboxTarget>();
     anyBody(scope, INBOX_LIMITS.bodyBytes);
     const options = {
@@ -172,7 +171,7 @@ export const apiRoutes: FastifyPluginAsyncZod<AppDeps> = async (app, { hub, limi
       onRequest: async (req: FastifyRequest) => {
         const wait = limiters.webhook.retryAfter(req.ip);
         if (wait > 0) throw tooManyAttempts(wait);
-        const r = await inbox.check((req.params as { id: string }).id, tokenOf(req));
+        const r = await hub.modules.inbox.check((req.params as { id: string }).id, tokenOf(req));
         if ('to' in r) return void targets.set(req, r.to);
         if (r.why === 'busy')
           throw new HttpError(429, 'webhook_busy', 'Too many calls to this address; slow down.', {
@@ -184,7 +183,7 @@ export const apiRoutes: FastifyPluginAsyncZod<AppDeps> = async (app, { hub, limi
     };
     const receive = async (req: FastifyRequest, reply: FastifyReply) => {
       const to = targets.get(req)!;
-      const r = await inbox.deliver(to, {
+      const r = await hub.modules.inbox.deliver(to, {
         path: ((req.params as { '*'?: string })['*'] ?? '').slice(0, 200),
         contentType: (req.headers['content-type'] ?? '').slice(0, 100),
         body: (req.body ?? null) as Json,
