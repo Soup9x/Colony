@@ -1,12 +1,10 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Link, useNavigate, useParams } from 'react-router';
+import { Link, useParams } from 'react-router';
 import 'react-grid-layout/css/styles.css';
 import {
-  del,
   get,
-  patch,
   post,
   type BoardDoc,
   type BoardItem,
@@ -22,20 +20,18 @@ import { WidgetPicker } from '../board/WidgetPicker.js';
 import { holdReload } from '../board/modules.js';
 import { useLive } from '../live.js';
 import { setBoardLayer } from '../theme.js';
-import { BoardAppearance } from '../board/BoardAppearance.js';
-import { IconField, IconImg } from '../icons/IconPicker.js';
+import { IconImg } from '../icons/IconPicker.js';
 import { BoardBackground } from '../board/BoardBackground.js';
 import { BoardClock, useBoardTab } from '../board/BoardChrome.js';
-import { BoardOptionsForm } from '../board/BoardOptionsForm.js';
+import { BoardSettingsDialog, NewBoardDialog } from '../board/boardDialogs.js';
+import { storedCollapsed, storeCollapsed } from '../board/collapsed.js';
+import { boardPath, boardQuery } from '../board/boardQuery.js';
 import { newId, type Command } from '../board/editor.js';
 import { fillSiteIcons } from '../board/moduleContext.js';
 import { useBoardEditor, type SaveStatus } from '../board/useBoardEditor.js';
 import { ErrorNote } from '../components/ErrorNote.js';
-import { Field } from '../components/Field.js';
 import { FullPageMessage } from '../components/FullPageMessage.js';
 import './dashboard.css';
-
-const COLLAPSED_KEY = (id: number) => `colony.board.${id}.collapsed`;
 
 /** `/` shows the default board, `/b/:slug` a named one. */
 type NewItem = Extract<Command, { type: 'add' }>['item'];
@@ -43,10 +39,10 @@ type NewItem = Extract<Command, { type: 'add' }>['item'];
 export function BoardPage() {
   const { slug } = useParams();
   const ref = slug ?? 'default';
-  const queryKey = useMemo(() => ['board', ref], [ref]);
-  const board = useQuery({ queryKey, queryFn: () => get<BoardDoc>(`/boards/${ref}`) });
+  const query = useMemo(() => boardQuery(ref), [ref]);
+  const board = useQuery(query);
   if (!board.data) return <FullPageMessage loading={board.isPending} error={board.error} />;
-  return <BoardView key={board.data.id} board={board.data} queryKey={queryKey} />;
+  return <BoardView key={board.data.id} board={board.data} queryKey={query.queryKey} />;
 }
 
 function BoardView({ board, queryKey }: { board: BoardDoc; queryKey: unknown[] }) {
@@ -106,21 +102,12 @@ function BoardView({ board, queryKey }: { board: BoardDoc; queryKey: unknown[] }
   >(null);
 
   // Collapsing is remembered per browser; in edit mode it also becomes the board's default.
-  const [collapsed, setCollapsed] = useState<Record<string, boolean>>(() => {
-    try {
-      return JSON.parse(localStorage.getItem(COLLAPSED_KEY(board.id)) ?? '{}') as Record<
-        string,
-        boolean
-      >;
-    } catch {
-      return {};
-    }
-  });
+  const [collapsed, setCollapsed] = useState(() => storedCollapsed(board.id));
   const isCollapsed = useCallback((it: BoardItem) => collapsed[it.id] ?? it.collapsed, [collapsed]);
   const toggleCollapsed = (it: BoardItem) => {
     const next = { ...collapsed, [it.id]: !isCollapsed(it) };
     setCollapsed(next);
-    localStorage.setItem(COLLAPSED_KEY(board.id), JSON.stringify(next));
+    storeCollapsed(board.id, next);
     if (editing) dispatch({ type: 'update', id: it.id, patch: { collapsed: next[it.id] } });
   };
 
@@ -189,7 +176,7 @@ function BoardView({ board, queryKey }: { board: BoardDoc; queryKey: unknown[] }
           {list.map((b) => (
             <Link
               key={b.id}
-              to={b.isDefault ? '/' : `/b/${b.slug}`}
+              to={boardPath(b)}
               className={`board-tab${b.id === board.id ? ' is-active' : ''}`}
               aria-current={b.id === board.id ? 'page' : undefined}
             >
@@ -635,202 +622,6 @@ function CopyDialog({
           {t(copy.isSuccess ? 'common.close' : 'common.cancel')}
         </colony-button>
       </div>
-    </colony-modal>
-  );
-}
-
-function BoardSettingsDialog({
-  board,
-  flush,
-  adopt,
-  onClose,
-}: {
-  board: BoardDoc;
-  /** Save pending content edits first: a settings change bumps the board's revision. */
-  flush: () => Promise<void>;
-  /** Hand the changed board back to the editor (its new revision is our own doing). */
-  adopt: (doc: BoardDoc) => void;
-  onClose: () => void;
-}) {
-  const { t } = useTranslation();
-  const qc = useQueryClient();
-  const navigate = useNavigate();
-  const [name, setName] = useState(board.name);
-  const [confirmDelete, setConfirmDelete] = useState(false);
-  const [tab, setTab] = useState<'general' | 'look'>('general');
-  const refresh = () => {
-    void qc.invalidateQueries({ queryKey: ['boards'] });
-    void qc.invalidateQueries({ queryKey: ['board'] });
-  };
-  const save = useMutation({
-    mutationFn: async (body: Record<string, unknown>) => {
-      await flush();
-      return patch<BoardDoc>(`/boards/${board.id}`, body);
-    },
-    onSuccess: (doc) => {
-      adopt(doc);
-      refresh();
-    },
-  });
-  const duplicate = useMutation({
-    mutationFn: () => post<BoardDoc>(`/boards/${board.id}/duplicate`),
-    onSuccess: (doc) => {
-      refresh();
-      onClose();
-      void navigate(`/b/${doc.slug}`);
-    },
-  });
-  const remove = useMutation({
-    mutationFn: () => del(`/boards/${board.id}`),
-    onSuccess: () => {
-      refresh();
-      onClose();
-      void navigate('/');
-    },
-  });
-  const error = save.error ?? duplicate.error ?? remove.error;
-  return (
-    <colony-modal
-      open
-      heading={t('board.settingsTitle', { name: board.name })}
-      oncolony-close={onClose}
-    >
-      <div className="tab-row" role="tablist">
-        {(['general', 'look'] as const).map((k) => (
-          <button
-            key={k}
-            type="button"
-            role="tab"
-            aria-selected={tab === k}
-            onClick={() => setTab(k)}
-          >
-            {t(`board.tabs.${k}`)}
-          </button>
-        ))}
-      </div>
-      {tab === 'look' ? (
-        <BoardAppearance
-          board={board}
-          saving={save.isPending}
-          error={save.error}
-          onSave={(body) => save.mutate(body)}
-        />
-      ) : (
-        <>
-          <form
-            className="colony-stack"
-            onSubmit={(e) => {
-              e.preventDefault();
-              if (name.trim() && name.trim() !== board.name) save.mutate({ name: name.trim() });
-            }}
-          >
-            <Field
-              label={t('board.name')}
-              value={name}
-              maxLength={60}
-              onChange={(e) => setName(e.target.value)}
-            />
-            <IconField
-              label={t('board.icon')}
-              value={board.icon}
-              onChange={(icon) => save.mutate({ icon })}
-            />
-            <div className="colony-row">
-              <colony-button type="submit" size="sm" loading={save.isPending || undefined}>
-                {t('common.save')}
-              </colony-button>
-              {save.isSuccess ? <span className="colony-muted">{t('common.saved')}</span> : null}
-            </div>
-          </form>
-          <BoardOptionsForm
-            board={board}
-            saving={save.isPending}
-            onSave={(body) => save.mutate(body)}
-          />
-          <div className="colony-stack board-actions">
-            {board.isDefault ? (
-              <p className="colony-muted">{t('board.isDefault')}</p>
-            ) : (
-              <colony-button
-                variant="ghost"
-                size="sm"
-                onClick={() => save.mutate({ isDefault: true })}
-              >
-                <colony-icon name="home" size={14}></colony-icon> {t('board.makeDefault')}
-              </colony-button>
-            )}
-            <colony-button variant="ghost" size="sm" onClick={() => duplicate.mutate()}>
-              <colony-icon name="copy" size={14}></colony-icon> {t('board.duplicate')}
-            </colony-button>
-            {confirmDelete ? (
-              <div className="error-note colony-stack">
-                <span>{t('board.deleteConfirm', { name: board.name })}</span>
-                <div className="colony-row">
-                  <colony-button
-                    variant="danger"
-                    size="sm"
-                    loading={remove.isPending || undefined}
-                    onClick={() => remove.mutate()}
-                  >
-                    {t('board.delete')}
-                  </colony-button>
-                  <colony-button variant="ghost" size="sm" onClick={() => setConfirmDelete(false)}>
-                    {t('common.cancel')}
-                  </colony-button>
-                </div>
-              </div>
-            ) : (
-              <colony-button variant="ghost" size="sm" onClick={() => setConfirmDelete(true)}>
-                <colony-icon name="trash" size={14}></colony-icon> {t('board.delete')}
-              </colony-button>
-            )}
-          </div>
-          <ErrorNote error={error} />
-        </>
-      )}
-    </colony-modal>
-  );
-}
-
-function NewBoardDialog({ onClose }: { onClose: () => void }) {
-  const { t } = useTranslation();
-  const qc = useQueryClient();
-  const navigate = useNavigate();
-  const [name, setName] = useState('');
-  const create = useMutation({
-    mutationFn: () => post<BoardDoc>('/boards', { name: name.trim() }),
-    onSuccess: (doc) => {
-      void qc.invalidateQueries({ queryKey: ['boards'] });
-      onClose();
-      void navigate(`/b/${doc.slug}`);
-    },
-  });
-  return (
-    <colony-modal open heading={t('board.newBoard')} oncolony-close={onClose}>
-      <form
-        className="colony-stack"
-        onSubmit={(e) => {
-          e.preventDefault();
-          if (name.trim()) create.mutate();
-        }}
-      >
-        <Field
-          label={t('board.name')}
-          value={name}
-          maxLength={60}
-          autoFocus
-          onChange={(e) => setName(e.target.value)}
-        />
-        {create.error ? <ErrorNote error={create.error} /> : null}
-        <div className="colony-row">
-          <colony-button type="submit" loading={create.isPending || undefined}>
-            {t('board.create')}
-          </colony-button>
-          <colony-button variant="ghost" onClick={onClose}>
-            {t('common.cancel')}
-          </colony-button>
-        </div>
-      </form>
     </colony-modal>
   );
 }
