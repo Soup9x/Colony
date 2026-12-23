@@ -1,0 +1,194 @@
+{
+  "id": "local-ai",
+  "name": "Local AI",
+  "version": "1.0.0",
+  "description": "Ask the AI model on your own server from the dashboard: Ollama, or any server with an OpenAI-compatible API.",
+  "author": "Colony",
+  "license": "MIT",
+  "colonyApi": 1,
+  "requires": {
+    "apiRevision": 7
+  },
+  "permissions": {
+    "network": ["integration"],
+    "actions": true
+  },
+  "resources": {
+    "memoryMb": 64
+  },
+  "integrationTypes": [
+    {
+      "id": "ollama",
+      "name": "Ollama",
+      "icon": "cpu",
+      "configSchema": {
+        "type": "object",
+        "description": "An Ollama server on your network. Ollama listens only on its own machine until OLLAMA_HOST is set to 0.0.0.0 there.",
+        "required": ["url"],
+        "properties": {
+          "url": {
+            "type": "string",
+            "format": "uri",
+            "title": "Address",
+            "description": "Where Colony reaches Ollama, e.g. http://192.168.1.20:11434.",
+            "pattern": "^https?://",
+            "maxLength": 300
+          },
+          "apiKey": {
+            "type": "string",
+            "title": "API key",
+            "description": "Ollama itself has none: only when a proxy in front of it asks for a bearer token.",
+            "format": "password",
+            "maxLength": 300
+          },
+          "caCert": {
+            "type": "string",
+            "title": "Certificate to trust",
+            "description": "Only when Ollama uses https with a certificate that isn't from a public CA: paste its CA certificate, or its own self-signed certificate (PEM). Colony still checks the certificate and its name.",
+            "maxLength": 20000
+          }
+        }
+      }
+    },
+    {
+      "id": "openai",
+      "name": "OpenAI-compatible server",
+      "icon": "cpu",
+      "configSchema": {
+        "type": "object",
+        "description": "A server that speaks the OpenAI chat API: llama.cpp, LM Studio, vLLM, LocalAI and others.",
+        "required": ["url"],
+        "properties": {
+          "url": {
+            "type": "string",
+            "format": "uri",
+            "title": "Address",
+            "description": "Where Colony reaches the server, e.g. http://192.168.1.20:8080.",
+            "pattern": "^https?://",
+            "maxLength": 300
+          },
+          "apiKey": {
+            "type": "string",
+            "title": "API key",
+            "description": "Only when the server asks for one.",
+            "format": "password",
+            "maxLength": 300
+          },
+          "caCert": {
+            "type": "string",
+            "title": "Certificate to trust",
+            "description": "Only when the server uses https with a certificate that isn't from a public CA: paste its CA certificate, or its own self-signed certificate (PEM). Colony still checks the certificate and its name.",
+            "maxLength": 20000
+          }
+        }
+      }
+    }
+  ],
+  "widgets": [
+    {
+      "id": "chat",
+      "name": "Ask AI",
+      "description": "A box to ask your own AI model something, with the answer as it is written.",
+      "element": "colony-local-ai-chat",
+      "sizes": ["4x4", "3x3", "3x4", "4x3", "4x5", "4x6", "6x4", "6x5", "6x6", "8x6"],
+      "integrationTypes": ["ollama", "openai"],
+      "data": {
+        "provider": "chat",
+        "intervalSec": 60,
+        "staleAfterSec": 600
+      },
+      "optionsSchema": {
+        "type": "object",
+        "properties": {
+          "model": {
+            "type": "string",
+            "title": "Model",
+            "description": "The one to start with, as the server names it (llama3.2). Empty: the server's first. It can be changed in the box.",
+            "maxLength": 200
+          },
+          "instructions": {
+            "type": "string",
+            "title": "Instructions for the model",
+            "description": "Sent along with every question, e.g. \"Answer briefly. I run Proxmox and Debian.\"",
+            "maxLength": 4000,
+            "x-colony-private": true
+          }
+        }
+      }
+    }
+  ],
+  "actions": [
+    {
+      "id": "ask",
+      "name": "Ask the AI",
+      "description": "Used by the Ask AI widget.",
+      "target": "integration",
+      "hidden": true,
+      "logParams": false,
+      "paramsSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["widgetId", "text", "model"],
+        "properties": {
+          "widgetId": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 100
+          },
+          "text": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 8000
+          },
+          "model": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 200
+          },
+          "instructions": {
+            "type": "string",
+            "maxLength": 4000
+          }
+        }
+      }
+    },
+    {
+      "id": "stop",
+      "name": "Stop the answer",
+      "description": "Used by the Ask AI widget.",
+      "target": "none",
+      "hidden": true,
+      "paramsSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["widgetId"],
+        "properties": {
+          "widgetId": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 100
+          }
+        }
+      }
+    },
+    {
+      "id": "clear",
+      "name": "Start a new chat",
+      "description": "Used by the Ask AI widget.",
+      "target": "none",
+      "hidden": true,
+      "paramsSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["widgetId"],
+        "properties": {
+          "widgetId": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 100
+          }
+        }
+      }
+    }
+  ]
+}

@@ -3,9 +3,10 @@ import http from 'node:http';
 import https from 'node:https';
 import { X509Certificate } from 'node:crypto';
 import { isIP } from 'node:net';
+import { StringDecoder } from 'node:string_decoder';
 import { rootCertificates } from 'node:tls';
 import { hostAllowed } from '@colony/sdk';
-import { RpcError } from '@colony/sdk/ipc';
+import { HTTP_STREAM_MAX_MS, RpcError } from '@colony/sdk/ipc';
 
 /**
  * sdk.http.fetch, run by the core on a module's behalf. Modules have no network access of
@@ -18,6 +19,10 @@ export const HTTP_LIMITS = {
   maxRedirects: 5,
   defaultTimeoutMs: 10_000,
   maxTimeoutMs: 60_000,
+  /** sdk.http.stream: the longest silence, and the whole answer. */
+  defaultIdleMs: 60_000,
+  maxIdleMs: 300_000,
+  maxStreamMs: HTTP_STREAM_MAX_MS,
 };
 
 export interface ModuleHttpRequest {
@@ -182,6 +187,14 @@ export interface ModuleFetchOptions {
    * such leeway.
    */
   openRedirectsFrom?: string[];
+  /** Hand over the text of a 2xx answer as it arrives instead of returning it. */
+  stream?: StreamSink;
+}
+
+export interface StreamSink {
+  onText(text: string): void;
+  idleTimeoutMs?: number;
+  signal?: AbortSignal;
 }
 
 export async function moduleFetch(
@@ -190,10 +203,12 @@ export async function moduleFetch(
   resolver: Resolver = systemResolver,
   opts: ModuleFetchOptions = {},
 ): Promise<ModuleHttpResponse> {
-  const timeoutMs = Math.min(
-    Math.max(req.timeoutMs ?? HTTP_LIMITS.defaultTimeoutMs, 100),
-    HTTP_LIMITS.maxTimeoutMs,
-  );
+  const timeoutMs = opts.stream
+    ? HTTP_LIMITS.maxStreamMs
+    : Math.min(
+        Math.max(req.timeoutMs ?? HTTP_LIMITS.defaultTimeoutMs, 100),
+        HTTP_LIMITS.maxTimeoutMs,
+      );
   const deadline = Date.now() + timeoutMs;
   if (req.body && Buffer.byteLength(req.body) > HTTP_LIMITS.maxRequestBytes) {
     throw new RpcError('Request body is larger than 1 MB.', 'ERR_TOO_LARGE');
@@ -242,6 +257,7 @@ export async function moduleFetch(
       listed ? allow : [],
       resolver,
       HTTP_LIMITS.maxResponseBytes,
+      opts.stream,
     );
     const res = { ...raw, body: raw.body.toString('utf8') };
     if ([301, 302, 303, 307, 308].includes(res.status) && res.headers.location) {
@@ -287,6 +303,7 @@ function requestOnce(
   allow: string[],
   resolver: Resolver,
   maxBytes: number,
+  stream?: StreamSink,
 ): Promise<RawResponse> {
   const host = url.hostname.replace(/^\[|\]$/g, '');
   // Only an allowlist entry that *is* the address (a literal IP or "localhost") approves a
@@ -326,12 +343,23 @@ function requestOnce(
   };
 
   return new Promise((resolve, reject) => {
+    const signal = stream?.signal;
+    const aborted = () => new RpcError('The request was aborted.', 'ERR_ABORTED');
+    if (signal?.aborted) return reject(aborted());
     const remaining = deadline - Date.now();
     if (remaining <= 0) return reject(new RpcError('Request timed out.', 'ERR_TIMEOUT'));
     if (isIP(host) && !literalAllowed && isSensitiveAddress(host)) {
       return reject(deny(`Connecting to ${host} is not allowed.`));
     }
     const mod = url.protocol === 'https:' ? https : http;
+    /** Why this side ended the request, when it did. */
+    let stopped: RpcError | null = null;
+    const stop = (why: RpcError) => {
+      stopped ??= why;
+      r.destroy(why);
+    };
+    const timedOut = () => stop(new RpcError('Request timed out.', 'ERR_TIMEOUT'));
+    const onAbort = () => stop(aborted());
     const r = mod.request(
       url,
       {
@@ -344,12 +372,23 @@ function requestOnce(
         // Always: no caller, and so no module, can turn this off.
         rejectUnauthorized: true,
         ...(ca ? { ca } : {}),
-        timeout: remaining,
+        // Of the socket: how long it may stay silent.
+        timeout: stream
+          ? Math.min(
+              Math.max(stream.idleTimeoutMs ?? HTTP_LIMITS.defaultIdleMs, 100),
+              HTTP_LIMITS.maxIdleMs,
+              remaining,
+            )
+          : remaining,
         agent: false,
       },
       (res) => {
         const chunks: Buffer[] = [];
         let size = 0;
+        const status = res.statusCode ?? 0;
+        const ok = status >= 200 && status < 300;
+        const decoder = stream && ok ? new StringDecoder('utf8') : null;
+        const pass = (text: string) => void (text && !stopped && stream!.onText(text));
         res.on('data', (c: Buffer) => {
           size += c.length;
           if (size > maxBytes) {
@@ -362,32 +401,38 @@ function requestOnce(
             );
             return;
           }
-          chunks.push(c);
+          if (decoder) pass(decoder.write(c));
+          else chunks.push(c);
         });
         res.on('end', () => {
           const out: Record<string, string> = {};
           for (const [k, v] of Object.entries(res.headers))
             if (v !== undefined) out[k] = Array.isArray(v) ? v.join(', ') : v;
-          const status = res.statusCode ?? 0;
+          if (decoder) pass(decoder.end());
           resolve({
             status,
-            ok: status >= 200 && status < 300,
+            ok,
             headers: out,
             body: Buffer.concat(chunks),
           });
         });
-        res.on('error', (e) => reject(new RpcError(e.message, 'ERR_HTTP')));
+        // Once the answer has started, stopping the request surfaces here.
+        res.on('error', (e) => reject(stopped ?? new RpcError(e.message, 'ERR_HTTP')));
       },
     );
-    const timer = setTimeout(() => r.destroy(new Error('timeout')), remaining);
-    r.on('timeout', () => r.destroy(new Error('timeout')));
+    const timer = setTimeout(timedOut, remaining);
+    r.on('timeout', timedOut);
+    signal?.addEventListener('abort', onAbort, { once: true });
     r.on('error', (e: NodeJS.ErrnoException) => {
       clearTimeout(timer);
-      if (e.message === 'timeout') return reject(new RpcError('Request timed out.', 'ERR_TIMEOUT'));
+      if (stopped) return reject(stopped);
       if (e.code === 'ERR_PERMISSION') return reject(deny(e.message));
       reject(new RpcError(`Request to ${url.host} failed: ${e.code ?? e.message}`, 'ERR_HTTP'));
     });
-    r.on('close', () => clearTimeout(timer));
+    r.on('close', () => {
+      clearTimeout(timer);
+      signal?.removeEventListener('abort', onAbort);
+    });
     r.end(body);
   });
 }

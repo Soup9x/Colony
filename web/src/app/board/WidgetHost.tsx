@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useNavigate } from 'react-router';
-import type { BoardItem, WidgetType } from '../api.js';
+import { get, type BoardItem, type WidgetType } from '../api.js';
 import { withDefaults } from '../components/SchemaForm.js';
 import { useLive } from '../live.js';
 import { useFormat } from '../useFormat.js';
@@ -30,6 +30,7 @@ export function WidgetHost({
   type,
   size,
   readOnly = false,
+  signedOut = false,
 }: {
   boardId: number;
   item: BoardItem;
@@ -37,6 +38,8 @@ export function WidgetHost({
   size: string;
   /** No `runAction` in the context (viewers, kiosks): widgets hide their action buttons. */
   readOnly?: boolean;
+  /** A public board's visitor: no `load` in the context either. */
+  signedOut?: boolean;
 }) {
   const { t, i18n } = useTranslation();
   const format = useFormat();
@@ -85,8 +88,16 @@ export function WidgetHost({
       navigate: (to: string) => void navigate(to),
       widgetId: item.id,
       boardId,
+      ...(signedOut
+        ? {}
+        : {
+            load: (params: Record<string, string>) =>
+              get<{ data: unknown }>(
+                `/widget-items/${boardId}/${encodeURIComponent(item.id)}/data?params=${encodeURIComponent(JSON.stringify(params))}`,
+              ).then((r) => r.data),
+          }),
     }),
-    [format, i18n, navigate, item.id, boardId, readOnly],
+    [format, i18n, navigate, item.id, boardId, readOnly, signedOut],
   );
 
   const status = type.data ? (msg?.status ?? 'loading') : 'ok';

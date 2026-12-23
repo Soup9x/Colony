@@ -16,6 +16,21 @@ created on 2026-12-22 (`agent/internal/update/keys/release-2026.pem`).
 
 ### After v1 (2026-12-19)
 
+- **Ask your own AI from a board** (branch `claude/project-thread-idfdfu`, 2026-12-23): the owner
+  plans a local model server, probably Ollama, and wants a box to query it. New module `local-ai`
+  1.0.0: integrations for Ollama and for OpenAI-compatible servers (so the choice of software
+  stays open), and the Ask AI widget. Not installed by itself; it's in the marketplace.
+  - Module API revision 7: `sdk.http.stream`, `context.load` for widgets
+    (`GET /widget-items/:board/:item/data`), `ctx.integration` in actions, and the action fields
+    `hidden` and `logParams`. No migration.
+  - **Decision: chats are kept in the module's memory only**, per user and widget, and a question
+    isn't in the actions log. Only admins can ask, as asking is an action.
+  - The browser asks for the growing answer twice a second instead of a push channel: a widget's
+    pushed data goes to everyone on the board.
+  - Tests: module, core and sandbox tests; a real core with Ollama 0.40.25 and llama.cpp's server
+    (as shipped with it) running a 360M model on a CPU, driven in Chromium. Not tried: LM Studio,
+    vLLM, LocalAI, a real reasoning model, a GPU, https, the owner's own server.
+
 - **Adding an integration starts from cards** (branch `claude/project-thread-h5nody`,
   2026-12-23): asked for by the owner, after Homarr's "New integration". A searchable card per
   service with its logo, the widgets that can use it and how many are connected, down or not

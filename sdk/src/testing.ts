@@ -40,10 +40,13 @@ import { RpcError } from './rpc.ts';
 export interface FakeHttpRequest extends HttpRequest {
   url: string;
 }
+export interface FakeHttpResponse extends Partial<Omit<HttpResponse, 'json' | 'ok'>> {
+  /** For sdk.http.stream: the pieces to hand over one by one (default: `body` in one piece). */
+  chunks?: Iterable<string> | AsyncIterable<string>;
+}
 export type FakeHttpHandler = (
   req: FakeHttpRequest,
-) =>
-  Partial<Omit<HttpResponse, 'json' | 'ok'>> | Promise<Partial<Omit<HttpResponse, 'json' | 'ok'>>>;
+) => FakeHttpResponse | Promise<FakeHttpResponse>;
 
 export interface FakeCoreOptions {
   /** The module's manifest (permissions, events, jobs are enforced from it). */
@@ -52,7 +55,7 @@ export interface FakeCoreOptions {
   prefs?: Partial<FormatPrefs>;
   mock?: boolean;
   devices?: Device[];
-  /** Answers sdk.http.fetch calls (after the allowlist check). Default: 404. */
+  /** Answers sdk.http.fetch and sdk.http.stream calls (after the allowlist check). Default: 404. */
   http?: FakeHttpHandler;
   /** Answers sdk.db.query. Default: throws (use an integration test for SQL). */
   db?: (
@@ -150,6 +153,19 @@ export function createFakeCore(def: ModuleDefinition, opts: FakeCoreOptions = {}
     return structuredClone(r);
   };
 
+  const checkHost = (url: string) => {
+    const allow = (perms.network ?? []).flatMap((h) =>
+      h === 'integration'
+        ? [...(opts.integrationHosts ?? []), ...testingHosts]
+        : h === 'widgets'
+          ? optionHosts
+          : [h],
+    );
+    const u = new URL(url);
+    if (!/^https?:$/.test(u.protocol)) throw invalid('Only http and https URLs are allowed.');
+    if (!hostAllowed(u, allow)) throw denied(`network: ${u.host} is not in permissions.network`);
+  };
+
   const sdk: Sdk = {
     module: { id, version },
     mock: opts.mock ?? false,
@@ -209,17 +225,7 @@ export function createFakeCore(def: ModuleDefinition, opts: FakeCoreOptions = {}
     },
     http: {
       async fetch(url, req) {
-        const allow = (perms.network ?? []).flatMap((h) =>
-          h === 'integration'
-            ? [...(opts.integrationHosts ?? []), ...testingHosts]
-            : h === 'widgets'
-              ? optionHosts
-              : [h],
-        );
-        const u = new URL(url);
-        if (!/^https?:$/.test(u.protocol)) throw invalid('Only http and https URLs are allowed.');
-        if (!hostAllowed(u, allow))
-          throw denied(`network: ${u.host} is not in permissions.network`);
+        checkHost(url);
         const call: FakeHttpRequest = { url, ...req };
         state.httpCalls.push(call);
         const r = opts.http ? await opts.http(call) : { status: 404, body: '' };
@@ -232,6 +238,37 @@ export function createFakeCore(def: ModuleDefinition, opts: FakeCoreOptions = {}
           body,
           json: <T>() => JSON.parse(body) as T,
         };
+      },
+      async stream(url, { signal, idleTimeoutMs: _idle, ...req }, onText) {
+        checkHost(url);
+        const aborted = () => new RpcError('The request was aborted.', 'ERR_ABORTED');
+        if (signal?.aborted) throw aborted();
+        const call: FakeHttpRequest = { url, ...req };
+        state.httpCalls.push(call);
+        const stop = new Promise<never>((_, reject) =>
+          signal?.addEventListener('abort', () => reject(aborted()), { once: true }),
+        );
+        stop.catch(() => {});
+        const run = async (): Promise<HttpResponse> => {
+          const r: FakeHttpResponse = opts.http ? await opts.http(call) : { status: 404, body: '' };
+          const status = r.status ?? 200;
+          const ok = status >= 200 && status < 300;
+          if (ok) {
+            for await (const text of r.chunks ?? [r.body ?? '']) {
+              if (signal?.aborted) break;
+              if (text) onText(text);
+            }
+          }
+          const body = ok ? '' : (r.body ?? '');
+          return {
+            status,
+            ok,
+            headers: r.headers ?? {},
+            body,
+            json: <T>() => JSON.parse(body) as T,
+          };
+        };
+        return Promise.race([run(), stop]);
       },
     },
     schedule: {
@@ -450,8 +487,16 @@ export function createFakeCore(def: ModuleDefinition, opts: FakeCoreOptions = {}
     },
     hook: (name: 'onInstall' | 'onEnable' | 'onDisable' | 'onUninstall') => def[name]?.(sdk),
     upgrade: (from: string, to: string) => def.onUpgrade?.(sdk, { from, to }),
-    /** Run a data provider; pass `integration` to test a bound widget. */
-    widget(provider: string, options: Record<string, Json> = {}, integration?: WidgetIntegration) {
+    /**
+     * Run a data provider; pass `integration` to test a bound widget, and `params` for what
+     * the element passes to `context.load`.
+     */
+    widget(
+      provider: string,
+      options: Record<string, Json> = {},
+      integration?: WidgetIntegration,
+      params: Record<string, string> = {},
+    ) {
       optionHosts.push(...integrationHosts(options));
       const mockFn = sdk.mock ? def.mock?.widgets?.[provider] : undefined;
       if (mockFn) return Promise.resolve(mockFn(options));
@@ -460,6 +505,7 @@ export function createFakeCore(def: ModuleDefinition, opts: FakeCoreOptions = {}
         fn(options, {
           ...ctx({ type: 'user', id: 'test-user' }),
           widgetId: 'test-widget',
+          params,
           ...(integration ? { integration, integrationId: integration.id } : {}),
         }),
       );
@@ -499,13 +545,25 @@ export function createFakeCore(def: ModuleDefinition, opts: FakeCoreOptions = {}
       const fn = need(def.pages?.[provider], `page data provider "${provider}"`);
       return Promise.resolve(fn({ ...ctx({ type: 'user', id: 'test-user' }), params }));
     },
-    /** Run an action as a confirmed user would (ctx.agents works while it runs). */
-    action(actionId: string, target: string | null = null, params: Record<string, Json> = {}) {
+    /**
+     * Run an action as a confirmed user would (ctx.agents works while it runs); `integration`
+     * is what an `integration:<id>` target stands for.
+     */
+    action(
+      actionId: string,
+      target: string | null = null,
+      params: Record<string, Json> = {},
+      integration?: WidgetIntegration,
+    ) {
       const fn = need(def.actions?.[actionId], `action "${actionId}"`);
       const agents = agentsFor();
       return Promise.resolve()
         .then(() =>
-          fn(target, params, { ...ctx({ type: 'user', id: 'test-user' }), agents: agents.api }),
+          fn(target, params, {
+            ...ctx({ type: 'user', id: 'test-user' }),
+            ...(integration ? { integration } : {}),
+            agents: agents.api,
+          }),
         )
         .finally(agents.done);
     },

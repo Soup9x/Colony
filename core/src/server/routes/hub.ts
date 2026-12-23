@@ -201,6 +201,30 @@ export const hubRoutes: FastifyPluginAsyncZod<AppDeps> = async (app, { hub }) =>
     }),
   );
 
+  // What a widget on a board asks its provider for itself (`context.load`): the item's stored
+  // options and integration, as the signed-in user.
+  app.get(
+    '/widget-items/:board/:item/data',
+    {
+      config: { access: 'user' },
+      schema: {
+        params: z.object({
+          board: z.coerce.number().int().positive(),
+          item: z.string().regex(/^[A-Za-z0-9_-]{1,64}$/),
+        }),
+        querystring: z.object({ params: LoadParams }),
+      },
+    },
+    async (req) => ({
+      data: await hub
+        .widgetItemData(req.params.board, req.params.item, {
+          actor: user(req),
+          params: loadParams(req.query.params),
+        })
+        .catch(mapError),
+    }),
+  );
+
   /**
    * Ctrl/Cmd+K. Core providers (boards; devices; for admins also actions and integrations)
    * and module providers, which get CONTRIBUTION_LIMITS.searchBudgetMs between them.
@@ -228,7 +252,13 @@ export const hubRoutes: FastifyPluginAsyncZod<AppDeps> = async (app, { hub }) =>
       const actions = admin
         ? hub.actions
             .list()
-            .filter((a) => a.available && a.target === 'none' && has(a.name, a.description, a.key))
+            .filter(
+              (a) =>
+                a.available &&
+                !a.hidden &&
+                a.target === 'none' &&
+                has(a.name, a.description, a.key),
+            )
             .slice(0, 10)
             .map((a) => ({
               kind: 'action' as const,

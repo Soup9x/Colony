@@ -14,10 +14,10 @@ import { Scheduler } from '../scheduler/scheduler.js';
 import type { SecretBox } from '../secrets/secretBox.js';
 import type { SettingsStore } from '../settings/settings.js';
 import { CORE_VERSION } from '../version.js';
-import { LiveHub } from '../live/hub.js';
+import { LiveHub, type ResolvedWidget } from '../live/hub.js';
 import { BoardService } from './boards.js';
 import { ActionService } from './actions.js';
-import { ContributionService } from './contributions.js';
+import { ContributionError, ContributionService } from './contributions.js';
 import { IconService } from '../icons/icons.js';
 import { AppearanceService } from './appearance.js';
 import { IntegrationService } from './integrations.js';
@@ -225,6 +225,8 @@ export class Hub {
       if (device) return (await this.devices.get(Number(device[1])))?.name ?? null;
       return null;
     };
+    this.actions.integrationFor = async (id, moduleId) =>
+      Number.isInteger(id) ? this.integrations.forWidget(id, moduleId) : null;
     this.updates = new UpdateService({
       db,
       settings: deps.settings,
@@ -272,37 +274,61 @@ export class Hub {
     this.live = new LiveHub({
       bus: this.bus,
       log,
-      resolveWidget: async (boardId, itemId) => {
-        const item = await this.boards.item(boardId, itemId);
-        if (!item) return { ok: false, error: 'not_found' };
-        if (item.kind !== 'widget' || !item.widget) return { ok: false, error: 'not_a_widget' };
-        const type = this.contributions.widgets().find((w) => w.key === item.widget);
-        if (!type) return { ok: false, error: 'module_unavailable' };
-        return {
-          ok: true,
-          key: type.key,
-          moduleId: type.moduleId,
-          options: withDefaults(
-            type.optionsSchema as { properties?: Record<string, unknown> } | undefined,
-            item.options as Record<string, unknown>,
-          ),
-          hasData: Boolean(type.data),
-          integrationId: item.integrationId,
-          ...(type.data?.intervalSec ? { intervalSec: type.data.intervalSec } : {}),
-          ...(type.data?.staleAfterSec ? { staleAfterSec: type.data.staleAfterSec } : {}),
-        };
-      },
-      widgetData: async (key, options, widgetId, integrationId) => {
-        const moduleId = key.slice(0, key.indexOf('.'));
-        const integration = integrationId
-          ? await this.integrations.forWidget(integrationId, moduleId)
-          : null;
-        return this.contributions.widgetData(key, options as Record<string, Json>, {
-          widgetId,
-          integration,
-        });
-      },
+      resolveWidget: (boardId, itemId) => this.resolveWidget(boardId, itemId),
+      widgetData: (key, options, widgetId, integrationId) =>
+        this.widgetData(key, options, widgetId, integrationId),
     });
+  }
+
+  /** A board item's widget: its type, and its options with the defaults filled in. */
+  private async resolveWidget(boardId: number, itemId: string): Promise<ResolvedWidget> {
+    const item = await this.boards.item(boardId, itemId);
+    if (!item) return { ok: false, error: 'not_found' };
+    if (item.kind !== 'widget' || !item.widget) return { ok: false, error: 'not_a_widget' };
+    const type = this.contributions.widgets().find((w) => w.key === item.widget);
+    if (!type) return { ok: false, error: 'module_unavailable' };
+    return {
+      ok: true,
+      key: type.key,
+      moduleId: type.moduleId,
+      options: withDefaults(
+        type.optionsSchema as { properties?: Record<string, unknown> } | undefined,
+        item.options as Record<string, unknown>,
+      ),
+      hasData: Boolean(type.data),
+      integrationId: item.integrationId,
+      ...(type.data?.intervalSec ? { intervalSec: type.data.intervalSec } : {}),
+      ...(type.data?.staleAfterSec ? { staleAfterSec: type.data.staleAfterSec } : {}),
+    };
+  }
+
+  private async widgetData(
+    key: string,
+    options: Record<string, unknown>,
+    widgetId: string,
+    integrationId?: number | null,
+    asked: { actor?: { type: 'user'; id: string }; params?: Record<string, string> } = {},
+  ): Promise<unknown> {
+    const moduleId = key.slice(0, key.indexOf('.'));
+    const integration = integrationId
+      ? await this.integrations.forWidget(integrationId, moduleId)
+      : null;
+    return this.contributions.widgetData(key, options as Record<string, Json>, {
+      widgetId,
+      integration,
+      ...asked,
+    });
+  }
+
+  /** What a widget's element asks its provider for itself (`context.load`), for one user. */
+  async widgetItemData(
+    boardId: number,
+    itemId: string,
+    asked: { actor: { type: 'user'; id: string }; params: Record<string, string> },
+  ): Promise<unknown> {
+    const w = await this.resolveWidget(boardId, itemId);
+    if (!w.ok) throw new ContributionError('not_found', "That widget isn't on this board.");
+    return this.widgetData(w.key, w.options, itemId, w.integrationId, asked);
   }
 
   /**

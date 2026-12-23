@@ -30,6 +30,12 @@ export interface ElementContext {
 export interface WidgetElementContext extends ElementContext {
   widgetId: string;
   boardId: number;
+  /**
+   * Ask this widget's data provider for something else than its regular `data`, as the
+   * signed-in user (API revision 7): the provider gets `params` as `ctx.params`. At most 10
+   * strings of up to 300 characters. Absent when signed out (a public board).
+   */
+  load?<T = unknown>(params: Record<string, string>): Promise<T>;
 }
 
 /** An item a page adds to a board through `context.boards.addItems`. */
