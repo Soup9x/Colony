@@ -166,7 +166,7 @@ export const agentApiRoutes: FastifyPluginAsyncZod<AppDeps> = async (app, deps) 
     };
   });
 
-  // Does an address for install commands work? (DNS + Colony's /readyz, from the server.)
+  // Does an address for install commands work? (DNS + Colony's /agent/install.sh, from the server.)
   app.post(
     '/agents/check-address',
     {

@@ -19,7 +19,7 @@ collectors they need, and Colony turns those on.
   them on or off and set their interval.
 - **Revocable.** Each agent has its own credential. Revoking it in the UI cuts it off at once.
 
-Collectors in v1:
+Collectors:
 
 - `heartbeat` (always on): online, OS, agent version, uptime.
 - `docker` (on while the Docker module is installed; Linux, FreeBSD and the Docker agent, not
@@ -92,7 +92,7 @@ dialog shows when the agent has connected and links to its device page.
 **Address agents connect to**: the host must be able to reach it. The dialog offers this
 page's address and the LAN address the installer recorded (`COLONY_LAN_URL` in the install
 folder's `.env`), or one you type. Colony checks the chosen address from the server (DNS, then
-its own `/readyz`) and warns when it doesn't resolve or respond: a public name that works in
+its own `/agent/install.sh`) and warns when it doesn't resolve or respond: a public name that works in
 your browser through a hosts file, or isn't in DNS yet, won't work for agents. On the LAN,
 prefer the LAN address. (Installs from before this change have no `COLONY_LAN_URL`: add
 `COLONY_LAN_URL=http://<this host's IP>:<port>` to `.env`, put
@@ -188,7 +188,6 @@ The image tag is always pinned, never `latest`: a release suggests the agent of 
 version. A Colony installed with `install.sh --build` suggests `ghcr.io/soup9x/colony-agent:local`,
 which the same `--build` run builds on that machine. On other hosts, build it from a clone
 first: `docker build -f agent/Dockerfile -t ghcr.io/soup9x/colony-agent:local .`
-(Published images are private while the repository is.)
 
 ### By hand
 
