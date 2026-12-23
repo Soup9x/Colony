@@ -31,6 +31,18 @@ created on 2026-12-22 (`agent/internal/update/keys/release-2026.pem`).
     (as shipped with it) running a 360M model on a CPU, driven in Chromium. Not tried: LM Studio,
     vLLM, LocalAI, a real reasoning model, a GPU, https, the owner's own server.
 
+- **A Boards page with a miniature of each board** (branch `claude/project-thread-e3w3e4`,
+  2026-12-23): asked for by the owner, after Homarr's "Your boards". `/boards`, in the top bar
+  and the search: a card per board with its tiles in place and their icons, who can see it
+  (signed-in people, or anyone for a public kiosk board), the default badge, and for admins a
+  menu (settings, make default, duplicate, delete) and New board.
+  - Web only: no API change, no migration. A preview loads the board itself, from the same
+    query cache as the board page. It shows the desktop layout; boards over 14 rows are cut off.
+  - Not taken over from Homarr: board owners and a separate mobile board, which Colony doesn't
+    have (each board has its own phone layout instead).
+  - Tests: the layout function, and the page driven in Chromium against a mocked API; an e2e
+    step for CI.
+
 - **Hovering an app shows its address** (branch `claude/project-thread-9jmi5c`, 2026-12-23):
   asked for by the owner. Apps 1.2.0, the browser's own tooltip like the rest of Colony. It is
   the address the tile opens, not "Check this address instead", and leaves out a user name or

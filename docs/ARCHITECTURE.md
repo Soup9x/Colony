@@ -870,6 +870,9 @@ devices, http, db, services, mock, now })` gives an in-memory `sdk` that enforce
 - **Editor**: an edit-mode toggle. react-grid-layout gives drag/resize/snap with mouse + touch.
   A client-side command stack gives undo/redo, plus duplicate and copy to another board.
   Saves are debounced, with optimistic concurrency (`board.revision`).
+- **Previews**: `/boards` draws each board's `lg` layout as flat rectangles
+  (`web/src/app/board/preview.ts`), with the grid's own compaction and this browser's folded
+  sections, so it matches what opening the board shows. No widget code runs.
 - **Themes**: a theme is a few validated values (`base` dark/light, accent, background and
   card colors, card opacity, radius, density, item gap, font from local stacks) that the web
   turns into `--colony-*` tokens on `<html>`. Built in: `Colony Dark` (default) and `Colony
