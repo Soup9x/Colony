@@ -169,6 +169,13 @@
       "when": 1798005008229,
       "tag": "0023_external_sign_in",
       "breakpoints": true
+    },
+    {
+      "idx": 24,
+      "version": "7",
+      "when": 1798010410353,
+      "tag": "0024_notification_channels",
+      "breakpoints": true
     }
   ]
 }

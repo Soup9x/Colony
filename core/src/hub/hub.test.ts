@@ -279,17 +279,21 @@ describe.runIf(TEST_DB_URL)('hub services (integration)', () => {
     const n = new NotifyService(h.db, { now: () => now });
     expect(
       await n.send('module:x', { title: 'Disk full', subject: 'device:1', severity: 'warning' }),
-    ).toBe('sent');
-    expect(await n.send('module:x', { title: 'Disk full', subject: 'device:1' })).toBe(
-      'deduplicated',
-    );
-    expect(await n.send('module:x', { title: 'Disk full', subject: 'device:2' })).toBe('sent');
+    ).toMatchObject({ result: 'sent' });
+    expect(await n.send('module:x', { title: 'Disk full', subject: 'device:1' })).toMatchObject({
+      result: 'deduplicated',
+    });
+    expect(await n.send('module:x', { title: 'Disk full', subject: 'device:2' })).toMatchObject({
+      result: 'sent',
+    });
     now += NOTIFY_LIMITS.cooldownMs;
-    expect(await n.send('module:x', { title: 'Disk full', subject: 'device:1' })).toBe('sent');
+    expect(await n.send('module:x', { title: 'Disk full', subject: 'device:1' })).toMatchObject({
+      result: 'sent',
+    });
     now += 60_000;
     const results = [];
     for (let i = 0; i < NOTIFY_LIMITS.perSourcePerMinute + 2; i++)
-      results.push(await n.send('module:spam', { title: `n${i}` }));
+      results.push((await n.send('module:spam', { title: `n${i}` })).result);
     expect(results.filter((r) => r === 'rate_limited')).toHaveLength(2);
     const log = await searchActivity(h.db, { action: 'notification.sent', actorId: 'module:x' });
     expect(log.items).toHaveLength(3);

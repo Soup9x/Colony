@@ -1,9 +1,16 @@
 import type { FastifyPluginAsyncZod } from '@fastify/type-provider-zod';
 import { recordActivity } from '../../activity/activity.js';
-import { GeneralSettings, SecuritySettings } from '../../settings/settings.js';
+import {
+  GeneralSettings,
+  NotificationSettings,
+  SecuritySettings,
+} from '../../settings/settings.js';
 import type { AppDeps } from '../app.js';
 
-const Editable = GeneralSettings.extend(SecuritySettings.shape).partial().strict();
+const Editable = GeneralSettings.extend(SecuritySettings.shape)
+  .extend(NotificationSettings.shape)
+  .partial()
+  .strict();
 
 export const settingsRoutes: FastifyPluginAsyncZod<AppDeps> = async (app, deps) => {
   /** Which proxies are trusted is about the network: admins only. */

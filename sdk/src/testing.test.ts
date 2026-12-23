@@ -14,6 +14,17 @@ describe('fake core enforces the manifest like the real core', () => {
     });
   });
 
+  it("answers sdk.notify with a person's channels and refuses links out of Colony", async () => {
+    const core = createFakeCore(mod, { manifest: { id: 'x' }, userChannels: { ann: 2, bob: 0 } });
+    const send = (userId: string) => core.sdk.notify({ title: 'Milk', userId, link: '/m/x' });
+    expect(await send('ann')).toEqual({ channels: 2 });
+    expect(await send('bob')).toEqual({ channels: 0 });
+    for (const link of ['https://evil.example', '//evil.example', '/\\evil.example'])
+      await expect(core.sdk.notify({ title: 'x', link })).rejects.toMatchObject({
+        code: 'ERR_INVALID',
+      });
+  });
+
   it('allows declared hosts, events, jobs and services only', async () => {
     const core = createFakeCore(mod, {
       manifest: {
