@@ -16,6 +16,16 @@ created on 2026-12-22 (`agent/internal/update/keys/release-2026.pem`).
 
 ### After v1 (2026-12-19)
 
+- **Wider settings window for board items** (branch `claude/project-thread-e5p6xf`, 2026-12-23):
+  the owner found an app tile's settings one long, thin column. A widget's look ("Appearance")
+  and its own settings ("Options", with the integration) now sit side by side, and short fields
+  share a row; on a phone they stay one column. Sections keep the narrow window. Shared by every
+  widget, so no widget changed. No API revision or migration.
+  - Docker 1.3.1, found by this change's CI run: a reading that came in while a container was
+    stopping hid the result of the action until the next reading.
+  - Not changed: an app tile still has two icons (the card's and the app's) and an Integration
+    setting. The groups now show which is which; hiding them for app tiles is the owner's call.
+
 - **Page file instead of "Swap" on Windows** (branch `claude/project-thread-sj7b88`, 2026-12-23):
   the owner saw "Swap 100%" on a Windows device. The agent took the commit limit beyond RAM as
   swap and reserved memory as its use. It now sends the page files' real size and use
