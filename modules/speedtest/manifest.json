@@ -1,7 +1,7 @@
 {
   "id": "speedtest",
   "name": "Speed test",
-  "version": "1.0.3",
+  "version": "1.0.4",
   "description": "Download, upload and ping of your internet connection, measured by an agent on a schedule: widgets and history.",
   "author": "Colony",
   "license": "MIT",

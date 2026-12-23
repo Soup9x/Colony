@@ -1,7 +1,7 @@
 {
   "id": "disks",
   "name": "Disks",
-  "version": "1.0.2",
+  "version": "1.0.3",
   "description": "Drive health before a drive dies: SMART verdict, temperature, wear and failing sectors, plus ZFS pools and Linux RAID arrays, read by an agent.",
   "author": "Colony",
   "license": "MIT",

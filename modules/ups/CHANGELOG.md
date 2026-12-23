@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.1.1
+
+- Newer versions of Colony show the UPS section only on the page of the device that reads a UPS
+  and of the devices it powers.
+
 ## 1.1.0
 
 - Add a UPS once on the new UPS page and choose the one device that reads it, also when NUT or

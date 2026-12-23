@@ -264,6 +264,10 @@ export interface HostView {
   containers: ContainerView[];
 }
 
+/** No Docker on this host (nor an agent that could read it): nothing to show on its page. */
+export const withoutDocker = (h: HostView | null) =>
+  !h || (!h.available && (h.reason ?? '').startsWith("Docker isn't installed"));
+
 export interface ContainerHistory {
   range: string;
   /** Unix seconds; the series below are on these times. */

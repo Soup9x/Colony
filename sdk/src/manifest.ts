@@ -84,7 +84,7 @@ export interface ManifestAction {
  * Counts the additions within `colonyApi: 1`. Raise it with every change to the module API
  * (contract.test.ts insists). A build from a clone has no version, but it always has this.
  */
-export const API_REVISION = 5;
+export const API_REVISION = 6;
 
 export interface Manifest {
   id: string;

@@ -148,6 +148,13 @@
       "when": 1797977348808,
       "tag": "0020_agent_speedtest",
       "breakpoints": true
+    },
+    {
+      "idx": 21,
+      "version": "7",
+      "when": 1797984494499,
+      "tag": "0021_device_layout",
+      "breakpoints": true
     }
   ]
 }

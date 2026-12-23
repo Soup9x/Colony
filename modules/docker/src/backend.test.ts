@@ -113,8 +113,9 @@ describe('docker module', () => {
     expect(await core.widget('host')).toMatchObject({ host: { name: 'nas' } }); // the first
     expect(await core.deviceSection('device', { id: 2, agentId: 'pi' })).toMatchObject({
       host: { name: 'pi', running: 1 },
+      empty: false,
     });
-    expect(await core.deviceSection('device', { id: 9 })).toEqual({ host: null });
+    expect(await core.deviceSection('device', { id: 9 })).toEqual({ host: null, empty: true });
 
     expect(await core.lookup('hosts', 'p')).toEqual([
       { label: 'pi', detail: '1 running, 0 stopped', value: { host: 'pi' } },
@@ -151,6 +152,20 @@ describe('docker module', () => {
     expect(page.hosts[1]).toMatchObject({ available: false, reason: "Docker isn't installed" });
     expect(page.totals.hosts).toBe(1);
     expect(await core.lookup('hosts', '')).toHaveLength(1);
+  });
+
+  it('leaves the section off the page of a device without Docker', async () => {
+    const { core, sample } = setup();
+    await core.start();
+    const empty = async (id: number, agentId: string) =>
+      ((await core.deviceSection('device', { id, agentId })) as { empty: boolean }).empty;
+    expect(await empty(3, 'win')).toBe(true); // its agent has no Docker collector
+    const reason = "Docker isn't installed on this host (no Docker socket).";
+    await sample('pi', { available: false, reason, containers: [] });
+    expect(await empty(2, 'pi')).toBe(true);
+    // Docker is there, so what's wrong with it is worth showing.
+    await sample('pi', { available: false, reason: "Docker isn't running: x", containers: [] });
+    expect(await empty(2, 'pi')).toBe(false);
   });
 
   it('publishes container events when something changes, not on the first reading', async () => {

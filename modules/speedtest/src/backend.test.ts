@@ -122,11 +122,13 @@ describe('speed test', () => {
     expect(await core.deviceSection('device', { id: 9, typeId: null, agentId: null })).toEqual({
       host: null,
       history: null,
+      empty: true,
     });
     // Not measuring.
     expect(await core.deviceSection('device', { id: 3, typeId: null, agentId: 'dc' })).toEqual({
       host: null,
       history: null,
+      empty: true,
     });
   });
 

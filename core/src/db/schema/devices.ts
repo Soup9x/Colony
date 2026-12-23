@@ -11,6 +11,12 @@ import {
 import { agents } from './agents.js';
 import { core } from './core.js';
 
+/** By window: `core.<name>` or `<moduleId>.<section>` (web/src/app/devices/layout.ts). */
+export type DeviceLayout = Record<
+  string,
+  { x: number; y: number; w: number; h?: number | undefined; hidden?: boolean | undefined }
+>;
+
 /**
  * The shared device inventory (SPEC "Device inventory", ARCHITECTURE §5.10). Device types
  * come from the core's built-in list and from module manifests (deviceTypes); `fields` holds
@@ -38,6 +44,8 @@ export const devices = core.table(
     typeId: text('type_id'),
     fields: jsonb('fields').$type<Record<string, unknown>>().notNull().default({}),
     notes: text('notes'),
+    /** How the windows on its page are arranged; null: the default. */
+    layout: jsonb('layout').$type<DeviceLayout>(),
     createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
     updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
   },

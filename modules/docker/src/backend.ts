@@ -19,6 +19,7 @@ import {
   parseTarget,
   target,
   totals,
+  withoutDocker,
   type Change,
   type ContainerDetail,
   type HostView,
@@ -295,9 +296,9 @@ export default defineModule({
   deviceSections: {
     async device(device, { sdk, params }) {
       if (params.container) return detail(sdk, params, device.agentId);
-      if (!device.agentId) return { host: null };
+      if (!device.agentId) return { host: null, empty: true };
       const host = (await hosts(sdk)).find((h) => h.agentId === device.agentId) ?? null;
-      return { host };
+      return { host, empty: withoutDocker(host) };
     },
   },
 

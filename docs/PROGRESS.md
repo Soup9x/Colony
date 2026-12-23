@@ -16,6 +16,23 @@ created on 2026-12-22 (`agent/internal/update/keys/release-2026.pem`).
 
 ### After v1 (2026-12-19)
 
+- **Windows on a device's page can be arranged, and empty ones stay away** (branch
+  `claude/project-thread-cohauf`, 2026-12-23): the owner saw Disks, Containers and UPS on a
+  Windows machine that has none of them, and wanted to move and resize windows, and long
+  device names on one row in the list.
+  - A module says `empty: true` in a device section's data (module API revision 6) and the page
+    leaves that section out. Docker: no Docker there. UPS: only on the device that reads one and
+    those it powers. Disks: nothing read, or a Windows machine without a drive to show (one that
+    reports drive health still gets it). Host stats and Speed test: no agent. A module that
+    doesn't answer within 1.5 s doesn't hold up the page.
+  - **Arrange windows** (admins): drag by the heading, resize by the edges, hide, show again,
+    reset; arrow keys on the grip do the same. Migration 0021 adds `devices.layout`.
+    **Decision: one layout per device, the same for everyone**, since machines differ in what
+    they have. On narrow screens the windows are stacked in the saved order.
+  - The Devices list uses up to 1800 px and never wraps a row.
+  - Tests: layout functions, the route, each module's `empty`, and the pages driven in Chromium
+    against the fake core. Not tried with a real Windows agent.
+
 - **UPSes are added in Colony** (branch `claude/project-thread-gph6t0`, 2026-12-22, for after
   v1.0.0, on top of "Agent features turned on from Colony"): the owner expected to need UPS
   reading on one jump host, not a switch on every host.
