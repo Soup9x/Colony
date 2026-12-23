@@ -1,13 +1,16 @@
 {
   "id": "unifi",
   "name": "UniFi",
-  "version": "1.1.0",
-  "description": "Your UniFi network on the dashboard: what is offline, how many clients are connected, internet traffic, firmware updates and who is on the network, for one controller or all of them.",
+  "version": "1.2.0",
+  "description": "Your UniFi network and cameras on the dashboard: what is offline, how many clients are connected, internet traffic, firmware updates, who is on the network, and live video from UniFi Protect.",
   "author": "Colony",
   "license": "MIT",
   "colonyApi": 1,
   "permissions": {
     "network": ["integration", "api.ui.com"]
+  },
+  "requires": {
+    "apiRevision": 14
   },
   "resources": {
     "memoryMb": 96
@@ -19,7 +22,7 @@
       "icon": "di:unifi.svg",
       "configSchema": {
         "type": "object",
-        "description": "One UniFi controller on your network: a Dream Machine, Cloud Gateway, Cloud Key or UniFi OS Server. Colony only reads from it.",
+        "description": "One UniFi console on your network: a Dream Machine, Cloud Gateway, Cloud Key, Network Video Recorder or UniFi OS Server. Colony reads from it; to show a camera live it turns on that camera's RTSPS stream.",
         "required": ["url", "apiKey"],
         "properties": {
           "url": {
@@ -33,7 +36,7 @@
           "apiKey": {
             "type": "string",
             "title": "API key",
-            "description": "From the controller itself: UniFi Network › Integrations › Create New API Key. A key from unifi.ui.com goes with the UniFi Site Manager integration instead.",
+            "description": "From the controller itself: UniFi Network › Integrations › Create New API Key (on a recorder: the console's settings). A key from unifi.ui.com goes with the UniFi Site Manager integration instead.",
             "format": "password",
             "minLength": 8,
             "maxLength": 500
@@ -41,7 +44,7 @@
           "caCert": {
             "type": "string",
             "title": "Certificate to trust",
-            "description": "UniFi controllers come with a self-signed certificate: paste it here (PEM). The module's README says how to get it. Colony still checks the certificate and its name.",
+            "description": "UniFi controllers come with a self-signed certificate: paste it here (PEM). The module's README says how to get it. If live video uses another certificate, paste that one below it. Colony still checks the certificate and its name.",
             "maxLength": 20000
           }
         }
@@ -213,6 +216,76 @@
             "type": "boolean",
             "title": "Show IP addresses",
             "default": true
+          }
+        }
+      }
+    },
+    {
+      "id": "camera",
+      "name": "UniFi camera",
+      "description": "Live video from a UniFi Protect camera.",
+      "element": "colony-unifi-camera",
+      "sizes": [
+        "4x3",
+        "2x2",
+        "3x2",
+        "3x3",
+        "4x2",
+        "4x4",
+        "6x3",
+        "6x4",
+        "6x6",
+        "8x4",
+        "8x6",
+        "12x6"
+      ],
+      "integrationTypes": ["console"],
+      "data": {
+        "provider": "camera",
+        "intervalSec": 30,
+        "staleAfterSec": 300
+      },
+      "video": {
+        "provider": "camera"
+      },
+      "appearance": {
+        "showTitle": false
+      },
+      "optionsSchema": {
+        "type": "object",
+        "properties": {
+          "camera": {
+            "type": "string",
+            "title": "Camera",
+            "description": "Type to pick one of the console's cameras. Empty: the first one.",
+            "maxLength": 200,
+            "x-colony-lookup": "cameras"
+          },
+          "quality": {
+            "type": "string",
+            "title": "Quality",
+            "description": "How sharp the camera sends its video. Higher takes more of your network.",
+            "oneOf": [
+              {
+                "const": "low",
+                "title": "Low"
+              },
+              {
+                "const": "medium",
+                "title": "Medium"
+              },
+              {
+                "const": "high",
+                "title": "High"
+              }
+            ],
+            "default": "medium"
+          },
+          "signedOut": {
+            "type": "boolean",
+            "title": "Also on public boards, without signing in",
+            "description": "Anyone who can open a public board with this widget then sees the camera.",
+            "default": false
           }
         }
       }

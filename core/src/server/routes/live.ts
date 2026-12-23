@@ -3,6 +3,15 @@ import { loadSession, SESSION_COOKIE } from '../../auth/sessions.js';
 import { sessionState } from '../../auth/plugin.js';
 import type { AppDeps } from '../app.js';
 
+/** Is the session a socket was opened with still good? */
+export async function stillSignedIn(deps: AppDeps, token: string | undefined): Promise<boolean> {
+  if (!token) return false;
+  const settings = await deps.settings.get();
+  const found = await loadSession(deps.db, token, settings);
+  if (!found) return false;
+  return sessionState(found.user, found.session, settings) === 'ok';
+}
+
 /**
  * GET /api/v1/live: the live hub's WebSocket (ARCHITECTURE §5.8). The auth plugin has
  * already checked that the upgrade comes from our own origin. A signed-in user may
@@ -22,13 +31,7 @@ export const liveRoutes: FastifyPluginAsync<AppDeps> = async (app, deps) => {
     const token = req.cookies[SESSION_COOKIE];
     deps.hub.live.attach(
       socket,
-      async () => {
-        if (!token) return false;
-        const settings = await deps.settings.get();
-        const found = await loadSession(deps.db, token, settings);
-        if (!found) return false;
-        return sessionState(found.user, found.session, settings) === 'ok';
-      },
+      () => stillSignedIn(deps, token),
       (boardId) => deps.hub.boards.visibleTo(boardId, userId),
     );
   });

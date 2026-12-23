@@ -12,6 +12,8 @@ const PUBLIC = new Set([
   'GET /api/v1/auth/me', // 'session', checked separately below
   'GET /api/v1/kiosk/:slug',
   'GET /api/v1/live', // the WebSocket: signed out it only follows public boards (kiosks)
+  // Live video, a WebSocket like it: public boards only, and then the module decides.
+  'GET /api/v1/widget-items/:board/:item/video',
   'GET /api/v1/openapi.json',
   'GET /api/v1/setup/status',
   'GET /api/v1/auth/methods', // the sign-in page: which ways there are
@@ -123,20 +125,22 @@ describe.runIf(TEST_DB_URL)('access to every API route (integration)', () => {
       if (res.statusCode !== 403) wrong.push(`${r.method} ${r.url} → ${res.statusCode}`);
     }
     expect(wrong).toEqual([]);
-    // Nor the live socket, though it's public for kiosks: it would act as the admin.
-    const live = await t.app.inject({
-      method: 'GET',
-      url: '/api/v1/live',
-      headers: {
-        authorization: `Bearer ${token}`,
-        connection: 'upgrade',
-        upgrade: 'websocket',
-        'sec-websocket-version': '13',
-        'sec-websocket-key': 'dGhlIHNhbXBsZSBub25jZQ==',
-        host: 'colony.test',
-        origin: 'http://colony.test',
-      },
-    });
-    expect(live.statusCode).toBe(403);
+    // Nor the live sockets, though they're public for kiosks: they would act as the admin.
+    for (const url of ['/api/v1/live', '/api/v1/widget-items/1/w1/video']) {
+      const live = await t.app.inject({
+        method: 'GET',
+        url,
+        headers: {
+          authorization: `Bearer ${token}`,
+          connection: 'upgrade',
+          upgrade: 'websocket',
+          'sec-websocket-version': '13',
+          'sec-websocket-key': 'dGhlIHNhbXBsZSBub25jZQ==',
+          host: 'colony.test',
+          origin: 'http://colony.test',
+        },
+      });
+      expect(live.statusCode).toBe(403);
+    }
   });
 });

@@ -36,6 +36,21 @@ created on 2026-12-22 (`agent/internal/update/keys/release-2026.pem`).
     **Hyper-V isn't built**: it has no web API, so it would need an agent collector.
   - Tests: unit tests, and a real core in Chromium with a stand-in for Proxmox over https. **Not
     tried: a real Proxmox.** The API was read from Proxmox's source code.
+- **Live UniFi cameras** (branch `claude/project-thread-6mge49`, 2026-12-23): asked for by the owner.
+  UniFi 1.2.0 has a camera widget with live video from UniFi Protect. Module API revision 14
+  (`videos`, `context.playVideo`), no migration, no new dependency. ARCHITECTURE §5.8a.
+  - **Decision: the core passes the camera's own video on** (RTSPS in, MP4 pieces over a WebSocket
+    out) instead of converting it with ffmpeg or adding go2rtc: no extra container, no open
+    ports, hardly any processing. The price: a browser must be able to play the camera's format.
+  - **Decision: no video through Cloudflare**, whose terms don't allow it on the plans below
+    Enterprise: still pictures every ten seconds there.
+  - **Decision: signed out, a camera stays hidden** on a public board until the widget allows it.
+  - Colony turns on a camera's RTSPS stream in Protect the first time; it changes nothing else.
+  - Tests: unit tests, a stand-in recorder against a real core, and Chromium with an independent
+    RTSP server (gortsplib) sending ffmpeg's H.264 and H.265: about 0.3 s buffered in the browser,
+    back by itself after the recorder restarts. **Not tried: a real UniFi console or camera, Safari
+    and iPhones, H.265 in a browser that plays it.** Open question: whether port 7441 has the same
+    certificate as the console's page, and for the same name.
 
 - **Ford car** (branch `claude/project-thread-vkqi3z`, 2026-12-23): asked for by the owner, who has a
   2019 Fusion SE. New module `ford` 1.0.0: gas, range, mileage, tires, oil life, battery, locks and

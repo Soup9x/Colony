@@ -1,5 +1,5 @@
-import type { ElementContext } from '@colony/sdk';
-import type { ClientsData, Counts, DevicesData, NetworkData } from './backend.ts';
+import type { ElementContext, VideoState, WidgetElementContext } from '@colony/sdk';
+import type { CameraData, ClientsData, Counts, DevicesData, NetworkData } from './backend.ts';
 import type { Client, Device } from './unifi.ts';
 
 /**
@@ -382,7 +382,212 @@ class Clients extends Base<ClientsData> {
   }
 }
 
+const CAMERA_CSS = `
+  :host { display: block; height: 100%; color: var(--colony-color-text); font-size: var(--colony-text-sm); }
+  .stage { position: relative; height: 100%; overflow: hidden; border-radius: inherit;
+    background: var(--colony-color-surface-raised, var(--colony-color-surface)); }
+  video, img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
+  .stage:fullscreen video, .stage:fullscreen img { object-fit: contain; }
+  video { opacity: 0; }
+  .live video { opacity: 1; }
+  img[hidden], .live img { display: none; }
+  .note { position: absolute; inset: 0; display: grid; place-content: center; justify-items: center;
+    gap: var(--colony-space-2); padding: var(--colony-space-4); text-align: center; margin: 0;
+    color: var(--colony-color-text-muted); }
+  .picture .note, .live .note { display: none; }
+  .bar { position: absolute; left: var(--colony-space-2); right: var(--colony-space-2); bottom: var(--colony-space-2);
+    display: flex; align-items: center; gap: var(--colony-space-2); pointer-events: none; }
+  .tag { display: flex; align-items: center; gap: var(--colony-space-2); min-width: 0;
+    padding: var(--colony-space-1) var(--colony-space-2); border-radius: var(--colony-radius);
+    background: color-mix(in srgb, var(--colony-color-surface) 82%, transparent); }
+  .name { font-weight: var(--colony-weight-medium); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .state { flex: none; color: var(--colony-color-text-muted); font-size: var(--colony-text-xs); white-space: nowrap; }
+  .dot { flex: none; width: 8px; height: 8px; border-radius: 50%; background: var(--colony-color-text-muted); }
+  .live .dot { background: var(--colony-color-up); }
+  .offline .dot { background: var(--colony-color-down); }
+  button { pointer-events: auto; margin-left: auto; flex: none; display: grid; place-items: center;
+    width: 32px; height: 32px; border: 0; border-radius: var(--colony-radius); cursor: pointer;
+    color: inherit; background: color-mix(in srgb, var(--colony-color-surface) 82%, transparent); }
+  button:focus-visible { outline: 2px solid var(--colony-color-focus); outline-offset: 2px; }
+`;
+
+/** A new still picture this often, where live video isn't possible. */
+const PICTURE_MS = 10_000;
+
+/**
+ * Live video. Unlike the other widgets it is built once and then changed: drawing it anew
+ * would start the video over.
+ */
+class CameraView extends HTMLElement {
+  #data: CameraData | null = null;
+  #context: WidgetElementContext | null = null;
+  #options: Record<string, unknown> = {};
+  #player: { stop(): void } | null = null;
+  /** What `#player` plays: another camera or quality starts another one. */
+  #playing = '';
+  #still: VideoState | null = null;
+  #timer: ReturnType<typeof setInterval> | undefined;
+  #stage = el('div', 'stage');
+  #video = el('video');
+  #img = el('img');
+  #note = el('p', 'note');
+  #name = el('span', 'name');
+  #state = el('span', 'state');
+
+  constructor() {
+    super();
+    const style = el('style');
+    style.textContent = CAMERA_CSS;
+    this.#img.hidden = true;
+    const tag = el('div', 'tag');
+    const light = el('span', 'dot');
+    light.setAttribute('aria-hidden', 'true');
+    this.#state.setAttribute('role', 'status');
+    tag.append(light, this.#name, this.#state);
+    const full = el('button');
+    full.type = 'button';
+    full.title = 'Full screen';
+    full.setAttribute('aria-label', 'Full screen');
+    const icon = document.createElement('colony-icon');
+    icon.setAttribute('name', 'expand');
+    icon.setAttribute('size', '16');
+    full.append(icon);
+    full.addEventListener('click', () => this.#fullscreen());
+    const bar = el('div', 'bar');
+    bar.append(tag, full);
+    this.#stage.append(this.#img, this.#video, this.#note, bar);
+    this.attachShadow({ mode: 'open' }).append(style, this.#stage);
+  }
+
+  get data() {
+    return this.#data;
+  }
+  set data(v: CameraData | null) {
+    this.#data = v;
+    this.#update();
+  }
+  get context() {
+    return this.#context;
+  }
+  set context(v: WidgetElementContext | null) {
+    this.#context = v;
+    this.#update();
+  }
+  get options() {
+    return this.#options;
+  }
+  set options(v: Record<string, unknown>) {
+    this.#options = v ?? {};
+    this.#update();
+  }
+  connectedCallback() {
+    // The video fills the card to its edges.
+    this.dataset.bleed = '';
+    this.#update();
+  }
+  disconnectedCallback() {
+    this.#stop();
+  }
+
+  #fullscreen() {
+    if (document.fullscreenElement) return void document.exitFullscreen();
+    if (this.#stage.requestFullscreen) return void this.#stage.requestFullscreen().catch(() => {});
+    // iPhones: only the video itself.
+    (this.#video as { webkitEnterFullscreen?(): void }).webkitEnterFullscreen?.();
+  }
+
+  #update() {
+    const d = this.#data;
+    if (!this.isConnected || !this.#context || !d) return;
+    const { camera } = d;
+    this.#name.textContent = camera.name;
+    this.#name.title = [
+      camera.name,
+      camera.model,
+      d.others ? `the first of ${d.others + 1} cameras: choose another in the settings` : null,
+    ]
+      .filter(Boolean)
+      .join(' · ');
+    this.#video.setAttribute('aria-label', `Live video of ${camera.name}`);
+    this.#stage.classList.toggle('offline', !camera.online);
+    if (!camera.online) {
+      this.#stop();
+      this.#img.hidden = true;
+      this.#stage.classList.remove('picture');
+      return this.#say(camera.state, `${camera.name} is ${camera.state}.`);
+    }
+    const key = `${camera.id} ${String(this.#options.quality)} ${String(this.#options.signedOut)}`;
+    if (this.#playing === key) return;
+    this.#stop();
+    this.#playing = key;
+    this.#img.hidden = true;
+    this.#stage.classList.remove('picture');
+    this.#say('connecting', 'Connecting…');
+    // Something to look at until the video is there.
+    void this.#picture();
+    this.#player =
+      this.#context.playVideo?.(this.#video, (s) => {
+        if (this.#playing === key) this.#onState(s);
+      }) ?? null;
+  }
+
+  #onState(s: VideoState) {
+    this.#stage.classList.toggle('live', s.state === 'playing');
+    if (s.state === 'playing') this.#say('live', '');
+    else if (s.state === 'connecting') this.#say('connecting', 'Connecting…');
+    else if (s.state === 'retrying') {
+      this.#say('no video', s.message || 'The video stopped. Trying again…');
+      void this.#picture();
+    } else if (s.state === 'unavailable') {
+      this.#still = s;
+      const why =
+        s.reason === 'remote'
+          ? 'Colony is open through Cloudflare, which doesn’t allow live video'
+          : 'This browser can’t play this camera’s video format';
+      this.#say('still pictures', `${why}.`);
+      this.#state.title = `${why}: a new picture every ${PICTURE_MS / 1000} seconds.`;
+      void this.#picture();
+      this.#timer = setInterval(() => {
+        if (!document.hidden) void this.#picture();
+      }, PICTURE_MS);
+    }
+  }
+
+  /** `state` in the corner, `note` in the middle while there is no picture. */
+  #say(state: string, note: string) {
+    this.#state.textContent = state;
+    this.#state.title = note;
+    this.#note.textContent = note;
+  }
+
+  /** A still picture. Not for visitors of a public board, who have no `load`. */
+  async #picture() {
+    const playing = this.#playing;
+    try {
+      const r = await this.#context?.load?.<{ picture?: string }>({ picture: '1' });
+      if (!r?.picture?.startsWith('data:image/jpeg;base64,') || playing !== this.#playing) return;
+      this.#img.src = r.picture;
+      this.#img.alt = `${this.#data?.camera.name ?? 'Camera'}, a still picture`;
+      this.#img.hidden = false;
+      this.#stage.classList.add('picture');
+    } catch (err) {
+      if (this.#still && playing === this.#playing)
+        this.#say('no picture', err instanceof Error ? err.message : String(err));
+    }
+  }
+
+  #stop() {
+    clearInterval(this.#timer);
+    this.#still = null;
+    this.#playing = '';
+    this.#player?.stop();
+    this.#player = null;
+    this.#stage.classList.remove('live');
+  }
+}
+
 export function register() {
+  customElements.define('colony-unifi-camera', CameraView);
   customElements.define('colony-unifi-network', Network);
   customElements.define('colony-unifi-devices', Devices);
   customElements.define('colony-unifi-clients', Clients);
