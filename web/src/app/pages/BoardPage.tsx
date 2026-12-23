@@ -28,6 +28,7 @@ import { BoardSettingsDialog, NewBoardDialog } from '../board/boardDialogs.js';
 import { storedCollapsed, storeCollapsed } from '../board/collapsed.js';
 import { boardPath, boardQuery } from '../board/boardQuery.js';
 import { newId, type Command } from '../board/editor.js';
+import { startingIntegration } from '../board/integrationChoice.js';
 import { fillSiteIcons } from '../board/moduleContext.js';
 import { useBoardEditor, type SaveStatus } from '../board/useBoardEditor.js';
 import { ErrorNote } from '../components/ErrorNote.js';
@@ -370,7 +371,10 @@ function BoardView({ board, queryKey }: { board: BoardDoc; queryKey: unknown[] }
         <WidgetPicker
           widgets={[...widgets.values()]}
           onClose={() => setDialog(null)}
-          onPick={(w, size) => {
+          onPick={async (w, size) => {
+            // Closed first: finding the integration takes a request, and a second click
+            // meanwhile would add the widget twice.
+            setDialog(null);
             const base = {
               id: newId(),
               parentId: null,
@@ -380,7 +384,13 @@ function BoardView({ board, queryKey }: { board: BoardDoc; queryKey: unknown[] }
               size,
             };
             const item: NewItem = w
-              ? { ...base, kind: 'widget', widget: w.key, title: null }
+              ? {
+                  ...base,
+                  kind: 'widget',
+                  widget: w.key,
+                  title: null,
+                  integrationId: await startingIntegration(qc, w),
+                }
               : {
                   ...base,
                   kind: 'section',
@@ -394,7 +404,6 @@ function BoardView({ board, queryKey }: { board: BoardDoc; queryKey: unknown[] }
               return;
             }
             dispatch({ type: 'add', item });
-            setDialog(null);
           }}
         />
       ) : null}
