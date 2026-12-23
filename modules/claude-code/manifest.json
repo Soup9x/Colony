@@ -1,0 +1,142 @@
+{
+  "id": "claude-code",
+  "name": "Claude Code",
+  "version": "1.0.0",
+  "description": "Which Claude Code agents are working, which need you, and how many tokens they use.",
+  "author": "Colony",
+  "license": "MIT",
+  "colonyApi": 1,
+  "permissions": { "actions": true, "inbox": true },
+  "requires": { "apiRevision": 16 },
+  "resources": { "memoryMb": 128 },
+  "settingsSchema": {
+    "type": "object",
+    "properties": {
+      "notifyWaiting": {
+        "type": "boolean",
+        "title": "Notify when an agent needs you",
+        "description": "It waits for your permission or an answer, or it stopped on an error. Sent to your notification channels.",
+        "default": true
+      },
+      "notifyAfterMin": {
+        "type": "integer",
+        "title": "Minutes to wait before notifying",
+        "description": "Nothing is sent when you answer sooner.",
+        "minimum": 0,
+        "maximum": 60,
+        "default": 2
+      }
+    }
+  },
+  "actions": [
+    {
+      "id": "connect",
+      "name": "Connect a computer",
+      "target": "none",
+      "hidden": true,
+      "paramsSchema": {
+        "type": "object",
+        "required": ["name"],
+        "properties": { "name": { "type": "string", "minLength": 1, "maxLength": 60 } }
+      }
+    },
+    {
+      "id": "disconnect",
+      "name": "Disconnect a computer",
+      "description": "Claude Code there can no longer report to Colony. What it reported stays.",
+      "target": "none",
+      "confirm": true,
+      "hidden": true,
+      "paramsSchema": {
+        "type": "object",
+        "required": ["id"],
+        "properties": { "id": { "type": "string", "maxLength": 64 } }
+      }
+    }
+  ],
+  "pages": [
+    {
+      "id": "setup",
+      "title": "Claude Code",
+      "element": "colony-claude-code-setup",
+      "icon": "terminal",
+      "nav": true,
+      "admin": true,
+      "data": { "provider": "setup", "intervalSec": 10 }
+    }
+  ],
+  "widgets": [
+    {
+      "id": "agents",
+      "name": "Claude agents",
+      "description": "Which Claude Code agents are working, which need you, and which are done.",
+      "element": "colony-claude-code-agents",
+      "sizes": ["4x3", "2x2", "2x3", "3x2", "3x3", "3x4", "4x2", "4x4", "6x2", "6x3", "6x4"],
+      "data": { "provider": "agents", "intervalSec": 10, "staleAfterSec": 120 },
+      "optionsSchema": {
+        "type": "object",
+        "properties": {
+          "names": {
+            "type": "boolean",
+            "title": "Show projects and session names",
+            "description": "Anyone who can open the board sees them. When off, only what each agent is doing.",
+            "default": true
+          },
+          "doneHours": {
+            "type": "integer",
+            "title": "Keep finished ones for (hours)",
+            "minimum": 0,
+            "maximum": 72,
+            "default": 8
+          }
+        }
+      }
+    },
+    {
+      "id": "usage",
+      "name": "Claude usage",
+      "description": "Tokens or estimated cost per day, and which projects and models used the most.",
+      "element": "colony-claude-code-usage",
+      "sizes": ["4x3", "2x2", "3x2", "3x3", "3x4", "4x2", "4x4", "6x2", "6x3", "6x4"],
+      "data": { "provider": "usage", "intervalSec": 60, "staleAfterSec": 600 },
+      "optionsSchema": {
+        "type": "object",
+        "properties": {
+          "show": {
+            "type": "string",
+            "title": "Show",
+            "oneOf": [
+              { "const": "tokens", "title": "Tokens" },
+              { "const": "cost", "title": "Estimated cost" }
+            ],
+            "default": "tokens"
+          },
+          "days": {
+            "type": "integer",
+            "title": "Days",
+            "oneOf": [
+              { "const": 7, "title": "7 days" },
+              { "const": 14, "title": "14 days" },
+              { "const": 30, "title": "30 days" }
+            ],
+            "default": 14
+          },
+          "names": {
+            "type": "boolean",
+            "title": "Show projects",
+            "description": "Anyone who can open the board sees their names.",
+            "default": true
+          }
+        }
+      }
+    },
+    {
+      "id": "limits",
+      "name": "Claude plan limits",
+      "description": "How much of your plan's 5-hour and weekly limits is used, and when they reset.",
+      "element": "colony-claude-code-limits",
+      "sizes": ["3x2", "2x2", "4x2", "6x2"],
+      "data": { "provider": "limits", "intervalSec": 60 }
+    }
+  ]
+}
