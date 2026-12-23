@@ -27,6 +27,7 @@ import type {
   Json,
   ModuleDefinition,
   Sdk,
+  WidgetContext,
 } from '../module.ts';
 
 // Imports above are SDK files only. Module code is imported in start(), after the lockdown.
@@ -248,6 +249,15 @@ function notFound(what: string): never {
 // ---- 4. Requests from the core ------------------------------------------------------------
 type P<K extends keyof CoreToWorker> = CoreToWorker[K]['params'];
 
+const widgetCtx = (p: P<'widget'>): WidgetContext => ({
+  ...ctx(p.actor),
+  widgetId: p.widgetId,
+  params: p.params ?? {},
+  ...(p.integrationId !== undefined ? { integrationId: p.integrationId } : {}),
+  ...(p.integration ? { integration: p.integration, integrationId: p.integration.id } : {}),
+  ...(p.integrations ? { integrations: p.integrations } : {}),
+});
+
 async function handle(method: string, params: unknown): Promise<unknown> {
   switch (method) {
     case 'init':
@@ -277,14 +287,12 @@ async function handle(method: string, params: unknown): Promise<unknown> {
       const mockFn = init?.mock ? def.mock?.widgets?.[p.provider] : undefined;
       if (mockFn) return mockFn(p.options);
       const fn = def.widgets?.[p.provider] ?? notFound(`widget data provider "${p.provider}"`);
-      return fn(p.options, {
-        ...ctx(p.actor),
-        widgetId: p.widgetId,
-        params: p.params ?? {},
-        ...(p.integrationId !== undefined ? { integrationId: p.integrationId } : {}),
-        ...(p.integration ? { integration: p.integration, integrationId: p.integration.id } : {}),
-        ...(p.integrations ? { integrations: p.integrations } : {}),
-      });
+      return fn(p.options, widgetCtx(p));
+    }
+    case 'video': {
+      const p = params as P<'video'>;
+      const fn = def.videos?.[p.provider] ?? notFound(`video provider "${p.provider}"`);
+      return fn(p.options, widgetCtx(p));
     }
     case 'deviceSection': {
       const p = params as P<'deviceSection'>;
@@ -407,6 +415,7 @@ async function start(i: WorkerInit): Promise<WorkerCapabilities> {
   return {
     hooks: HOOKS.filter((h) => typeof def[h] === 'function'),
     widgets: keys(def.widgets),
+    videos: keys(def.videos),
     mockWidgets: keys(def.mock?.widgets),
     deviceSections: keys(def.deviceSections),
     deviceColumns: keys(def.deviceColumns),

@@ -35,9 +35,10 @@ import type {
   Notification,
   Sdk,
   Status,
+  VideoSource,
   WidgetIntegration,
 } from './module.ts';
-import { hostAllowed, integrationHosts, targetsProblem } from './network.ts';
+import { hostAllowed, integrationHosts, targetsProblem, videoProblem } from './network.ts';
 import { RpcError } from './rpc.ts';
 
 export interface FakeHttpRequest extends HttpRequest {
@@ -534,6 +535,33 @@ export function createFakeCore(def: ModuleDefinition, opts: FakeCoreOptions = {}
               : {}),
         }),
       );
+    },
+    /**
+     * Ask where a widget's live video comes from (manifest widgets[].video.provider), as
+     * someone who starts watching; `signedOut` as a visitor of a public board. Rejects an
+     * address the core would refuse.
+     */
+    async video(
+      provider: string,
+      options: Record<string, Json> = {},
+      integration?: WidgetIntegration,
+      { signedOut = false } = {},
+    ): Promise<VideoSource> {
+      const fn = need(def.videos?.[provider], `video provider "${provider}"`);
+      const source = await fn(options, {
+        ...ctx(signedOut ? undefined : user),
+        widgetId: 'test-widget',
+        params: {},
+        ...(integration ? { integration, integrationId: integration.id } : {}),
+      });
+      const hosts = perms.network ?? [];
+      const problem = videoProblem(
+        source?.url,
+        hosts.filter((h) => h !== 'integration' && h !== 'widgets'),
+        hosts.includes('integration') ? (opts.integrationHosts ?? []) : [],
+      );
+      if (problem) throw denied(`network: ${problem}`);
+      return source;
     },
     /**
      * Run a device section's data provider (manifest deviceSections[].provider); `params` is

@@ -29,6 +29,11 @@ export interface ManifestWidget {
    */
   combinesIntegrations?: boolean;
   data?: { provider: string; intervalSec?: number; staleAfterSec?: number };
+  /**
+   * The widget shows live video: this provider in the backend's `videos` says from where, and
+   * the element plays it with `context.playVideo` (API revision 14).
+   */
+  video?: { provider: string };
   /** How a new item looks until the admin changes it (e.g. app tiles have no title bar). */
   appearance?: { showTitle?: boolean; card?: 'solid' | 'transparent'; border?: boolean };
 }
@@ -101,7 +106,7 @@ export interface ManifestAction {
  * Counts the additions within `colonyApi: 1`. Raise it with every change to the module API
  * (contract.test.ts insists). A build from a clone has no version, but it always has this.
  */
-export const API_REVISION = 13;
+export const API_REVISION = 14;
 
 export interface Manifest {
   id: string;

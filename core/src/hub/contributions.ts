@@ -8,8 +8,10 @@ import type {
   ManifestPage,
   ManifestWidget,
   SearchResult,
+  VideoSource,
   WidgetIntegration,
 } from '@colony/sdk';
+import { videoProblem } from '@colony/sdk';
 import type { ModuleManager } from '../modules/manager.js';
 
 /**
@@ -322,6 +324,49 @@ export class ContributionService {
     } catch (err) {
       throw new ContributionError('failed', (err as Error).message);
     }
+  }
+
+  /**
+   * Where a widget's live video comes from, for one viewer (no `actor`: signed out). The
+   * address is checked against what the module may connect to; it stays in the core.
+   */
+  async widgetVideo(
+    key: string,
+    options: Record<string, Json>,
+    ctx: { widgetId: string; actor?: Caller; integration?: WidgetIntegration | null },
+  ): Promise<{ url: URL; caCert?: string; allow: string[] }> {
+    const w = this.widgets().find((x) => x.key === key);
+    if (!w?.video) throw new ContributionError('not_found', `"${key}" shows no live video.`);
+    let source: Partial<VideoSource> | null;
+    try {
+      source = (await this.worker(w.moduleId).call(
+        'video',
+        {
+          provider: w.video.provider,
+          options,
+          widgetId: ctx.widgetId,
+          ...(ctx.integration ? { integration: ctx.integration } : {}),
+          ...(ctx.actor ? { actor: ctx.actor } : {}),
+        },
+        CONTRIBUTION_LIMITS.widgetTimeoutMs,
+      )) as Partial<VideoSource> | null;
+    } catch (err) {
+      throw new ContributionError('failed', (err as Error).message);
+    }
+    const m = this.modules.context(w.moduleId);
+    const network = m?.permissions.network ?? [];
+    const fixed = network.filter((h) => h !== 'integration' && h !== 'widgets');
+    const bound = network.includes('integration') ? (m?.integrationHosts ?? []) : [];
+    const problem = videoProblem(source?.url, fixed, bound);
+    if (problem) throw new ContributionError('failed', problem);
+    const caCert = source!.caCert;
+    if (caCert !== undefined && (typeof caCert !== 'string' || caCert.length > 65_536))
+      throw new ContributionError('failed', "The module's certificate isn't one.");
+    return {
+      url: new URL(source!.url!),
+      ...(caCert ? { caCert } : {}),
+      allow: [...fixed, ...bound],
+    };
   }
 
   /** Ask every module with search: true; slow or failing modules are skipped. */

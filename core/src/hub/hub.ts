@@ -7,6 +7,7 @@ import { lt, sql } from 'drizzle-orm';
 import { pruneActivity } from '../activity/activity.js';
 import type { Db } from '../db/client.js';
 import { moduleLogs } from '../db/schema/index.js';
+import { addressGuard, trustedWith } from '../modules/http.js';
 import { ModuleManager } from '../modules/manager.js';
 import { RegistryService } from '../modules/registry.js';
 import { PackageStore } from '../modules/store.js';
@@ -14,6 +15,7 @@ import { Scheduler } from '../scheduler/scheduler.js';
 import type { SecretBox } from '../secrets/secretBox.js';
 import type { SettingsStore } from '../settings/settings.js';
 import { CORE_VERSION } from '../version.js';
+import { VideoStreams, type VideoViewer } from '../video/streams.js';
 import { LiveHub, type ResolvedWidget } from '../live/hub.js';
 import { BoardService, bindingTypes } from './boards.js';
 import { ActionService } from './actions.js';
@@ -78,6 +80,7 @@ export class Hub {
   readonly selfmon: SelfMonitor;
   readonly apiKeys: ApiKeyService;
   readonly configIO: ConfigService;
+  readonly video = new VideoStreams();
   #firstUpdateCheck: NodeJS.Timeout | null = null;
   /** Agent binaries bundled in the image (null in dev unless COLONY_AGENT_DIR is set). */
   agentBuilds: AgentBuilds | null = null;
@@ -355,6 +358,45 @@ export class Hub {
   }
 
   /**
+   * What an item's live video depends on: a viewer is cut off when it changes (another camera
+   * chosen, the widget or its integration removed). Null: no such widget.
+   */
+  async videoKey(boardId: number, itemId: string): Promise<string | null> {
+    const w = await this.resolveWidget(boardId, itemId);
+    return w.ok ? JSON.stringify([w.key, w.options, w.integrationId ?? null]) : null;
+  }
+
+  /** Show a widget's live video to one viewer (no `actor`: signed out). Returns "stop". */
+  async watchVideo(
+    boardId: number,
+    itemId: string,
+    actor: Caller | undefined,
+    viewer: VideoViewer,
+  ): Promise<() => void> {
+    const w = await this.resolveWidget(boardId, itemId);
+    if (!w.ok) throw new ContributionError('not_found', "That widget isn't on this board.");
+    const integration = w.integrationId
+      ? await this.integrations.forWidget(w.integrationId, w.moduleId)
+      : null;
+    const { url, caCert, allow } = await this.contributions.widgetVideo(
+      w.key,
+      w.options as Record<string, Json>,
+      { widgetId: itemId, integration, ...(actor ? { actor } : {}) },
+    );
+    const host = url.hostname.replace(/^\[|\]$/g, '');
+    const guard = addressGuard(host, allow);
+    if (guard.denied) throw new ContributionError('failed', `Connecting to ${host} isn't allowed.`);
+    return this.video.watch(
+      {
+        url,
+        lookup: guard.lookup as never,
+        ...(caCert ? { ca: trustedWith(caCert) } : {}),
+      },
+      viewer,
+    );
+  }
+
+  /**
    * Official modules shipped in the image (Apps, Essentials, Needs attention) are installed and enabled once,
    * with their permissions approved: they come with Colony itself. Each is installed only
    * the first time it's seen, so one an admin uninstalls stays uninstalled.
@@ -468,6 +510,7 @@ export class Hub {
     if (this.#firstUpdateCheck) clearTimeout(this.#firstUpdateCheck);
     this.installer.stop();
     this.live.stop();
+    this.video.stop();
     this.agents.stop();
     this.checks.stop();
     this.alerts.stop();

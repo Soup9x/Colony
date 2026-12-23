@@ -6,6 +6,7 @@ import { withDefaults } from '../components/SchemaForm.js';
 import { useLive } from '../live.js';
 import { slimScrollbars } from '../scrollbars.js';
 import { useFormat } from '../useFormat.js';
+import { playVideo, type VideoState } from './video.js';
 import { loadFrontend, runAction, runUserAction } from './modules.js';
 
 /** Re-render every `ms` (for "stale" checks). */
@@ -90,6 +91,12 @@ export function WidgetHost({
       navigate: (to: string) => void navigate(to),
       widgetId: item.id,
       boardId,
+      ...(type.video
+        ? {
+            playVideo: (video: HTMLVideoElement, onState: (s: VideoState) => void) =>
+              playVideo(boardId, item.id, video, onState),
+          }
+        : {}),
       ...(signedOut
         ? {}
         : {
@@ -100,7 +107,7 @@ export function WidgetHost({
               ).then((r) => r.data),
           }),
     }),
-    [format, i18n, navigate, item.id, boardId, readOnly, signedOut],
+    [format, i18n, navigate, item.id, boardId, readOnly, signedOut, type.video],
   );
 
   const status = type.data ? (msg?.status ?? 'loading') : 'ok';

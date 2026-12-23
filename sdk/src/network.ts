@@ -39,6 +39,26 @@ export function hostAllowed(url: URL, allow: string[]): boolean {
   });
 }
 
+/**
+ * What is wrong with a module's live video address, or null. `fixed` are the hosts named in
+ * permissions.network, `integrations` those of its integrations: there the video may come from
+ * another port than the web page's. Shared by the core and the fake core.
+ */
+export function videoProblem(raw: unknown, fixed: string[], integrations: string[]): string | null {
+  let url: URL;
+  try {
+    url = new URL(String(raw));
+  } catch {
+    return "The module's video address isn't one.";
+  }
+  if (url.protocol !== 'rtsps:' || !url.hostname || !url.port || url.username || url.password)
+    return 'Live video needs an rtsps://host:port address.';
+  const host = url.hostname.replace(/^\[|\]$/g, '').toLowerCase();
+  return hostAllowed(url, fixed) || integrations.some((h) => h.replace(/:\d+$/, '') === host)
+    ? null
+    : `This module may not connect to ${url.host}.`;
+}
+
 /** Collectors that read what a module chooses (`sdk.agents.setTargets`). */
 const TARGET_COLLECTORS = ['ups'];
 const MAX_TARGETS = 16;
