@@ -16,6 +16,12 @@ created on 2026-12-22 (`agent/internal/update/keys/release-2026.pem`).
 
 ### After v1 (2026-12-19)
 
+- **The board switcher looks like buttons** (branch `claude/project-thread-cldlm0`, 2026-12-23):
+  asked for by the owner, as it was hard to see that there are several boards to pick from. A
+  "Boards" label, an outlined button with an icon for every board, and the current one in the
+  accent color. Many boards wrap onto a second row; on a phone the row scrolls sideways and
+  starts at the current board. Web only. Still hidden when there is just one board.
+
 - **Ask your own AI from a board** (branch `claude/project-thread-idfdfu`, 2026-12-23): the owner
   plans a local model server, probably Ollama, and wants a box to query it. New module `local-ai`
   1.0.0: integrations for Ollama and for OpenAI-compatible servers (so the choice of software
