@@ -62,6 +62,8 @@ export interface Home {
   due: Due[];
   /** The last reminder reached no phone or chat: no channel is set up for this person. */
   silent: boolean;
+  /** When this person is reminded of things without a time. */
+  morning: string;
   google: { state: 'off' | 'on' | 'expired'; problem: string | null };
 }
 
@@ -117,11 +119,12 @@ async function home(sdk: Sdk, actor: Actor | undefined): Promise<Home> {
   const user = person(actor).id;
   const now = Date.now();
   const zone = zoneOf(sdk);
-  const [t, n, due, account, last] = await Promise.all([
+  const [t, n, due, account, prefs, last] = await Promise.all([
     tasks(sdk, user, now),
     notes(sdk, user),
     dueFor(sdk, user, now),
     sync.account(sdk, user),
+    prefsOf(sdk, user),
     sdk.db.query<{ channels: number }>(
       'SELECT channels FROM alerts WHERE owner = $1 AND sent_at IS NOT NULL ORDER BY id DESC LIMIT 1',
       [user],
@@ -138,6 +141,7 @@ async function home(sdk: Sdk, actor: Actor | undefined): Promise<Home> {
     notes: n,
     due,
     silent: last.rows[0]?.channels === 0,
+    morning: prefs.morning,
     google: { state, problem: state === 'on' ? account!.problem : null },
   };
 }

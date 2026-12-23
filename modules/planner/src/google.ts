@@ -1,3 +1,4 @@
+import { redirectProblem } from './redirect.ts';
 import { createHash, randomBytes } from 'node:crypto';
 import type { HttpResponse, Json, Sdk } from '@colony/sdk';
 import { PlannerError } from './store.ts';
@@ -19,8 +20,6 @@ const SCOPE = 'https://www.googleapis.com/auth/calendar.';
 export const SCOPES = ['app.created', 'calendarlist.readonly', 'events.readonly'].map(
   (s) => SCOPE + s,
 );
-/** Where Google returns to when Colony isn't reached over https; nothing listens there. */
-export const LOOPBACK = 'http://localhost';
 const PENDING_MS = 15 * 60_000;
 
 export class GoogleError extends PlannerError {
@@ -58,22 +57,6 @@ function parse(r: HttpResponse): Record<string, unknown> | null {
   } catch {
     return null;
   }
-}
-
-/** Google takes https addresses with a public name, or this computer. */
-export function redirectProblem(raw: string): string | null {
-  let u: URL;
-  try {
-    u = new URL(raw);
-  } catch {
-    return "That isn't an address.";
-  }
-  if (raw === LOOPBACK) return null;
-  if (u.protocol !== 'https:' || u.username || u.hash || u.search)
-    return 'Google only returns to https addresses.';
-  if (/^[\d.]+$|^\[/.test(u.hostname) || !u.hostname.includes('.'))
-    return "Google doesn't return to an IP address or a name without a dot.";
-  return null;
 }
 
 export class Google {
