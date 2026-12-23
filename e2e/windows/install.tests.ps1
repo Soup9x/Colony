@@ -14,15 +14,21 @@ function Check($cond, $m) { if ($cond) { Pass $m } else { Fail $m } }
 
 function New-Token { (Invoke-RestMethod -Method Post "$Base/_test/token").token }
 function Get-State { Invoke-RestMethod "$Base/_test/state" }
-function Get-Command([string] $token) { Invoke-RestMethod "$Base/_test/command?token=$token" }
+function Get-Command([string] $token, [string] $address) {
+  $url = "$Base/_test/command?token=$token"
+  if ($address) { $url += '&address=' + [uri]::EscapeDataString($address) }
+  Invoke-RestMethod $url
+}
 
 # Run a one-liner the way a user pastes it: a fresh Windows PowerShell 5.1 process.
 function Invoke-OneLiner([string] $cmd) {
   $enc = [Convert]::ToBase64String([Text.Encoding]::Unicode.GetBytes($cmd))
   $prev = $ErrorActionPreference
   $ErrorActionPreference = 'Continue'
-  try { & powershell.exe -NoProfile -NonInteractive -ExecutionPolicy Bypass -EncodedCommand $enc 2>&1 | ForEach-Object { "      $_" } | Write-Host }
+  try { & powershell.exe -NoProfile -NonInteractive -ExecutionPolicy Bypass -EncodedCommand $enc 2>&1 | ForEach-Object { "$_" } | Tee-Object -Variable lines | ForEach-Object { "      $_" } | Write-Host }
   finally { $ErrorActionPreference = $prev }
+  # Without whitespace: PowerShell wraps error text at the console's width.
+  $script:output = ($lines -join '') -replace '\s', ''
   return $LASTEXITCODE
 }
 
@@ -92,6 +98,32 @@ $code = Invoke-OneLiner $wrong
 Check ($code -ne 0) "install with a wrong fingerprint fails (got $code)"
 Check ((Get-State).enrolled.Count -eq 2) 'nothing enrolled'
 Check (Test-Running) 'the installed agent is untouched'
+
+Write-Host '5. An address this PC cannot reach: the message says so and nothing runs'
+$code = Invoke-OneLiner (Get-Command (New-Token) 'http://127.0.0.1:9')
+Check ($code -ne 0) "fails (got $code)"
+Check ($output -match 'AVPN,firewallorDNS') 'the message names the likely causes'
+Check ($output -notmatch 'isnotrecognized') 'no follow-up error about a missing command'
+Check (Test-Running) 'the installed agent is untouched'
+
+Write-Host '6. Through a reverse proxy: its certificate is trusted by Windows and is not Colony''s'
+$proxy = "https://localhost:$(([uri] $Base).Port + 1)"
+$code = Invoke-OneLiner (Get-Command (New-Token) $proxy)
+Check ($code -ne 0) "refused while Windows does not trust the certificate (got $code)"
+$pem = Join-Path $env:TEMP 'colony-test-proxy.cer'
+Invoke-RestMethod "$Base/_test/proxy-cert" | Set-Content -Encoding ascii $pem
+$trusted = Import-Certificate -FilePath $pem -CertStoreLocation Cert:\LocalMachine\Root
+try {
+  $before = @((Get-State).connected).Count
+  $code = Invoke-OneLiner (Get-Command (New-Token) $proxy)
+  Check ($code -eq 0) "install exits 0 (got $code)"
+  Check (Test-Running) 'the service is Running'
+  for ($i = 0; $i -lt 30 -and @((Get-State).connected).Count -le $before; $i++) { Start-Sleep -Seconds 1 }
+  Check (@((Get-State).connected).Count -gt $before) 'the agent connected through the proxy'
+} finally {
+  Remove-Item -Path "Cert:\LocalMachine\Root\$($trusted.Thumbprint)" -ErrorAction SilentlyContinue
+  Remove-Item $pem -ErrorAction SilentlyContinue
+}
 
 Write-Host 'Cleanup'
 $prev = $ErrorActionPreference; $ErrorActionPreference = 'Continue'

@@ -64,8 +64,38 @@ func TestPinOrTrustedCA(t *testing.T) {
 	defer srv2.Close()
 	pool.AddCert(srv2.Certificate())
 	c := Client(otherPin, 5*time.Second)
-	c.Transport.(*http.Transport).TLSClientConfig.ServerName = "not-this-host.example"
+	c.Transport.(namedTransport).TLSClientConfig.ServerName = "not-this-host.example"
 	if _, err := c.Get(srv2.URL); !errors.Is(err, ErrFingerprint) {
 		t.Fatalf("trusted certificate for the wrong name: got %v, want ErrFingerprint", err)
+	}
+}
+
+// A sign-in page on another host (Cloudflare Access) isn't followed, and says what it is.
+func TestRedirectElsewhereIsRefused(t *testing.T) {
+	var gotUA string
+	srv := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		gotUA = r.Header.Get("User-Agent")
+		switch r.URL.Path {
+		case "/away":
+			http.Redirect(w, r, "https://team.cloudflareaccess.example/login", http.StatusFound)
+		case "/here":
+			http.Redirect(w, r, "/ok", http.StatusFound)
+		default:
+			_, _ = w.Write([]byte("ok"))
+		}
+	}))
+	defer srv.Close()
+	sum := sha256.Sum256(srv.Certificate().Raw)
+	c := Client(hex.EncodeToString(sum[:]), 5*time.Second)
+	if _, err := c.Get(srv.URL + "/away"); !errors.Is(err, ErrNotColony) {
+		t.Fatalf("redirect to another host: got %v, want ErrNotColony", err)
+	}
+	res, err := c.Get(srv.URL + "/here")
+	if err != nil {
+		t.Fatalf("redirect on the same host: %v", err)
+	}
+	res.Body.Close()
+	if gotUA != UserAgent {
+		t.Errorf("User-Agent = %q, want %q", gotUA, UserAgent)
 	}
 }

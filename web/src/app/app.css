@@ -853,3 +853,19 @@
 .sign-in-link > .colony-field {
   flex: 1 1 180px;
 }
+
+/* Scrollbars in a board's tiles and a device's windows: soft, and with a mouse only there while
+   the pointer or the keyboard focus is in that tile. The color is inherited, so it reaches into
+   the modules' own elements (their width: scrollbars.ts). The space for them stays reserved, so
+   nothing moves when they appear. */
+.board-item,
+.device-window {
+  --scrollbar: color-mix(in srgb, var(--colony-color-text) 28%, transparent);
+  scrollbar-color: var(--scrollbar) transparent;
+}
+@media (hover: hover) {
+  .board-item:not(:hover, :focus-within),
+  .device-window:not(:hover, :focus-within) {
+    scrollbar-color: transparent transparent;
+  }
+}

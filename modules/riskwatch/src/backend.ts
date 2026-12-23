@@ -4,21 +4,30 @@ import {
   gamesOptions,
   hostOf,
   isLive,
+  onAir,
   pickGames,
   redzone,
   RiskwatchError,
   serverOf,
   summarize,
   title,
+  toCard,
   toGame,
+  watching,
+  type Card,
+  type Colors,
   type Dashboard,
   type GamesData,
+  type OnChannel,
   type RedZoneData,
   type RedZoneStatus,
+  type ScoreboardData,
   type Server,
   type ServerData,
   type SportsEvent,
+  type TeamColor,
   type UpdateStatus,
+  type WatchingData,
 } from './riskwatch.ts';
 
 /**
@@ -144,7 +153,11 @@ function eventsPath(fromMs: number, toMs: number, extra: Record<string, string> 
   return `/sports/events?${q}`;
 }
 
-async function games(sdk: Sdk, server: Server, raw: Record<string, Json>): Promise<GamesData> {
+async function gamesAndEvents(
+  sdk: Sdk,
+  server: Server,
+  raw: Record<string, Json>,
+): Promise<{ picked: GamesData; events: SportsEvent[] }> {
   const o = gamesOptions(raw);
   const now = Date.now();
   // Live games started up to 12 h ago (Riskwatch's own window for "live now").
@@ -155,7 +168,130 @@ async function games(sdk: Sdk, server: Server, raw: Record<string, Json>): Promi
   if (to - from <= 96 * HOUR) extra.watch = 'true';
   if (o.followed) extra.followed = 'true';
   const page = await api<{ items: SportsEvent[] }>(sdk, server, eventsPath(from, to, extra));
-  return pickGames(page.items, server, o, now, await spoilerFree(sdk, server));
+  const picked = pickGames(page.items, server, o, now, await spoilerFree(sdk, server));
+  return { picked, events: page.items };
+}
+
+async function games(sdk: Sdk, server: Server, raw: Record<string, Json>): Promise<GamesData> {
+  return (await gamesAndEvents(sdk, server, raw)).picked;
+}
+
+/** Uncached lookups one widget refresh may make: the core allows a module 5 requests a second. */
+const MAX_LOOKUPS = 3;
+
+/** Team colors of these leagues, each kept for a day. Leagues not looked up yet wait a refresh. */
+async function teamColors(sdk: Sdk, server: Server, leagues: number[]): Promise<Colors> {
+  const colors: Colors = new Map();
+  const name = await secretName(server.url);
+  let lookups = 0;
+  for (const id of new Set(leagues)) {
+    const key = `colors:${name}:${id}`;
+    let list = await sdk.kv.get<[number, string][]>(key);
+    if (!list) {
+      if (++lookups > MAX_LOOKUPS) continue;
+      try {
+        const teams = await api<TeamColor[]>(sdk, server, `/sports/teams?league_id=${id}`);
+        list = teams.filter((t) => t.color).map((t) => [t.id, t.color]);
+        await sdk.kv.set(key, list, { ttlSec: 24 * 3_600 });
+      } catch (e) {
+        // Cards work without colors.
+        sdk.log.debug('team colors failed', { error: String(e) });
+        continue;
+      }
+    }
+    for (const [team, color] of list) colors.set(team, color);
+  }
+  return colors;
+}
+
+async function scoreboard(
+  sdk: Sdk,
+  server: Server,
+  raw: Record<string, Json>,
+): Promise<ScoreboardData> {
+  const { picked, events } = await gamesAndEvents(sdk, server, { limit: 12, ...raw });
+  const byId = new Map(events.map((e) => [e.id, e]));
+  const shown = [...picked.live, ...picked.upcoming].flatMap((game) => {
+    const event = byId.get(game.id);
+    return event ? [{ game, event }] : [];
+  });
+  const leagues = shown.filter((x) => x.event.home).map((x) => x.event.league_id);
+  const colors = await teamColors(sdk, server, leagues);
+  return {
+    server: picked.server,
+    cards: shown.map((x) => toCard(x.event, x.game, colors, raw.logos !== false)),
+    more: picked.more,
+  };
+}
+
+/** The live games by channel and stream, kept for a minute. */
+async function liveGames(sdk: Sdk, server: Server): Promise<Record<string, OnChannel>> {
+  const key = `onair:${await secretName(server.url)}`;
+  const cached = await sdk.kv.get<Record<string, OnChannel>>(key);
+  if (cached) return cached;
+  const now = Date.now();
+  const path = eventsPath(now - 12 * HOUR, now + HOUR);
+  const map = onAir((await api<{ items: SportsEvent[] }>(sdk, server, path)).items, now);
+  await sdk.kv.set(key, map as unknown as Json, { ttlSec: 60 });
+  return map;
+}
+
+/** Picture quality by stream id of the channels being watched, kept for 5 minutes. */
+async function qualities(
+  sdk: Sdk,
+  server: Server,
+  channels: number[],
+): Promise<Record<string, string>> {
+  const out: Record<string, string> = {};
+  const name = await secretName(server.url);
+  let lookups = 0;
+  for (const id of new Set(channels)) {
+    const key = `quality:${name}:${id}`;
+    let map = await sdk.kv.get<Record<string, string>>(key);
+    if (!map) {
+      if (++lookups > MAX_LOOKUPS) continue;
+      try {
+        const c = await api<{ streams: { id: number; quality: { label: string } | null }[] }>(
+          sdk,
+          server,
+          `/channels/${id}`,
+        );
+        map = {};
+        for (const s of c.streams) if (s.quality?.label) map[s.id] = s.quality.label;
+        await sdk.kv.set(key, map, { ttlSec: 300 });
+      } catch (e) {
+        sdk.log.debug('stream quality failed', { error: String(e) });
+        continue;
+      }
+    }
+    Object.assign(out, map);
+  }
+  return out;
+}
+
+async function watchingData(
+  sdk: Sdk,
+  server: Server,
+  raw: Record<string, Json>,
+): Promise<WatchingData> {
+  let dash: Dashboard;
+  try {
+    dash = await api<Dashboard>(sdk, server, '/dashboard?events=1');
+  } catch (e) {
+    if (!isForbidden(e)) throw e;
+    return { server: hostOf(server.url), admin: false, viewers: 0, channels: [] };
+  }
+  const active = dash.streams.filter((s) => s.viewers.length > 0);
+  let live: Record<string, OnChannel> = {};
+  if (active.length) {
+    try {
+      live = await liveGames(sdk, server);
+    } catch (e) {
+      sdk.log.debug('live games failed', { error: String(e) });
+    }
+  }
+  const ids = active.filter((s) => s.channel_id > 0 && !s.preset).map((s) => s.channel_id);
+  return watching(server, active, live, await qualities(sdk, server, ids), raw.showUsers !== false);
 }
 
 async function serverData(sdk: Sdk, server: Server): Promise<ServerData> {
@@ -349,6 +485,67 @@ function mockGames(): GamesData {
   };
 }
 
+function mockScoreboard(): ScoreboardData {
+  const { server, live, upcoming, more } = mockGames();
+  const side = (
+    name: string,
+    abbreviation: string,
+    color: string,
+    score: string | null,
+    leading = false,
+  ) => ({ name, abbreviation, logo: null, color, score, leading });
+  const teams: Record<number, Pick<Card, 'away' | 'home'>> = {
+    1: {
+      away: side('Hawks', 'ATL', '#c8102e', '91', true),
+      home: side('Lakers', 'LAL', '#552583', '88'),
+    },
+    2: {
+      away: side('Bears', 'CHI', '#0b1c3a', '14'),
+      home: side('Lions', 'DET', '#0076b6', '17', true),
+    },
+    3: {
+      away: side('Rangers', 'NYR', '#0056ae', null),
+      home: side('Bruins', 'BOS', '#fdb71a', null),
+    },
+  };
+  return {
+    server,
+    cards: [...live, ...upcoming].map((g) => ({
+      ...g,
+      ...(teams[g.id] ?? { away: null, home: null }),
+    })),
+    more,
+  };
+}
+
+function mockWatching(): WatchingData {
+  const ago = (min: number) => new Date(Date.now() - min * 60_000).toISOString();
+  return {
+    server: 'riskwatch.example:9191',
+    admin: true,
+    viewers: 3,
+    channels: [
+      {
+        name: 'NFL: Bears @ Lions',
+        game: { title: 'Bears @ Lions', league: 'NFL', detail: '4th 2:31' },
+        quality: '1080p60',
+        watchUrl: `${MOCK_URL}/watch/9002`,
+        viewers: [
+          { name: 'Alex', device: 'Riskwatch on Apple TV', startedAt: ago(96) },
+          { name: 'Sam', device: 'Chrome on Windows', startedAt: ago(12) },
+        ],
+      },
+      {
+        name: 'Movie Channel',
+        game: null,
+        quality: '720p30',
+        watchUrl: `${MOCK_URL}/watch/12`,
+        viewers: [{ name: 'Robin', device: 'Safari on iPhone', startedAt: ago(41) }],
+      },
+    ],
+  };
+}
+
 function mockServer(): ServerData {
   return {
     server: 'riskwatch.example:9191',
@@ -410,6 +607,18 @@ export default defineModule({
       await remember(sdk, server);
       return (await games(sdk, server, options)) as unknown as Json;
     },
+    async scoreboard(options, { sdk, integration }) {
+      if (!integration) throw new Error('Choose a Riskwatch server in the widget settings.');
+      const server = serverOf(integration.config, integration.secrets);
+      await remember(sdk, server);
+      return (await scoreboard(sdk, server, options)) as unknown as Json;
+    },
+    async watching(options, { sdk, integration }) {
+      if (!integration) throw new Error('Choose a Riskwatch server in the widget settings.');
+      const server = serverOf(integration.config, integration.secrets);
+      await remember(sdk, server);
+      return (await watchingData(sdk, server, options)) as unknown as Json;
+    },
     async server(_options, { sdk, integration }) {
       if (!integration) throw new Error('Choose a Riskwatch server in the widget settings.');
       const server = serverOf(integration.config, integration.secrets);
@@ -432,6 +641,8 @@ export default defineModule({
   mock: {
     widgets: {
       games: mockGames,
+      scoreboard: mockScoreboard,
+      watching: mockWatching,
       server: mockServer,
       redzone: mockRedZone,
     },

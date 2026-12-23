@@ -102,7 +102,13 @@ export function agentCommands(
           `[Net.ServicePointManager]::ServerCertificateValidationCallback = { param($s, $c, $ch, $e) ($e -eq 'None') -or ($c.GetCertHashString([Security.Cryptography.HashAlgorithmName]::SHA256) -eq ${ps(fp)}) }`,
         ]
       : []),
-    `iex (New-Object Net.WebClient).DownloadString(${ps(`${server}/agent/install.ps1`)})`,
+    // Say what is wrong when this machine can't reach Colony (a VPN, DNS), and never run an
+    // answer that isn't the installer (a sign-in page in front of Colony).
+    `$w = New-Object Net.WebClient`,
+    `$w.Headers.Add('User-Agent', 'colony-agent-install')`,
+    `$i = try { $w.DownloadString(${ps(`${server}/agent/install.ps1`)}) } catch { $_.Exception.GetBaseException().Message }`,
+    `if ($i -notlike '# Colony agent installer*') { if ($i -like '*<html*') { $i = 'a web page answered instead of Colony (a sign-in page?)' }; throw ${ps(`Couldn't get the installer from ${server}. A VPN, firewall or DNS on this PC may block that address; if so, pick another one under "Address agents connect to" in Colony. Details: `)} + $i }`,
+    'iex $i',
     `Install-ColonyAgent -Server ${ps(server)} -Token ${ps(token)}${pinned ? ` -Fingerprint ${ps(fp)}` : ''}${allowActions ? ' -AllowActions' : ''}${selfUpdate ? '' : ' -NoSelfUpdate'}`,
   ].join('; ');
 

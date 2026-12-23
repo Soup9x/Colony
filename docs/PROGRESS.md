@@ -43,7 +43,6 @@ created on 2026-12-22 (`agent/internal/update/keys/release-2026.pem`).
   - `colony reset-admin`: with several admins it wants a username.
   - Tests: route tests for every rule (also two admins demoting each other at once, and the live
     socket), an upgrade from main in place, both roles driven in Chromium; an e2e step for CI.
-
 - **Sign-in log, session timeouts, and 2FA you can find** (branch
   `claude/project-thread-9xxbzy`, 2026-12-23): asked for by the owner, who reaches Colony through
   a Cloudflare tunnel. 2FA and passkeys existed already (Settings → Security) and sign-ins were in
@@ -63,6 +62,50 @@ created on 2026-12-22 (`agent/internal/update/keys/release-2026.pem`).
   - Tests: core and web tests, a new e2e spec, and a real core driven in Chromium behind a
     stand-in proxy (trust, log, warning, time-out, kiosk going on). Not tried with a real
     `cloudflared`.
+- **Agents through a public address** (branch `claude/project-thread-svdwpy`, 2026-12-23): a
+  Windows host on a VPN couldn't reach the LAN address. Installing through the owner's Cloudflare
+  tunnel address already worked by design; a read-only check against it got the script, the
+  binary, enrollment and the socket endpoint through Cloudflare (not yet a full install). Changed:
+  - The Windows command and both installers say when the host can't reach Colony, and the Windows
+    command runs nothing that isn't the installer.
+  - The agent recognizes a sign-in page or bot check in front of Colony (it used to report
+    "credential revoked"), refuses redirects to other hosts, and sends a `User-Agent`.
+  - The address check asks for `/agent/install.sh` instead of `/readyz`, so an address with a
+    sign-in on everything but `/agent/` counts as working.
+  - The Windows CI job also installs through a proxy whose certificate Windows trusts.
+- **Tracearr in the Media module** (branch `claude/project-thread-i9hx95`, 2026-12-23): asked for by
+  the owner, who runs it. Media 1.3.0, on top of 1.2.0: a Tracearr integration, Tracearr in Now
+  playing, and the widgets Watch history, Most watched (also with Tautulli) and Rule alerts. No module API change, no migration.
+  - Uses version 1 of Tracearr's public API (`/api/v1/public`), which old and new releases have.
+  - Read only: its API can stop a stream, but the module doesn't. Most watched counts
+    its history (up to 1,000 plays), as the API has no rankings. Its posters load from Tracearr in
+    the browser; a film icon shows when that fails.
+  - Most watched ran against a real Tautulli 2.19.2 holding made-up plays. Tracearr tests follow the
+    API's published types. **Not tried with a real Tracearr** (its image can't be
+    downloaded in the cloud container).
+
+- **The board switcher looks like buttons** (branch `claude/project-thread-cldlm0`, 2026-12-23):
+  asked for by the owner, as it was hard to see that there are several boards to pick from. A
+  "Boards" label, an outlined button with an icon for every board, and the current one in the
+  accent color. Many boards wrap onto a second row; on a phone the row scrolls sideways and
+  starts at the current board. Web only. Still hidden when there is just one board.
+- **Quieter scrollbars in widgets and device windows** (branch `claude/project-thread-0ai1c2`,
+  2026-12-23): asked for by the owner. Slim and soft, and with a mouse only visible while the
+  pointer or keyboard focus is in that tile; on touch screens they stay as the browser draws them.
+  Web only, for every module without a new version: the color is inherited into their shadow
+  roots, the width is added by the shell (`scrollbars.ts`). Pages, dialogs and menus keep theirs.
+- **Riskwatch: scoreboard cards and who is watching** (branch `claude/project-thread-qb42m2`,
+  2026-12-23): the owner found the live widgets bland and asked what Riskwatch could show.
+  Riskwatch 1.2.0 adds two widgets from data its API already had; the existing three are
+  unchanged. No API revision, no migration, no change to Riskwatch.
+  - Logos load in the browser, only from ESPN's and TheSportsDB's hosts: any other host could be
+    the IPTV provider's, which Riskwatch never lets a browser contact.
+  - Viewers' IP addresses are dropped in the backend. Names show by default, like Media's Now
+    playing, with an option to hide them.
+  - Tests: the module's tests; both widgets' backends against a real Riskwatch (b7dca22) holding
+    made-up games and three viewers of a test stream; the result drawn in Chromium, dark and
+    light. Not tried: real ESPN logos (blocked where it was built), a RedZone channel or a
+    transcoded one being watched, the owner's own server.
 
 - **Spotify on a board** (branch `claude/project-thread-bkuf1v`, 2026-12-23): asked for by the
   owner. New module `spotify` 1.0.0, named "Player for Spotify" because Spotify's design rules

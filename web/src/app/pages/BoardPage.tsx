@@ -1,5 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Link, useParams } from 'react-router';
 import 'react-grid-layout/css/styles.css';
@@ -174,11 +174,26 @@ function BoardView({ board, queryKey }: { board: BoardDoc; queryKey: unknown[] }
   const empty = state.doc.items.length === 0;
   const list = boards.data?.items ?? [];
 
+  // On a phone the switcher scrolls sideways: bring the current board's button into view.
+  const tabs = useRef<HTMLElement>(null);
+  const boardCount = list.length;
+  useEffect(() => {
+    const nav = tabs.current;
+    const active = nav?.querySelector<HTMLElement>('.is-active');
+    if (!nav || !active) return;
+    const a = active.getBoundingClientRect();
+    const n = nav.getBoundingClientRect();
+    nav.scrollLeft += a.left - n.left - (n.width - a.width) / 2;
+  }, [boardCount]);
+
   return (
     <main className={`board colony-board ${editing ? 'is-editing' : ''}`} data-board={board.slug}>
       <BoardBackground background={board.background} />
       {list.length > 1 || (isAdmin && editing) ? (
-        <nav className="board-tabs" aria-label={t('board.boards')}>
+        <nav className="board-tabs" aria-label={t('board.switch')} ref={tabs}>
+          <span className="board-tabs-label" aria-hidden="true">
+            {t('board.boards')}
+          </span>
           {list.map((b) => (
             <Link
               key={b.id}
@@ -186,7 +201,11 @@ function BoardView({ board, queryKey }: { board: BoardDoc; queryKey: unknown[] }
               className={`board-tab${b.id === board.id ? ' is-active' : ''}`}
               aria-current={b.id === board.id ? 'page' : undefined}
             >
-              <IconImg icon={b.icon} size={16} />
+              <IconImg
+                icon={b.icon}
+                size={16}
+                fallback={<colony-icon name="layout" size={16}></colony-icon>}
+              />
               {b.name}
             </Link>
           ))}

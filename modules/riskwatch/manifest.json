@@ -1,7 +1,7 @@
 {
   "id": "riskwatch",
   "name": "Riskwatch",
-  "version": "1.1.0",
+  "version": "1.2.0",
   "description": "Live games, RedZone and server health from your Riskwatch IPTV server, with Watch links that open its player.",
   "author": "Colony",
   "license": "MIT",
@@ -47,7 +47,7 @@
             "maxLength": 200
           }
         },
-        "description": "A Riskwatch server and an API key (Riskwatch: your name \u2192 Profile and apps \u2192 API keys). An admin's key also shows server health and allows the admin actions."
+        "description": "A Riskwatch server and an API key (Riskwatch: your name → Profile and apps → API keys). An admin's key also shows server health and allows the admin actions."
       },
       "icon": "monitor"
     }
@@ -94,6 +94,101 @@
             "default": 20,
             "minimum": 1,
             "maximum": 100
+          }
+        }
+      },
+      "appearance": {
+        "showTitle": true
+      }
+    },
+    {
+      "id": "scoreboard",
+      "name": "Riskwatch scoreboard",
+      "description": "A card per game in its teams' colors, with the score, the clock and a Watch button.",
+      "element": "colony-riskwatch-scoreboard",
+      "sizes": [
+        "4x3",
+        "2x2",
+        "3x2",
+        "4x2",
+        "2x3",
+        "3x3",
+        "2x4",
+        "3x4",
+        "4x4",
+        "6x3",
+        "6x4",
+        "4x6",
+        "6x6"
+      ],
+      "integrationTypes": ["server"],
+      "data": {
+        "provider": "scoreboard",
+        "intervalSec": 60,
+        "staleAfterSec": 300
+      },
+      "optionsSchema": {
+        "type": "object",
+        "properties": {
+          "hours": {
+            "type": "integer",
+            "title": "Coming up within (hours)",
+            "description": "Games starting later than this aren't shown.",
+            "default": 12,
+            "minimum": 0,
+            "maximum": 168
+          },
+          "followed": {
+            "type": "boolean",
+            "title": "Only my teams and leagues",
+            "description": "The teams and leagues the key's Riskwatch user follows.",
+            "default": false
+          },
+          "watchable": {
+            "type": "boolean",
+            "title": "Only games I can watch",
+            "description": "Games that a channel or feed carries.",
+            "default": true
+          },
+          "limit": {
+            "type": "integer",
+            "title": "Most games shown",
+            "default": 12,
+            "minimum": 1,
+            "maximum": 60
+          },
+          "logos": {
+            "type": "boolean",
+            "title": "Show team logos",
+            "description": "Your browser loads them from ESPN or TheSportsDB. Off shows each team's initials.",
+            "default": true
+          }
+        }
+      },
+      "appearance": {
+        "showTitle": true
+      }
+    },
+    {
+      "id": "watching",
+      "name": "Riskwatch now watching",
+      "description": "Who is watching which channel, on what, and for how long. Needs an admin's API key.",
+      "element": "colony-riskwatch-watching",
+      "sizes": ["3x3", "2x2", "3x2", "4x2", "2x3", "4x3", "2x4", "3x4", "4x4", "6x3"],
+      "integrationTypes": ["server"],
+      "data": {
+        "provider": "watching",
+        "intervalSec": 15,
+        "staleAfterSec": 120
+      },
+      "optionsSchema": {
+        "type": "object",
+        "properties": {
+          "showUsers": {
+            "type": "boolean",
+            "title": "Show who is watching",
+            "description": "Names are visible to everyone who can open the board. Off shows only the device.",
+            "default": true
           }
         }
       },
