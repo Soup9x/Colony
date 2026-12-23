@@ -3,7 +3,7 @@
 #
 #   curl -fsSL https://raw.githubusercontent.com/Soup9x/Colony/main/deploy/install.sh | bash
 #   ./deploy/install.sh                      # from a clone
-#   ./deploy/install.sh --build              # from a clone, build images locally (private repo)
+#   ./deploy/install.sh --build              # from a clone, build the newest code locally
 #   ./deploy/install.sh --dir /opt/colony --port 9000 --yes   # non-interactive
 #
 # What it does, in order (nothing else, no hidden steps):
@@ -141,7 +141,8 @@ upgrade_hint() {
     local sudo=""; [ "$(id -u)" -eq 0 ] && sudo="sudo "
     printf '%s' "cd $(dirname "$SCRIPT_DIR") && git pull && ${sudo}./deploy/install.sh --build --dir $DIR"
   else
-    printf '%s' "cd $DIR && docker compose pull && docker compose up -d"
+    # The version is pinned in .env, so a plain "docker compose pull" would change nothing.
+    printf '%s' "Admin -> Updates -> Update now (by hand: docs/INSTALL.md, \"Upgrading\")"
   fi
 }
 
@@ -324,9 +325,8 @@ start_stack() {
   Upgrading with git pull and install.sh --build works either way."
   else
     info "Pulling images..."
-    compose pull || die "Couldn't pull the images. While the repository is private, either run
-  'docker login ghcr.io' (with a GitHub token that can read packages) and try again, or
-  run './deploy/install.sh --build' from a clone of the repository."
+    compose pull || die "Couldn't pull the images. Check that this machine can reach ghcr.io (Docker's
+  message is above) and that the version exists, then run the installer again."
     pin_version
   fi
   info "Starting Colony..."
@@ -389,7 +389,7 @@ if [ -f "$DIR/docker-compose.yml" ]; then
   if [ "$BUILD" -eq 1 ]; then
     installed="$(grep -E '^COLONY_VERSION=' "$DIR/.env" | cut -d= -f2 || true)"
     [ "$installed" = local ] || die "This install uses published images (COLONY_VERSION=${installed:-1}), not a local build.
-  Upgrade it with: cd $DIR && docker compose pull && docker compose up -d"
+  Upgrade it in Admin -> Updates -> Update now (by hand: docs/INSTALL.md, \"Upgrading\")."
     [ -z "$PORT" ] || warn "--port is ignored while upgrading; run again with only --port to change it."
     [ -w "$DIR/.env" ] || die "Can't write $DIR/.env (it's private to its owner). Run the installer with sudo."
     info "Upgrading Colony in $DIR from $(dirname "$SCRIPT_DIR")."
