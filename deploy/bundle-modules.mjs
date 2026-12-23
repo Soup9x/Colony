@@ -27,6 +27,7 @@ const OPTIONAL_MODULES = [
   'spotify',
   'unifi',
   'planner',
+  'ford',
 ];
 
 const [outArg, ...ids] = process.argv.slice(2);

@@ -8,6 +8,7 @@ const MODULES: Record<string, string> = {
   disks: 'hard-drive',
   docker: 'box',
   essentials: 'layout',
+  ford: 'car',
   hosts: 'server',
   'local-ai': 'chat',
   media: 'film',

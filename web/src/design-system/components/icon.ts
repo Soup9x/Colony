@@ -76,6 +76,7 @@ export const ICONS: Record<string, string> = {
   chart: '<path d="M4 4v16h16"/><path d="M7.5 15l4-5 3 3 5-6.5"/>',
   hash: '<path d="M9.5 4L7.5 20M16.5 4l-2 16M4.5 9h16M3.5 15h16"/>',
   bookmark: '<path d="M6 4h12v16l-6-4.5L6 20z"/>',
+  car: '<path d="M4 16.5H3v-4.2l2.4-1L7.6 7h7.8l3 4.3 2.6 1v4.2h-1.5M9.5 16.5h5"/><circle cx="6.8" cy="16.8" r="2"/><circle cx="17.2" cy="16.8" r="2"/>',
   calendar:
     '<rect x="4" y="5" width="16" height="15" rx="2"/><path d="M4 10h16M8.5 3v4M15.5 3v4"/>',
   globe:

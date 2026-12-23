@@ -54,6 +54,7 @@ COPY modules/local-ai/package.json modules/local-ai/
 COPY modules/spotify/package.json modules/spotify/
 COPY modules/unifi/package.json modules/unifi/
 COPY modules/planner/package.json modules/planner/
+COPY modules/ford/package.json modules/ford/
 RUN pnpm install --frozen-lockfile --filter @colony/core... --filter @colony/web... \
       --filter @colony/updater... \
       --filter colony-module-apps... --filter colony-module-essentials... \
@@ -64,7 +65,8 @@ RUN pnpm install --frozen-lockfile --filter @colony/core... --filter @colony/web
       --filter colony-module-ups... --filter colony-module-disks... \
       --filter colony-module-stratum... --filter colony-module-local-ai... \
       --filter colony-module-spotify... \
-      --filter colony-module-unifi... --filter colony-module-planner...
+      --filter colony-module-unifi... --filter colony-module-planner... \
+      --filter colony-module-ford...
 COPY tsconfig.base.json ./
 COPY sdk sdk
 COPY core core
@@ -87,6 +89,7 @@ COPY modules/local-ai modules/local-ai
 COPY modules/spotify modules/spotify
 COPY modules/unifi modules/unifi
 COPY modules/planner modules/planner
+COPY modules/ford modules/ford
 COPY deploy/bundle-modules.mjs deploy/
 # "@colony/core..." builds core's workspace dependencies (the SDK) first. The official
 # modules are packed into the bundled registry and installed on first boot.
