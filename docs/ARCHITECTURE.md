@@ -565,11 +565,19 @@ base64url secret>`; only the SHA-256 of the secret is stored (it's 192 random bi
   `Authorization: Bearer colony_…` is checked in the auth plugin's `onRequest`: a bad key is a
   401 even if a session cookie comes along (and counts against a per-IP limiter). Key requests
   skip the Origin/CSRF checks (no cookies are involved) and are limited instead by scope: GET
-  needs `read`, other methods `write`, `POST /actions/:key/run` needs `actions`. Some routes
+  needs `read`, other methods `write`, `POST /actions/:key/run` needs `actions`. The scope
+  `glance` opens only `GET /glance` (`read` does too), for a key that lives on a phone. Some routes
   refuse keys whatever their scopes (`API_KEY_DENIED`): auth, setup, users, keys, webhooks,
   settings, module install/upload/upgrade, update install and token, restores, agent
   enrollment tokens and settings, config import/export. Session-level routes and WebSockets
   refuse them too. Every non-GET key request is in the activity log (`api.request`).
+- `GET /glance` (`core/src/hub/glance.ts`): one person's summary for a phone widget, in three
+  parts: the worst line of Needs attention (less the hidden ones, asked of the `attention` module),
+  the next calendar item (service `planner-day@1`) and the drive (service `commute@1`: `current`
+  → null or `{to, minutes, usualMinutes, at}`). The core calls those services itself
+  (`ModuleManager.callService`) with the person as actor. A part that fails, takes over 10 s or
+  has no provider is null. The widget is `web/public/phone/colony-widget.js`, run by Scriptable
+  (docs/PHONE_WIDGET.md); its tests run it with stand-ins for Scriptable's objects.
 - Incoming webhooks (table `core.webhooks`): `POST /api/v1/hooks/<12 hex id>` with the token in
   `X-Colony-Token` or `Authorization: Bearer` (never the URL, which ends up in logs) → event
   `webhook.received` {hookId, name, contentType, body}. Bodies up to 64 KB, JSON parsed,
