@@ -16,6 +16,14 @@ created on 2026-12-22 (`agent/internal/update/keys/release-2026.pem`).
 
 ### After v1 (2026-12-19)
 
+- **Adding an integration starts from cards** (branch `claude/project-thread-h5nody`,
+  2026-12-23): asked for by the owner, after Homarr's "New integration". A searchable card per
+  service with its logo, the widgets that can use it and how many are connected, down or not
+  checked; picking one opens its form. The list of existing integrations is unchanged. Logos of
+  the official modules' services are mapped in `IntegrationPicker.tsx` and come through the icon
+  library (cached by Colony); a module's own integration type can name one in its manifest's
+  `icon` (`di:<name>.svg`), and a glyph shows when there is none or the library can't be reached.
+
 - **Hovering an app shows its address** (branch `claude/project-thread-9jmi5c`, 2026-12-23):
   asked for by the owner. Apps 1.2.0, the browser's own tooltip like the rest of Colony. It is
   the address the tile opens, not "Check this address instead", and leaves out a user name or

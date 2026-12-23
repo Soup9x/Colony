@@ -642,7 +642,8 @@
     "title": "Integrations",
     "add": "Add integration",
     "intro": "Connections to your services, set up once and used by widgets. Secret fields are stored encrypted and never shown again.",
-    "noTypes": "No enabled module offers integrations yet.",
+    "noTypes": "No enabled module offers integrations yet. Modules such as Media add them.",
+    "openMarketplace": "Open the Marketplace",
     "none": "No integrations yet.",
     "name": "Name",
     "namePlaceholder": "e.g. Living room NAS",
@@ -664,7 +665,17 @@
     "deleteUsed_one": "{{count}} widget uses it; it will show as not connected. Its settings and stored secrets are removed.",
     "deleteUsed_other": "{{count}} widgets use it; they will show as not connected. Its settings and stored secrets are removed.",
     "addTitle": "Add integration",
-    "editTitle": "Edit {{name}}"
+    "editTitle": "Edit {{name}}",
+    "changeType": "Choose another",
+    "picker": {
+      "search": "Search integrations…",
+      "noMatch": "No integrations match.",
+      "widgets": "Works with widgets",
+      "noWidgets": "No widgets use it yet",
+      "connected": "{{count}} connected",
+      "down": "{{count}} down",
+      "unchecked": "{{count}} not checked"
+    }
   },
   "theme": {
     "base": "Based on",
