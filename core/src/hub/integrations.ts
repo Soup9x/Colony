@@ -101,8 +101,6 @@ export function secretKeys(schema: JsonSchemaObject | undefined): string[] {
     .map(([k]) => k);
 }
 
-export const hostsOf = integrationHosts;
-
 /** Integrations one combining widget asks at most. */
 const MAX_COMBINED = 20;
 
@@ -110,8 +108,8 @@ const ajv = new Ajv2020({ allErrors: true, strict: false, code: { regExp: timedR
 addFormats.default(ajv);
 
 export class IntegrationService {
-  /** moduleId → integration id → hosts. */
-  private hosts = new Map<string, Map<number, string[]>>();
+  /** moduleId → integration id → what its hosts follow from (with the type's current schema). */
+  private saved = new Map<string, Map<number, Pick<Row, 'type' | 'config'>>>();
   /** Hosts of drafts being tested right now, per module. */
   private readonly testing = new Map<string, Map<symbol, string[]>>();
   private checking = false;
@@ -127,22 +125,25 @@ export class IntegrationService {
 
   async init(): Promise<void> {
     const rows = await this.db.select().from(integrations);
-    this.hosts = new Map();
-    for (const r of rows) this.cacheHosts(r);
+    this.saved = new Map();
+    for (const r of rows) this.remember(r);
   }
 
   /** What `"integration"` in this module's permissions.network allows right now. */
   hostsFor(moduleId: string): string[] {
     const out = new Set<string>();
-    for (const h of this.hosts.get(moduleId)?.values() ?? []) h.forEach((x) => out.add(x));
+    for (const r of this.saved.get(moduleId)?.values() ?? []) {
+      const schema = this.typeInfo(r.type)?.schema;
+      integrationHosts(r.config as Record<string, Json>, schema).forEach((x) => out.add(x));
+    }
     for (const h of this.testing.get(moduleId)?.values() ?? []) h.forEach((x) => out.add(x));
     return [...out];
   }
 
-  private cacheHosts(r: Row) {
-    let m = this.hosts.get(r.moduleId);
-    if (!m) this.hosts.set(r.moduleId, (m = new Map()));
-    m.set(r.id, hostsOf(r.config));
+  private remember(r: Row) {
+    let m = this.saved.get(r.moduleId);
+    if (!m) this.saved.set(r.moduleId, (m = new Map()));
+    m.set(r.id, { type: r.type, config: r.config });
   }
 
   // ---- types -------------------------------------------------------------------------------
@@ -273,15 +274,17 @@ export class IntegrationService {
    * A stored secret goes only to the hosts it was saved for. Settings that point somewhere
    * new must bring the secret with them: otherwise changing the address (which a write-scope
    * API key can do) would hand the stored key or password to whoever runs the new address.
+   * Addresses only the browser opens (`x-colony-link`) aren't among those hosts.
    */
   private requireSecretsFor(
+    schema: JsonSchemaObject,
     before: Record<string, unknown>,
     after: Record<string, unknown>,
     stored: Record<string, string>,
     secretChanges: Record<string, string | null>,
   ) {
-    const had = new Set(integrationHosts(before));
-    const added = integrationHosts(after).filter((h) => !had.has(h));
+    const had = new Set(integrationHosts(before, schema));
+    const added = integrationHosts(after, schema).filter((h) => !had.has(h));
     if (!added.length) return;
     const missing = Object.keys(stored).filter((k) => !(k in secretChanges));
     if (!missing.length) return;
@@ -329,7 +332,7 @@ export class IntegrationService {
       await this.writeSecrets(tx, r!.id, secretChanges);
       return r!;
     });
-    this.cacheHosts(row);
+    this.remember(row);
     await this.audit(actor, 'integration.create', row.id, { type: t.key, name: row.name });
     this.publish('integration.created', row);
     void this.check(row.id).catch(() => {});
@@ -350,7 +353,13 @@ export class IntegrationService {
     if (patch.config) {
       const stored = await this.openSecrets(id);
       ({ config, secretChanges } = this.prepare(t.schema, patch.config, stored));
-      this.requireSecretsFor(cur.config as Record<string, Json>, config, stored, secretChanges);
+      this.requireSecretsFor(
+        t.schema,
+        cur.config as Record<string, Json>,
+        config,
+        stored,
+        secretChanges,
+      );
     }
     const row = await this.db.transaction(async (tx) => {
       const [r] = await tx
@@ -366,7 +375,7 @@ export class IntegrationService {
       await this.writeSecrets(tx, id, secretChanges);
       return r!;
     });
-    this.cacheHosts(row);
+    this.remember(row);
     await this.audit(actor, 'integration.update', id, {
       fields: Object.keys(patch),
       ...(Object.keys(secretChanges).length ? { secrets: Object.keys(secretChanges) } : {}),
@@ -381,7 +390,7 @@ export class IntegrationService {
     if (!row) throw new IntegrationError('not_found', `There's no integration ${id}.`);
     await this.db.delete(secrets).where(eq(secrets.owner, `integration:${id}`));
     await this.status.clear({ subject: `integration:${id}` });
-    this.hosts.get(row.moduleId)?.delete(id);
+    this.saved.get(row.moduleId)?.delete(id);
     await this.audit(actor, 'integration.delete', id, { type: row.type, name: row.name });
     this.publish('integration.deleted', row);
   }
@@ -428,7 +437,7 @@ export class IntegrationService {
     const token = Symbol('test');
     let m = this.testing.get(moduleId);
     if (!m) this.testing.set(moduleId, (m = new Map()));
-    m.set(token, hostsOf(config));
+    m.set(token, integrationHosts(config, this.typeInfo(key)?.schema));
     try {
       const r = await this.contributions.testIntegration(key, config, secretValues);
       const state = (['up', 'degraded', 'down', 'unknown'] as const).includes(
@@ -501,7 +510,7 @@ export class IntegrationService {
       saved = row.config as Record<string, Json>;
     }
     const { config, secretChanges } = this.prepare(t.schema, input.config, stored);
-    this.requireSecretsFor(saved, config, stored, secretChanges);
+    this.requireSecretsFor(t.schema, saved, config, stored, secretChanges);
     const secretValues = { ...stored };
     for (const [k, v] of Object.entries(secretChanges)) {
       if (v === null) delete secretValues[k];

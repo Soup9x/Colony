@@ -11,8 +11,8 @@ player.
    RedZone (spoiler-free mode and followed teams are that user's).
 2. In Colony, **Admin → Integrations → Add integration → Riskwatch server**: Riskwatch's address
    where Colony reaches it (e.g. `http://192.168.1.20:9191`) and the key. If your browser
-   opens Riskwatch at another address (a domain, a reverse proxy), put that in **Address for
-   links**: Watch and game links use it. **Test connection**.
+   opens Riskwatch at another address (a domain, a reverse proxy), put that in **Public
+   address (for links)**: every link in the widgets and in search uses it. **Test connection**.
 3. Add the widgets to a board and choose the server in each widget's settings.
 
 ## What it adds

@@ -33,8 +33,9 @@
           "linkUrl": {
             "type": "string",
             "format": "uri",
-            "title": "Address for links",
-            "description": "Where your browser opens Riskwatch (Watch and game links), e.g. https://riskwatch.example.com. Leave empty to use the address above.",
+            "title": "Public address (for links)",
+            "x-colony-link": true,
+            "description": "Where Watch and game links take you, e.g. https://riskwatch.example.com. Colony itself keeps using the address above. Leave empty to open that one.",
             "pattern": "^https?://",
             "maxLength": 300
           },
