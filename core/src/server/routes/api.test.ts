@@ -1,5 +1,5 @@
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
-import { API_KEY_ACTIONS, API_KEY_DENIED } from '../../auth/apiKeys.js';
+import { API_KEY_ACTIONS, API_KEY_DENIED, API_KEY_GLANCE } from '../../auth/apiKeys.js';
 import type { ColonyEvent } from '@colony/sdk';
 import { createTestApp, TestClient } from '../../test/app.js';
 import { TEST_DB_URL } from '../../test/db.js';
@@ -88,6 +88,26 @@ describe.runIf(TEST_DB_URL)('API keys, OpenAPI and incoming webhooks (integratio
     });
   });
 
+  it('a phone widget key opens the glance and nothing else', async () => {
+    const make = async (scopes: string[]) =>
+      (await admin.post('/api/v1/api-keys', { name: 'Phone', scopes })).body.token as string;
+    const phone = await make(['glance']);
+    const seen = await call('GET', '/api/v1/glance', phone);
+    expect(seen.status).toBe(200);
+    expect(seen.body).toMatchObject({ home: { problems: 0 }, next: null, drive: null });
+    for (const r of t.app.colonyRoutes) {
+      if (r.method !== 'GET' || r.access === 'public' || r.url === '/api/v1/glance') continue;
+      if (['agent', 'token'].includes(r.access) || !r.url.startsWith('/api/')) continue;
+      const url = r.url.replace(/:[a-zA-Z]+/g, '1');
+      expect((await call('GET', url, phone)).status, url).toBe(403);
+    }
+    const act = await call('POST', '/api/v1/actions/hello.greet/run', phone, {});
+    expect(act).toMatchObject({ status: 403, body: { error: 'api_key_scope' } });
+    expect((await call('GET', '/api/v1/glance', await make(['read']))).status).toBe(200);
+    expect((await call('GET', '/api/v1/glance', await make(['actions']))).status).toBe(403);
+    expect((await t.app.inject({ method: 'GET', url: '/api/v1/glance' })).statusCode).toBe(401);
+  });
+
   it('expires keys', async () => {
     const { token } = (
       await admin.post('/api/v1/api-keys', { name: 'Short', scopes: ['read'], expiresInDays: 1 })
@@ -105,7 +125,7 @@ describe.runIf(TEST_DB_URL)('API keys, OpenAPI and incoming webhooks (integratio
 
   it('every deny and actions rule names routes that exist', () => {
     const urls = t.app.colonyRoutes.map((r) => r.url);
-    for (const rule of [...API_KEY_DENIED, ...API_KEY_ACTIONS])
+    for (const rule of [...API_KEY_DENIED, ...API_KEY_ACTIONS, ...API_KEY_GLANCE])
       expect(
         urls.some((u) => rule.test(u)),
         String(rule),
