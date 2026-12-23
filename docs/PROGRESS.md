@@ -22,6 +22,10 @@ created on 2026-12-22 (`agent/internal/update/keys/release-2026.pem`).
   browser elsewhere could. The reason now names the Colony server's DNS, and a new monitor
   whose first check failed says why. A failed lookup still counts as down.
 
+- **Hosts fold on the Containers page** (branch `claude/project-thread-cohauf`, 2026-12-23):
+  asked for by the owner. Docker 1.3.0, the same behaviour as the module lists: remembered per
+  browser, "Collapse all", problems still shown in a folded heading, and a filter opens all.
+
 - **Windows on a device's page can be arranged, and empty ones stay away** (branch
   `claude/project-thread-cohauf`, 2026-12-23): the owner saw Disks, Containers and UPS on a
   Windows machine that has none of them, and wanted to move and resize windows, and long

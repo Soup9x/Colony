@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.3.0
+
+- Fold a host's containers on the Containers page by its name, or all hosts at once. Your browser
+  remembers what is folded, a folded host still shows its counts and problems, and a filter
+  opens every host.
+
 ## 1.2.1
 
 - Newer versions of Colony leave the Containers section off the page of a device without Docker.
