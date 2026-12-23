@@ -16,6 +16,11 @@ created on 2026-12-22 (`agent/internal/update/keys/release-2026.pem`).
 
 ### After v1 (2026-12-19)
 
+- **The board switcher looks like buttons** (branch `claude/project-thread-cldlm0`, 2026-12-23):
+  asked for by the owner, as it was hard to see that there are several boards to pick from. A
+  "Boards" label, an outlined button with an icon for every board, and the current one in the
+  accent color. Many boards wrap onto a second row; on a phone the row scrolls sideways and
+  starts at the current board. Web only. Still hidden when there is just one board.
 - **Quieter scrollbars in widgets and device windows** (branch `claude/project-thread-0ai1c2`,
   2026-12-23): asked for by the owner. Slim and soft, and with a mouse only visible while the
   pointer or keyboard focus is in that tile; on touch screens they stay as the browser draws them.
