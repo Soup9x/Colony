@@ -39,6 +39,23 @@ created on 2026-12-22 (`agent/internal/update/keys/release-2026.pem`).
     attention show up here by themselves; a commute part would need a service from that module.
   - Tests: unit tests, planner's against a real database, and a real core in Chromium with stand-ins for
     Open-Meteo and Ford over https. **Not tried: Open-Meteo itself, a real night, a real car.**
+- **Steam** (branch `claude/project-thread-6m3t39`, 2026-12-23): asked for by the owner. New module
+  `steam` 1.0.0: which games friends are playing, and which wishlist games are on sale. One allowed
+  host (`api.steampowered.com`), read-only. No API revision, no migration, no new dependency. The
+  design system gets a `gamepad` icon.
+  - Friends come from the documented `ISteamUser`. The wishlist (`IWishlistService`) and prices
+    (`IStoreBrowseService`) aren't documented by Valve; their fields come from SteamDatabase's
+    Protobufs. If Valve changes them, only the wishlist widget and game art are affected.
+  - Steam answers 401 for a private friends list as for a wrong key: asking for the owner's own
+    profile tells them apart. An empty wishlist can't be told from a private one, so it says both.
+  - **Decision: Steam is asked only while a board shows a widget** (and by the core's check of the
+    integration): friends once a minute, prices every half hour.
+  - Names and pictures of friends can be left out for public boards; then they aren't sent at all.
+  - Game art and avatars load in the browser from Steam's image servers, as Spotify's covers do.
+  - Tests: unit tests, a real core in Chromium with a stand-in for Steam over https (dark, light and
+    phone), and the price lookup against the real Steam store: discounts, prices, end dates and art
+    were the store's own. **Not tried: friends and a filled wishlist of a real account**, which
+    need a key.
 - **Ford car drawing** (branch `claude/project-thread-vkqi3z`, 2026-12-23): asked for by the owner.
   `ford` 1.1.0 draws the car from above in detail and shows open doors, trunk and hood; frontend only.
   The owner's 2019 Fusion now works with 1.0.0 and reports every reading the widget shows. When Ford
