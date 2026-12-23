@@ -40,6 +40,7 @@ COPY sdk/package.json sdk/
 COPY web/package.json web/
 COPY modules/apps/package.json modules/apps/
 COPY modules/essentials/package.json modules/essentials/
+COPY modules/attention/package.json modules/attention/
 COPY modules/riskwatch/package.json modules/riskwatch/
 COPY modules/docker/package.json modules/docker/
 COPY modules/hosts/package.json modules/hosts/
@@ -55,6 +56,7 @@ COPY modules/unifi/package.json modules/unifi/
 RUN pnpm install --frozen-lockfile --filter @colony/core... --filter @colony/web... \
       --filter @colony/updater... \
       --filter colony-module-apps... --filter colony-module-essentials... \
+      --filter colony-module-attention... \
       --filter colony-module-riskwatch... --filter colony-module-docker... \
       --filter colony-module-hosts... --filter colony-module-speedtest... \
       --filter colony-module-pulse... --filter colony-module-media... \
@@ -70,6 +72,7 @@ COPY web web
 COPY registry registry
 COPY modules/apps modules/apps
 COPY modules/essentials modules/essentials
+COPY modules/attention modules/attention
 COPY modules/riskwatch modules/riskwatch
 COPY modules/docker modules/docker
 COPY modules/hosts modules/hosts
