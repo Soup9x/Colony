@@ -97,6 +97,11 @@ test('an admin adds a Hello endpoint integration and tests it before saving', as
   await page.goto('/admin/integrations');
   await button(/Add integration/).click();
   const modal = page.locator('colony-modal');
+  // Pick the service from its card, then fill in its form.
+  await modal.getByRole('searchbox').fill('hello');
+  const service = modal.locator('[data-type="hello.endpoint"]');
+  await expect(service).toContainText('Greeting');
+  await service.click();
   await modal.getByLabel('Name', { exact: true }).fill('Self');
   // Unreachable first: the test result says so and nothing is saved.
   await modal.getByLabel('URL').fill('http://localhost:1/');
