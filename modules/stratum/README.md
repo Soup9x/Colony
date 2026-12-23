@@ -4,8 +4,9 @@ Your network from [Stratum](https://github.com/smontgomery-dev/stratum) on the C
 dashboard: switches, firewalls and wireless controllers, which are down or overdue, uptime,
 ports and clients, per site.
 
-It reads Stratum's read-only API (`/api/v1`) with a token that can't change anything. Colony
-stores nothing from it; each widget asks Stratum when it refreshes.
+It reads Stratum's read-only API (`/api/v1`) with a token that can't change anything. Each
+widget asks Stratum when it refreshes. Colony keeps only the names of organizations and
+switches, for the choices in the widget settings.
 
 ## Widgets
 
@@ -14,10 +15,21 @@ stores nothing from it; each widget asks Stratum when it refreshes.
 - **Network devices**: every device with its status, uptime, ports up (or access points and
   clients for a controller), model and release.
 - **Network sites**: each site with its devices up and any problems.
+- **Switch ports**: one switch or firewall drawn like its front panel, and a list of its
+  ports with description, speed and VLAN. Without a choice it shows the device with the most
+  ports. Ports are drawn in banks of twelve, not as the exact model has them.
+- **Wi-Fi**: devices on Wi-Fi and access points joined, in total and for each controller.
+- **Recently restarted**: what restarted in the last day, week or month. Stratum knows each
+  device's last restart only, and Dell OS10, ArubaOS-Switch and ArubaOS 8 don't report uptime.
+- **Firmware and inventory**: devices by model and firmware release, with serial numbers.
+  Unfold a model for its devices. Turn off **Show serial numbers** on a public board.
+
+While a device doesn't answer, Stratum has no ports, model, firmware or clients for it; the
+widgets say so instead of showing old values.
 
 Every widget can show one organization or all of them (the Organization setting: type to
-pick one, or leave it empty). The Network and Network devices widgets can also be limited
-to one site.
+pick one, or leave it empty). All but Network sites can also be
+limited to one site.
 
 ## Setting it up
 

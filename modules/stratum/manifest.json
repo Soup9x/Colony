@@ -1,8 +1,8 @@
 {
   "id": "stratum",
   "name": "Stratum",
-  "version": "1.1.0",
-  "description": "Your network from Stratum on the dashboard: switches, firewalls and wireless controllers, what is down or overdue, uptime and ports, for one organization or all of them.",
+  "version": "1.2.0",
+  "description": "Your network from Stratum on the dashboard: switches, firewalls and wireless controllers, what is down or overdue, switch ports, Wi-Fi, restarts and firmware, for one organization or all of them.",
   "author": "Colony",
   "license": "MIT",
   "colonyApi": 1,
@@ -138,6 +138,182 @@
             "description": "Type to pick one of the integration's organizations. Empty: every organization its tokens read.",
             "maxLength": 64,
             "x-colony-lookup": "organizations"
+          }
+        }
+      }
+    },
+    {
+      "id": "ports",
+      "name": "Switch ports",
+      "description": "One switch's ports, drawn like its front panel: link, speed, description and VLAN.",
+      "element": "colony-stratum-ports",
+      "sizes": ["4x3", "4x2", "3x3", "3x4", "4x4", "6x3", "6x4", "6x6", "8x4", "8x6"],
+      "integrationTypes": ["stratum"],
+      "data": {
+        "provider": "ports",
+        "intervalSec": 60,
+        "staleAfterSec": 300
+      },
+      "optionsSchema": {
+        "type": "object",
+        "properties": {
+          "device": {
+            "type": "string",
+            "title": "Switch",
+            "description": "Type to pick a switch or firewall. Empty: the one with the most ports.",
+            "maxLength": 200,
+            "x-colony-lookup": "switches",
+            "x-colony-lookup-fills": ["organization", "site"]
+          },
+          "list": {
+            "type": "string",
+            "title": "Port list",
+            "oneOf": [
+              {
+                "const": "used",
+                "title": "Ports in use, and faults"
+              },
+              {
+                "const": "all",
+                "title": "Every port"
+              },
+              {
+                "const": "none",
+                "title": "Only the front panel"
+              }
+            ],
+            "default": "used"
+          },
+          "organization": {
+            "type": "string",
+            "title": "Organization",
+            "description": "Type to pick one of the integration's organizations. Empty: every organization its tokens read.",
+            "maxLength": 64,
+            "x-colony-lookup": "organizations"
+          },
+          "site": {
+            "type": "string",
+            "title": "Site",
+            "description": "Only this Stratum site. Empty: every site.",
+            "maxLength": 200
+          }
+        }
+      }
+    },
+    {
+      "id": "wireless",
+      "name": "Wi-Fi",
+      "description": "Wireless clients, and how many access points have joined, for every controller.",
+      "element": "colony-stratum-wireless",
+      "sizes": ["3x2", "2x2", "3x3", "4x2", "4x3", "4x4"],
+      "integrationTypes": ["stratum"],
+      "data": {
+        "provider": "wireless",
+        "intervalSec": 60,
+        "staleAfterSec": 300
+      },
+      "optionsSchema": {
+        "type": "object",
+        "properties": {
+          "organization": {
+            "type": "string",
+            "title": "Organization",
+            "description": "Type to pick one of the integration's organizations. Empty: every organization its tokens read.",
+            "maxLength": 64,
+            "x-colony-lookup": "organizations"
+          },
+          "site": {
+            "type": "string",
+            "title": "Site",
+            "description": "Only this Stratum site. Empty: every site.",
+            "maxLength": 200
+          }
+        }
+      }
+    },
+    {
+      "id": "restarts",
+      "name": "Recently restarted",
+      "description": "Network devices that restarted in the last day, week or month.",
+      "element": "colony-stratum-restarts",
+      "sizes": ["4x3", "3x2", "3x3", "4x2", "4x4", "6x3"],
+      "integrationTypes": ["stratum"],
+      "data": {
+        "provider": "restarts",
+        "intervalSec": 60,
+        "staleAfterSec": 300
+      },
+      "optionsSchema": {
+        "type": "object",
+        "properties": {
+          "days": {
+            "type": "integer",
+            "title": "Period",
+            "oneOf": [
+              {
+                "const": 1,
+                "title": "Last 24 hours"
+              },
+              {
+                "const": 7,
+                "title": "Last 7 days"
+              },
+              {
+                "const": 30,
+                "title": "Last 30 days"
+              }
+            ],
+            "default": 7
+          },
+          "organization": {
+            "type": "string",
+            "title": "Organization",
+            "description": "Type to pick one of the integration's organizations. Empty: every organization its tokens read.",
+            "maxLength": 64,
+            "x-colony-lookup": "organizations"
+          },
+          "site": {
+            "type": "string",
+            "title": "Site",
+            "description": "Only this Stratum site. Empty: every site.",
+            "maxLength": 200
+          }
+        }
+      }
+    },
+    {
+      "id": "inventory",
+      "name": "Firmware and inventory",
+      "description": "Network devices by model and firmware release, with their serial numbers.",
+      "element": "colony-stratum-inventory",
+      "sizes": ["4x4", "3x3", "4x3", "6x3", "6x4", "6x6"],
+      "integrationTypes": ["stratum"],
+      "data": {
+        "provider": "inventory",
+        "intervalSec": 300,
+        "staleAfterSec": 900
+      },
+      "optionsSchema": {
+        "type": "object",
+        "properties": {
+          "serials": {
+            "type": "boolean",
+            "title": "Show serial numbers",
+            "description": "Turn off on a board that visitors can see without signing in.",
+            "default": true
+          },
+          "organization": {
+            "type": "string",
+            "title": "Organization",
+            "description": "Type to pick one of the integration's organizations. Empty: every organization its tokens read.",
+            "maxLength": 64,
+            "x-colony-lookup": "organizations"
+          },
+          "site": {
+            "type": "string",
+            "title": "Site",
+            "description": "Only this Stratum site. Empty: every site.",
+            "maxLength": 200
           }
         }
       }

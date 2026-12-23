@@ -195,6 +195,18 @@ created on 2026-12-22 (`agent/internal/update/keys/release-2026.pem`).
   - Tests: the layout function, and the page driven in Chromium against a mocked API; an e2e
     step for CI.
 
+- **Four more Stratum widgets** (branch `claude/project-thread-10josq`, 2026-12-23): asked for by
+  the owner. Stratum 1.2.0 adds Switch ports, Wi-Fi, Recently restarted and Firmware and
+  inventory, all from the read API as it is: `/summary`, and `/devices/{id}` for the ports.
+  - Stratum drops ports, model, release and clients of a device whose last poll failed, so the
+    widgets say it can't be read. The port counts last seen are kept in kv
+    (`switches:<integration id>`), for the Switch lookup and so Switch ports without a choice
+    doesn't jump to another switch when its own goes down.
+  - No API revision or migration. Not tried with a real Stratum: tests use answers written from
+    its `main` (5daa2fa).
+  - Would need additions to Stratum's read API: open issues, internet quality, UPS, VPN tunnels,
+    top talkers, CVEs and IP addresses.
+
 - **Hovering an app shows its address** (branch `claude/project-thread-9jmi5c`, 2026-12-23):
   asked for by the owner. Apps 1.2.0, the browser's own tooltip like the rest of Colony. It is
   the address the tile opens, not "Check this address instead", and leaves out a user name or

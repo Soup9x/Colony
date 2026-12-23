@@ -244,7 +244,8 @@ describe('module supervisor', () => {
       .call('widget', { provider: 'eat', options: {}, widgetId: 'w' })
       .catch(() => {});
     await until(() => logs.some((l) => l.id === 'hungry' && /killed|exited/.test(l.e.msg)), 15_000);
-  });
+    // The wait above may take longer than Vitest's 5 seconds on a busy machine.
+  }, 20_000);
 
   it('starts nothing in safe mode', async () => {
     const { s } = supervisor({ safeMode: true });

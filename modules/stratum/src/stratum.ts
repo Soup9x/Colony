@@ -41,6 +41,7 @@ export interface NetDevice {
   uptimeSec: number | null;
   model: string | null;
   release: string | null;
+  serial: string | null;
   ports: Ports | null;
   accessPoints: { joined: number | null; total: number | null } | null;
   clients: number | null;
@@ -81,6 +82,21 @@ export interface Summary {
   site: string | null;
   totals: Totals;
   devices: NetDevice[];
+}
+
+/** `up`, `off` (shut down on purpose), `fault` (err-disabled), or `down` (no link). */
+export type PortState = 'up' | 'down' | 'off' | 'fault';
+
+export interface Port {
+  name: string;
+  state: PortState;
+  /** Stratum's own word for the state ("notconnect", "err-disabled"). */
+  detail: string;
+  speed: string | null;
+  description: string | null;
+  vlan: string | null;
+  /** VLAN interfaces, port channels, tunnels and the like: no socket on the switch. */
+  virtual: boolean;
 }
 
 export interface Site {
@@ -242,6 +258,7 @@ export function deviceOf(raw: Record<string, unknown>, organization = ''): NetDe
     uptimeSec: num(raw.uptime_seconds),
     model: str(raw.model),
     release: str(raw.release),
+    serial: str(raw.serial),
     ports: portsOf(raw.ports),
     accessPoints:
       ap && typeof ap === 'object' ? { joined: num(ap.joined), total: num(ap.total) } : null,
@@ -262,6 +279,71 @@ export async function summary(sdk: Sdk, conn: Conn, site?: string): Promise<Summ
       .filter((d): d is Record<string, unknown> => !!d && typeof d === 'object')
       .map((d) => deviceOf(d, organization)),
   };
+}
+
+// The same words as Stratum's own port counts (read_api.py), with faults told apart.
+const PORT_UP = new Set(['up', 'connected']);
+const PORT_OFF = new Set([
+  'disabled',
+  'admin-down',
+  'admin down',
+  'administratively down',
+  'shutdown',
+]);
+
+export function portState(state: string): PortState {
+  const s = state.toLowerCase();
+  if (PORT_UP.has(s)) return 'up';
+  if (PORT_OFF.has(s)) return 'off';
+  return /^err/.test(s) ? 'fault' : 'down';
+}
+
+const VIRTUAL =
+  /^(vlan|vl\d|vlanif|loopback|lo\d*$|port-?channel|po\d|ae\d|lag|trk|bond|bvi|bdi|irb|tunnel|tu\d|nve|null|mgmt|management|ma\d|me\d|em\d|fxp|vme|ssl\.|cpu)|\.\d+$/i;
+
+/**
+ * Drivers report "10G", "1000M", "1000mbps", megabits (1000) or bits per second
+ * (1000000000): one spelling for all of them. Words ("auto") stay as they are.
+ */
+export function speedText(raw: string | null): string | null {
+  const m = raw && /^(\d+(?:\.\d+)?)\s*([kmgt]?)(?:b(?:ps|it\/s)?)?$/i.exec(raw.trim());
+  if (!m) return raw;
+  const unit = m[2]!.toLowerCase();
+  const n = Number(m[1]);
+  // A bare number is bits per second when it is too big to be megabits.
+  const mbps = unit
+    ? n * { k: 1e-3, m: 1, g: 1e3, t: 1e6 }[unit as 'k' | 'm' | 'g' | 't']
+    : n >= 1e6
+      ? n / 1e6
+      : n;
+  if (!mbps) return null;
+  return mbps >= 1000 ? `${+(mbps / 1000).toFixed(1)}G` : `${+mbps.toFixed(1)}M`;
+}
+
+/** One device's ports, in the order of their numbers (GET /api/v1/devices/{id}). */
+export async function ports(sdk: Sdk, conn: Conn, id: string): Promise<Port[]> {
+  const raw = await get<Record<string, unknown>>(
+    sdk,
+    conn,
+    `/api/v1/devices/${encodeURIComponent(id)}`,
+  );
+  const list = Array.isArray(raw.interfaces) ? raw.interfaces : [];
+  return list
+    .filter((p): p is Record<string, unknown> => !!p && typeof p === 'object' && !!str(p.port))
+    .map((p) => {
+      const name = String(p.port);
+      const detail = str(p.state) ?? '';
+      return {
+        name,
+        state: portState(detail),
+        detail,
+        speed: speedText(str(p.speed)),
+        description: str(p.description),
+        vlan: str(p.vlan) ?? (num(p.vlan) === null ? null : String(p.vlan)),
+        virtual: VIRTUAL.test(name),
+      };
+    })
+    .sort((a, b) => a.name.localeCompare(b.name, 'en', { numeric: true }));
 }
 
 export async function sites(
