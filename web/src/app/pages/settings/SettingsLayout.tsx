@@ -13,6 +13,7 @@ export function SettingsLayout() {
         <nav className="settings-nav" aria-label={t('settings.title')}>
           {isAdmin ? <NavLink to="/settings/general">{t('settings.general')}</NavLink> : null}
           <NavLink to="/settings/security">{t('settings.security')}</NavLink>
+          {isAdmin ? <NavLink to="/settings/sign-in">{t('settings.signIn')}</NavLink> : null}
         </nav>
         <div className="settings-content">
           <Outlet />

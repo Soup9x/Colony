@@ -14,6 +14,9 @@ const PUBLIC = new Set([
   'GET /api/v1/live', // the WebSocket: signed out it only follows public boards (kiosks)
   'GET /api/v1/openapi.json',
   'GET /api/v1/setup/status',
+  'GET /api/v1/auth/methods', // the sign-in page: which ways there are
+  'POST /api/v1/auth/access',
+  'POST /api/v1/auth/directory',
   'POST /api/v1/auth/login',
   'POST /api/v1/setup/admin',
   'POST /api/v1/setup/verify-code',

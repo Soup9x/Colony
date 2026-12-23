@@ -49,8 +49,9 @@ declare module 'fastify' {
 
 export function sessionState(user: User, session: Session, settings: AllSettings): SessionState {
   if (user.totpEnabledAt && !session.mfaPassed) return 'mfa_required';
-  if (user.mustChangePassword) return 'password_change';
-  if (settings.require2fa && !user.totpEnabledAt) return 'mfa_enroll';
+  // Only someone who typed the one-time password has to replace it: the form asks for it.
+  if (user.mustChangePassword && session.authMethod === 'password') return 'password_change';
+  if (settings.require2fa && !user.totpEnabledAt && !session.mfaTrusted) return 'mfa_enroll';
   return 'ok';
 }
 
@@ -123,6 +124,8 @@ const plugin: FastifyPluginAsync<AppDeps> = async (app, deps) => {
           expiresAt: now,
           ip: req.ip,
           userAgent: null,
+          authMethod: 'api-key',
+          mfaTrusted: false,
         } as Session,
         state: 'ok',
         apiKey: { id: key.id, name: key.name, scopes: key.scopes },

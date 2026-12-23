@@ -113,6 +113,8 @@ export type PublicUser = {
   role: 'admin' | 'viewer';
   twoFactorEnabled: boolean;
   mustChangePassword: boolean;
+  /** False for an account made by an outside sign-in: it has no Colony password. */
+  hasPassword?: boolean;
   /** How many passkeys the user has (only in /auth/me). */
   passkeys?: number;
 };
@@ -156,6 +158,12 @@ export type ConnectionInfo = {
   forwarded: boolean;
   trusted: boolean;
   cloudflare: boolean;
+};
+/** Which outside sign-ins the sign-in page can offer. `access` is about this very visit. */
+export type SignInOptions = {
+  access: { email: string } | { problem: true } | null;
+  ldap: boolean;
+  radius: boolean;
 };
 export type SetupStatus = { setupComplete: boolean; wizardComplete: boolean };
 export type Settings = {

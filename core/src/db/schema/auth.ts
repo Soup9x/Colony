@@ -1,5 +1,16 @@
 import { sql } from 'drizzle-orm';
-import { boolean, check, index, integer, serial, text, timestamp, uuid } from 'drizzle-orm/pg-core';
+import {
+  boolean,
+  check,
+  index,
+  integer,
+  jsonb,
+  primaryKey,
+  serial,
+  text,
+  timestamp,
+  uuid,
+} from 'drizzle-orm/pg-core';
 import { core } from './core.js';
 
 const ts = (name: string) => timestamp(name, { withTimezone: true });
@@ -14,7 +25,7 @@ export const users = core.table(
     id: uuid('id').primaryKey().defaultRandom(),
     /** Stored lowercase; unique. */
     username: text('username').notNull().unique(),
-    /** Argon2id PHC string. */
+    /** Argon2id PHC string; empty = no Colony password (made by an outside sign-in). */
     passwordHash: text('password_hash').notNull(),
     role: text('role', { enum: ['admin', 'viewer'] }).notNull(),
     /** Set by `colony reset-admin`: the next sign-in must choose a new password. */
@@ -61,6 +72,10 @@ export const sessions = core.table(
     expiresAt: ts('expires_at').notNull(),
     ip: text('ip'),
     userAgent: text('user_agent'),
+    /** How it was signed in: 'password', or an outside method (auth/external/types.ts). */
+    authMethod: text('auth_method').notNull().default('password'),
+    /** The outside method did its own second factor, and the admin chose to accept that. */
+    mfaTrusted: boolean('mfa_trusted').notNull().default(false),
   },
   (t) => [index('sessions_user').on(t.userId), index('sessions_expires').on(t.expiresAt)],
 );
@@ -87,4 +102,33 @@ export const passkeys = core.table(
     lastUsedAt: ts('last_used_at'),
   },
   (t) => [index('passkeys_user').on(t.userId)],
+);
+
+/** Settings of the outside sign-in methods (Cloudflare Access, LDAP, RADIUS). One row each. */
+export const signInMethods = core.table('sign_in_methods', {
+  method: text('method').primaryKey(),
+  enabled: boolean('enabled').notNull().default(false),
+  config: jsonb('config').notNull(),
+  /** Service account password or shared secret, sealed (aad "sign-in:<method>"). */
+  secret: text('secret'),
+  updatedAt: ts('updated_at').notNull().defaultNow(),
+});
+
+/** Which Colony account an outside person signs in to. Never matched by name alone. */
+export const userIdentities = core.table(
+  'user_identities',
+  {
+    method: text('method').notNull(),
+    /** The person as the method names them, lowercase: an e-mail address or a user name. */
+    subject: text('subject').notNull(),
+    userId: uuid('user_id')
+      .notNull()
+      .references(() => users.id, { onDelete: 'cascade' }),
+    createdAt: ts('created_at').notNull().defaultNow(),
+    lastUsedAt: ts('last_used_at'),
+  },
+  (t) => [
+    primaryKey({ columns: [t.method, t.subject] }),
+    index('user_identities_user').on(t.userId),
+  ],
 );

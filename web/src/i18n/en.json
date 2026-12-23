@@ -86,11 +86,20 @@
     "api_key_not_allowed": "API keys can't be used for that.",
     "invalid_api_key": "This API key is unknown, revoked or expired.",
     "passkey_unavailable": "{{message}}",
+    "session_not_found": "That session has already ended.",
+    "not_linked": "That worked, but this person isn't linked to a Colony account yet. Ask an admin to link it under Settings → Sign-in methods.",
+    "access_refused": "Cloudflare Access didn't confirm who you are. Reload the page, or use your password.",
+    "method_off": "This way to sign in is turned off.",
+    "method_unavailable": "This way to sign in isn't working right now. A Colony password still works.",
+    "sign_in_test": "{{message}}",
+    "sign_in_config": "{{message}}",
+    "secret_required": "Enter the password or secret again. Colony doesn't send a saved one to a new address.",
+    "identity_exists": "That person is already linked to an account.",
+    "identity_limit": "{{message}}",
     "user_self": "You can't do this to your own account. Another admin can.",
     "last_admin": "Colony needs at least one admin who can sign in with a password.",
     "board_none": "No board has been shared with you yet. Ask an admin for access.",
-    "board_admin_only": "Only an admin can change that on a board.",
-    "session_not_found": "That session has already ended."
+    "board_admin_only": "Only an admin can change that on a board."
   },
   "nav": {
     "main": "Main",
@@ -172,7 +181,16 @@
     "codeHint": "Lost your phone? Enter one of your backup codes instead.",
     "verify": "Verify",
     "usePasskey": "Use a passkey instead",
-    "ended": "Your session ended. Sign in again to go on."
+    "ended": "Your session ended. Sign in again to go on.",
+    "continueAs": "Continue as {{email}}",
+    "orPassword": "Or sign in with a password:",
+    "accessProblem": "Signing in with Cloudflare Access isn't working right now. Use your password.",
+    "account": "Account",
+    "accounts": {
+      "colony": "Colony account",
+      "ldap": "Directory account (LDAP)",
+      "radius": "RADIUS account"
+    }
   },
   "password": {
     "current": "Current password",
@@ -197,6 +215,7 @@
     "title": "Settings",
     "general": "General",
     "security": "Security and 2FA",
+    "signIn": "Sign-in methods",
     "bangs": {
       "title": "Search shortcuts",
       "hint": "In search (Ctrl/Cmd+K), type !key and words to search the web, e.g. !g colony. %s in the URL is replaced by the words.",
@@ -249,7 +268,8 @@
     "hours_one": "{{count}} hour",
     "hours_other": "{{count}} hours",
     "days_one": "{{count}} day",
-    "days_other": "{{count}} days"
+    "days_other": "{{count}} days",
+    "noPassword": "Your account has no Colony password: you sign in another way. An admin can give you one under Admin → Users."
   },
   "board": {
     "defaultName": "Home",
@@ -1606,9 +1626,17 @@
       "password": "Password",
       "totp": "Authenticator app",
       "backup": "Backup code",
-      "passkey": "Passkey"
+      "passkey": "Passkey",
+      "cloudflare-access": "Cloudflare Access",
+      "ldap": "Directory (LDAP)",
+      "radius": "RADIUS"
     },
-    "reasons": {}
+    "reasons": {
+      "credentials": "wrong username or password",
+      "not_linked": "not linked to a Colony account",
+      "refused": "token not accepted",
+      "unavailable": "server not reachable or set up wrong"
+    }
   },
   "proxy": {
     "title": "Reverse proxy or tunnel",
@@ -1622,5 +1650,77 @@
     "remove": "Stop trusting {{address}}",
     "add": "Trusted address or range",
     "addButton": "Add"
+  },
+  "signInMethods": {
+    "intro": "Other ways to sign in, next to Colony's own passwords. Colony passwords always keep working, so a mistake here or a server that is down can't lock you out.",
+    "on": "On",
+    "off": "Off",
+    "setUp": "Set up",
+    "change": "Change",
+    "enabled": "Offer this on the sign-in page",
+    "trustMfaHint": "Then Colony doesn't ask for its own two-factor code after this sign-in. Leave it off if you aren't sure.",
+    "createViewers": "Create a viewer account for new people",
+    "createViewersHint": "Anyone this method lets in gets a view-only account at their first sign-in. When off, only the people linked below can sign in.",
+    "secretKept": "Saved. Leave empty to keep it.",
+    "test": "Test before saving",
+    "runTest": "Test",
+    "testOk": "The connection works.",
+    "testPerson": "Works. This is {{name}}.",
+    "people": "Linked people",
+    "peopleIntro": "Which Colony account each person signs in to. An account with the same name is never picked by itself.",
+    "person": "Person",
+    "method": "Method",
+    "account": "Colony account",
+    "lastUsed": "Last used",
+    "email": "E-mail address",
+    "outsideName": "Username there",
+    "link": "Link",
+    "unlink": "Unlink",
+    "unlinkName": "Unlink {{name}}",
+    "offer": "You opened Colony through Cloudflare Access as {{email}}. Link it to sign in with one click.",
+    "offerLink": "Link to {{name}}",
+    "cloudflare-access": {
+      "title": "Cloudflare Access",
+      "intro": "For a Colony behind a Cloudflare tunnel with an Access login in front: whoever got through Access can continue with one click.",
+      "teamDomain": "Team domain",
+      "teamDomainHint": "Like yourteam.cloudflareaccess.com. In Cloudflare: Zero Trust → Settings.",
+      "audience": "Application Audience (AUD) tag",
+      "audienceHint": "In Cloudflare: Zero Trust → Access controls → Applications → Colony's application → Additional settings.",
+      "trustMfa": "Cloudflare Access already checks a second factor",
+      "testHint": "Checks the sign-in of this very visit, so open Colony at its Cloudflare address first."
+    },
+    "ldap": {
+      "title": "LDAP / Active Directory",
+      "intro": "Sign in with a Windows domain or other directory account. The connection is always encrypted and the server's certificate is checked.",
+      "url": "Server",
+      "urlHint": "ldaps://dc1.example.lan, or ldap://dc1.example.lan to switch to encryption with STARTTLS. Use the name in the server's certificate, not its IP address.",
+      "baseDn": "Search under (base DN)",
+      "baseDnHint": "For the domain example.lan: DC=example,DC=lan",
+      "bindDn": "Service account",
+      "bindDnHint": "A normal account that may read the directory, like colony@example.lan. It needs no admin rights.",
+      "secret": "Service account password",
+      "secretHint": "Stored encrypted.",
+      "usernameAttribute": "Username attribute",
+      "usernameAttributeHint": "sAMAccountName for Active Directory, usually uid elsewhere.",
+      "groupDn": "Only members of this group (optional)",
+      "groupDnHint": "The group's full DN, like CN=Colony users,OU=Groups,DC=example,DC=lan. In Active Directory, nested groups count too.",
+      "caCert": "CA certificate (optional)",
+      "caCertHint": "Needed when your own CA issued the server's certificate, as in most Windows domains. Paste it as Base-64 (PEM).",
+      "testHint": "Without a username, only the connection and the service account are checked."
+    },
+    "radius": {
+      "title": "RADIUS",
+      "intro": "Sign in through a RADIUS server such as Windows NPS or FreeRADIUS. The server must sign its answers (Message-Authenticator), as current versions do.",
+      "host": "Server",
+      "hostHint": "Name or IP address. Add Colony's address as a client there.",
+      "port": "Port",
+      "portHint": "Usually 1812 (UDP).",
+      "timeoutSec": "Seconds to wait",
+      "timeoutSecHint": "Raise this when people confirm the sign-in on their phone.",
+      "secret": "Shared secret",
+      "secretHint": "The one set for Colony on the RADIUS server. Use a long random one. Stored encrypted.",
+      "trustMfa": "The RADIUS server already checks a second factor",
+      "testHint": "Tries one sign-in with this username and password."
+    }
   }
 }

@@ -40,6 +40,7 @@ import { moduleAssetRoutes } from './routes/moduleAssets.js';
 import { moduleRoutes } from './routes/modules.js';
 import { settingsRoutes } from './routes/settings.js';
 import { sessionRoutes } from './routes/sessions.js';
+import { signInMethodRoutes } from './routes/signInMethods.js';
 import { setupRoutes } from './routes/setup.js';
 import { serveWeb } from './static.js';
 import { proxyTrust } from './trustProxy.js';
@@ -132,7 +133,12 @@ export async function buildApp(given: Omit<AppDeps, 'trustProxy'>): Promise<Fast
     logger: {
       level: deps.config.logLevel,
       // Never log credentials, even by accident.
-      redact: ['req.headers.authorization', 'req.headers.cookie', 'res.headers["set-cookie"]'],
+      redact: [
+        'req.headers.authorization',
+        'req.headers.cookie',
+        'req.headers["cf-access-jwt-assertion"]',
+        'res.headers["set-cookie"]',
+      ],
     },
     trustProxy: deps.trustProxy,
     logController: new QuietLogController(),
@@ -251,6 +257,7 @@ export async function buildApp(given: Omit<AppDeps, 'trustProxy'>): Promise<Fast
   await app.register(healthRoutes, deps);
   await app.register(authRoutes, { ...deps, prefix: '/api/v1/auth' });
   await app.register(sessionRoutes, { ...deps, prefix: '/api/v1/auth' });
+  await app.register(signInMethodRoutes, { ...deps, prefix: '/api/v1/auth' });
   await app.register(setupRoutes, { ...deps, prefix: '/api/v1/setup' });
   await app.register(settingsRoutes, { ...deps, prefix: '/api/v1/settings' });
   await app.register(activityRoutes, { ...deps, prefix: '/api/v1/activity' });

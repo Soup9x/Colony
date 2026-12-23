@@ -16,6 +16,19 @@ created on 2026-12-22 (`agent/internal/update/keys/release-2026.pem`).
 
 ### After v1 (2026-12-19)
 
+- **Cloudflare Access, LDAP and RADIUS sign-in** (branch `claude/project-thread-7v5p5l`,
+  2026-12-23): asked for by the owner. Settings → Sign-in methods, with a test button; guide in
+  `docs/SIGN_IN.md`. Migration 0023 (`sign_in_methods`, `user_identities`, two columns on
+  `sessions`). New dependencies: `jose` (token checks) and `ldapts` (LDAP); RADIUS is ~200 lines
+  of our own.
+  - **Decision: outside people are linked to accounts by an admin**, never matched by name; making
+    viewers by itself is a switch, off by default. Colony passwords can't be turned off.
+  - **Decision: no unencrypted LDAP, and no RADIUS answers without Message-Authenticator.**
+  - The Access token is checked against the team's keys and the application's AUD tag; signing in
+    takes one click, so signing out of Colony means something.
+  - Tests: core and web tests; a real Samba Active Directory (LDAPS, STARTTLS, nested groups) and
+    a real FreeRADIUS. Not tried: a real Cloudflare Access application, Windows itself, NPS.
+  - Not built: OpenID Connect, which would cover Authentik and Entra ID directly.
 - **Livelier media widgets** (branch `claude/project-thread-d6plch`, 2026-12-23): the owner found
   the live ones bland. Media 1.4.0, on top of 1.3.0: Now playing, Library, Upcoming, Downloads,
   Download client and Indexers are redrawn with artwork, icons and clearer progress.

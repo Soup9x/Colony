@@ -42,6 +42,8 @@ export function publicUser(u: User) {
     role: u.role,
     twoFactorEnabled: u.totpEnabledAt !== null,
     mustChangePassword: u.mustChangePassword,
+    /** False for accounts made by an outside sign-in: they have no Colony password. */
+    hasPassword: u.passwordHash !== '',
   };
 }
 

@@ -3,11 +3,15 @@ import { useTranslation } from 'react-i18next';
 import { useNavigate } from 'react-router';
 import { browserSupportsWebAuthn, startAuthentication } from '@simplewebauthn/browser';
 import { post, type Me, type SessionState } from '../api.js';
-import { useMe, useRefreshSession } from '../auth.js';
+import { useMe, useRefreshSession, useSignInOptions } from '../auth.js';
 import { sessionNote } from '../session.js';
 import { AuthLayout } from '../components/AuthLayout.js';
 import { ErrorNote } from '../components/ErrorNote.js';
-import { Field } from '../components/Field.js';
+import { Field, SelectField } from '../components/Field.js';
+
+/** Where the password in the form is checked. Remembered per browser. */
+type Account = 'colony' | 'ldap' | 'radius';
+const ACCOUNT_KEY = 'colony.signInWith';
 
 export function LoginPage() {
   const { t } = useTranslation();
@@ -21,6 +25,8 @@ export function LoginPage() {
   const [username, setUsername] = useState('');
   const [password, setPassword] = useState('');
   const [code, setCode] = useState('');
+  const options = useSignInOptions();
+  const [picked, setPicked] = useState(() => localStorage.getItem(ACCOUNT_KEY));
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<unknown>(null);
 
@@ -42,15 +48,28 @@ export function LoginPage() {
     }
   };
 
-  const submitPassword = (e: FormEvent) => {
-    e.preventDefault();
-    void run(async () => {
-      const r = await post<Me>('/auth/login', { username, password });
+  const directories = (['ldap', 'radius'] as const).filter((m) => options.data?.[m]);
+  // A method that was turned off since falls back to the Colony password.
+  const account: Account = directories.find((m) => m === picked) ?? 'colony';
+  const access = options.data?.access ?? null;
+
+  const enter = (signIn: () => Promise<Me>) =>
+    run(async () => {
+      const r = await signIn();
       if (r.state === 'mfa_required') {
         await refresh(); // learn whether this account has passkeys
         setStep('code');
       } else await done();
     });
+
+  const submitPassword = (e: FormEvent) => {
+    e.preventDefault();
+    localStorage.setItem(ACCOUNT_KEY, account);
+    void enter(() =>
+      account === 'colony'
+        ? post<Me>('/auth/login', { username, password })
+        : post<Me>('/auth/directory', { method: account, username, password }),
+    );
   };
 
   const submitCode = (e: FormEvent) => {
@@ -83,6 +102,31 @@ export function LoginPage() {
               <p>{t('login.ended')}</p>
             </div>
           ) : null}
+          {access && 'email' in access ? (
+            <>
+              <colony-button
+                variant="primary"
+                loading={busy || undefined}
+                onClick={() => void enter(() => post<Me>('/auth/access'))}
+              >
+                {t('login.continueAs', { email: access.email })}
+              </colony-button>
+              <span className="colony-muted">{t('login.orPassword')}</span>
+            </>
+          ) : access ? (
+            <span className="colony-muted">{t('login.accessProblem')}</span>
+          ) : null}
+          {directories.length ? (
+            <SelectField
+              label={t('login.account')}
+              value={account}
+              onChange={setPicked}
+              options={(['colony', ...directories] as const).map((a) => ({
+                value: a,
+                label: t(`login.accounts.${a}`),
+              }))}
+            />
+          ) : null}
           <Field
             label={t('login.username')}
             value={username}
@@ -102,7 +146,11 @@ export function LoginPage() {
             required
           />
           <ErrorNote error={error} />
-          <colony-button type="submit" variant="primary" loading={busy || undefined}>
+          <colony-button
+            type="submit"
+            variant={access && 'email' in access ? 'secondary' : 'primary'}
+            loading={busy || undefined}
+          >
             {t('login.submit')}
           </colony-button>
           <details className="help">

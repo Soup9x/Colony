@@ -53,7 +53,8 @@ curl -fsSL https://raw.githubusercontent.com/Soup9x/Colony/main/deploy/install.s
 The installer starts Colony and prints its address and a **one-time setup code**. Open the
 address, enter the code and create your account; the setup wizard does the rest. To use
 Docker Compose directly, or for upgrades, backups, HTTPS and the everyday commands, see
-[docs/INSTALL.md](docs/INSTALL.md) and [docs/REVERSE_PROXY.md](docs/REVERSE_PROXY.md).
+[docs/INSTALL.md](docs/INSTALL.md) and [docs/REVERSE_PROXY.md](docs/REVERSE_PROXY.md). Signing in with
+Cloudflare Access, Active Directory or RADIUS: [docs/SIGN_IN.md](docs/SIGN_IN.md).
 
 Add hosts from **Devices → Add an agent**: Colony shows a one-line install command for each
 platform ([docs/AGENT.md](docs/AGENT.md)).
