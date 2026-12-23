@@ -22,6 +22,14 @@ player.
   or only games a channel or feed carries. **Watch** opens Riskwatch's player for the game's
   main channel in a new tab; the title opens the game's details (all ways to watch). From 48
   hours on, the list has a heading per day.
+- **Widget "Riskwatch scoreboard"**: the same games as cards in their teams' colors, with
+  logos, the score (unless spoiler-free), the clock and **Watch**. Logos load in your browser
+  from ESPN or TheSportsDB (never from another address, which could be your provider's); an
+  option turns them off, and teams without one show their initials.
+- **Widget "Riskwatch now watching"** (admin key): the channels people watch, the game on each,
+  the picture's quality when Riskwatch has measured it, and per viewer the device and how long.
+  Everyone who can open the board sees the names; an option hides them. IP addresses are never
+  passed to Colony's pages.
 - **Widget "Riskwatch server"** (admin key): people watching, event channels on air, Fix
   issues, provider connections in use against each limit, and an update badge.
 - **Widget "Riskwatch RedZone"**: each RedZone channel's game on screen and the closest games
@@ -39,7 +47,7 @@ player.
   every 10 minutes); a live game links straight to the player.
 
 Video never goes through Colony, and Riskwatch can't be shown in a window inside Colony
-(it refuses to be framed). Team logos aren't shown: Riskwatch serves them only to signed-in
+(it refuses to be framed). Channel logos aren't shown: Riskwatch serves them only to signed-in
 browsers or through output-token URLs, which shouldn't end up in Colony's pages.
 
 Permissions it asks for: reach the addresses of your Riskwatch integrations, and keep their
@@ -49,5 +57,5 @@ deleted).
 
 ```sh
 pnpm test         # unit tests against the fake core
-pnpm run pack     # riskwatch-1.0.0.zip, then Admin → Modules → Upload a module
+pnpm run pack     # riskwatch-<version>.zip, then Admin → Modules → Upload a module
 ```

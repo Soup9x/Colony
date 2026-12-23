@@ -16,6 +16,19 @@ created on 2026-12-22 (`agent/internal/update/keys/release-2026.pem`).
 
 ### After v1 (2026-12-19)
 
+- **Riskwatch: scoreboard cards and who is watching** (branch `claude/project-thread-qb42m2`,
+  2026-12-23): the owner found the live widgets bland and asked what Riskwatch could show.
+  Riskwatch 1.2.0 adds two widgets from data its API already had; the existing three are
+  unchanged. No API revision, no migration, no change to Riskwatch.
+  - Logos load in the browser, only from ESPN's and TheSportsDB's hosts: any other host could be
+    the IPTV provider's, which Riskwatch never lets a browser contact.
+  - Viewers' IP addresses are dropped in the backend. Names show by default, like Media's Now
+    playing, with an option to hide them.
+  - Tests: the module's tests; both widgets' backends against a real Riskwatch (b7dca22) holding
+    made-up games and three viewers of a test stream; the result drawn in Chromium, dark and
+    light. Not tried: real ESPN logos (blocked where it was built), a RedZone channel or a
+    transcoded one being watched, the owner's own server.
+
 - **Ask your own AI from a board** (branch `claude/project-thread-idfdfu`, 2026-12-23): the owner
   plans a local model server, probably Ollama, and wants a box to query it. New module `local-ai`
   1.0.0: integrations for Ollama and for OpenAI-compatible servers (so the choice of software
