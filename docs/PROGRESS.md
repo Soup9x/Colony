@@ -16,6 +16,11 @@ created on 2026-12-22 (`agent/internal/update/keys/release-2026.pem`).
 
 ### After v1 (2026-12-19)
 
+- **Docker host widget readings** (branch `claude/project-thread-pe84yo`, 2026-12-23): the widget
+  showed "[object HTMLDivElement]" for each container's CPU and memory, because it joined the
+  Containers page's bars as if they were text. The texts now come from `modules/docker/src/usage.ts`,
+  which both use. Docker 1.4.1.
+
 - **Needs attention** (branch `claude/project-thread-jsad2a`, 2026-12-23): asked for by the owner,
   for the top of a start page. One widget with everything that is wrong, worst first, each line a
   link, and "All good" when nothing is. Admins hide a line for a day, until it's fixed, or always.
