@@ -100,5 +100,5 @@ jobs:
       - name: Pack the official modules
         run: |
           ./dev sh -c 'pnpm --filter @colony/sdk build >/dev/null &&
-            node deploy/bundle-modules.mjs dist-modules apps essentials docker hosts riskwatch speedtest pulse media ups disks stratum local-ai hello'
+            node deploy/bundle-modules.mjs dist-modules apps essentials docker hosts riskwatch speedtest pulse media ups disks stratum local-ai spotify hello'
           ls dist-modules/packages/*.zip

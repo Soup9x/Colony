@@ -77,9 +77,18 @@ export async function api<T>(
 // ---- Riskwatch's shapes (subset) -------------------------------------------------------
 
 export interface TeamRef {
+  id: number;
   name: string;
   short_name: string;
   abbreviation: string;
+  /** The image's original address (ESPN, TheSportsDB); see `teamLogo`. */
+  logo_url: string;
+}
+
+export interface TeamColor {
+  id: number;
+  /** "552583", without a #; empty when the source has none. */
+  color: string;
 }
 
 export interface WatchChannel {
@@ -92,6 +101,7 @@ export interface WatchChannel {
 
 export interface SportsEvent {
   id: number;
+  league_id: number;
   league_name: string;
   league_abbreviation: string;
   sport: string;
@@ -114,8 +124,22 @@ export interface SportsEvent {
   channels: WatchChannel[];
 }
 
+export interface ActiveStream {
+  channel_id: number;
+  channel_name: string;
+  preset: string;
+  stream_id: number;
+  viewers: {
+    id: number;
+    username: string;
+    device: string;
+    output: string;
+    started_at: string;
+  }[];
+}
+
 export interface Dashboard {
-  streams: unknown[];
+  streams: ActiveStream[];
   providers: {
     id: number;
     name: string;
@@ -425,5 +449,154 @@ export function redzone(
           hot: g.moment,
         })),
       })),
+  };
+}
+
+// ---- Scoreboard ------------------------------------------------------------------------
+
+export interface Side {
+  name: string;
+  abbreviation: string;
+  logo: string | null;
+  /** "#552583", or null when Riskwatch knows no color for the team. */
+  color: string | null;
+  /** Null before the game and for spoiler-free users. */
+  score: string | null;
+  /** Ahead right now; never set without a score. */
+  leading: boolean;
+}
+
+export interface Card extends Game {
+  /** Null for races and other events without two teams. */
+  away: Side | null;
+  home: Side | null;
+}
+
+export interface ScoreboardData {
+  server: string;
+  cards: Card[];
+  /** More games matched than were asked for. */
+  more: number;
+}
+
+/**
+ * Team logos load in the browser straight from the sports sites Riskwatch gets its schedules
+ * from. Any other host could be the IPTV provider's, which Riskwatch never lets a browser
+ * contact, so those are dropped.
+ */
+const LOGO_HOSTS = ['espncdn.com', 'thesportsdb.com'];
+
+export function teamLogo(raw: string | undefined): string | null {
+  if (!raw) return null;
+  try {
+    const u = new URL(raw);
+    const known = LOGO_HOSTS.some((h) => u.hostname === h || u.hostname.endsWith(`.${h}`));
+    return u.protocol === 'https:' && known ? u.href : null;
+  } catch {
+    return null;
+  }
+}
+
+export type Colors = Map<number, string>;
+
+export function toCard(e: SportsEvent, game: Game, colors: Colors, logos: boolean): Card {
+  if (!e.away || !e.home) return { ...game, away: null, home: null };
+  const away = Number(e.away_score);
+  const home = Number(e.home_score);
+  const side = (t: TeamRef, score: string, ahead: boolean): Side => {
+    const color = colors.get(t.id) ?? '';
+    return {
+      name: t.short_name || t.name,
+      abbreviation: t.abbreviation || (t.short_name || t.name).slice(0, 3).toUpperCase(),
+      logo: logos ? teamLogo(t.logo_url) : null,
+      color: /^[0-9a-f]{6}$/i.test(color) ? `#${color}` : null,
+      // toGame decides whether scores may show at all.
+      score: game.score === null ? null : score,
+      leading: game.score !== null && ahead,
+    };
+  };
+  return {
+    ...game,
+    away: side(e.away, e.away_score, away > home),
+    home: side(e.home, e.home_score, home > away),
+  };
+}
+
+// ---- Now watching ----------------------------------------------------------------------
+
+/** What a channel shows, from the schedule. */
+export interface OnChannel {
+  title: string;
+  league: string;
+  detail: string;
+}
+
+export interface WatchingData {
+  server: string;
+  admin: boolean;
+  viewers: number;
+  channels: {
+    name: string;
+    /** The game on the channel, when the schedule knows it. */
+    game: OnChannel | null;
+    /** "1080p60", or empty when Riskwatch hasn't measured the stream. */
+    quality: string;
+    watchUrl: string | null;
+    viewers: { name: string | null; device: string; startedAt: string }[];
+  }[];
+}
+
+/** Which live game each channel and each provider stream shows. */
+export function onAir(events: SportsEvent[], now: number): Record<string, OnChannel> {
+  const out: Record<string, OnChannel> = {};
+  for (const e of events) {
+    if (e.removed || !isLive(e, now)) continue;
+    const g = { title: title(e), league: e.league_abbreviation || e.league_name };
+    const on = { ...g, detail: e.status === 'live' ? e.status_detail : '' };
+    for (const s of e.streams) out[`s${s.stream_id}`] = on;
+    for (const c of e.channels) if (c.kind === 'event') out[`c${c.channel_id}`] = on;
+  }
+  return out;
+}
+
+/** Channels people watch, busiest first. Relays that only background checks read are left out. */
+export function watching(
+  server: Server,
+  streams: ActiveStream[],
+  games: Record<string, OnChannel>,
+  quality: Record<string, string>,
+  showNames: boolean,
+): WatchingData {
+  const byChannel = new Map<number, WatchingData['channels'][number]>();
+  for (const s of streams) {
+    if (!s.viewers.length) continue;
+    // A channel has one relay per transcoding preset: show it once.
+    let c = byChannel.get(s.channel_id);
+    if (!c) {
+      c = {
+        name: s.channel_name,
+        game: games[`c${s.channel_id}`] ?? games[`s${s.stream_id}`] ?? null,
+        quality: s.preset ? '' : (quality[s.stream_id] ?? ''),
+        // Negative ids are single feeds of a game, which have no player page.
+        watchUrl: s.channel_id > 0 ? `${server.links}/watch/${s.channel_id}` : null,
+        viewers: [],
+      };
+      byChannel.set(s.channel_id, c);
+    } else if (!c.quality && !s.preset) c.quality = quality[s.stream_id] ?? '';
+    for (const v of s.viewers)
+      c.viewers.push({
+        name: showNames ? v.username : null,
+        device: v.device,
+        startedAt: v.started_at,
+      });
+  }
+  const channels = [...byChannel.values()];
+  for (const c of channels) c.viewers.sort((a, b) => a.startedAt.localeCompare(b.startedAt));
+  channels.sort((a, b) => b.viewers.length - a.viewers.length || a.name.localeCompare(b.name));
+  return {
+    server: hostOf(server.url),
+    admin: true,
+    viewers: channels.reduce((n, c) => n + c.viewers.length, 0),
+    channels,
   };
 }
