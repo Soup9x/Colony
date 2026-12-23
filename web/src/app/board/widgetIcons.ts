@@ -33,6 +33,8 @@ const WIDGETS: Record<string, string> = {
   'essentials.spacer': 'spacer',
   'essentials.weather': 'cloud',
   'hosts.host': 'cpu',
+  'media.alerts': 'shield',
+  'media.history': 'history',
   'media.indexers': 'search',
   'media.library': 'film',
   'media.queue': 'download',

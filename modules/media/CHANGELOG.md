@@ -1,5 +1,13 @@
 # Changelog
 
+## 1.3.0
+
+- New integration: **Tracearr**, which watches Plex, Jellyfin and Emby servers. It needs a public
+  API key from Tracearr's settings.
+- **Now playing** works with Tracearr too, with the streams of all its servers in one list.
+- New widget **Watch history**: today's plays, hours and people, and what was watched last.
+- New widget **Rule alerts**: who broke one of your Tracearr rules, those not acknowledged first.
+
 ## 1.2.0
 
 Needs a Colony with module API revision 8.

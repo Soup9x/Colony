@@ -8,37 +8,43 @@ import {
 import {
   MediaError,
   SERVICE_NAMES,
+  alerts,
   connFor,
   connOf,
   identify,
   indexers,
   library,
   missing,
+  plays,
   queue,
   releases,
   requests,
   serviceList,
   streams,
   testIndexers,
+  today,
   torrents,
   upcoming,
+  type Alert,
   type Count,
   type Download,
   type Conn,
   type Indexer,
   type IndexerTest,
   type Missing,
+  type Play,
   type Release,
   type Requests,
   type Service,
   type Stream,
+  type Today,
   type Torrents,
   type Upcoming,
 } from './clients.ts';
 
 /**
- * Media: the media stack on the dashboard. Eight integration types (Plex, Jellyfin, Tautulli,
- * Sonarr, Radarr, Prowlarr, Seerr, qBittorrent); a widget asks its integration when the shell
+ * Media: the media stack on the dashboard. Nine integration types (Plex, Jellyfin, Tautulli,
+ * Tracearr, Sonarr, Radarr, Prowlarr, Seerr, qBittorrent); a widget asks its integration when the shell
  * refreshes it, and a few combine all they can use when none is chosen. Nothing is started,
  * approved or deleted from here; the one action has Prowlarr test its indexers. Nothing is
  * stored either, apart from short-lived caches in memory.
@@ -49,6 +55,18 @@ export interface StreamsData {
   service: Service;
   streams: Stream[];
   transcoding: number;
+}
+export interface HistoryData {
+  /** null when it is switched off or Tracearr didn't say. */
+  today: Today | null;
+  items: Play[];
+  failures: Failure[];
+}
+export interface AlertsData {
+  /** Not acknowledged, among the latest 100 per Tracearr. */
+  open: number;
+  items: Alert[];
+  failures: Failure[];
 }
 export interface LibraryData {
   server: string;
@@ -115,6 +133,8 @@ const TEST_TTL_MS = 60 * 60_000;
 const MONTHS_BACK = 1;
 const MONTHS_AHEAD = 3;
 const MAX_RELEASES = 1000;
+/** In "Watch history" and "Rule alerts". */
+const TRACEARR_ROWS = 30;
 /** Per service, in "Missing and queued". */
 const WANTED_ITEMS = 20;
 
@@ -153,6 +173,8 @@ const withoutPosters = <T extends { poster: string | null }>(
   options: Record<string, Json>,
 ) => (options.showPosters === false ? items.map((i) => ({ ...i, poster: null })) : items);
 
+const latestFirst = (a: { at: string }, b: { at: string }) => Date.parse(b.at) - Date.parse(a.at);
+
 const daysOf = (v: Json | undefined) =>
   typeof v === 'number' && Number.isInteger(v) ? Math.min(60, Math.max(1, v)) : 7;
 
@@ -182,7 +204,7 @@ function integrationTest(service: Service) {
 export default defineModule({
   widgets: {
     async streams(options, ctx): Promise<StreamsData> {
-      const c = connFor(ctx.integration, ['plex', 'jellyfin', 'tautulli']);
+      const c = connFor(ctx.integration, ['plex', 'jellyfin', 'tautulli', 'tracearr']);
       let list = await streams(ctx.sdk, c);
       // Left out here, not in the browser: a public board must not receive the names at all.
       if (options.showUsers === false) list = list.map((s) => ({ ...s, user: '' }));
@@ -191,6 +213,49 @@ export default defineModule({
         service: serviceOf(ctx),
         streams: list,
         transcoding: list.filter((s) => s.transcoding).length,
+      };
+    },
+
+    async history(options, ctx): Promise<HistoryData> {
+      const timezone = ctx.sdk.format.prefs?.timezone ?? 'UTC';
+      const { results, failures } = await each(ctx, ['tracearr'], async (c) => {
+        const [items, numbers] = await Promise.all([
+          plays(ctx.sdk, c),
+          // A bonus: the list is still worth showing without them.
+          options.showToday === false ? null : today(ctx.sdk, c, timezone).catch(() => null),
+        ]);
+        return { items, numbers };
+      });
+      const numbers = results.flatMap((r) => (r.numbers ? [r.numbers] : []));
+      const items = results
+        .flatMap((r) => r.items)
+        .sort((a, b) => Number(b.playing) - Number(a.playing) || latestFirst(a, b))
+        .slice(0, TRACEARR_ROWS);
+      return {
+        today: numbers.length
+          ? {
+              plays: sum(numbers.map((n) => n.plays)),
+              hours: sum(numbers.map((n) => n.hours)),
+              users: sum(numbers.map((n) => n.users)),
+            }
+          : null,
+        // Left out here, not in the browser: a public board must not receive the names at all.
+        items: options.showUsers === false ? items.map((i) => ({ ...i, user: '' })) : items,
+        failures,
+      };
+    },
+
+    async alerts(options, ctx): Promise<AlertsData> {
+      const { results, failures } = await each(ctx, ['tracearr'], (c) => alerts(ctx.sdk, c));
+      const all = results.flat();
+      const open = all.filter((a) => !a.acknowledged);
+      const items = (options.show === 'all' ? all : open)
+        .sort((a, b) => Number(a.acknowledged) - Number(b.acknowledged) || latestFirst(a, b))
+        .slice(0, TRACEARR_ROWS);
+      return {
+        open: open.length,
+        items: options.showUsers === false ? items.map((i) => ({ ...i, user: '' })) : items,
+        failures,
       };
     },
 
@@ -353,6 +418,7 @@ export default defineModule({
     plex: integrationTest('plex'),
     jellyfin: integrationTest('jellyfin'),
     tautulli: integrationTest('tautulli'),
+    tracearr: integrationTest('tracearr'),
     sonarr: integrationTest('sonarr'),
     radarr: integrationTest('radarr'),
     prowlarr: integrationTest('prowlarr'),
@@ -384,6 +450,51 @@ export default defineModule({
             state: 'paused',
             progress: 0.8,
             transcoding: true,
+          },
+        ],
+      }),
+      history: (): HistoryData => {
+        const ago = (hours: number) => new Date(Date.now() - hours * 3600e3).toISOString();
+        return {
+          today: { plays: 14, hours: 9.5, users: 4 },
+          failures: [],
+          items: [
+            {
+              title: 'The Long Winter',
+              subtitle: 'S02E05 · Thaw',
+              user: 'alex',
+              player: 'Living room TV',
+              from: 'Plex',
+              at: ago(0.4),
+              playing: true,
+              watched: false,
+              progress: 0.42,
+            },
+            {
+              title: 'Paper Boats',
+              subtitle: '2021',
+              user: 'kim',
+              player: 'Bedroom',
+              from: 'Jellyfin',
+              at: ago(3),
+              playing: false,
+              watched: true,
+              progress: 0.97,
+            },
+          ],
+        };
+      },
+      alerts: (): AlertsData => ({
+        open: 1,
+        failures: [],
+        items: [
+          {
+            rule: 'Two streams at once',
+            user: 'sam',
+            severity: 'warning',
+            acknowledged: false,
+            from: 'Plex',
+            at: new Date(Date.now() - 2 * 3600e3).toISOString(),
           },
         ],
       }),

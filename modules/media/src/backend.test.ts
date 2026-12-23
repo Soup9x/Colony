@@ -3,7 +3,9 @@ import type { Json, Manifest, WidgetIntegration } from '@colony/sdk';
 import { createFakeCore, type FakeHttpRequest } from '@colony/sdk/testing';
 import { describe, expect, it } from 'vitest';
 import module, {
+  type AlertsData,
   type CalendarData,
+  type HistoryData,
   type IndexersData,
   type LibraryData,
   type QueueData,
@@ -23,6 +25,7 @@ const HOSTS: Record<Service, string> = {
   plex: 'plex.lan:32400',
   jellyfin: 'jelly.lan:8096',
   tautulli: 'tautulli.lan:8181',
+  tracearr: 'tracearr.lan:3000',
   sonarr: 'sonarr.lan:8989',
   radarr: 'radarr.lan:7878',
   prowlarr: 'prowlarr.lan:9696',
@@ -151,6 +154,116 @@ const ANSWERS: Record<string, unknown> = {
         ],
       },
     },
+  },
+  // Tracearr
+  'tracearr /api/v1/public/health': {
+    status: 'ok',
+    version: '3.3.3',
+    servers: [
+      { id: 'a', name: 'Attic', type: 'plex', online: true, activeStreams: 1 },
+      { id: 'b', name: 'Cellar', type: 'jellyfin', online: false, activeStreams: 0 },
+    ],
+  },
+  'tracearr /api/v1/public/streams': {
+    data: [
+      {
+        serverId: 'a',
+        serverName: 'Attic',
+        username: 'alex',
+        mediaTitle: 'Thaw',
+        mediaType: 'episode',
+        showTitle: 'The Long Winter',
+        seasonNumber: 2,
+        episodeNumber: 5,
+        state: 'playing',
+        progressMs: 600_000,
+        durationMs: 2_400_000,
+        isTranscode: true,
+        videoDecision: 'transcode',
+        player: 'Living room',
+      },
+      {
+        serverId: 'b',
+        serverName: 'Cellar',
+        username: 'kim',
+        mediaTitle: 'Slow Song',
+        mediaType: 'track',
+        artistName: 'The Band',
+        state: 'paused',
+        progressMs: 0,
+        durationMs: null,
+        isTranscode: true,
+        videoDecision: null,
+        player: null,
+        device: 'Phone',
+      },
+    ],
+    summary: { total: 2 },
+  },
+  'tracearr /api/v1/public/stats/today': {
+    activeStreams: 2,
+    todayPlays: 14,
+    watchTimeHours: 9.5,
+    alertsLast24h: 1,
+    activeUsersToday: 4,
+  },
+  'tracearr /api/v1/public/history': {
+    data: [
+      {
+        serverName: 'Attic',
+        state: 'stopped',
+        mediaTitle: 'Night Train',
+        mediaType: 'movie',
+        year: 2019,
+        progressMs: 900,
+        totalDurationMs: 1000,
+        startedAt: soon(-3),
+        stoppedAt: soon(-1),
+        watched: true,
+        player: 'Plex Web',
+        user: { username: 'sam' },
+      },
+      {
+        serverName: 'Attic',
+        state: 'playing',
+        mediaTitle: 'Thaw',
+        mediaType: 'episode',
+        showTitle: 'The Long Winter',
+        seasonNumber: 2,
+        episodeNumber: 5,
+        progressMs: 250,
+        totalDurationMs: 1000,
+        startedAt: soon(-2),
+        stoppedAt: null,
+        watched: false,
+        player: 'Living room',
+        user: { username: 'alex' },
+      },
+    ],
+    meta: { total: 2, page: 1, pageSize: 20 },
+  },
+  'tracearr /api/v1/public/violations': {
+    data: [
+      {
+        serverName: 'Attic',
+        severity: 'low',
+        acknowledged: true,
+        data: { ip: '203.0.113.9' },
+        createdAt: soon(-1),
+        rule: { type: 'geo_restriction', name: 'Abroad' },
+        user: { username: 'kim' },
+      },
+      {
+        serverName: 'Attic',
+        severity: 'high',
+        acknowledged: false,
+        data: { ip: '203.0.113.7' },
+        createdAt: soon(-5),
+        rule: { type: 'concurrent_streams', name: '' },
+        user: { username: 'sam' },
+      },
+    ],
+    meta: { total: 2, page: 1, pageSize: 100 },
   },
   // Sonarr
   'sonarr /api/v3/system/status': { appName: 'Sonarr', version: '4.0.11' },
@@ -353,9 +466,11 @@ function setup(
             ? h['x-plex-token'] === KEY
             : service === 'jellyfin'
               ? h.authorization === `MediaBrowser Token="${KEY}"`
-              : service === 'tautulli'
-                ? u.searchParams.get('apikey') === KEY
-                : h['x-api-key'] === KEY;
+              : service === 'tracearr'
+                ? h.authorization === `Bearer ${KEY}`
+                : service === 'tautulli'
+                  ? u.searchParams.get('apikey') === KEY
+                  : h['x-api-key'] === KEY;
       if (!authed) return { status: 401 };
       if (!u.pathname.startsWith('/base')) return { status: 404 };
       const path = u.pathname.slice('/base'.length) || '/';
@@ -418,6 +533,84 @@ describe('media', () => {
       progress: 0.37,
       transcoding: false,
     });
+  });
+
+  it("lists the streams of all of Tracearr's servers", async () => {
+    const core = setup();
+    const d = (await core.widget('streams', {}, integration('tracearr'))) as StreamsData;
+    expect(d.transcoding).toBe(1);
+    expect(d.streams).toEqual([
+      {
+        title: 'The Long Winter',
+        subtitle: 'S02E05 · Thaw',
+        user: 'alex',
+        player: 'Living room',
+        state: 'playing',
+        progress: 0.25,
+        transcoding: true,
+        from: 'Attic',
+      },
+      {
+        title: 'Slow Song',
+        subtitle: 'The Band',
+        user: 'kim',
+        player: 'Phone',
+        state: 'paused',
+        progress: null,
+        transcoding: false, // only the sound is converted
+        from: 'Cellar',
+      },
+    ]);
+  });
+
+  it("shows Tracearr's history, what is on now first, with today's numbers", async () => {
+    const core = setup();
+    const d = (await core.widget('history', {}, [integration('tracearr')])) as HistoryData;
+    expect(d.today).toEqual({ plays: 14, hours: 9.5, users: 4 });
+    expect(d.items.map((i) => [i.title, i.user, i.playing, i.watched, i.progress])).toEqual([
+      ['The Long Winter', 'alex', true, false, 0.25],
+      ['Night Train', 'sam', false, true, 0.9],
+    ]);
+    const asked = core.httpCalls.find((c) => c.url.includes('/stats/today'))!;
+    expect(new URL(asked.url).searchParams.get('timezone')).toBe('UTC');
+
+    const calls = core.httpCalls.length;
+    const bare = (await core.widget(
+      'history',
+      { showToday: false, showUsers: false },
+      integration('tracearr'),
+    )) as HistoryData;
+    expect(bare.today).toBeNull();
+    expect(bare.items.map((i) => i.user)).toEqual(['', '']);
+    expect(core.httpCalls.length).toBe(calls + 1);
+  });
+
+  it("still shows the history without today's numbers", async () => {
+    const core = setup((req) => (req.url.includes('/stats/') ? { status: 500 } : undefined));
+    const d = (await core.widget('history', {}, integration('tracearr'))) as HistoryData;
+    expect(d).toMatchObject({ today: null, failures: [] });
+    expect(d.items).toHaveLength(2);
+  });
+
+  it('shows broken rules, by default those nobody acknowledged', async () => {
+    const core = setup();
+    const tracearr = integration('tracearr');
+    const open = (await core.widget('alerts', {}, tracearr)) as AlertsData;
+    expect(open.open).toBe(1);
+    expect(open.items).toMatchObject([
+      { rule: 'concurrent streams', user: 'sam', severity: 'high', acknowledged: false },
+    ]);
+    const all = (await core.widget(
+      'alerts',
+      { show: 'all', showUsers: false },
+      tracearr,
+    )) as AlertsData;
+    expect(all.items.map((a) => [a.rule, a.user])).toEqual([
+      ['concurrent streams', ''],
+      ['Abroad', ''],
+    ]);
+    // Addresses and the like stay in Tracearr.
+    expect(JSON.stringify(all)).not.toContain('203.0.113');
   });
 
   it('leaves the names out when asked to', async () => {
@@ -729,6 +922,14 @@ describe('media', () => {
     expect(await test('plex')).toEqual({ state: 'up', reason: 'Attic 1.41.0.8994' });
     expect(await test('jellyfin')).toEqual({ state: 'up', reason: 'Cellar 10.10.3' });
     expect(await test('tautulli')).toEqual({ state: 'up', reason: 'Tautulli v2.15.1' });
+    expect(await test('tracearr')).toEqual({
+      state: 'up',
+      reason: "Tracearr 3.3.3; it can't reach Cellar",
+    });
+    expect(await test('tracearr', {}, 'wrong')).toEqual({
+      state: 'down',
+      reason: 'Tracearr refused the API key.',
+    });
     expect(await test('sonarr')).toEqual({ state: 'up', reason: 'Sonarr 4.0.11' });
     expect(await test('radarr')).toEqual({ state: 'up', reason: 'Radarr 5.14.0' });
     expect(await test('prowlarr')).toEqual({ state: 'up', reason: 'Prowlarr 1.28.2' });

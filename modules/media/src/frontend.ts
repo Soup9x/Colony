@@ -1,7 +1,9 @@
 import type { ElementContext } from '@colony/sdk';
 import type {
+  AlertsData,
   CalendarData,
   Failure,
+  HistoryData,
   IndexersData,
   LibraryData,
   QueueData,
@@ -128,6 +130,10 @@ const CSS = `
   .foot select { font: inherit; color: var(--colony-color-text); background: var(--colony-color-surface-raised);
     border: 1px solid var(--colony-color-border); border-radius: var(--colony-radius-sm); padding: 2px var(--colony-space-1); }
   .foot b { color: var(--colony-color-text); font-weight: var(--colony-weight-medium); }
+
+  .alert { display: flex; align-items: center; gap: var(--colony-space-3); flex: none; }
+  .alert .item { flex: 1; }
+  .alert.seen .title { color: var(--colony-color-text-muted); }
 
   .indexer { display: flex; align-items: center; gap: var(--colony-space-2); }
   .indexer .item { flex: 1; }
@@ -307,9 +313,95 @@ class Streams extends Base<StreamsData> {
       const row = item(
         s.title,
         s.state === 'playing' ? '' : s.state,
-        [s.subtitle, who, s.transcoding ? 'converting' : ''].filter(Boolean).join(' · '),
+        [s.subtitle, who, s.from ?? '', s.transcoding ? 'converting' : '']
+          .filter(Boolean)
+          .join(' · '),
       );
       row.append(bar(s.progress, s.state === 'paused' ? 'paused' : ''));
+      list.append(row);
+    }
+    pad.append(list);
+    return [pad];
+  }
+}
+
+class History extends Base<HistoryData> {
+  protected view(d: HistoryData) {
+    const f = this.context?.format;
+    const pad = el('div', 'pad');
+    if (d.today) {
+      const n = (v: number, one: string, many: string): string =>
+        `${f ? f.number(v, { maximumFractionDigits: 1 }) : v} ${v === 1 ? one : many}`;
+      pad.append(
+        summary([
+          [`Today: ${n(d.today.plays, 'play', 'plays')}`, ''],
+          n(d.today.hours, 'hour', 'hours'),
+          n(d.today.users, 'person', 'people'),
+        ]),
+      );
+    }
+    pad.append(...this.failures(d.failures));
+    if (!d.items.length) {
+      pad.append(el('p', 'empty', 'Nothing was watched yet.'));
+      return [pad];
+    }
+    // Name the media server only when there is more than one.
+    const several = new Set(d.items.map((i) => i.from)).size > 1;
+    const list = el('div', 'list');
+    for (const p of d.items) {
+      const who = [p.user, p.player].filter(Boolean).join(' on ');
+      const far = p.watched
+        ? 'watched'
+        : p.progress === null
+          ? ''
+          : `${Math.floor(p.progress * 100)}%`;
+      list.append(
+        item(
+          p.title,
+          p.playing ? 'now' : this.relative(p.at),
+          [p.subtitle, who, several ? p.from : '', far].filter(Boolean).join(' · '),
+          p.playing ? 'good' : '',
+        ),
+      );
+    }
+    pad.append(list);
+    return [pad];
+  }
+}
+
+const SEVERITY = {
+  high: ['High', 'down'],
+  warning: ['Warning', 'degraded'],
+  low: ['Low', 'neutral'],
+} as const;
+
+class Alerts extends Base<AlertsData> {
+  protected view(d: AlertsData) {
+    const pad = el('div', 'pad');
+    if (d.items.length)
+      pad.append(summary([d.open ? [`${d.open} not acknowledged`, 'bad'] : 'All acknowledged']));
+    pad.append(...this.failures(d.failures));
+    if (!d.items.length) {
+      pad.append(
+        el('p', 'empty', this.opts.show === 'all' ? 'No rule was broken yet.' : 'No open alerts.'),
+      );
+      return [pad];
+    }
+    const several = new Set(d.items.map((i) => i.from)).size > 1;
+    const list = el('div', 'list');
+    for (const a of d.items) {
+      const row = el('div', `alert ${a.acknowledged ? 'seen' : ''}`.trim());
+      const [label, tone] = SEVERITY[a.severity];
+      row.append(
+        item(
+          a.rule,
+          this.relative(a.at),
+          [a.user, several ? a.from : '', a.acknowledged ? 'acknowledged' : '']
+            .filter(Boolean)
+            .join(' · '),
+        ),
+        ds('colony-badge', { tone: a.acknowledged ? 'neutral' : tone }, label),
+      );
       list.append(row);
     }
     pad.append(list);
@@ -906,6 +998,8 @@ class Indexers extends Base<IndexersData> {
 
 export function register() {
   customElements.define('colony-media-streams', Streams);
+  customElements.define('colony-media-history', History);
+  customElements.define('colony-media-alerts', Alerts);
   customElements.define('colony-media-library', Library);
   customElements.define('colony-media-upcoming', Upcoming);
   customElements.define('colony-media-queue', Queue);

@@ -1,8 +1,8 @@
 {
   "id": "media",
   "name": "Media",
-  "version": "1.2.0",
-  "description": "Your media stack on the dashboard: what is playing on Plex or Jellyfin, a release calendar, what is missing, downloads, requests and indexers.",
+  "version": "1.3.0",
+  "description": "Your media stack on the dashboard: what is playing on Plex or Jellyfin, who watched what, a release calendar, what is missing, downloads, requests and indexers.",
   "author": "Colony",
   "license": "MIT",
   "colonyApi": 1,
@@ -114,6 +114,40 @@
             "type": "string",
             "title": "Certificate to trust",
             "description": "Only when Tautulli uses https with a certificate that isn't from a public CA: paste its CA certificate, or Tautulli's own self-signed certificate (PEM). Colony still checks the certificate and its name.",
+            "maxLength": 20000
+          }
+        }
+      }
+    },
+    {
+      "id": "tracearr",
+      "name": "Tracearr",
+      "icon": "activity",
+      "configSchema": {
+        "type": "object",
+        "description": "Tracearr, which watches Plex, Jellyfin and Emby servers.",
+        "required": ["url", "apiKey"],
+        "properties": {
+          "url": {
+            "type": "string",
+            "format": "uri",
+            "title": "Address",
+            "description": "Where Colony reaches Tracearr, e.g. http://192.168.1.20:3000.",
+            "pattern": "^https?://",
+            "maxLength": 300
+          },
+          "apiKey": {
+            "type": "string",
+            "title": "API key",
+            "description": "Tracearr: Settings → the public API section. It starts with trr_pub_.",
+            "format": "password",
+            "minLength": 4,
+            "maxLength": 300
+          },
+          "caCert": {
+            "type": "string",
+            "title": "Certificate to trust",
+            "description": "Only when Tracearr uses https with a certificate that isn't from a public CA: paste its CA certificate, or Tracearr's own self-signed certificate (PEM). Colony still checks the certificate and its name.",
             "maxLength": 20000
           }
         }
@@ -300,10 +334,10 @@
     {
       "id": "streams",
       "name": "Now playing",
-      "description": "Who is watching what, on Plex, Jellyfin or Tautulli.",
+      "description": "Who is watching what, on Plex, Jellyfin, Tautulli or Tracearr.",
       "element": "colony-media-streams",
       "sizes": ["3x2", "2x2", "3x3", "4x2", "4x3", "4x4", "6x3", "6x4"],
-      "integrationTypes": ["plex", "jellyfin", "tautulli"],
+      "integrationTypes": ["plex", "jellyfin", "tautulli", "tracearr"],
       "data": {
         "provider": "streams",
         "intervalSec": 15,
@@ -315,6 +349,74 @@
           "showUsers": {
             "type": "boolean",
             "title": "Show who is watching",
+            "default": true
+          }
+        }
+      }
+    },
+    {
+      "id": "history",
+      "name": "Watch history",
+      "description": "Today's plays and hours in Tracearr, and what was watched last, by whom.",
+      "element": "colony-media-history",
+      "sizes": ["4x3", "3x2", "3x3", "3x4", "4x2", "4x4", "4x5", "6x3", "6x4"],
+      "integrationTypes": ["tracearr"],
+      "combinesIntegrations": true,
+      "data": {
+        "provider": "history",
+        "intervalSec": 60,
+        "staleAfterSec": 600
+      },
+      "optionsSchema": {
+        "type": "object",
+        "properties": {
+          "showToday": {
+            "type": "boolean",
+            "title": "Show today's numbers",
+            "default": true
+          },
+          "showUsers": {
+            "type": "boolean",
+            "title": "Show who watched",
+            "default": true
+          }
+        }
+      }
+    },
+    {
+      "id": "alerts",
+      "name": "Rule alerts",
+      "description": "Who broke one of your Tracearr rules, such as too many streams at once.",
+      "element": "colony-media-alerts",
+      "sizes": ["4x3", "3x2", "3x3", "3x4", "4x2", "4x4", "4x5", "6x3", "6x4"],
+      "integrationTypes": ["tracearr"],
+      "combinesIntegrations": true,
+      "data": {
+        "provider": "alerts",
+        "intervalSec": 60,
+        "staleAfterSec": 600
+      },
+      "optionsSchema": {
+        "type": "object",
+        "properties": {
+          "show": {
+            "type": "string",
+            "title": "Show",
+            "oneOf": [
+              {
+                "const": "open",
+                "title": "Only those not acknowledged"
+              },
+              {
+                "const": "all",
+                "title": "Latest alerts"
+              }
+            ],
+            "default": "open"
+          },
+          "showUsers": {
+            "type": "boolean",
+            "title": "Show who it was",
             "default": true
           }
         }
