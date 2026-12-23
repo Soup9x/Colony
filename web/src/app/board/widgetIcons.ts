@@ -14,6 +14,7 @@ const MODULES: Record<string, string> = {
   riskwatch: 'eye',
   speedtest: 'gauge',
   stratum: 'network',
+  unifi: 'wifi',
   ups: 'battery',
 };
 
@@ -46,6 +47,8 @@ const WIDGETS: Record<string, string> = {
   'speedtest.history': 'chart',
   'stratum.devices': 'router',
   'stratum.sites': 'home',
+  'unifi.clients': 'user',
+  'unifi.devices': 'router',
   'ups.history': 'chart',
 };
 
