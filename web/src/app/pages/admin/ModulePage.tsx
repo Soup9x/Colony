@@ -2,7 +2,7 @@ import { useQuery } from '@tanstack/react-query';
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Link, useNavigate, useParams } from 'react-router';
-import { del, get, post, put, type ModuleLog, type ModuleView } from '../../api.js';
+import { del, get, post, put, type LookupHit, type ModuleLog, type ModuleView } from '../../api.js';
 import { ErrorNote } from '../../components/ErrorNote.js';
 import {
   SchemaForm,
@@ -256,6 +256,11 @@ function ModuleSettings({ module: m }: { module: ModuleView }) {
           errors={Object.keys(errors).length ? errors : serverFormErrors(t, save.error)}
           secretSet={m.secretSettings}
           disabled={save.isPending}
+          lookup={(name, q) =>
+            get<{ items: LookupHit[] }>(`/lookups/${m.id}.${name}?q=${encodeURIComponent(q)}`).then(
+              (r) => r.items,
+            )
+          }
         />
         <ErrorNote error={save.error} />
         <div className="colony-row">

@@ -39,6 +39,37 @@ created on 2026-12-22 (`agent/internal/update/keys/release-2026.pem`).
     attention show up here by themselves; a commute part would need a service from that module.
   - Tests: unit tests, planner's against a real database, and a real core in Chromium with stand-ins for
     Open-Meteo and Ford over https. **Not tried: Open-Meteo itself, a real night, a real car.**
+- **Severe weather** (branch `claude/project-thread-q58iq7`, 2026-12-23): asked for by the owner. New
+  module `severe-weather` 1.0.0: the US National Weather Service's warnings, watches and advisories
+  for one place, on a widget and a page, in Needs attention, and as notifications. No API revision,
+  no migration, no new dependency.
+  - **Decision: a module of its own**, not part of Essentials' weather widget: it has to watch while
+    no board is open, and it covers the United States only.
+  - **Decision: advisories stay off Needs attention** and only warnings notify, unless the settings
+    say otherwise; in winter there's an advisory every other day.
+  - A warning is told once, by its event number (VTEC), which stays the same over its updates, and
+    again only when it gets worse. After ten minutes without an answer the widget and Needs
+    attention say that nothing can be checked, instead of "No warnings".
+  - Core: a module's settings can have a search box (`x-colony-lookup`), as widget settings do.
+  - Tests: unit tests, a real core in Chromium with made-up answers in the Weather Service's
+    format, and the module's reading of the real service's 970 alerts of 2026-12-23. **Not tried:**
+    a warning from start to end, and a notification on a phone.
+- **GitHub** (branch `claude/project-thread-4zwf36`, 2026-12-23): asked for by the owner. New module
+  `github` 1.0.0: open pull requests with their checks, GitHub Actions on each main branch, and new
+  releases, also of projects of others, in four widgets. A failed main branch goes to Needs attention.
+  Read-only token, two allowed hosts. No API revision, no migration, no new dependency.
+  - **Decision: checks come from GitHub Actions, not GitHub's Checks API**, which refuses fine-grained
+    tokens. The alternative is a classic token, and one that reads private repositories may also
+    write to them. The price: results from other services aren't shown.
+  - **Decision: REST with ETags, polled.** An unchanged answer doesn't count towards GitHub's limit.
+    Quiet repositories are asked about every ten minutes, those with a push in the last day every
+    minute.
+  - Each repository's checks are a status and each new release an event (`release.published`), both from
+    the core's five-minute check, so alert rules work with no board open.
+  - **The core refuses more than 10 requests of a module at the same time, and the fake core doesn't**:
+    unit tests alone don't show it. This module keeps to 8.
+  - Tests: unit tests, GitHub's real answers for this repository, and a real core in Chromium with a
+    stand-in for GitHub over https. **Not tried: the module with a real token, or private repositories.**
 - **iPhone and CarPlay widget** (branch `claude/project-thread-fjiuw5`, 2026-12-23): asked for by
   the owner, who chose Scriptable over an app of our own and these three lines: home status, next
   up, drive time (no gas). `GET /api/v1/glance`, the API key scope `glance`, and the script at
