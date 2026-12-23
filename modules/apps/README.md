@@ -6,7 +6,7 @@ board.
 
 - **Widget "App"**: name, address, icon (from Colony's icon library, an upload or a URL),
   description, and where it opens: a new tab, this tab, or a window inside Colony (a sandboxed
-  frame; some apps refuse to be framed and say so). The status dot comes from an HTTP check
+  frame; some apps refuse to be framed and say so). Hovering a tile shows its address. The status dot comes from an HTTP check
   Colony runs every minute: up for any answer below 500 (a login page still means the app is
   alive). "Check this address instead" checks an internal address when the tile opens a
   public one. The response time is the TCP connect time (ICMP ping needs privileges a

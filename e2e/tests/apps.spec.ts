@@ -61,6 +61,7 @@ test('bulk add puts tiles on a board with a live status dot', async () => {
   await expect(admin.getByText('Services')).toBeVisible();
   const tile = admin.getByRole('link', { name: /^Colony itself/ });
   await expect(tile).toHaveAttribute('href', SELF);
+  await expect(tile).toHaveAttribute('title', SELF);
   await expect(tile).toHaveAttribute('target', '_blank');
   // The core checks the address; the dot turns up within a refresh or two.
   await expect(tile).toHaveAttribute('aria-label', /Colony itself, Up/, { timeout: 45_000 });

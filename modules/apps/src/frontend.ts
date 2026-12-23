@@ -28,6 +28,19 @@ export function iconSrc(ref: string | undefined): string | null {
   return null;
 }
 
+/** The address shown when hovering a tile, without a password that may be in it. */
+export function shownAddress(url: string): string {
+  try {
+    const u = new URL(url);
+    if (!u.username && !u.password) return url;
+    u.username = '';
+    u.password = '';
+    return u.href;
+  } catch {
+    return url;
+  }
+}
+
 /** A design-system button (the real <button> is in its shadow root). */
 function button(text: string) {
   const b = document.createElement('colony-button');
@@ -116,6 +129,7 @@ export class AppTile extends HTMLElement {
     style.textContent = TILE_CSS;
     const a = el('a');
     a.href = o.url ?? '#';
+    if (o.url) a.title = shownAddress(o.url);
     if ((o.open ?? 'tab') === 'tab') {
       a.target = '_blank';
       a.rel = 'noopener noreferrer';
