@@ -304,7 +304,9 @@ describe.runIf(TEST_DB_URL)('SDK host (integration, real sandboxed workers)', ()
         s.on('close', () => open.delete(s));
         // Speaks first, then says everything twice, and hangs up on "bye".
         s.write('hello ');
-        s.on('data', (d) => (String(d) === 'bye' ? s.end() : s.write(Buffer.concat([d, d]))));
+        s.on('data', (d: Buffer) =>
+          String(d) === 'bye' ? s.end() : s.write(Buffer.concat([d, d])),
+        );
       });
       await new Promise<void>((r) => device.listen(0, '127.0.0.1', r));
       const to = {
