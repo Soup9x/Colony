@@ -136,6 +136,7 @@ function KioskBoard({ kiosk, queryKey }: { kiosk: Kiosk; queryKey: unknown[] }) 
           dispatch={dispatch}
           editing={false}
           readOnly
+          signedOut
           widgets={widgets}
           isCollapsed={isCollapsed}
           toggleCollapsed={(it) => setCollapsed((c) => ({ ...c, [it.id]: !isCollapsed(it) }))}

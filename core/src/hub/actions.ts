@@ -1,7 +1,7 @@
 import { createHash, randomBytes } from 'node:crypto';
 import { Ajv2020, type ValidateFunction } from 'ajv/dist/2020.js';
 import { and, desc, eq, lt, type SQL } from 'drizzle-orm';
-import type { Json, ManifestAction } from '@colony/sdk';
+import type { Json, ManifestAction, WidgetIntegration } from '@colony/sdk';
 import { recordActivity } from '../activity/activity.js';
 import type { Db } from '../db/client.js';
 import { actionsLog } from '../db/schema/index.js';
@@ -65,6 +65,9 @@ export class ActionService {
   private readonly validators = new Map<string, ValidateFunction>();
   /** How a target reads in the confirmation ("web on nas"); set by the hub. */
   describeTarget: (target: string) => Promise<string | null> = async () => null;
+  /** What an `integration:<id>` target is, for a module's handler; set by the hub. */
+  integrationFor: (id: number, moduleId: string) => Promise<WidgetIntegration | null> = async () =>
+    null;
   /** One-time confirmation tokens: sha256(token) → what they confirm. */
   private readonly confirmations = new Map<string, { fingerprint: string; expires: number }>();
 
@@ -158,7 +161,7 @@ export class ActionService {
         actionId: key,
         moduleId: action.moduleId,
         target,
-        params,
+        params: action.logParams === false ? {} : params,
         state: 'pending',
         actorType: actor.type,
         actorId: actor.id,
@@ -175,12 +178,17 @@ export class ActionService {
     try {
       const worker = this.modules.supervisor.worker(action.moduleId);
       if (!worker) throw new Error(`${action.moduleName} stopped.`);
+      const integration =
+        action.target === 'integration' && target
+          ? await this.integrationFor(Number(target.split(':')[1]), action.moduleId)
+          : null;
       const raw = await worker.call(
         'action',
         {
           id: action.id,
           target,
           params,
+          ...(integration ? { integration } : {}),
           actor: {
             type: actor.type === 'apikey' ? 'apiKey' : actor.type,
             ...(actor.id ? { id: actor.id } : {}),

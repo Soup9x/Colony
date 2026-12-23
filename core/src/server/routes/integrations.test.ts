@@ -20,6 +20,7 @@ const backend = `export default {
     },
   },
   widgets: { echo: async (options, ctx) => ({ integration: ctx.integration ?? null }) },
+  actions: { poke: async (target, params, ctx) => ({ ok: true, data: { got: ctx.integration ?? null } }) },
 };`;
 
 describe.runIf(TEST_DB_URL)('integrations API (integration)', () => {
@@ -39,7 +40,8 @@ describe.runIf(TEST_DB_URL)('integrations API (integration)', () => {
     });
     const manifest = testManifest({
       id: 'svc',
-      permissions: { network: ['integration'] },
+      permissions: { network: ['integration'], actions: true },
+      actions: [{ id: 'poke', name: 'Poke', target: 'integration' }],
       integrationTypes: [
         {
           id: 'server',
@@ -105,6 +107,18 @@ describe.runIf(TEST_DB_URL)('integrations API (integration)', () => {
     );
     expect(stored.rows).toHaveLength(1);
     expect(JSON.stringify(stored.rows)).not.toContain('k3y');
+  });
+
+  it('gives an action run on an integration its settings and secret', async () => {
+    const run = (target: string) => admin.post('/api/v1/actions/svc.poke/run', { target });
+    expect((await run(`integration:${id}`)).body.data.got).toMatchObject({
+      id,
+      type: 'svc.server',
+      name: 'NAS',
+      config: { url: 'http://127.0.0.1:9/' },
+      secrets: { apiKey: 'k3y' },
+    });
+    expect((await run('integration:999999')).body.data.got).toBeNull();
   });
 
   it('tests the connection: the module may reach the configured host, and gets the secret', async () => {

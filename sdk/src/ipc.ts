@@ -62,6 +62,7 @@ export interface CoreToWorker {
       widgetId: string;
       integrationId?: number;
       integration?: WidgetIntegration;
+      params?: Record<string, string>;
       actor?: Actor;
     };
     result: unknown;
@@ -88,6 +89,8 @@ export interface CoreToWorker {
       id: string;
       target: string | null;
       params: Record<string, Json>;
+      /** What an `integration:<id>` target is. */
+      integration?: WidgetIntegration;
       actor?: Actor;
       /** This run's grant for ctx.agents.act (absent from cores before agent actions). */
       runId?: string;
@@ -111,6 +114,8 @@ export interface CoreToWorkerNotify {
   event: { subId: string; event: ColonyEvent };
   settingsChanged: { settings: Record<string, Json> };
   prefsChanged: { prefs: FormatPrefs };
+  /** A piece of the answer to the worker's `sdk.http.stream` call with this id. */
+  httpText: { streamId: string; text: string };
 }
 
 /** Notifications the worker sends (no response). */
@@ -123,6 +128,9 @@ export interface WorkerNotify {
  * object. The full list lives with the core's SDK host; every call is permission-checked there.
  */
 export const SDK_PREFIX = 'sdk.';
+
+/** The longest an sdk.http.stream call may take in all. */
+export const HTTP_STREAM_MAX_MS = 30 * 60_000;
 
 export const HOOKS = ['onInstall', 'onEnable', 'onDisable', 'onUpgrade', 'onUninstall'] as const;
 export type HookName = (typeof HOOKS)[number];
