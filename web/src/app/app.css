@@ -835,6 +835,8 @@
   border-radius: var(--colony-radius-lg);
   background: var(--colony-color-surface-raised);
   font-size: var(--colony-text-sm);
+}
+
 /* Scrollbars in a board's tiles and a device's windows: soft, and with a mouse only there while
    the pointer or the keyboard focus is in that tile. The color is inherited, so it reaches into
    the modules' own elements (their width: scrollbars.ts). The space for them stays reserved, so
