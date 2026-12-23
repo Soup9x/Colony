@@ -1,0 +1,238 @@
+{
+  "id": "vms",
+  "name": "Virtual machines",
+  "version": "1.0.0",
+  "description": "Every virtual machine and container on your Proxmox servers: what is running, how busy it is and what needs attention, with start, shut down and restart after you confirm.",
+  "author": "Colony",
+  "license": "MIT",
+  "colonyApi": 1,
+  "permissions": {
+    "network": ["integration"],
+    "actions": true
+  },
+  "requires": {
+    "apiRevision": 8
+  },
+  "resources": {
+    "memoryMb": 96
+  },
+  "integrationTypes": [
+    {
+      "id": "proxmox",
+      "name": "Proxmox VE",
+      "icon": "di:proxmox.svg",
+      "configSchema": {
+        "type": "object",
+        "description": "A Proxmox VE server. For a cluster, add one of its servers: it knows them all. The module's README has the commands that make the token.",
+        "required": ["url", "tokenId", "tokenSecret"],
+        "properties": {
+          "url": {
+            "type": "string",
+            "format": "uri",
+            "title": "Address",
+            "description": "Where you open Proxmox, e.g. https://192.168.1.11:8006.",
+            "pattern": "^https://",
+            "maxLength": 300
+          },
+          "tokenId": {
+            "type": "string",
+            "title": "Token ID",
+            "description": "User, realm and token name, e.g. colony@pve!colony.",
+            "pattern": "^[^\\s!=]+@[^\\s!=]+![^\\s!=]+$",
+            "maxLength": 200
+          },
+          "tokenSecret": {
+            "type": "string",
+            "title": "Token secret",
+            "description": "Proxmox shows it once, when the token is made.",
+            "format": "password",
+            "minLength": 8,
+            "maxLength": 200
+          },
+          "caCert": {
+            "type": "string",
+            "title": "Certificate to trust",
+            "description": "Proxmox makes its own certificates. Paste the contents of /etc/pve/pve-root-ca.pem from the server; it covers every server of a cluster.",
+            "maxLength": 20000
+          }
+        }
+      }
+    }
+  ],
+  "widgets": [
+    {
+      "id": "overview",
+      "name": "Virtual machines",
+      "description": "How many are running, a block for each one, and how busy the servers under them are.",
+      "element": "colony-vms-overview",
+      "sizes": ["4x3", "2x2", "3x2", "4x2", "3x3", "4x4", "6x2", "6x3", "6x4"],
+      "integrationTypes": ["proxmox"],
+      "combinesIntegrations": true,
+      "data": {
+        "provider": "overview",
+        "intervalSec": 20,
+        "staleAfterSec": 120
+      },
+      "optionsSchema": {
+        "type": "object",
+        "properties": {
+          "show": {
+            "title": "Show",
+            "type": "string",
+            "oneOf": [
+              { "const": "all", "title": "Virtual machines and containers" },
+              { "const": "vm", "title": "Only virtual machines" },
+              { "const": "container", "title": "Only containers (LXC)" }
+            ],
+            "default": "all"
+          }
+        }
+      }
+    },
+    {
+      "id": "list",
+      "name": "Virtual machine cards",
+      "description": "A card for each one with its processor and memory use. Click one for its details and to start, shut down or restart it.",
+      "element": "colony-vms-list",
+      "sizes": ["6x4", "3x3", "4x3", "4x4", "6x3", "6x6", "8x4", "8x6", "12x4", "12x6"],
+      "integrationTypes": ["proxmox"],
+      "combinesIntegrations": true,
+      "data": {
+        "provider": "list",
+        "intervalSec": 20,
+        "staleAfterSec": 120
+      },
+      "optionsSchema": {
+        "type": "object",
+        "properties": {
+          "host": {
+            "type": "string",
+            "title": "Server",
+            "description": "Only what runs on this server. Type to pick one, or leave empty for all of them.",
+            "maxLength": 100,
+            "x-colony-lookup": "hosts"
+          },
+          "show": {
+            "title": "Show",
+            "type": "string",
+            "oneOf": [
+              { "const": "all", "title": "Virtual machines and containers" },
+              { "const": "vm", "title": "Only virtual machines" },
+              { "const": "container", "title": "Only containers (LXC)" }
+            ],
+            "default": "all"
+          },
+          "stopped": {
+            "type": "boolean",
+            "title": "Show stopped ones",
+            "default": true
+          },
+          "sort": {
+            "title": "Order",
+            "type": "string",
+            "oneOf": [
+              { "const": "name", "title": "By name" },
+              { "const": "cpu", "title": "Busiest processor first" },
+              { "const": "memory", "title": "Most memory first" }
+            ],
+            "default": "name"
+          }
+        }
+      }
+    },
+    {
+      "id": "guest",
+      "name": "One virtual machine",
+      "description": "One virtual machine or container: whether it runs, and its last hour.",
+      "element": "colony-vms-guest",
+      "sizes": ["3x2", "2x2", "4x2", "3x3", "4x3"],
+      "integrationTypes": ["proxmox"],
+      "combinesIntegrations": true,
+      "data": {
+        "provider": "guest",
+        "intervalSec": 20,
+        "staleAfterSec": 120
+      },
+      "optionsSchema": {
+        "type": "object",
+        "properties": {
+          "vm": {
+            "type": "string",
+            "title": "Virtual machine",
+            "description": "Type to pick one. Its number works too, e.g. 104.",
+            "maxLength": 200,
+            "x-colony-lookup": "guests"
+          }
+        }
+      }
+    }
+  ],
+  "actions": [
+    {
+      "id": "start",
+      "name": "Start virtual machine",
+      "description": "Start a virtual machine or container that is stopped.",
+      "icon": "check",
+      "target": "integration",
+      "hidden": true,
+      "paramsSchema": {
+        "type": "object",
+        "required": ["vm", "name"],
+        "additionalProperties": false,
+        "properties": {
+          "vm": {
+            "type": "string",
+            "title": "Which one",
+            "description": "qemu/100 or lxc/101.",
+            "maxLength": 20
+          },
+          "name": { "type": "string", "title": "Its name, to be sure", "maxLength": 200 }
+        }
+      }
+    },
+    {
+      "id": "shutdown",
+      "name": "Shut down virtual machine",
+      "description": "Ask the system inside to shut down, like its power button does.",
+      "icon": "x",
+      "target": "integration",
+      "hidden": true,
+      "paramsSchema": {
+        "type": "object",
+        "required": ["vm", "name"],
+        "additionalProperties": false,
+        "properties": {
+          "vm": {
+            "type": "string",
+            "title": "Which one",
+            "description": "qemu/100 or lxc/101.",
+            "maxLength": 20
+          },
+          "name": { "type": "string", "title": "Its name, to be sure", "maxLength": 200 }
+        }
+      }
+    },
+    {
+      "id": "restart",
+      "name": "Restart virtual machine",
+      "description": "Shut it down, then start it again.",
+      "icon": "refresh",
+      "target": "integration",
+      "hidden": true,
+      "paramsSchema": {
+        "type": "object",
+        "required": ["vm", "name"],
+        "additionalProperties": false,
+        "properties": {
+          "vm": {
+            "type": "string",
+            "title": "Which one",
+            "description": "qemu/100 or lxc/101.",
+            "maxLength": 20
+          },
+          "name": { "type": "string", "title": "Its name, to be sure", "maxLength": 200 }
+        }
+      }
+    }
+  ]
+}

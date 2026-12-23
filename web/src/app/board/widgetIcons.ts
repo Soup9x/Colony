@@ -20,6 +20,7 @@ const MODULES: Record<string, string> = {
   stratum: 'network',
   unifi: 'wifi',
   ups: 'battery',
+  vms: 'monitor',
 };
 
 const WIDGETS: Record<string, string> = {

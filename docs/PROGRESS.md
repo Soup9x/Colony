@@ -20,6 +20,23 @@ created on 2026-12-22 (`agent/internal/update/keys/release-2026.pem`).
 
 ### After v1 (2026-12-19)
 
+- **Virtual machines** (branch `claude/project-thread-7deg7s`, 2026-12-23): asked for by the owner.
+  New module `vms` 1.0.0: virtual machines and containers (LXC) on Proxmox VE, with three widgets, a
+  details dialog with history, start, shut down and restart, and lines in Needs attention. No new
+  API revision (it needs 8), no migration, no new dependency.
+  - Proxmox's own API with an API token, over https with its certificate checked: its CA
+    (`/etc/pve/pve-root-ca.pem`) goes in the integration. One request lists a whole cluster.
+  - **Decision: widgets, no page.** A page's provider doesn't get integrations; that would be a new
+    API revision, and three other modules are being built at the same time.
+  - **Decision: the details dialog asks for confirmation itself**, naming the machine: the core's
+    question can only name the integration. The name goes along with the action and the backend
+    refuses when it doesn't match. There is no hard stop, only a shutdown.
+  - A stopped one needs attention only when it is set to start with its server.
+  - `modules/vms/src/vms.ts` has the shapes the widgets use; `proxmox.ts` is the only source.
+    **Hyper-V isn't built**: it has no web API, so it would need an agent collector.
+  - Tests: unit tests, and a real core in Chromium with a stand-in for Proxmox over https. **Not
+    tried: a real Proxmox.** The API was read from Proxmox's source code.
+
 - **Ford car** (branch `claude/project-thread-vkqi3z`, 2026-12-23): asked for by the owner, who has a
   2019 Fusion SE. New module `ford` 1.0.0: gas, range, mileage, tires, oil life, battery, locks and
   warning lights on a board, and low gas and the like in Needs attention. No API revision, no
