@@ -1,6 +1,6 @@
 import type { Manifest } from '@colony/sdk';
 import { createFakeCore } from '@colony/sdk/testing';
-import { describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import manifestJson from '../manifest.json' with { type: 'json' };
 import mod from './backend.ts';
 
@@ -167,5 +167,87 @@ describe('essentials', () => {
     const core = createFakeCore(mod, { manifest, mock: true });
     expect(await core.widget('weather', {})).toMatchObject({ place: 'Oslo' });
     expect(await core.widget('rss', {})).toMatchObject({ title: 'Example news' });
+  });
+
+  describe('the weather service', () => {
+    const NOW = Date.parse('2026-12-23T12:20:00Z');
+    /** Open-Meteo's answer for a place five hours behind UTC. */
+    const answer = {
+      utc_offset_seconds: -18_000,
+      current: { temperature_2m: 4, apparent_temperature: 1, weather_code: 2, is_day: 0 },
+      hourly: {
+        time: ['2026-12-23T06:00', '2026-12-23T07:00', '2026-12-23T08:00', '2026-12-23T09:00'],
+        temperature_2m: [3, 4, null, 6],
+        weather_code: [2, 2, 2, 61],
+        precipitation_probability: [0, 5, 10, 80],
+        is_day: [0, 0, 1, 1],
+      },
+      daily: {
+        temperature_2m_max: [9, 5],
+        temperature_2m_min: [1, 0],
+        sunrise: ['2026-12-23T08:10', '2026-12-24T08:10'],
+        sunset: ['2026-12-23T17:15', '2026-12-24T17:16'],
+      },
+    };
+    const make = () =>
+      createFakeCore(mod, {
+        manifest,
+        http: () => ({ status: 200, body: JSON.stringify(answer) }),
+      });
+    beforeEach(() => void vi.useFakeTimers({ toFake: ['Date'], now: NOW }));
+    afterEach(() => void vi.useRealTimers());
+
+    it('tells today, from this hour on, and asks once for everyone', async () => {
+      const core = make();
+      const args = { place: 'Springfield, IL', latitude: 39.8, longitude: -89.6 };
+      const [today] = await Promise.all([
+        core.service('weather', 'today', args),
+        core.service('weather', 'today', args),
+      ]);
+      expect(today).toEqual({
+        place: 'Springfield, IL',
+        tempC: 4,
+        feelsC: 1,
+        sky: 'partly',
+        text: 'Partly cloudy',
+        isDay: false,
+        highC: 9,
+        lowC: 1,
+        sunrise: Date.parse('2026-12-23T13:10:00Z'),
+        sunset: Date.parse('2026-12-23T22:15:00Z'),
+        hours: [
+          {
+            at: Date.parse('2026-12-23T12:00:00Z'),
+            tempC: 4,
+            sky: 'partly',
+            isDay: false,
+            rain: 5,
+          },
+          { at: Date.parse('2026-12-23T14:00:00Z'), tempC: 6, sky: 'rain', isDay: true, rain: 80 },
+        ],
+      });
+      expect(core.httpCalls).toHaveLength(1);
+    });
+
+    it('falls back to the place of a weather widget in use, only when asked to', async () => {
+      const core = make();
+      expect(await core.service('weather', 'today', { anyPlace: true })).toBeNull();
+      const show = (place: string) =>
+        core.widget('weather', { place, latitude: 1, longitude: 2, days: 0 });
+      await show('Home');
+      expect(await core.service('weather', 'today', { anyPlace: true })).toMatchObject({
+        place: 'Home',
+      });
+      expect(await core.service('weather', 'today', {})).toBeNull();
+      await show('Cabin');
+      expect(await core.service('weather', 'today', { anyPlace: true })).toMatchObject({
+        place: 'Home',
+      });
+      vi.setSystemTime(NOW + 25 * 3_600_000);
+      await show('Cabin');
+      expect(await core.service('weather', 'today', { anyPlace: true })).toMatchObject({
+        place: 'Cabin',
+      });
+    });
   });
 });

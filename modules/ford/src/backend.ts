@@ -257,14 +257,13 @@ async function carData(options: Record<string, unknown>, sdk: Sdk): Promise<CarD
   };
 }
 
-/** For "Needs attention". Being signed out is in the module's status already. */
-function attention(sdk: Sdk): AttentionItem[] {
+/** What is wrong with the car. Being signed out is in the module's status already. */
+function problems(sdk: Sdk): AttentionItem[] {
   const r = reading;
   if (!r) return [];
-  const name = car?.name ?? 'Your Ford';
   const out: AttentionItem[] = [];
   const add = (key: string, title: string, more: Partial<AttentionItem> = {}) =>
-    out.push({ key, title: `${name}: ${title}`, severity: 'warning', ...more });
+    out.push({ key, title, severity: 'warning', ...more });
   if (isLowFuel(r)) {
     const range = r.rangeKm ? distance(r.rangeKm, isMetric(sdk, 'auto')) : null;
     add('fuel', `gas is at ${Math.round(r.fuel!)}%`, {
@@ -283,6 +282,27 @@ function attention(sdk: Sdk): AttentionItem[] {
       detail: r.warnings.join(', '),
     });
   return out;
+}
+const nameOf = () => car?.name ?? 'Your Ford';
+const attention = (sdk: Sdk) =>
+  problems(sdk).map((p) => ({ ...p, title: `${nameOf()}: ${p.title}` }));
+
+/** What the `ford-car@1` service tells other modules: nothing about locks, doors or places. */
+export interface CarSummary {
+  name: string;
+  color: string;
+  fuel: { percent: number; low: boolean } | null;
+  range: Amount | null;
+  /** "low tire pressure", "oil life is at 8%". */
+  problems: string[];
+  /** When the car last reported. */
+  at: string | null;
+}
+async function summary(sdk: Sdk): Promise<CarSummary | null> {
+  const d = await carData({ doors: false }, sdk);
+  if (d.state !== 'ok') return null;
+  const { name, color, fuel, range, at } = d;
+  return { name, color, fuel, range, problems: problems(sdk).map((p) => p.title), at };
 }
 const WHERE = { FL: 'Front left', FR: 'Front right', RL: 'Rear left', RR: 'Rear right' };
 
@@ -318,6 +338,8 @@ export default defineModule({
     await remind(sdk);
   },
   onDisable: clear,
+
+  services: { 'ford-car': { summary: (_args, { sdk }) => summary(sdk) } },
 
   widgets: { car: (options, { sdk }) => carData(options, sdk) },
 

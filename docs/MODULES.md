@@ -339,7 +339,9 @@ params?, target? }`. Choosing a result with `actionId` runs that action with `pa
   tell, throw: the widget then names your module instead of saying "All good". `modules/docker`
   and `modules/pulse` have one.
 - **lookups**: `{ <name>: (query, ctx) → [{ label, detail?, value }] }`, a search box for a
-  string field of a widget's `optionsSchema` (`"x-colony-lookup": "<name>"`). The admin types
+  string field of a widget's `optionsSchema` (`"x-colony-lookup": "<name>"`), or of the module's
+  `settingsSchema` in cores after 1.1.0 (an older one shows a plain text field, so accept typed
+  text too; `modules/severe-weather`). The admin types
   at least 2 characters; picking a result merges its `value` (a flat object of strings,
   numbers, booleans) into the options. List the other fields a result fills in
   `"x-colony-lookup-fills"`: typing in the box clears them, so a name never keeps the
@@ -367,7 +369,11 @@ params?, target? }`. Choosing a result with `actionId` runs that action with `pa
   provider then gets `ctx.integrations`, every integration it accepts by name (at most 20),
   instead of `ctx.integration`. Needs `requires.apiRevision: 8`; `modules/media` uses it.
 - **services**: `services: { 'nas-stats': { query(args, ctx) {...} } }` for `provides`.
-  Modules never import each other.
+  Modules never import each other. A caller only has to list the service in `consumes`, which the
+  admin isn't asked to approve, so leave out what is private. `ctx.actor` says which module calls
+  (`{ type: 'system', id: 'module:<id>' }`), not for which person: a service about someone's own
+  things has to name the callers it trusts with a user id, as `modules/planner` does for
+  `modules/brief`.
 
 ### Events
 

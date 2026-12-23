@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.2.0
+
+- Other modules can ask for the gas level, range and problems (the `ford-car@1` service), as the
+  Morning brief does. Locks and doors are left out.
+
 ## 1.1.0
 
 - The car drawing has much more detail: lights, mirrors, windows, body lines and shading in your
