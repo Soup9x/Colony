@@ -1531,6 +1531,8 @@
     "addKey": "Make an API key",
     "keysIntro": "For scripts and other tools. A key acts as the admin who made it, limited to its scopes. Send it as \"Authorization: Bearer <key>\".",
     "openapi": "API description (OpenAPI)",
+    "phoneIntro": "Colony on your iPhone and in CarPlay: make a key with only the Phone widget scope, and use this script in the Scriptable app.",
+    "phoneScript": "Widget script",
     "newKey": "Your new API key",
     "shownOnce": "Copy it now: Colony keeps only a fingerprint and can't show it again.",
     "done": "I've copied it",
@@ -1540,12 +1542,14 @@
     "scope": {
       "read": "Read",
       "write": "Change",
-      "actions": "Run actions"
+      "actions": "Run actions",
+      "glance": "Phone widget"
     },
     "scopeHint": {
       "read": "See boards, devices, status and metrics.",
       "write": "Change boards, devices, integrations, alerts and the like.",
-      "actions": "Run actions on hosts, containers and modules."
+      "actions": "Run actions on hosts, containers and modules.",
+      "glance": "Only the short summary for a phone widget: problems, your next calendar item and drive time. Choose just this one for a phone."
     },
     "neverAllowed": "No key can manage users, keys, webhooks or settings, install modules or updates, restore backups or import configuration: those need you, signed in.",
     "expires": "Expires",

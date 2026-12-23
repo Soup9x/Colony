@@ -163,7 +163,7 @@ Everything runs in containers, so Docker is the only thing you need on your mach
 | [Reverse proxy, HTTPS and Cloudflare Tunnel](docs/REVERSE_PROXY.md) | [Progress and decisions](docs/PROGRESS.md)             |
 | [Ways to sign in](docs/SIGN_IN.md)                                  | [Specification](docs/SPEC.md) and [plan](docs/PLAN.md) |
 | [Themes and custom CSS](docs/THEMING.md)                            | [v1 checklist and releasing](docs/V1_CHECKLIST.md)     |
-| [API and webhooks](docs/API.md)                                     |                                                        |
+| [API and webhooks](docs/API.md)                                     | [iPhone and CarPlay widget](docs/PHONE_WIDGET.md)      |
 
 ## License
 

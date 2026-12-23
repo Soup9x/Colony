@@ -7,6 +7,7 @@ import type pg from 'pg';
 import semver from 'semver';
 import { z } from 'zod';
 import {
+  type Actor,
   API_REVISION,
   targetsProblem,
   type AgentTarget,
@@ -1023,28 +1024,38 @@ export class ModuleManager {
             'ERR_PERMISSION',
           );
         }
-        const providerId = this.findProvider(p.ref, ctx.id);
-        const worker = providerId ? this.supervisor.worker(providerId) : null;
-        if (!providerId || !worker) {
-          throw new RpcError(
-            providerId
-              ? `The module providing "${p.ref}" (${providerId}) isn't running right now.`
-              : `No installed module provides "${p.ref}".`,
-            'ERR_NO_PROVIDER',
-          );
-        }
-        return worker.call(
-          'service',
-          {
-            name: name!,
-            method: p.method,
-            args: (p.args ?? null) as Json,
-            actor: { type: 'system', id: `module:${ctx.id}` },
-          },
+        return this.callService(
+          p.ref,
+          p.method,
+          (p.args ?? null) as Json,
+          { type: 'system', id: `module:${ctx.id}` },
           30_000,
+          ctx.id,
         );
       },
     );
+  }
+
+  /** Call a service some module provides, for a module (`except`: not its own) or a person. */
+  async callService(
+    ref: string,
+    method: string,
+    args: Json,
+    actor: Actor,
+    timeoutMs: number,
+    except?: string,
+  ): Promise<unknown> {
+    const providerId = this.findProvider(ref, except);
+    const worker = providerId ? this.supervisor.worker(providerId) : null;
+    if (!providerId || !worker) {
+      throw new RpcError(
+        providerId
+          ? `The module providing "${ref}" (${providerId}) isn't running right now.`
+          : `No installed module provides "${ref}".`,
+        'ERR_NO_PROVIDER',
+      );
+    }
+    return worker.call('service', { name: ref.split('@')[0]!, method, args, actor }, timeoutMs);
   }
 
   /** Reasons a manifest can't be installed here, in plain language. Empty = OK. */
