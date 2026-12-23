@@ -1,5 +1,6 @@
 import type { DeviceSectionContext, ElementContext, Format } from '@colony/sdk';
 import type { ContainerDetail, ContainerView, HostView, Totals } from './docker.ts';
+import { cpuText, memText, usageText } from './usage.ts';
 
 /**
  * Docker in the browser: a summary stat, a host card, the Containers page and a device
@@ -127,15 +128,15 @@ function miniBar(percent: number | undefined, text: string, title: string, level
 const cpu = (c: ContainerView) =>
   miniBar(
     c.cpuPercent,
-    c.cpuPercent === undefined ? '' : `${c.cpuPercent.toFixed(1)}%`,
-    c.cpuPercent === undefined ? '' : `CPU ${c.cpuPercent.toFixed(1)}% of one core`,
+    cpuText(c),
+    c.cpuPercent === undefined ? '' : `CPU ${cpuText(c)} of one core`,
   );
 const mem = (c: ContainerView, f: Format | undefined) => {
   if (c.memBytes === undefined || !f) return miniBar(undefined, '', '');
   const of = c.memLimit ? (c.memBytes / c.memLimit) * 100 : undefined;
   return miniBar(
     of ?? 0,
-    f.bytes(c.memBytes),
+    memText(c, f),
     `Memory ${f.bytes(c.memBytes)}${c.memLimit ? ` of ${f.bytes(c.memLimit)}` : ''}`,
   );
 };
@@ -802,8 +803,8 @@ class HostCard extends Base<{ host: HostView | null }> {
       const row = el('div', 'row');
       const name = el('span', 'name', c.name);
       name.title = `${c.image}\n${c.status}`;
-      const nums = [cpu(c), mem(c, this.context?.format)].filter(Boolean).join(' · ');
-      row.append(dot(c), name, el('span', 'nums', nums || uptime(c, this.context?.format)));
+      const f = this.context?.format;
+      row.append(dot(c), name, el('span', 'nums', usageText(c, f) || uptime(c, f)));
       rows.append(row);
     }
     if (!list.length && h.available) rows.append(el('p', 'empty', 'No containers.'));

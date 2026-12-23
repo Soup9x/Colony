@@ -20,6 +20,11 @@ created on 2026-12-22 (`agent/internal/update/keys/release-2026.pem`).
 
 ### After v1 (2026-12-19)
 
+- **Docker host widget readings** (branch `claude/project-thread-pe84yo`, 2026-12-23): the widget
+  showed "[object HTMLDivElement]" for each container's CPU and memory, because it joined the
+  Containers page's bars as if they were text. The texts now come from `modules/docker/src/usage.ts`,
+  which both use. Docker 1.4.1.
+
 - **README, install docs and screenshots brought up to date** (branch
   `claude/project-thread-b58719`, 2026-12-23): asked for by the owner. The README starts with the
   install and lists the modules; `INSTALL.md` has three ways to install, first steps, uninstalling
@@ -28,9 +33,7 @@ created on 2026-12-22 (`agent/internal/update/keys/release-2026.pem`).
     nothing, as the version is pinned. It points to "Update now" now. Only its messages changed.
   - `e2e/tests/readme-shots.spec.ts` brings its own stand-in agents, so the pictures show made-up
     hosts and containers. Its icons are Simple Icons (CC0).
-  - Found, not fixed: the **Docker host** widget shows "[object HTMLDivElement]" where a
-    container's CPU and memory should be (`modules/docker/src/frontend.ts`: `cpu()` and `mem()`
-    return elements there, and the widget joins them as text).
+  - Found on the way: the Docker host widget bug fixed in the entry above.
 
 - **Needs attention** (branch `claude/project-thread-jsad2a`, 2026-12-23): asked for by the owner,
   for the top of a start page. One widget with everything that is wrong, worst first, each line a

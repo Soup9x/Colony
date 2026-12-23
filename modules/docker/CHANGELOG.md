@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.4.1
+
+- The Docker host widget shows each container's CPU and memory again, and how long ago a stopped one
+  exited. It showed "[object HTMLDivElement]" instead.
+
 ## 1.4.0
 
 - **Needs attention** (the new widget) lists containers that keep restarting, are unhealthy, stopped with an error,

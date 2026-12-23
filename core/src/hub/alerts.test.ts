@@ -3,7 +3,7 @@ import { mkdtemp } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { eq, sql } from 'drizzle-orm';
-import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { searchActivity } from '../activity/activity.js';
 import { createDb } from '../db/client.js';
 import { runMigrations } from '../db/migrate.js';
@@ -445,8 +445,8 @@ describe.runIf(TEST_DB_URL)('notifications and alerts (integration)', () => {
       subject: 'device:77',
       payload: { name: 'gone' },
     });
-    await flush();
-    await flush();
+    // The rule reads the database before it sends, so wait for the message, not for a time.
+    await vi.waitFor(() => expect(sent).toHaveLength(1), { timeout: 5000 });
     await notify.flush();
     expect(sent.map((s) => s.m.title)).toEqual(['Device removed: device.deleted (device:77)']);
     await alerts.update(rule.id, { ...rule, enabled: false }, system);
