@@ -79,6 +79,8 @@ export interface FakeCoreOptions {
   widgetHosts?: string[];
   /** Results for sdk.checks by URL. Default: up in 12 ms (web: HTTP 200, connected in 1 ms). */
   checks?: (url: string) => Partial<Omit<CheckResult, 'key' | 'url' | 'intervalSec'>>;
+  /** How many notification channels a person has, by user id (`sdk.notify` with `userId`); default 1. */
+  userChannels?: Record<string, number>;
   /** Agents for sdk.agents.list (permissions.agentCollectors). */
   agents?: AgentInfo[];
   /**
@@ -407,7 +409,10 @@ export function createFakeCore(def: ModuleDefinition, opts: FakeCoreOptions = {}
       },
     },
     async notify(n) {
+      if (n.link !== undefined && !/^\/(?![/\\])/.test(n.link))
+        throw invalid('link: Use a path in Colony, like /m/my-module.');
       state.notifications.push(n);
+      return { channels: n.userId ? (opts.userChannels?.[n.userId] ?? 1) : 1 };
     },
     services: {
       async call<T>(ref: string, method: string, args?: Json) {

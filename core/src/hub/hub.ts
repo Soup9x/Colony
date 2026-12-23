@@ -127,6 +127,7 @@ export class Hub {
     this.notify = new NotifyService(db, {
       secretBox: deps.secretBox,
       log,
+      address: async () => (await deps.settings.get()).linkAddress ?? config.lanUrl,
       // Agents and their containers belong to the agent's device.
       subjects: new SubjectGraph(db, async (subject) => {
         const m = /^(?:agent:([^/]+)|container:([^/]+)\/.+)$/.exec(subject);

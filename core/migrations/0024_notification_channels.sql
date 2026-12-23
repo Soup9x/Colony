@@ -1,0 +1,3 @@
+ALTER TABLE "core"."notification_channels" ADD COLUMN "alerts" boolean DEFAULT true NOT NULL;--> statement-breakpoint
+ALTER TABLE "core"."notification_channels" ADD COLUMN "user_id" uuid;--> statement-breakpoint
+ALTER TABLE "core"."notification_channels" ADD CONSTRAINT "notification_channels_user_id_users_id_fk" FOREIGN KEY ("user_id") REFERENCES "core"."users"("id") ON DELETE set null ON UPDATE no action;

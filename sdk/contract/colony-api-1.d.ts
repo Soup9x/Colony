@@ -297,6 +297,23 @@ export interface Notification {
     /** Status subject this is about (e.g. `device:12`); used for dedup and maintenance windows. */
     subject?: string;
     dedupKey?: string;
+    /**
+     * For this person only (`ctx.actor.id`): it goes to the channels an admin set for their
+     * reminders, whatever the channel's minimum severity, also during maintenance, and its text
+     * isn't written to the activity log. Give each occurrence of a reminder its own `dedupKey`.
+     * API revision 11.
+     */
+    userId?: string;
+    /**
+     * A path in Colony to open from the notification, like `/m/my-module`. Left out when Colony
+     * doesn't know its own address. API revision 11.
+     */
+    link?: string;
+}
+/** What `sdk.notify` did (API revision 11; nothing before that). */
+export interface NotifyReceipt {
+    /** Channels it goes to. 0 for a `userId`: nobody set up a channel for that person yet. */
+    channels: number;
 }
 /** What a module's backend can do. Each call is checked against the manifest's permissions. */
 /** The latest result of a check (`sdk.checks`). */
@@ -452,7 +469,12 @@ export interface Sdk {
             delaySec?: number;
         }): Promise<string>;
     };
-    notify(n: Notification): Promise<void>;
+    /**
+     * Send a notification to the admin's channels, or to one person's (`userId`). Resolves once
+     * it is queued: retries are the core's, kept in memory. Rejects with `ERR_RATE_LIMIT` above
+     * 20 a minute.
+     */
+    notify(n: Notification): Promise<NotifyReceipt>;
     /**
      * Checks the core runs (permission `checks`), timings included. Call `http` or `watch`
      * again with the same key to keep using a check; checks not asked about for a day are
@@ -807,6 +829,8 @@ export interface FakeCoreOptions {
     widgetHosts?: string[];
     /** Results for sdk.checks by URL. Default: up in 12 ms (web: HTTP 200, connected in 1 ms). */
     checks?: (url: string) => Partial<Omit<CheckResult, 'key' | 'url' | 'intervalSec'>>;
+    /** How many notification channels a person has, by user id (`sdk.notify` with `userId`); default 1. */
+    userChannels?: Record<string, number>;
     /** Agents for sdk.agents.list (permissions.agentCollectors). */
     agents?: AgentInfo[];
     /**
