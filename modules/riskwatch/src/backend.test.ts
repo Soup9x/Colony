@@ -3,7 +3,15 @@ import { createFakeCore, type FakeHttpRequest } from '@colony/sdk/testing';
 import { describe, expect, it } from 'vitest';
 import manifestJson from '../manifest.json' with { type: 'json' };
 import mod from './backend.ts';
-import type { GamesData, RedZoneData, ServerData, SportsEvent } from './riskwatch.ts';
+import {
+  teamLogo,
+  type GamesData,
+  type RedZoneData,
+  type ScoreboardData,
+  type ServerData,
+  type SportsEvent,
+  type WatchingData,
+} from './riskwatch.ts';
 
 // JSON imports widen literals (colonyApi: number); the manifest is checked when packed.
 const manifest = manifestJson as Manifest;
@@ -25,6 +33,7 @@ const integration = (key = KEY): WidgetIntegration => ({
 function event(id: number, over: Partial<SportsEvent> = {}): SportsEvent {
   return {
     id,
+    league_id: 1,
     league_name: 'National Basketball Association',
     league_abbreviation: 'NBA',
     sport: 'basketball',
@@ -35,8 +44,20 @@ function event(id: number, over: Partial<SportsEvent> = {}): SportsEvent {
     time_tbd: false,
     status: 'scheduled',
     status_detail: '',
-    home: { name: 'Los Angeles Lakers', short_name: 'Lakers', abbreviation: 'LAL' },
-    away: { name: 'Atlanta Hawks', short_name: 'Hawks', abbreviation: 'ATL' },
+    home: {
+      id: 13,
+      name: 'Los Angeles Lakers',
+      short_name: 'Lakers',
+      abbreviation: 'LAL',
+      logo_url: 'https://a.espncdn.com/i/teamlogos/nba/500/lal.png',
+    },
+    away: {
+      id: 1,
+      name: 'Atlanta Hawks',
+      short_name: 'Hawks',
+      abbreviation: 'ATL',
+      logo_url: 'https://provider.example/atl.png',
+    },
     meeting: '',
     session_label: '',
     removed: false,
@@ -63,8 +84,8 @@ const EVENTS: SportsEvent[] = [
   event(2, {
     name: 'Chicago Bears at Detroit Lions',
     league_abbreviation: 'NFL',
-    home: { name: 'Detroit Lions', short_name: 'Lions', abbreviation: 'DET' },
-    away: { name: 'Chicago Bears', short_name: 'Bears', abbreviation: 'CHI' },
+    home: { id: 8, name: 'Detroit Lions', short_name: 'Lions', abbreviation: 'DET', logo_url: '' },
+    away: { id: 3, name: 'Chicago Bears', short_name: 'Bears', abbreviation: 'CHI', logo_url: '' },
     start_at: iso(2),
     estimated_end: iso(5),
     channels: [
@@ -96,6 +117,7 @@ interface Fake {
   admin?: boolean;
   spoilerFree?: boolean;
   calls?: FakeHttpRequest[];
+  streams?: unknown[];
 }
 
 function riskwatch(o: Fake = {}) {
@@ -116,6 +138,11 @@ function riskwatch(o: Fake = {}) {
     if (p === '/system/info') return json({ version: '1.4.0' });
     if (p === '/me/sports') return json({ spoiler_free: o.spoilerFree ?? false });
     if (p === '/sports/events') return json({ items: EVENTS, total: EVENTS.length });
+    if (p === '/sports/teams')
+      return json([
+        { id: 13, color: '552583' },
+        { id: 1, color: 'red;}' },
+      ]);
     if (p === '/redzone')
       return json({
         items: [
@@ -149,7 +176,7 @@ function riskwatch(o: Fake = {}) {
     if (!admin) return forbidden;
     if (p === '/dashboard')
       return json({
-        streams: [],
+        streams: o.streams ?? [],
         providers: [
           {
             id: 1,
@@ -181,6 +208,13 @@ function riskwatch(o: Fake = {}) {
     if (p === '/system/update') return json({ update_available: true, changelog: [{}, {}] });
     if (p === '/system/update/check' && m === 'POST')
       return json({ update_available: false, changelog: [] });
+    if (/^\/channels\/\d+$/.test(p))
+      return json({
+        streams: [
+          { id: 501, quality: { label: '1080p60' } },
+          { id: 502, quality: null },
+        ],
+      });
     if (p === '/providers')
       return json([
         { id: 1, enabled: true, refreshing: false },
@@ -268,6 +302,119 @@ describe('riskwatch games widget', () => {
     await expect(c.widget('games', {}, integration('rwk_wrong'))).rejects.toThrow(
       /refused the API key/,
     );
+  });
+});
+
+describe('riskwatch scoreboard widget', () => {
+  it('adds teams, colors and logos to the games, live first', async () => {
+    const calls: FakeHttpRequest[] = [];
+    const c = core({ calls });
+    const d = (await c.widget('scoreboard', {}, integration())) as unknown as ScoreboardData;
+    expect(d.cards.map((x) => x.id)).toEqual([1, 2]);
+    expect(d.cards[0]).toMatchObject({
+      live: true,
+      detail: 'Q3 4:12',
+      watchUrl: `${URL_}/watch/9001`,
+      // A logo from an unknown host and a color that isn't one are dropped.
+      away: { name: 'Hawks', score: '91', leading: true, logo: null, color: null },
+      home: {
+        name: 'Lakers',
+        score: '88',
+        leading: false,
+        logo: 'https://a.espncdn.com/i/teamlogos/nba/500/lal.png',
+        color: '#552583',
+      },
+    });
+    expect(d.cards[1]?.away).toMatchObject({ name: 'Bears', score: null, leading: false });
+    // Colors are kept: a second refresh doesn't ask again.
+    await c.widget('scoreboard', {}, integration());
+    expect(calls.filter((r) => r.url.includes('/sports/teams'))).toHaveLength(1);
+  });
+
+  it('gives nothing away to spoiler-free users, and can leave logos out', async () => {
+    const d = (await core({ spoilerFree: true }).widget(
+      'scoreboard',
+      { logos: false },
+      integration(),
+    )) as unknown as ScoreboardData;
+    for (const side of [d.cards[0]?.away, d.cards[0]?.home])
+      expect(side).toMatchObject({ score: null, leading: false, logo: null });
+  });
+
+  it('shows events without two teams by their title', async () => {
+    const d = (await core().widget(
+      'scoreboard',
+      { watchable: false },
+      integration(),
+    )) as unknown as ScoreboardData;
+    expect(d.cards.find((x) => x.id === 3)).toMatchObject({
+      title: 'UTA @ BOS',
+      away: null,
+      home: null,
+    });
+  });
+
+  it('only takes logos from the sports sites, over https', () => {
+    expect(teamLogo('https://r2.thesportsdb.com/x.png')).toBe('https://r2.thesportsdb.com/x.png');
+    expect(teamLogo('http://a.espncdn.com/x.png')).toBeNull();
+    expect(teamLogo('https://notespncdn.com/x.png')).toBeNull();
+    expect(teamLogo('nonsense')).toBeNull();
+  });
+});
+
+describe('riskwatch now watching widget', () => {
+  const viewer = (id: number, username: string, min: number) => ({
+    id,
+    username,
+    device: 'Chrome on Windows',
+    output: 'browser',
+    client_ip: '203.0.113.9',
+    started_at: iso(-min / 60),
+  });
+  const relay = (channel_id: number, over: object) => ({
+    channel_id,
+    channel_name: `Channel ${channel_id}`,
+    preset: '',
+    stream_id: 1,
+    viewers: [],
+    ...over,
+  });
+  const streams = [
+    relay(12, { stream_id: 502, viewers: [viewer(1, 'robin', 5)] }),
+    relay(9001, { stream_id: 501, viewers: [viewer(2, 'sam', 10)] }),
+    // The same channel, transcoded for someone else.
+    relay(9001, { stream_id: 501, preset: '720p', viewers: [viewer(3, 'alex', 90)] }),
+    // Only a background check reads it.
+    relay(13, {}),
+  ];
+
+  it('groups viewers by channel with the game and quality, busiest first', async () => {
+    const d = (await core({ streams }).widget(
+      'watching',
+      {},
+      integration(),
+    )) as unknown as WatchingData;
+    expect(d).toMatchObject({ admin: true, viewers: 3 });
+    expect(d.channels).toHaveLength(2);
+    expect(d.channels[0]).toMatchObject({
+      name: 'Channel 9001',
+      game: { title: 'Hawks @ Lakers', league: 'NBA', detail: 'Q3 4:12' },
+      quality: '1080p60',
+      watchUrl: `${URL_}/watch/9001`,
+    });
+    expect(d.channels[0]?.viewers.map((v) => v.name)).toEqual(['alex', 'sam']);
+    expect(d.channels[1]).toMatchObject({ name: 'Channel 12', game: null, quality: '' });
+    expect(JSON.stringify(d)).not.toContain('203.0.113.9');
+  });
+
+  it('leaves names out when asked, and needs an admin key', async () => {
+    const c = core({ streams });
+    const d = await c.widget('watching', { showUsers: false }, integration());
+    expect(JSON.stringify(d)).not.toMatch(/robin|sam|alex/);
+    expect(await c.widget('watching', {}, integration('rwk_viewer_key'))).toMatchObject({
+      admin: false,
+      channels: [],
+    });
   });
 });
 
@@ -417,6 +564,8 @@ describe('riskwatch background work', () => {
       title: 'Hawks @ Lakers',
     });
     expect(await c.widget('server')).toMatchObject({ admin: true });
+    expect(await c.widget('scoreboard')).toMatchObject({ cards: { length: 4 } });
+    expect(await c.widget('watching')).toMatchObject({ viewers: 3 });
     expect(await c.widget('redzone')).toMatchObject({ channels: [{ name: 'RedZone' }] });
   });
 });

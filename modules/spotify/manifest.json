@@ -1,0 +1,226 @@
+{
+  "id": "spotify",
+  "name": "Player for Spotify",
+  "version": "1.0.0",
+  "description": "What is playing on your Spotify account, live, with playback buttons and a small menu: up next, recent tracks, playlists and devices.",
+  "author": "Colony",
+  "license": "MIT",
+  "colonyApi": 1,
+  "requires": {
+    "apiRevision": 7
+  },
+  "permissions": {
+    "network": ["accounts.spotify.com", "api.spotify.com"],
+    "secrets": true,
+    "actions": true
+  },
+  "resources": {
+    "memoryMb": 64
+  },
+  "widgets": [
+    {
+      "id": "now",
+      "name": "Now playing on Spotify",
+      "description": "The track or podcast that is playing, with its cover and playback buttons. Tall sizes also show up next, recent tracks, playlists and devices.",
+      "element": "colony-spotify-now",
+      "sizes": ["4x2", "3x2", "6x2", "4x4", "3x4", "3x5", "4x5", "4x6", "6x4", "6x5"],
+      "appearance": {
+        "showTitle": false
+      },
+      "data": {
+        "provider": "now",
+        "intervalSec": 10,
+        "staleAfterSec": 120
+      }
+    }
+  ],
+  "pages": [
+    {
+      "id": "connect",
+      "title": "Spotify account",
+      "element": "colony-spotify-connect",
+      "icon": "link",
+      "nav": true,
+      "admin": true,
+      "data": {
+        "provider": "account",
+        "intervalSec": 30
+      }
+    }
+  ],
+  "actions": [
+    {
+      "id": "play",
+      "name": "Play",
+      "description": "Go on playing, or start a track, album or playlist.",
+      "target": "none",
+      "paramsSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "uris": {
+            "type": "array",
+            "minItems": 1,
+            "maxItems": 50,
+            "items": {
+              "type": "string",
+              "pattern": "^spotify:[a-z]+:[A-Za-z0-9]+$",
+              "maxLength": 100
+            }
+          }
+        }
+      }
+    },
+    {
+      "id": "pause",
+      "name": "Pause",
+      "description": "Pause Spotify.",
+      "target": "none",
+      "paramsSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {}
+      }
+    },
+    {
+      "id": "next",
+      "name": "Next track",
+      "description": "Skip to the next track on Spotify.",
+      "target": "none",
+      "paramsSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {}
+      }
+    },
+    {
+      "id": "previous",
+      "name": "Previous track",
+      "description": "Back to the previous track on Spotify.",
+      "target": "none",
+      "paramsSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {}
+      }
+    },
+    {
+      "id": "shuffle",
+      "name": "Shuffle",
+      "description": "Used by the widget.",
+      "target": "none",
+      "hidden": true,
+      "paramsSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["on"],
+        "properties": {
+          "on": {
+            "type": "boolean"
+          }
+        }
+      }
+    },
+    {
+      "id": "volume",
+      "name": "Volume",
+      "description": "Used by the widget.",
+      "target": "none",
+      "hidden": true,
+      "paramsSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["percent"],
+        "properties": {
+          "percent": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 100
+          }
+        }
+      }
+    },
+    {
+      "id": "device",
+      "name": "Play on another device",
+      "description": "Used by the widget.",
+      "target": "none",
+      "hidden": true,
+      "paramsSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["id"],
+        "properties": {
+          "id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 200
+          }
+        }
+      }
+    },
+    {
+      "id": "connect",
+      "name": "Start signing in to Spotify",
+      "description": "Used by the account page.",
+      "target": "none",
+      "hidden": true,
+      "logParams": false,
+      "paramsSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["clientId", "redirectUri"],
+        "properties": {
+          "clientId": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 100
+          },
+          "redirectUri": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 500
+          }
+        }
+      }
+    },
+    {
+      "id": "finish",
+      "name": "Finish signing in to Spotify",
+      "description": "Used by the account page.",
+      "target": "none",
+      "hidden": true,
+      "logParams": false,
+      "paramsSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["code", "state"],
+        "properties": {
+          "code": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 2000
+          },
+          "state": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 200
+          }
+        }
+      }
+    },
+    {
+      "id": "disconnect",
+      "name": "Disconnect Spotify",
+      "description": "Forget the Spotify account.",
+      "target": "none",
+      "hidden": true,
+      "confirm": true,
+      "paramsSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {}
+      }
+    }
+  ]
+}
