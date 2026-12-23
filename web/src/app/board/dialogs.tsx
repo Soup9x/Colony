@@ -176,7 +176,14 @@ export function ItemSettingsDialog({
             value={integrationId ? String(integrationId) : ''}
             onChange={(v) => setIntegrationId(v ? Number(v) : null)}
             options={[
-              { value: '', label: t('board.itemSettings.noIntegration') },
+              {
+                value: '',
+                label: t(
+                  type?.combinesIntegrations
+                    ? 'board.itemSettings.allIntegrations'
+                    : 'board.itemSettings.noIntegration',
+                ),
+              },
               ...choices.map((x) => ({ value: String(x.id), label: x.name })),
             ]}
             hint={t('board.itemSettings.integrationHint')}

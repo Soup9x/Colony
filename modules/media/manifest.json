@@ -1,13 +1,17 @@
 {
   "id": "media",
   "name": "Media",
-  "version": "1.1.0",
-  "description": "Your media stack on the dashboard: what is playing on Plex or Jellyfin, upcoming episodes and movies, downloads, requests and indexers.",
+  "version": "1.2.0",
+  "description": "Your media stack on the dashboard: what is playing on Plex or Jellyfin, a release calendar, what is missing, downloads, requests and indexers.",
   "author": "Colony",
   "license": "MIT",
   "colonyApi": 1,
   "permissions": {
-    "network": ["integration"]
+    "network": ["integration"],
+    "actions": true
+  },
+  "requires": {
+    "apiRevision": 8
   },
   "resources": {
     "memoryMb": 64
@@ -219,25 +223,25 @@
     },
     {
       "id": "overseerr",
-      "name": "Overseerr",
+      "name": "Seerr",
       "icon": "bell",
       "configSchema": {
         "type": "object",
-        "description": "Overseerr or Jellyseerr (requests).",
+        "description": "Seerr, or its predecessors Overseerr and Jellyseerr (requests).",
         "required": ["url", "apiKey"],
         "properties": {
           "url": {
             "type": "string",
             "format": "uri",
             "title": "Address",
-            "description": "Where Colony reaches Overseerr, e.g. http://192.168.1.20:5055.",
+            "description": "Where Colony reaches Seerr, e.g. http://192.168.1.20:5055.",
             "pattern": "^https?://",
             "maxLength": 300
           },
           "apiKey": {
             "type": "string",
             "title": "API key",
-            "description": "Overseerr: Settings → General → API Key.",
+            "description": "Seerr: Settings → General → API Key.",
             "format": "password",
             "minLength": 4,
             "maxLength": 300
@@ -245,7 +249,47 @@
           "caCert": {
             "type": "string",
             "title": "Certificate to trust",
-            "description": "Only when Overseerr uses https with a certificate that isn't from a public CA: paste its CA certificate, or Overseerr's own self-signed certificate (PEM). Colony still checks the certificate and its name.",
+            "description": "Only when Seerr uses https with a certificate that isn't from a public CA: paste its CA certificate, or Seerr's own self-signed certificate (PEM). Colony still checks the certificate and its name.",
+            "maxLength": 20000
+          }
+        }
+      }
+    },
+    {
+      "id": "qbittorrent",
+      "name": "qBittorrent",
+      "icon": "download",
+      "configSchema": {
+        "type": "object",
+        "description": "qBittorrent (downloads).",
+        "required": ["url", "apiKey"],
+        "properties": {
+          "url": {
+            "type": "string",
+            "format": "uri",
+            "title": "Address",
+            "description": "Where Colony reaches qBittorrent's WebUI, e.g. http://192.168.1.20:8080.",
+            "pattern": "^https?://",
+            "maxLength": 300
+          },
+          "username": {
+            "type": "string",
+            "title": "User name",
+            "description": "Of the WebUI. Leave empty with an API key.",
+            "maxLength": 200
+          },
+          "apiKey": {
+            "type": "string",
+            "title": "Password or API key",
+            "description": "The WebUI password, or an API key (qBittorrent 5.2 and newer: Options → WebUI).",
+            "format": "password",
+            "minLength": 1,
+            "maxLength": 300
+          },
+          "caCert": {
+            "type": "string",
+            "title": "Certificate to trust",
+            "description": "Only when qBittorrent uses https with a certificate that isn't from a public CA: paste its CA certificate, or qBittorrent's own self-signed certificate (PEM). Colony still checks the certificate and its name.",
             "maxLength": 20000
           }
         }
@@ -328,22 +372,132 @@
       }
     },
     {
+      "id": "wanted",
+      "name": "Missing and queued",
+      "description": "What Sonarr and Radarr still miss, and what they are downloading, with posters.",
+      "element": "colony-media-wanted",
+      "sizes": ["4x4", "3x3", "3x4", "4x3", "4x5", "5x4", "5x5", "6x4", "6x5"],
+      "integrationTypes": ["sonarr", "radarr"],
+      "combinesIntegrations": true,
+      "data": {
+        "provider": "wanted",
+        "intervalSec": 60,
+        "staleAfterSec": 600
+      },
+      "optionsSchema": {
+        "type": "object",
+        "properties": {
+          "showPosters": {
+            "type": "boolean",
+            "title": "Show posters",
+            "description": "Your browser loads them from TMDB and TheTVDB.",
+            "default": true
+          }
+        }
+      }
+    },
+    {
+      "id": "calendar",
+      "name": "Release calendar",
+      "description": "A month of episodes and movies from Sonarr and Radarr. Choose a day to see what comes out.",
+      "element": "colony-media-calendar",
+      "sizes": ["4x4", "3x3", "3x4", "4x3", "4x5", "5x4", "5x5", "6x4", "6x5"],
+      "integrationTypes": ["sonarr", "radarr"],
+      "combinesIntegrations": true,
+      "data": {
+        "provider": "calendar",
+        "intervalSec": 900,
+        "staleAfterSec": 4500
+      },
+      "optionsSchema": {
+        "type": "object",
+        "properties": {
+          "showPosters": {
+            "type": "boolean",
+            "title": "Show posters",
+            "description": "Your browser loads them from TMDB and TheTVDB.",
+            "default": true
+          },
+          "weekStart": {
+            "type": "string",
+            "title": "Week starts on",
+            "oneOf": [
+              {
+                "const": "monday",
+                "title": "Monday"
+              },
+              {
+                "const": "sunday",
+                "title": "Sunday"
+              }
+            ],
+            "default": "monday"
+          }
+        }
+      }
+    },
+    {
+      "id": "torrents",
+      "name": "Download client",
+      "description": "qBittorrent's downloads: progress, time left, ratio and speed.",
+      "element": "colony-media-torrents",
+      "sizes": ["8x4", "6x4", "4x3", "4x4", "5x4", "6x3", "6x5", "8x3", "8x5", "12x4"],
+      "integrationTypes": ["qbittorrent"],
+      "combinesIntegrations": true,
+      "data": {
+        "provider": "torrents",
+        "intervalSec": 10,
+        "staleAfterSec": 120
+      }
+    },
+    {
       "id": "requests",
       "name": "Requests",
-      "description": "Requests waiting for approval in Overseerr or Jellyseerr.",
+      "description": "The latest requests in Seerr, Overseerr or Jellyseerr, those waiting for approval first.",
       "element": "colony-media-requests",
-      "sizes": ["3x2", "2x2", "3x3", "4x2", "4x3", "4x4", "6x3", "6x4"],
+      "sizes": ["4x4", "3x2", "2x2", "3x3", "4x2", "4x3", "6x3", "6x4"],
       "integrationTypes": ["overseerr"],
       "data": {
         "provider": "requests",
         "intervalSec": 120,
         "staleAfterSec": 600
+      },
+      "optionsSchema": {
+        "type": "object",
+        "properties": {
+          "show": {
+            "type": "string",
+            "title": "Show",
+            "oneOf": [
+              {
+                "const": "all",
+                "title": "Latest requests"
+              },
+              {
+                "const": "pending",
+                "title": "Only those waiting for approval"
+              }
+            ],
+            "default": "all"
+          },
+          "showPosters": {
+            "type": "boolean",
+            "title": "Show pictures",
+            "description": "Your browser loads them from TMDB, and people's pictures from where Seerr says they are.",
+            "default": true
+          },
+          "showUsers": {
+            "type": "boolean",
+            "title": "Show who asked",
+            "default": true
+          }
+        }
       }
     },
     {
       "id": "indexers",
       "name": "Indexers",
-      "description": "Prowlarr's indexers: which work, which are failing.",
+      "description": "Prowlarr's indexers: which work, which are failing, and a button to test them all.",
       "element": "colony-media-indexers",
       "sizes": ["3x2", "2x2", "3x3", "4x2", "4x3", "4x4", "6x3", "6x4"],
       "integrationTypes": ["prowlarr"],
@@ -352,6 +506,15 @@
         "intervalSec": 300,
         "staleAfterSec": 1500
       }
+    }
+  ],
+  "actions": [
+    {
+      "id": "test-indexers",
+      "name": "Test all indexers",
+      "description": "Has Prowlarr try every indexer that is switched on.",
+      "icon": "search",
+      "target": "integration"
     }
   ]
 }

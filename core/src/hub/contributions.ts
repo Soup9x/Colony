@@ -289,6 +289,7 @@ export class ContributionService {
       widgetId: string;
       actor?: { type: 'user'; id: string };
       integration?: WidgetIntegration | null;
+      integrations?: WidgetIntegration[];
       params?: Record<string, string>;
     },
   ): Promise<unknown> {
@@ -305,6 +306,7 @@ export class ContributionService {
           widgetId: ctx.widgetId,
           params: ctx.params ?? {},
           ...(ctx.integration ? { integration: ctx.integration } : {}),
+          ...(ctx.integrations ? { integrations: ctx.integrations } : {}),
           ...(ctx.actor ? { actor: ctx.actor } : {}),
         },
         CONTRIBUTION_LIMITS.widgetTimeoutMs,
