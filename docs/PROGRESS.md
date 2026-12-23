@@ -26,6 +26,14 @@ created on 2026-12-22 (`agent/internal/update/keys/release-2026.pem`).
   - Not built: a meter for reserved ("committed") memory itself, which matters when it nears its
     limit because programs then fail to get memory.
 
+- **New widgets start with an integration** (branch `claude/project-thread-kgfovp`, 2026-12-23):
+  the owner had to open the settings of each new widget before it worked. A widget that needs an
+  integration is now added with one already chosen: the first (by name) of the type its manifest
+  lists first. The settings change it. All in the web app; no module, API or migration change.
+  - **Decision: nothing is preselected where none is a real choice**: app tiles (`"*"`, an
+    optional link) and widgets with `combinesIntegrations`, which start with all of them.
+  - Widgets already on a board aren't touched.
+
 - **Cloudflare Access, LDAP and RADIUS sign-in** (branch `claude/project-thread-7v5p5l`,
   2026-12-23): asked for by the owner. Settings → Sign-in methods, with a test button; guide in
   `docs/SIGN_IN.md`. Migration 0023 (`sign_in_methods`, `user_identities`, two columns on

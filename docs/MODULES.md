@@ -302,6 +302,9 @@ params?, target? }`. Choosing a result with `actionId` runs that action with `pa
   where `status` is its last health check). `"*"` in a widget's `integrationTypes` accepts
   any integration (Apps tiles use it to show a linked service's health). See
   `modules/hello` (the `endpoint` type and the Greeting widget).
+  A widget added from the picker starts bound to an integration that is already set up: the
+  first of the type listed first, so list the best source first. `"*"` and combining widgets
+  (below) start unbound. Still handle `ctx.integration` being absent.
   With `combinesIntegrations: true` a widget shows all of them until the admin chooses one: its
   provider then gets `ctx.integrations`, every integration it accepts by name (at most 20),
   instead of `ctx.integration`. Needs `requires.apiRevision: 8`; `modules/media` uses it.
