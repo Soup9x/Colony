@@ -173,6 +173,24 @@ describe('LDAP', () => {
     });
   });
 
+  it("refuses a trusted certificate that is for another server's name", async () => {
+    const other = createSelfSigned(new Date(), { dnsNames: ['other.example'] });
+    const person = { username: 'nolan', password: 'right' };
+    for (const startTls of [false, true]) {
+      const s = await fakeLdap(other, entries, { startTls });
+      const config = LdapConfig.parse({
+        url: `${startTls ? 'ldap' : 'ldaps'}://localhost:${s.port}`,
+        baseDn: 'DC=home',
+        bindDn: 'CN=svc,DC=home',
+        caCert: other.cert,
+      });
+      await expect(ldapSignIn(config, 'service', person), config.url).rejects.toMatchObject({
+        message: expect.stringContaining('ERR_TLS_CERT_ALTNAME_INVALID'),
+      });
+      await s.close();
+    }
+  });
+
   it('tells a wrong service account from a wrong password', async () => {
     const config = await setup();
     await expect(
