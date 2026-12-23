@@ -169,7 +169,15 @@ function makeSdk(i: WorkerInit): Sdk {
     tls: {
       async connect(to, on) {
         const id = `t${++seq}`;
-        tlsOpen.set(id, on);
+        // The answer to connect() and what follows can arrive in one go: the module gets its
+        // connection first.
+        let early: (() => void)[] | null = [];
+        let left = false;
+        const inOrder = (fn: () => void) => (early ? void early.push(fn) : fn());
+        tlsOpen.set(id, {
+          data: (d) => inOrder(() => left || on.data(d)),
+          close: (e) => inOrder(() => left || on.close(e)),
+        });
         const timeoutMs = Math.min(to.timeoutMs ?? 10_000, 60_000);
         try {
           await call('tls.connect', { ...to, timeoutMs, id }, timeoutMs + 5_000);
@@ -177,6 +185,12 @@ function makeSdk(i: WorkerInit): Sdk {
           tlsOpen.delete(id);
           throw err;
         }
+        setImmediate(() => {
+          const waiting = early ?? [];
+          early = null;
+          // One that throws is logged (unhandledRejection), as it doesn't end the worker otherwise.
+          for (const fn of waiting) void Promise.resolve().then(fn);
+        });
         const end = () => void call('tls.close', { id }).catch(() => {});
         return {
           write(data) {
@@ -190,6 +204,7 @@ function makeSdk(i: WorkerInit): Sdk {
             );
           },
           close() {
+            left = true;
             if (tlsOpen.delete(id)) end();
           },
         };

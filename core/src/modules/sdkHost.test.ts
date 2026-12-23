@@ -323,7 +323,7 @@ describe.runIf(TEST_DB_URL)('SDK host (integration, real sandboxed workers)', ()
             let c;
             await new Promise(async (resolve, reject) => {
               try {
-                c = await sdk.tls.connect(opts.to, {
+                const connecting = sdk.tls.connect(opts.to, {
                   data(d) {
                     got += new TextDecoder().decode(d);
                     if (got === 'hello ') c.write(new Uint8Array([97, 98]));
@@ -331,6 +331,8 @@ describe.runIf(TEST_DB_URL)('SDK host (integration, real sandboxed workers)', ()
                   },
                   close: (e) => { got += e ? e.message : ' closed'; resolve(); },
                 });
+                for (const end = Date.now() + (opts.busyMs ?? 0); Date.now() < end; );
+                c = await connecting;
               } catch (e) { reject(e); }
             });
             return got;
@@ -338,6 +340,8 @@ describe.runIf(TEST_DB_URL)('SDK host (integration, real sandboxed workers)', ()
           { network: ['localhost'] },
         );
         expect(await run({ to })).toEqual({ ok: true, value: 'hello abab closed' });
+        // The answer and the first data reach a busy module together: still in that order.
+        expect(await run({ to, busyMs: 300 })).toEqual({ ok: true, value: 'hello abab closed' });
         expect(await run({ to, leave: true })).toEqual({ ok: true, value: 'hello abab' });
         for (let i = 0; i < 100 && open.size; i++) await new Promise((r) => setTimeout(r, 10));
         expect(open.size).toBe(0);
