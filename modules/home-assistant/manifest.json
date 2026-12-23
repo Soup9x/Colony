@@ -1,0 +1,302 @@
+{
+  "id": "home-assistant",
+  "name": "Home Assistant",
+  "version": "1.0.0",
+  "description": "Your smart home on a board: lights you can switch and dim, the temperature in every room, doors, motion, batteries and any other sensor.",
+  "author": "Colony",
+  "license": "MIT",
+  "colonyApi": 1,
+  "requires": {
+    "apiRevision": 7
+  },
+  "permissions": {
+    "network": ["integration"],
+    "actions": true
+  },
+  "resources": {
+    "memoryMb": 96
+  },
+  "integrationTypes": [
+    {
+      "id": "server",
+      "name": "Home Assistant",
+      "icon": "di:home-assistant.svg",
+      "configSchema": {
+        "type": "object",
+        "description": "Your own Home Assistant. Colony reads from it, and changes only the lights and switches that an admin clicks on a board.",
+        "required": ["url", "token"],
+        "properties": {
+          "url": {
+            "type": "string",
+            "format": "uri",
+            "title": "Address",
+            "description": "Where Colony reaches Home Assistant, e.g. http://192.168.1.30:8123. Use its IP address if homeassistant.local doesn't work.",
+            "pattern": "^https?://",
+            "maxLength": 300
+          },
+          "token": {
+            "type": "string",
+            "title": "Access token",
+            "description": "In Home Assistant: your name (bottom left) › Security › Long-lived access tokens › Create token. Rooms are only known with the token of an administrator.",
+            "format": "password",
+            "minLength": 8,
+            "maxLength": 1000
+          },
+          "caCert": {
+            "type": "string",
+            "title": "Certificate to trust",
+            "description": "Only when Home Assistant uses https with a certificate that isn't from a public CA: paste its CA certificate, or its own self-signed certificate (PEM). Colony still checks the certificate and its name.",
+            "maxLength": 20000
+          },
+          "lowBattery": {
+            "type": "integer",
+            "title": "A battery is low at (%)",
+            "description": "From here on, Needs attention lists it.",
+            "default": 15,
+            "minimum": 0,
+            "maximum": 100
+          }
+        }
+      }
+    }
+  ],
+  "widgets": [
+    {
+      "id": "lights",
+      "name": "Lights",
+      "description": "Your lights by room, in the color they have now. Admins switch and dim them right on the board.",
+      "element": "colony-home-assistant-lights",
+      "sizes": ["4x4", "2x2", "3x2", "3x3", "4x2", "4x3", "4x6", "6x3", "6x4", "6x6", "8x4"],
+      "integrationTypes": ["server"],
+      "data": {
+        "provider": "lights",
+        "intervalSec": 10,
+        "staleAfterSec": 300
+      },
+      "optionsSchema": {
+        "type": "object",
+        "properties": {
+          "room": {
+            "type": "string",
+            "title": "Room",
+            "description": "Only this room. Type to pick one, or leave empty for all of them.",
+            "maxLength": 200,
+            "x-colony-lookup": "rooms"
+          },
+          "entities": {
+            "type": "array",
+            "title": "Only these",
+            "description": "Home Assistant's entity IDs, one per line, such as light.kitchen. Switches work too (switch.desk_lamp). Empty: every light.",
+            "items": {
+              "type": "string",
+              "pattern": "^[a-z0-9_]+\\.[a-z0-9_]+$",
+              "maxLength": 255
+            },
+            "maxItems": 100
+          },
+          "onlyOn": {
+            "type": "boolean",
+            "title": "Only show lights that are on",
+            "default": false
+          }
+        }
+      }
+    },
+    {
+      "id": "climate",
+      "name": "Room temperatures",
+      "description": "Temperature, humidity and thermostat of every room, with the last 24 hours.",
+      "element": "colony-home-assistant-climate",
+      "sizes": ["4x4", "2x2", "3x2", "3x3", "4x2", "4x3", "4x6", "6x2", "6x3", "6x4", "8x4"],
+      "integrationTypes": ["server"],
+      "data": {
+        "provider": "climate",
+        "intervalSec": 60,
+        "staleAfterSec": 300
+      },
+      "optionsSchema": {
+        "type": "object",
+        "properties": {
+          "room": {
+            "type": "string",
+            "title": "Room",
+            "description": "Only this room. Type to pick one, or leave empty for all of them.",
+            "maxLength": 200,
+            "x-colony-lookup": "rooms"
+          },
+          "entities": {
+            "type": "array",
+            "title": "Only these",
+            "description": "Home Assistant's entity IDs, one per line, such as sensor.bedroom_temperature. Empty: one temperature per room.",
+            "items": {
+              "type": "string",
+              "pattern": "^[a-z0-9_]+\\.[a-z0-9_]+$",
+              "maxLength": 255
+            },
+            "maxItems": 100
+          }
+        }
+      }
+    },
+    {
+      "id": "sensors",
+      "name": "Home sensors",
+      "description": "Doors, locks, motion, leaks, batteries, power or air quality: what is open, on or low comes first.",
+      "element": "colony-home-assistant-sensors",
+      "sizes": ["3x4", "2x3", "2x4", "3x3", "4x3", "4x4", "4x6", "6x4"],
+      "integrationTypes": ["server"],
+      "data": {
+        "provider": "sensors",
+        "intervalSec": 20,
+        "staleAfterSec": 300
+      },
+      "optionsSchema": {
+        "type": "object",
+        "properties": {
+          "show": {
+            "type": "string",
+            "title": "Show",
+            "oneOf": [
+              {
+                "const": "home",
+                "title": "Doors, motion and alarms"
+              },
+              {
+                "const": "openings",
+                "title": "Doors, windows and locks"
+              },
+              {
+                "const": "motion",
+                "title": "Motion and presence"
+              },
+              {
+                "const": "safety",
+                "title": "Smoke, gas and leaks"
+              },
+              {
+                "const": "battery",
+                "title": "Batteries"
+              },
+              {
+                "const": "power",
+                "title": "Power and energy"
+              },
+              {
+                "const": "air",
+                "title": "Air and light"
+              }
+            ],
+            "default": "home"
+          },
+          "room": {
+            "type": "string",
+            "title": "Room",
+            "description": "Only this room. Type to pick one, or leave empty for all of them.",
+            "maxLength": 200,
+            "x-colony-lookup": "rooms"
+          },
+          "entities": {
+            "type": "array",
+            "title": "Only these",
+            "description": "Home Assistant's entity IDs, one per line, such as sensor.washer_power. Empty: everything of the kind chosen above.",
+            "items": {
+              "type": "string",
+              "pattern": "^[a-z0-9_]+\\.[a-z0-9_]+$",
+              "maxLength": 255
+            },
+            "maxItems": 100
+          }
+        }
+      }
+    },
+    {
+      "id": "sensor",
+      "name": "One home sensor",
+      "description": "One value from Home Assistant in large, with a graph.",
+      "element": "colony-home-assistant-sensor",
+      "sizes": ["2x2", "2x1", "3x2", "3x3", "4x2", "4x3", "6x3"],
+      "integrationTypes": ["server"],
+      "data": {
+        "provider": "sensor",
+        "intervalSec": 30,
+        "staleAfterSec": 300
+      },
+      "optionsSchema": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string",
+            "title": "Sensor",
+            "description": "Type a part of its name and pick it.",
+            "maxLength": 200,
+            "x-colony-lookup": "entities",
+            "x-colony-lookup-fills": ["entity"]
+          },
+          "entity": {
+            "type": "string",
+            "title": "Entity ID",
+            "description": "Filled in by the search above, or type it as Home Assistant shows it: sensor.living_room_temperature.",
+            "pattern": "^[a-z0-9_]+\\.[a-z0-9_]+$",
+            "maxLength": 200
+          },
+          "hours": {
+            "type": "integer",
+            "title": "Graph",
+            "oneOf": [
+              {
+                "const": 6,
+                "title": "6 hours"
+              },
+              {
+                "const": 24,
+                "title": "24 hours"
+              },
+              {
+                "const": 72,
+                "title": "3 days"
+              }
+            ],
+            "default": 24
+          }
+        }
+      },
+      "appearance": {
+        "showTitle": false
+      }
+    }
+  ],
+  "actions": [
+    {
+      "id": "turn",
+      "name": "Switch Home Assistant lights",
+      "description": "Used by the Lights widget.",
+      "target": "integration",
+      "hidden": true,
+      "paramsSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["entities", "on"],
+        "properties": {
+          "entities": {
+            "type": "array",
+            "minItems": 1,
+            "maxItems": 100,
+            "items": {
+              "type": "string",
+              "pattern": "^(light|switch)\\.[a-z0-9_]+$",
+              "maxLength": 255
+            }
+          },
+          "on": {
+            "type": "boolean"
+          },
+          "brightness": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 100
+          }
+        }
+      }
+    }
+  ]
+}

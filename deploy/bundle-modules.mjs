@@ -29,6 +29,7 @@ const OPTIONAL_MODULES = [
   'planner',
   'ford',
   'cloudflare',
+  'home-assistant',
 ];
 
 const [outArg, ...ids] = process.argv.slice(2);

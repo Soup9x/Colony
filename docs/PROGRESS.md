@@ -20,6 +20,23 @@ created on 2026-12-22 (`agent/internal/update/keys/release-2026.pem`).
 
 ### After v1 (2026-12-19)
 
+- **Home Assistant** (branch `claude/project-thread-z9vxyv`, 2026-12-23): asked for by the owner. New
+  module `home-assistant` 1.0.0: lights by room (admins switch and dim them on the board), room
+  temperatures, lists of doors, motion, alarms, batteries, power and air, and one sensor with a
+  graph. Alarms and low batteries go to Needs attention. No API revision, no migration, no new
+  dependency.
+  - **Decision: REST, polled**, not Home Assistant's WebSocket, which modules have no way to open.
+    One request answers all widgets that refresh together. Rooms come from a rendered template,
+    which only an administrator's token may ask for; without it everything works, minus rooms.
+  - **Decision: only lights and switches can be changed**, and by admins only. No locks, covers or
+    thermostats. Switches show only when named, so nobody turns off the NAS's plug by accident.
+  - Home Assistant counts every refused token as a failed sign-in and may block the address, so a
+    refused one is tried again after ten minutes, and the rooms after a day.
+  - Which people are home is left out on purpose.
+  - Tests: unit tests, and a real core in Chromium against a real Home Assistant 2026.12.3 with its
+    demo devices: reading, switching, dimming, the settings' search, a public board. **Not tried: a
+    real home** with real lamps (they may answer slower), https with an own certificate.
+
 - **UniFi recorders without UniFi Network** (branch `claude/project-thread-6mge49`, 2026-12-23): UniFi
   1.2.1. The README says where the key is made on a recorder. When the cameras can be read but
   UniFi Network gives an error other than 404, the integration is degraded instead of down, and
