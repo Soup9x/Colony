@@ -426,7 +426,7 @@ textarea.colony-input.mono {
 }
 
 /* Admin → Notifications: test, edit and delete stay on one line. */
-.channel-actions {
+.colony-row.channel-actions {
   flex-wrap: nowrap;
   white-space: nowrap;
 }
