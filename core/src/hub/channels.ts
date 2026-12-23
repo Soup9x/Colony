@@ -214,6 +214,18 @@ export function validateChannel(
 const COLORS = { info: 0x3b82f6, warning: 0xf59e0b, critical: 0xef4444, recovery: 0x22c55e };
 const TIMEOUT_MS = 15_000;
 
+/** The service's own words: the message in a JSON answer (ntfy, Teams), or the text itself. */
+function reason(answer: string): string {
+  let text = answer;
+  try {
+    const { error } = JSON.parse(answer) as { error?: string | { message?: string } };
+    text = (typeof error === 'string' ? error : error?.message) ?? answer;
+  } catch {
+    // Not JSON.
+  }
+  return String(text).trim().slice(0, 300);
+}
+
 /**
  * POST a JSON body. `gone` is what a refusal (401, 403, 404, 410) means for this service:
  * trying again won't help then. The target may hold a secret, so errors never name it.
@@ -243,7 +255,7 @@ async function postJson(
     await res.body?.cancel().catch(() => {});
     return;
   }
-  const text = (await res.text().catch(() => '')).slice(0, 300);
+  const text = reason(await res.text().catch(() => ''));
   if (res.status === 429) {
     const after = Number(res.headers.get('retry-after') ?? NaN);
     throw new ChannelError(
