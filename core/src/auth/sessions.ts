@@ -33,7 +33,16 @@ export function sessionEndsAt(
 export async function createSession(
   db: Db,
   userId: string,
-  opts: { mfaPassed: boolean; policy: SessionPolicy; ip?: string; userAgent?: string },
+  opts: {
+    mfaPassed: boolean;
+    policy: SessionPolicy;
+    ip?: string;
+    userAgent?: string;
+    /** 'password' unless another method signed them in. */
+    authMethod?: string;
+    /** That method's own second factor counts as Colony's. */
+    mfaTrusted?: boolean;
+  },
 ): Promise<{ token: string; session: Session }> {
   const token = randomBytes(32).toString('base64url');
   const now = new Date();
@@ -49,6 +58,8 @@ export async function createSession(
       expiresAt: sessionEndsAt({ createdAt: now, lastSeenAt: now }, opts.policy),
       ip: opts.ip ?? null,
       userAgent: opts.userAgent?.slice(0, 300) ?? null,
+      authMethod: opts.authMethod ?? 'password',
+      mfaTrusted: opts.mfaTrusted ?? false,
     })
     .returning();
   return { token, session: session! };

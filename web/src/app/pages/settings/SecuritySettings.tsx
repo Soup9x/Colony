@@ -31,7 +31,11 @@ export function SecuritySettings() {
       {user.twoFactorEnabled && !enrolling ? <PasskeysCard /> : null}
       {!enrolling ? (
         <colony-card heading={t('security.passwordTitle')}>
-          <PasswordForm onDone={() => {}} />
+          {user.hasPassword === false ? (
+            <p className="colony-muted">{t('security.noPassword')}</p>
+          ) : (
+            <PasswordForm onDone={() => {}} />
+          )}
         </colony-card>
       ) : null}
       {!enrolling ? <SessionsCard /> : null}

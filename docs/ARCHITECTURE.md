@@ -218,6 +218,14 @@ tags jsonb)`. Continuous aggregates `samples_5m` and `samples_1h` (avg/min/max/l
   complete").
 - **2FA:** TOTP enrollment under Settings → Security, with 10 one-time backup codes. The admin
   setting `require2fa` forces enrollment at the next sign-in.
+- **Outside sign-in** (`core/src/auth/external/`, tables `core.sign_in_methods` and
+  `core.user_identities`; guide: SIGN_IN.md): Cloudflare Access, LDAP and RADIUS, off until an
+  admin sets them up. `POST /auth/access` checks the signed Access token, `POST /auth/directory`
+  a user name and password. Both map the person to an account through `user_identities` only,
+  then go through `completeSignIn` like a password. Sessions remember the method
+  (`auth_method`), so turning one off or unlinking a person ends them; `mfa_trusted` lets a
+  method's own second factor satisfy `require2fa`. Secrets are sealed, and must be typed again
+  when the server they go to changes.
 - **Passkeys** (`core/src/auth/passkeys.ts`, `@simplewebauthn/server`, table `core.passkeys`):
   a second factor _next to_ TOTP, for users who have TOTP on. At the 2FA step a passkey
   replaces typing a code (`/auth/2fa/passkey/options` → `/verify`, same per-user limiter as

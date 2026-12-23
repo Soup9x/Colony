@@ -58,7 +58,7 @@ modules/   official modules, one folder each
 agent/     Go agent + collectors
 registry/  registry.json
 deploy/    install.sh, docker-compose.yml, .env.example, Dockerfiles
-docs/      SPEC, PLAN, PROGRESS, ARCHITECTURE, INSTALL, MODULES, AGENT, THEMING, REVERSE_PROXY, API
+docs/      SPEC, PLAN, PROGRESS, ARCHITECTURE, INSTALL, SIGN_IN, MODULES, AGENT, THEMING, REVERSE_PROXY, API
 e2e/       Playwright tests (incl. the 5-minute first-run test)
 ```
 
@@ -100,6 +100,14 @@ e2e/       Playwright tests (incl. the 5-minute first-run test)
   (also `freebsd/amd64`, `linux/arm64`); `deploy/build-agents.sh` builds them all.
 - Throwaway instances: stop them and drop their DB before the DB tests (module roles are
   server-wide).
+
+## Sign-in (details: docs/SIGN_IN.md, ARCHITECTURE.md §5)
+
+- Every method ends in `completeSignIn` / `signInFailed` (`core/src/auth/signIn.ts`): sessions,
+  timeouts and the sign-in log depend on it. Outside methods live in `core/src/auth/external/`.
+- `POST /auth/login` (Colony passwords) must never depend on an outside method. Outside people
+  map to accounts only through `user_identities`, never by a matching name. TLS checks and the
+  RADIUS Message-Authenticator have no off switch.
 
 ## API keys (details: ARCHITECTURE.md §5.12, docs/API.md)
 

@@ -29,6 +29,7 @@ import { LoginPage } from './pages/LoginPage.js';
 import { PasswordPage } from './pages/PasswordPage.js';
 import { GeneralSettings } from './pages/settings/GeneralSettings.js';
 import { SecuritySettings } from './pages/settings/SecuritySettings.js';
+import { SignInMethods } from './pages/settings/SignInMethods.js';
 import { SettingsLayout } from './pages/settings/SettingsLayout.js';
 import { SetupWizard } from './pages/setup/SetupWizard.js';
 import { useMe } from './auth.js';
@@ -97,6 +98,7 @@ export const router = createBrowserRouter([
               { index: true, Component: SettingsIndex },
               { path: 'general', Component: GeneralSettings },
               { path: 'security', Component: SecuritySettings },
+              { path: 'sign-in', Component: SignInMethods },
             ],
           },
         ],

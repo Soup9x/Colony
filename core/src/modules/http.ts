@@ -280,7 +280,7 @@ export async function moduleFetch(
 }
 
 /** The certificates a request with `caCert` trusts: Node's usual ones, plus these. */
-function trustedWith(pem: string): string[] {
+export function trustedWith(pem: string): string[] {
   const certs = pem.match(/-----BEGIN CERTIFICATE-----[\s\S]+?-----END CERTIFICATE-----/g) ?? [];
   if (!certs.length) throw new RpcError('caCert holds no PEM certificate.', 'ERR_INVALID');
   for (const c of certs) {

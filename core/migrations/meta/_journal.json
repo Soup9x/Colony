@@ -162,6 +162,13 @@
       "when": 1798004330222,
       "tag": "0022_board_access",
       "breakpoints": true
+    },
+    {
+      "idx": 23,
+      "version": "7",
+      "when": 1798005008229,
+      "tag": "0023_external_sign_in",
+      "breakpoints": true
     }
   ]
 }

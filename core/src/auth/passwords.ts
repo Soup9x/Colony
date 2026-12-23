@@ -19,6 +19,11 @@ export function hashPassword(password: string): Promise<string> {
 }
 
 export async function verifyPassword(phc: string, password: string): Promise<boolean> {
+  if (!phc) {
+    // No Colony password (the account signs in another way): never right, and just as slow.
+    await burnPasswordCheck(password);
+    return false;
+  }
   try {
     return await verify(phc, password);
   } catch {

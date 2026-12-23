@@ -28,6 +28,8 @@ export async function completeSignIn(
     method: string;
     /** No code is asked for. Default: only when the user has no second factor. */
     mfaPassed?: boolean;
+    /** The method did its own second factor, so `require2fa` doesn't ask for Colony's. */
+    mfaTrusted?: boolean;
     details?: Record<string, unknown>;
   },
 ): Promise<{ session: Session; state: SessionState }> {
@@ -35,6 +37,8 @@ export async function completeSignIn(
   const { token, session } = await createSession(deps.db, user.id, {
     mfaPassed: opts.mfaPassed ?? user.totpEnabledAt === null,
     policy: settings,
+    authMethod: opts.method,
+    mfaTrusted: opts.mfaTrusted ?? false,
     ip: req.ip,
     userAgent: req.headers['user-agent'],
   });

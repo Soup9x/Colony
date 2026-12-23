@@ -836,3 +836,20 @@
   background: var(--colony-color-surface-raised);
   font-size: var(--colony-text-sm);
 }
+
+/* Settings → Sign-in methods */
+.sign-in-test {
+  margin: 0;
+  padding: var(--colony-space-3);
+  border: 1px solid var(--colony-color-border);
+  border-radius: var(--colony-radius);
+}
+.sign-in-test-person,
+.sign-in-link {
+  align-items: flex-end;
+  flex-wrap: wrap;
+}
+.sign-in-test-person > .colony-field,
+.sign-in-link > .colony-field {
+  flex: 1 1 180px;
+}
