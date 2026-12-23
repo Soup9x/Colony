@@ -31,7 +31,10 @@ const OPTIONAL_MODULES = [
   'cloudflare',
   'home-assistant',
   'vms',
+  'github',
   'steam',
+  'severe-weather',
+  'brief',
   'bambu',
 ];
 

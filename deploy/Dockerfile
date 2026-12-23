@@ -58,7 +58,10 @@ COPY modules/ford/package.json modules/ford/
 COPY modules/cloudflare/package.json modules/cloudflare/
 COPY modules/home-assistant/package.json modules/home-assistant/
 COPY modules/vms/package.json modules/vms/
+COPY modules/github/package.json modules/github/
 COPY modules/steam/package.json modules/steam/
+COPY modules/severe-weather/package.json modules/severe-weather/
+COPY modules/brief/package.json modules/brief/
 COPY modules/bambu/package.json modules/bambu/
 RUN pnpm install --frozen-lockfile --filter @colony/core... --filter @colony/web... \
       --filter @colony/updater... \
@@ -72,7 +75,9 @@ RUN pnpm install --frozen-lockfile --filter @colony/core... --filter @colony/web
       --filter colony-module-spotify... \
       --filter colony-module-unifi... --filter colony-module-planner... \
       --filter colony-module-ford... --filter colony-module-cloudflare... --filter colony-module-home-assistant... --filter colony-module-vms... \
-      --filter colony-module-steam... --filter colony-module-bambu...
+      --filter colony-module-github... --filter colony-module-steam... \
+      --filter colony-module-severe-weather... \
+      --filter colony-module-brief... --filter colony-module-bambu...
 COPY tsconfig.base.json ./
 COPY sdk sdk
 COPY core core
@@ -99,7 +104,10 @@ COPY modules/ford modules/ford
 COPY modules/cloudflare modules/cloudflare
 COPY modules/home-assistant modules/home-assistant
 COPY modules/vms modules/vms
+COPY modules/github modules/github
 COPY modules/steam modules/steam
+COPY modules/severe-weather modules/severe-weather
+COPY modules/brief modules/brief
 COPY modules/bambu modules/bambu
 COPY deploy/bundle-modules.mjs deploy/
 # "@colony/core..." builds core's workspace dependencies (the SDK) first. The official

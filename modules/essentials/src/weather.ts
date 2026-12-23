@@ -113,19 +113,47 @@ export async function searchPlaces(sdk: Sdk, query: string): Promise<LookupResul
     });
 }
 
-export async function weather(sdk: Sdk, o: WeatherOptions): Promise<WeatherData> {
-  let lat = o.latitude;
-  let lon = o.longitude;
-  let place = o.place?.trim() || '';
-  if (typeof lat !== 'number' || typeof lon !== 'number') {
-    if (!place) throw new Error('Set a place (or coordinates) in the widget settings.');
-    const g = await geocode(sdk, place);
-    lat = g.latitude;
-    lon = g.longitude;
-    place = g.name;
+/** Where that is, and what to call it. */
+async function locate(sdk: Sdk, o: WeatherOptions) {
+  const place = o.place?.trim() || '';
+  if (typeof o.latitude === 'number' && typeof o.longitude === 'number')
+    return {
+      lat: o.latitude,
+      lon: o.longitude,
+      place: place || `${o.latitude.toFixed(2)}, ${o.longitude.toFixed(2)}`,
+    };
+  if (!place) throw new Error('Set a place (or coordinates) in the widget settings.');
+  const g = await geocode(sdk, place);
+  return { lat: g.latitude, lon: g.longitude, place: g.name };
+}
+
+async function forecast<T>(sdk: Sdk, query: Record<string, string>): Promise<T> {
+  const r = await sdk.http.fetch(
+    `https://api.open-meteo.com/v1/forecast?${new URLSearchParams(query)}`,
+    { timeoutMs: 8000 },
+  );
+  if (r.ok) return r.json<T>();
+  let reason: string | undefined;
+  try {
+    reason = r.json<{ reason?: string }>().reason;
+  } catch {
+    // Not JSON: the status has to do.
   }
+  throw new Error(`Weather service: ${reason ?? `HTTP ${r.status}`}`);
+}
+
+export async function weather(sdk: Sdk, o: WeatherOptions): Promise<WeatherData> {
+  const { lat, lon, place } = await locate(sdk, o);
   const days = Math.min(7, Math.max(0, o.days ?? 5));
-  const q = new URLSearchParams({
+  const j = await forecast<{
+    current: Record<string, number>;
+    daily: {
+      time: string[];
+      weather_code: number[];
+      temperature_2m_max: number[];
+      temperature_2m_min: number[];
+    };
+  }>(sdk, {
     latitude: lat.toFixed(4),
     longitude: lon.toFixed(4),
     current:
@@ -134,32 +162,10 @@ export async function weather(sdk: Sdk, o: WeatherOptions): Promise<WeatherData>
     timezone: 'auto',
     forecast_days: String(Math.max(1, days)),
   });
-  const r = await sdk.http.fetch(`https://api.open-meteo.com/v1/forecast?${q}`, {
-    timeoutMs: 8000,
-  });
-  if (!r.ok) {
-    const reason = (() => {
-      try {
-        return r.json<{ reason?: string }>().reason;
-      } catch {
-        return undefined;
-      }
-    })();
-    throw new Error(`Weather service: ${reason ?? `HTTP ${r.status}`}`);
-  }
-  const j = r.json<{
-    current: Record<string, number>;
-    daily: {
-      time: string[];
-      weather_code: number[];
-      temperature_2m_max: number[];
-      temperature_2m_min: number[];
-    };
-  }>();
   const c = j.current;
   const now = describe(c.weather_code ?? -1);
   return {
-    place: place || `${lat.toFixed(2)}, ${lon.toFixed(2)}`,
+    place,
     current: {
       tempC: c.temperature_2m ?? NaN,
       feelsC: c.apparent_temperature ?? NaN,
@@ -179,3 +185,116 @@ export async function weather(sdk: Sdk, o: WeatherOptions): Promise<WeatherData>
       : [],
   };
 }
+
+// ---- today, for other modules (the `weather@1` service) ------------------------------------------
+
+/** What `weather@1` `today` answers. Times are instants (ms). */
+export interface TodayWeather {
+  place: string;
+  tempC: number;
+  feelsC: number | null;
+  sky: Sky;
+  text: string;
+  isDay: boolean;
+  highC: number | null;
+  lowC: number | null;
+  sunrise: number | null;
+  sunset: number | null;
+  /** This hour and the ones after it, up to a day ahead. */
+  hours: { at: number; tempC: number; sky: Sky; isDay: boolean; rain: number | null }[];
+}
+
+const TODAY_MS = 10 * 60_000;
+const HOUR_MS = 3_600_000;
+const kept = new Map<string, { at: number; answer: Promise<TodayWeather> }>();
+
+const num = (v: unknown): number | null => (typeof v === 'number' && Number.isFinite(v) ? v : null);
+
+async function fetchToday(sdk: Sdk, o: WeatherOptions): Promise<TodayWeather> {
+  const { lat, lon, place } = await locate(sdk, o);
+  const j = await forecast<{
+    utc_offset_seconds: number;
+    current: Record<string, number>;
+    hourly: Record<string, (number | null)[]> & { time: string[] };
+    daily: Record<string, (number | null)[]> & { sunrise: string[]; sunset: string[] };
+  }>(sdk, {
+    latitude: lat.toFixed(4),
+    longitude: lon.toFixed(4),
+    current: 'temperature_2m,apparent_temperature,weather_code,is_day',
+    hourly: 'temperature_2m,weather_code,precipitation_probability,is_day',
+    daily: 'temperature_2m_max,temperature_2m_min,sunrise,sunset',
+    timezone: 'auto',
+    forecast_days: '2',
+  });
+  // Times come as that place's clock shows them, without a zone.
+  const instant = (local: string | undefined) =>
+    num(Date.parse(`${local}Z`) - (j.utc_offset_seconds ?? 0) * 1000);
+  const now = Date.now();
+  const temp = num(j.current.temperature_2m);
+  if (temp === null) throw new Error('Weather service: no temperature.');
+  return {
+    place,
+    tempC: temp,
+    feelsC: num(j.current.apparent_temperature),
+    ...describe(j.current.weather_code ?? -1),
+    isDay: j.current.is_day === 1,
+    highC: num(j.daily.temperature_2m_max?.[0]),
+    lowC: num(j.daily.temperature_2m_min?.[0]),
+    sunrise: instant(j.daily.sunrise?.[0]),
+    sunset: instant(j.daily.sunset?.[0]),
+    hours: j.hourly.time
+      .flatMap((t, i) => {
+        const at = instant(t);
+        const tempC = num(j.hourly.temperature_2m?.[i]);
+        if (at === null || tempC === null || at <= now - HOUR_MS) return [];
+        return [
+          {
+            at,
+            tempC,
+            sky: describe(j.hourly.weather_code?.[i] ?? -1).sky,
+            isDay: j.hourly.is_day?.[i] === 1,
+            rain: num(j.hourly.precipitation_probability?.[i]),
+          },
+        ];
+      })
+      .slice(0, 24),
+  };
+}
+
+/** Kept for ten minutes: every open board asks. */
+export async function today(sdk: Sdk, o: WeatherOptions): Promise<TodayWeather> {
+  const key = JSON.stringify([o.place ?? '', o.latitude ?? null, o.longitude ?? null]);
+  const had = kept.get(key);
+  if (had && Date.now() - had.at < TODAY_MS) return had.answer;
+  if (kept.size > 50) kept.clear();
+  const entry = { at: Date.now(), answer: fetchToday(sdk, o) };
+  kept.set(key, entry);
+  entry.answer.catch(() => {
+    if (kept.get(key) === entry) kept.delete(key);
+  });
+  return entry.answer;
+}
+
+// The place of a weather widget someone looks at, for a module that was given none.
+const PLACE = 'weather-place';
+const PLACE_MS = 86_400_000;
+interface Place extends WeatherOptions {
+  at: number;
+}
+
+/** Remember it, unless another widget's place was in use within the last day. */
+export async function rememberPlace(sdk: Sdk, o: WeatherOptions): Promise<void> {
+  const pick = ({ place, latitude, longitude }: WeatherOptions) => ({
+    ...(place ? { place } : {}),
+    ...(typeof latitude === 'number' ? { latitude } : {}),
+    ...(typeof longitude === 'number' ? { longitude } : {}),
+  });
+  const next = pick(o);
+  const had = await sdk.kv.get<Place>(PLACE);
+  const same = had && JSON.stringify(pick(had)) === JSON.stringify(next);
+  const age = had ? Date.now() - had.at : Infinity;
+  if (same ? age < PLACE_MS / 4 : age < PLACE_MS) return;
+  await sdk.kv.set(PLACE, { ...next, at: Date.now() } as never);
+}
+
+export const rememberedPlace = (sdk: Sdk) => sdk.kv.get<Place>(PLACE);

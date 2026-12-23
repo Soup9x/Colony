@@ -1,7 +1,7 @@
 {
   "id": "ford",
   "name": "Ford car",
-  "version": "1.1.0",
+  "version": "1.2.0",
   "description": "Your Ford on a board: gas, range, mileage, tires, oil life, battery and locks. Reads only, through Ford's own service for car owners.",
   "author": "Colony",
   "license": "MIT",
@@ -14,6 +14,7 @@
     "secrets": true,
     "actions": true
   },
+  "provides": ["ford-car@1"],
   "resources": {
     "memoryMb": 64
   },

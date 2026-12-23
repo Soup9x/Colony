@@ -1,0 +1,99 @@
+{
+  "id": "brief",
+  "name": "Morning brief",
+  "version": "1.0.0",
+  "description": "Your morning on one card: the weather, your calendar and to-dos, the car, and what broke overnight.",
+  "author": "Colony",
+  "license": "MIT",
+  "colonyApi": 1,
+  "permissions": {
+    "attention": true
+  },
+  "requires": {
+    "apiRevision": 13
+  },
+  "consumes": ["weather@1", "planner-day@1", "ford-car@1", "attention-hidden@1"],
+  "resources": {
+    "memoryMb": 64
+  },
+  "settingsSchema": {
+    "type": "object",
+    "properties": {
+      "nightStart": {
+        "type": "string",
+        "title": "The night starts at",
+        "description": "Problems from this time on count as overnight. On a 24-hour clock: 22:00 is 10 PM.",
+        "pattern": "^([01][0-9]|2[0-3]):[0-5][0-9]$",
+        "default": "22:00"
+      }
+    }
+  },
+  "widgets": [
+    {
+      "id": "today",
+      "name": "Morning brief",
+      "description": "Weather, today's calendar and to-dos, the car and what broke overnight. Everyone sees their own calendar and to-dos.",
+      "element": "colony-brief-today",
+      "sizes": [
+        "6x6",
+        "4x2",
+        "3x2",
+        "6x2",
+        "4x5",
+        "4x6",
+        "3x5",
+        "3x6",
+        "6x4",
+        "6x5",
+        "8x4",
+        "8x5",
+        "12x4"
+      ],
+      "appearance": {
+        "showTitle": false
+      },
+      "optionsSchema": {
+        "type": "object",
+        "properties": {
+          "place": {
+            "type": "string",
+            "title": "Place for the weather",
+            "description": "Search by city or ZIP/postal code, then pick the place. Empty: the place of your weather widget.",
+            "maxLength": 100,
+            "x-colony-lookup": "place",
+            "x-colony-lookup-fills": ["latitude", "longitude"]
+          },
+          "latitude": {
+            "type": "number",
+            "format": "colony-latitude",
+            "title": "Latitude",
+            "description": "Filled in by the place search.",
+            "minimum": -90,
+            "maximum": 90
+          },
+          "longitude": {
+            "type": "number",
+            "format": "colony-longitude",
+            "title": "Longitude",
+            "description": "Filled in by the place search. West is negative.",
+            "minimum": -180,
+            "maximum": 180
+          },
+          "calendar": { "type": "boolean", "title": "Show the calendar", "default": true },
+          "todos": { "type": "boolean", "title": "Show to-dos", "default": true },
+          "car": { "type": "boolean", "title": "Show the car", "default": true },
+          "overnight": {
+            "type": "boolean",
+            "title": "Show overnight problems",
+            "default": true
+          }
+        }
+      },
+      "data": {
+        "provider": "today",
+        "intervalSec": 60,
+        "staleAfterSec": 600
+      }
+    }
+  ]
+}

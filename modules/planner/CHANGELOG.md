@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.1.0
+
+- The Morning brief can show your day: your events and to-dos, to you only. No other module can
+  ask for them.
+
 ## 1.0.0
 
 - First version: a calendar (month, week and agenda), to-dos and quick notes for every person who

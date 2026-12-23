@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.2.0
+
+- Other modules can ask for today's weather (the `weather@1` service), as the Morning brief does.
+
 ## 1.1.1
 
 - Calendar: feeds with many long-running repeating events load in a moment instead of

@@ -231,6 +231,60 @@ async function answer({ sdk, params, actor }: ViewContext | WidgetContext) {
   }
 }
 
+/** What the `planner-day@1` service answers: one person's day. */
+export interface Day {
+  today: string;
+  /** Today's, and if there are any, tomorrow's. To-dos are in `tasks`. */
+  events: Entry[];
+  tomorrow: Entry[];
+  /** To do today or overdue. */
+  tasks: Task[];
+  doneToday: number;
+  /** Why some of it may be missing (Google). */
+  problem: string | null;
+}
+
+/**
+ * Whose day it is. Colony itself may ask as the person who is signed in. For a module it only
+ * says which one calls, not for whom, so only the Morning brief gets an answer: it passes on the
+ * user id Colony gave it. Any other module could name anyone.
+ */
+const TRUSTED = ['module:brief'];
+
+function whose(args: Json, caller: Actor | undefined): string {
+  if (caller?.type === 'user' && caller.id) return caller.id;
+  if (caller?.type !== 'system' || !TRUSTED.includes(caller.id ?? ''))
+    throw new PlannerError("This module can't ask for people's calendars.");
+  const user = (args as { user?: Json } | null)?.user;
+  if (typeof user !== 'string' || !user) throw new PlannerError('Whose day?');
+  return user;
+}
+
+async function day(sdk: Sdk, user: string): Promise<Day> {
+  const now = Date.now();
+  const zone = zoneOf(sdk);
+  const today = wallOf(now, zone).day;
+  const next = addDays(today, 1);
+  const [{ entries: all, problem }, list, account] = await Promise.all([
+    range(sdk, user, today, next),
+    tasks(sdk, user, now),
+    sync.account(sdk, user),
+  ]);
+  const events = all.filter((e) => e.kind === 'event');
+  const doneOn = (t: Task) =>
+    t.done && !t.rrule && !!t.doneAt && wallOf(Date.parse(t.doneAt), zone).day === today;
+  // Of a repeating one, today's: `tasks` has moved on to the next.
+  const repeated = all.filter((e) => e.kind === 'task' && e.repeats && e.done && e.day === today);
+  return {
+    today,
+    events: events.filter((e) => e.day <= today && e.endDay >= today),
+    tomorrow: events.filter((e) => e.day === next),
+    tasks: list.filter((t) => !t.done && t.day && t.day <= today),
+    doneToday: list.filter(doneOn).length + repeated.length,
+    problem: googleState(account) === 'expired' ? 'Google wants you to sign in again.' : problem,
+  };
+}
+
 /** "Call the dentist, tomorrow at 3:00 PM". */
 function said(sdk: Sdk, q: Quick, now = Date.now()): string {
   if (!q.day) return q.title;
@@ -296,6 +350,9 @@ export default defineModule({
 
   widgets: { planner: (_options, ctx) => answer(ctx) },
   pages: { planner: answer },
+  services: {
+    'planner-day': { today: async (args, { sdk, actor }) => day(sdk, whose(args, actor)) },
+  },
 
   actions: {
     /** One line of text, from the quick-add box or from outside (an API key, later an AI). */
