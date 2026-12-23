@@ -21,6 +21,7 @@ import (
 	"github.com/soup9x/colony/agent/internal/collectors"
 	"github.com/soup9x/colony/agent/internal/config"
 	"github.com/soup9x/colony/agent/internal/protocol"
+	"github.com/soup9x/colony/agent/internal/transport"
 	"github.com/soup9x/colony/agent/internal/update"
 )
 
@@ -292,5 +293,46 @@ func TestHelloKeepsAutoCollectorsApart(t *testing.T) {
 	h := r.hello()
 	if len(h.Collectors) != 1 || h.Collectors[0].Name != "disks" || len(h.OptIn) != 2 {
 		t.Fatalf("hello = %+v", h)
+	}
+}
+
+// What Cloudflare (Access, bot protection) answers in Colony's place must not read as "revoked"
+// or as an odd enrollment.
+func TestSomethingInFrontOfColony(t *testing.T) {
+	for name, answer := range map[string]http.HandlerFunc{
+		"blocked": func(w http.ResponseWriter, _ *http.Request) {
+			w.Header().Set("Content-Type", "text/plain; charset=UTF-8")
+			w.WriteHeader(http.StatusForbidden)
+			_, _ = w.Write([]byte("error code: 1010"))
+		},
+		"challenge": func(w http.ResponseWriter, _ *http.Request) {
+			w.Header().Set("Content-Type", "text/html; charset=UTF-8")
+			w.Header().Set("Cf-Mitigated", "challenge")
+			w.WriteHeader(http.StatusForbidden)
+			_, _ = w.Write([]byte("<!DOCTYPE html><title>Just a moment...</title>"))
+		},
+		"sign-in page": func(w http.ResponseWriter, _ *http.Request) {
+			w.Header().Set("Content-Type", "text/html")
+			_, _ = w.Write([]byte("<html>Sign in</html>"))
+		},
+		"sign-in redirect": func(w http.ResponseWriter, r *http.Request) {
+			http.Redirect(w, r, "https://team.cloudflareaccess.example/login", http.StatusFound)
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			srv := httptest.NewTLSServer(answer)
+			defer srv.Close()
+			r := &Runner{
+				Config: &config.Config{Server: srv.URL, Fingerprint: pin(srv), AgentID: "x", Credential: "y"},
+				Log:    quiet(),
+			}
+			if err := r.session(context.Background()); !errors.Is(err, transport.ErrNotColony) || errors.Is(err, errRejected) {
+				t.Errorf("session: got %v, want ErrNotColony", err)
+			}
+			_, err := Enroll(context.Background(), srv.URL, pin(srv), "tok", "1.0.0", false, false, nil)
+			if !errors.Is(err, transport.ErrNotColony) {
+				t.Errorf("enroll: got %v, want ErrNotColony", err)
+			}
+		})
 	}
 }
