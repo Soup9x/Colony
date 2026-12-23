@@ -20,6 +20,23 @@ created on 2026-12-22 (`agent/internal/update/keys/release-2026.pem`).
 
 ### After v1 (2026-12-19)
 
+- **Commute** (branch `claude/project-thread-m7q9a3`, 2026-12-23): asked for by the owner. New module
+  `commute` 1.0.0: the drive to work with traffic right now, compared with a usual day, with slow
+  spots along the way and the car's gas level. No API revision, no migration, no new dependency.
+  - **Decision: TomTom.** 20,000 routes and 20,000 address searches a month are free without a credit
+    card, and it knows the usual time of a drive for the hour. Google gives 5,000 with traffic a
+    month. Mapbox gives 100,000, but its free address search may not be stored.
+  - TomTom is asked only while something wants to know, every 5 minutes (15 at night), shared by all
+    boards: about 6,700 a month for a display that is always on.
+  - The addresses are widget options, because only those have a search box. They are left out for
+    visitors of a public board; signed-in people who may open the board can read them.
+  - The gas level comes through the service `ford-car@1`, which `ford` 1.2.0 brings in a pull request of
+    its own; without it the widget leaves the gauge out.
+  - It provides `commute@1` (`current`) for other parts of Colony: the drive of the first widget shown.
+  - Tests: unit tests, and a real core in Chromium with stand-ins for TomTom (over https) and for the
+    car. **Not tried: TomTom itself** (blocked in the cloud container, and it needs a key) and the real
+    `ford-car@1`. TomTom's terms on keeping a found address weren't readable here.
+
 - **Ford car drawing** (branch `claude/project-thread-vkqi3z`, 2026-12-23): asked for by the owner.
   `ford` 1.1.0 draws the car from above in detail and shows open doors, trunk and hood; frontend only.
   The owner's 2019 Fusion now works with 1.0.0 and reports every reading the widget shows. When Ford

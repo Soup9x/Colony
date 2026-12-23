@@ -78,6 +78,8 @@ export const ICONS: Record<string, string> = {
   bookmark: '<path d="M6 4h12v16l-6-4.5L6 20z"/>',
   camera: '<rect x="3" y="7" width="12" height="10" rx="2"/><path d="M15 11l6-3.5v9L15 13z"/>',
   expand: '<path d="M4 9V4h5M15 4h5v5M20 15v5h-5M9 20H4v-5"/>',
+  route:
+    '<circle cx="6" cy="19" r="2.5"/><path d="M8.5 19H16a3.5 3.5 0 000-7H8a3.5 3.5 0 010-7h7.5"/><circle cx="18" cy="5" r="2.5"/>',
   car: '<path d="M4 16.5H3v-4.2l2.4-1L7.6 7h7.8l3 4.3 2.6 1v4.2h-1.5M9.5 16.5h5"/><circle cx="6.8" cy="16.8" r="2"/><circle cx="17.2" cy="16.8" r="2"/>',
   bulb: '<path d="M9.2 16.5c0-.8-.3-1.3-.9-1.8a6 6 0 117.4 0c-.6.5-.9 1-.9 1.8zM9.8 19.5h4.4M10.8 22h2.4"/>',
   calendar:
