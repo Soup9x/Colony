@@ -32,6 +32,7 @@ const OPTIONAL_MODULES = [
   'home-assistant',
   'vms',
   'github',
+  'steam',
 ];
 
 const [outArg, ...ids] = process.argv.slice(2);
