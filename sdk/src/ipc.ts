@@ -22,6 +22,8 @@ export interface WorkerCapabilities {
   hooks: string[];
   widgets: string[];
   mockWidgets: string[];
+  /** Absent from workers built with an SDK before live video. */
+  videos?: string[];
   /** Absent from workers built with an SDK before device sections had data. */
   deviceSections?: string[];
   /** Absent from workers built with an SDK before device columns. */
@@ -64,6 +66,8 @@ export interface CoreToWorker {
     };
     result: unknown;
   };
+  /** Same parameters as `widget`; the answer is a VideoSource. */
+  video: { params: CoreToWorker['widget']['params']; result: unknown };
   deviceSection: {
     params: {
       provider: string;

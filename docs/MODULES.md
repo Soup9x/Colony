@@ -301,6 +301,15 @@ than looking for a way around it.
   `await context.load({ range: '7d' })`: the same provider runs with those strings as
   `ctx.params` and its answer is what `load` resolves with. `params` comes from the browser,
   so check it. Device sections have the same `load`. Needs `requires.apiRevision: 3`.
+- **videos**: live video for a widget with `"video": { "provider": "<name>" }` (needs
+  `requires.apiRevision: 14`): `(options, ctx)` → `{ url: 'rtsps://host:port/path', caCert? }`, asked each
+  time someone starts watching. The core connects, once for everyone, and passes the video on; the
+  browser never sees the address. H.264 and H.265, no sound. The host has to be in
+  `permissions.network` (any port of an integration's host will do). `ctx.actor` is absent for a visitor
+  of a public board: throw to refuse them. The element plays it with
+  `context.playVideo(videoElement, onState)`, which returns `{ stop }`: keep the `<video>` laid out
+  (it plays only while on screen) and show still pictures when the state is `unavailable`.
+  `modules/unifi` has a camera widget.
 - **search**: `(query, ctx)` → up to a few `{ title, subtitle?, icon?, href?, actionId?,
 params?, target? }`. Choosing a result with `actionId` runs that action with `params`
   (checked against its `paramsSchema`) and `target`. All modules share a 750 ms budget per

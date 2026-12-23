@@ -295,21 +295,13 @@ export function trustedWith(pem: string): string[] {
   return [...rootCertificates, ...certs];
 }
 
-function requestOnce(
-  url: URL,
-  method: string,
-  headers: Record<string, string>,
-  body: string | undefined,
-  deadline: number,
-  ca: string[] | undefined,
-  allow: string[],
-  resolver: Resolver,
-  maxBytes: number,
-  stream?: StreamSink,
-): Promise<RawResponse> {
-  const host = url.hostname.replace(/^\[|\]$/g, '');
-  // Only an allowlist entry that *is* the address (a literal IP or "localhost") approves a
-  // loopback/link-local target. An approved name that resolves there (DNS rebinding) does not.
+/**
+ * Keeps a connection to `host` away from loopback and link-local addresses, however they are
+ * written or resolved. Only an allowlist entry that *is* the address (a literal IP or
+ * "localhost") approves such a target; an approved name that resolves there (DNS rebinding)
+ * does not.
+ */
+export function addressGuard(host: string, allow: string[], resolver: Resolver = systemResolver) {
   const literal = isIP(host) !== 0 || host.toLowerCase() === 'localhost';
   const literalAllowed =
     literal && allow.some((a) => a.split(/:(?=\d+$)/)[0]?.toLowerCase() === host.toLowerCase());
@@ -343,6 +335,23 @@ function requestOnce(
       cb(null, first.address, first.family);
     });
   };
+  return { denied: isIP(host) !== 0 && !literalAllowed && isSensitiveAddress(host), lookup };
+}
+
+function requestOnce(
+  url: URL,
+  method: string,
+  headers: Record<string, string>,
+  body: string | undefined,
+  deadline: number,
+  ca: string[] | undefined,
+  allow: string[],
+  resolver: Resolver,
+  maxBytes: number,
+  stream?: StreamSink,
+): Promise<RawResponse> {
+  const host = url.hostname.replace(/^\[|\]$/g, '');
+  const guard = addressGuard(host, allow, resolver);
 
   return new Promise((resolve, reject) => {
     const signal = stream?.signal;
@@ -350,9 +359,7 @@ function requestOnce(
     if (signal?.aborted) return reject(aborted());
     const remaining = deadline - Date.now();
     if (remaining <= 0) return reject(new RpcError('Request timed out.', 'ERR_TIMEOUT'));
-    if (isIP(host) && !literalAllowed && isSensitiveAddress(host)) {
-      return reject(deny(`Connecting to ${host} is not allowed.`));
-    }
+    if (guard.denied) return reject(deny(`Connecting to ${host} is not allowed.`));
     const mod = url.protocol === 'https:' ? https : http;
     /** Why this side ended the request, when it did. */
     let stopped: RpcError | null = null;
@@ -370,7 +377,7 @@ function requestOnce(
           body !== undefined
             ? { ...headers, 'content-length': String(Buffer.byteLength(body)) }
             : headers,
-        lookup: lookup as never,
+        lookup: guard.lookup as never,
         // Always: no caller, and so no module, can turn this off.
         rejectUnauthorized: true,
         ...(ca ? { ca } : {}),
