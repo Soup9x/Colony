@@ -1,7 +1,7 @@
 # Ford car
 
 Your Ford on a board: a gas gauge with the range, and next to it the mileage, tires, oil life,
-battery, locks and warning lights. Tall sizes add the car from above with the pressure of each tire.
+battery, locks and warning lights. Tall sizes add the car from above with the pressure of each tire and any open door, trunk or hood.
 
 It reads through **FordConnect Query**, Ford's own service for car owners. That service can only
 read, so nothing here can start, lock or unlock the car.

@@ -20,6 +20,11 @@ created on 2026-12-22 (`agent/internal/update/keys/release-2026.pem`).
 
 ### After v1 (2026-12-19)
 
+- **Ford car drawing** (branch `claude/project-thread-vkqi3z`, 2026-12-23): asked for by the owner.
+  `ford` 1.1.0 draws the car from above in detail and shows open doors, trunk and hood; frontend only.
+  The owner's 2019 Fusion now works with 1.0.0 and reports every reading the widget shows. When Ford
+  only says "driver", the left door is drawn, which is wrong for right-hand-drive cars. Checked in
+  Chromium with made-up readings, light and dark.
 - **Virtual machines** (branch `claude/project-thread-7deg7s`, 2026-12-23): asked for by the owner.
   New module `vms` 1.0.0: virtual machines on VMware ESXi and Proxmox VE, with Proxmox's
   containers (LXC). Three widgets, a details dialog with history, start, shut down and restart, and

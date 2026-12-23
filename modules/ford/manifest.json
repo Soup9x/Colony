@@ -1,7 +1,7 @@
 {
   "id": "ford",
   "name": "Ford car",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "description": "Your Ford on a board: gas, range, mileage, tires, oil life, battery and locks. Reads only, through Ford's own service for car owners.",
   "author": "Colony",
   "license": "MIT",
@@ -34,7 +34,7 @@
     {
       "id": "car",
       "name": "Ford car",
-      "description": "The gas gauge and range, with mileage, tires, oil life, battery and locks. Tall sizes add a drawing with the pressure of each tire.",
+      "description": "The gas gauge and range, with mileage, tires, oil life, battery and locks. Tall sizes add a drawing of the car with the pressure of each tire and any open door, trunk or hood.",
       "element": "colony-ford-car",
       "sizes": ["4x2", "2x2", "3x2", "6x2", "4x3", "3x4", "4x4", "4x5"],
       "appearance": {
