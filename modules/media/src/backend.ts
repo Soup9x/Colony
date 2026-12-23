@@ -142,7 +142,10 @@ export interface IndexersData {
 }
 
 /** Counting a Plex library takes a few requests per section, and it changes slowly. */
-const libraryCache = new Map<number, { at: number; counts: Count[]; recent: Recent[] | null }>();
+const libraryCache = new Map<
+  number,
+  { at: number; counts: Promise<Count[]>; recent: Promise<Recent[]> | null }
+>();
 const LIBRARY_TTL_MS = 10 * 60_000;
 
 /** Now playing loads the pictures of this many streams. */
@@ -347,16 +350,17 @@ export default defineModule({
     async library(options, ctx): Promise<LibraryData> {
       const c = connFor(ctx.integration, ['plex', 'jellyfin']);
       const id = ctx.integration!.id;
-      const hit = libraryCache.get(id);
-      const fresh = hit && Date.now() - hit.at < LIBRARY_TTL_MS ? hit : null;
       const wanted = options.showRecent !== false;
-      const [counts, recent] = await Promise.all([
-        fresh?.counts ?? library(ctx.sdk, c),
-        // A bonus: the numbers are still worth showing without them.
-        fresh?.recent ?? (wanted ? recentlyAdded(ctx.sdk, c).catch(() => []) : null),
-      ]);
-      libraryCache.set(id, { at: fresh?.at ?? Date.now(), counts, recent });
-      return { server: ctx.integration!.name, counts, recent: (wanted && recent) || [] };
+      // Kept as promises: several of these widgets on a board ask once.
+      let hit = libraryCache.get(id);
+      if (!hit || Date.now() - hit.at > LIBRARY_TTL_MS) {
+        libraryCache.set(id, (hit = { at: Date.now(), counts: library(ctx.sdk, c), recent: null }));
+        hit.counts.catch(() => libraryCache.delete(id));
+      }
+      // A bonus: the numbers are still worth showing without them.
+      if (wanted) hit.recent ??= recentlyAdded(ctx.sdk, c).catch(() => []);
+      const [counts, recent] = await Promise.all([hit.counts, wanted ? hit.recent! : []]);
+      return { server: ctx.integration!.name, counts, recent };
     },
 
     async upcoming(options, ctx): Promise<UpcomingData> {

@@ -153,7 +153,6 @@ const CSS = `
   .alert .item { flex: 1; }
   .alert.seen .title { color: var(--colony-color-text-muted); }
 
-  .wide-button { flex: none; width: 100%; margin-top: auto; }
 
   /* Nothing to show, said kindly. */
   .calm { height: 100%; box-sizing: border-box; padding: var(--colony-space-3); display: flex; flex-direction: column;
@@ -178,8 +177,8 @@ const CSS = `
       color-mix(in srgb, var(--c) 30%, var(--colony-color-surface))); }
   .scene > .back { position: absolute; z-index: -2; inset: 0; width: 100%; height: 100%; object-fit: cover; }
   .scene.lit::before { content: ''; position: absolute; z-index: -1; inset: 0;
-    background: linear-gradient(90deg, color-mix(in srgb, var(--colony-color-surface) 95%, transparent) 25%,
-      color-mix(in srgb, var(--colony-color-surface) 52%, transparent)); }
+    background: linear-gradient(90deg, color-mix(in srgb, var(--colony-color-surface) 95%, transparent) 35%,
+      color-mix(in srgb, var(--colony-color-surface) 58%, transparent)); }
   .cover { flex: none; position: relative; overflow: hidden; box-sizing: border-box; aspect-ratio: 2 / 3; width: 46px; border-radius: var(--colony-radius-sm);
     display: grid; place-items: center; color: color-mix(in srgb, var(--c) 80%, var(--colony-color-text));
     background: linear-gradient(160deg, color-mix(in srgb, var(--c) 55%, var(--colony-color-surface)),
@@ -188,7 +187,7 @@ const CSS = `
   .cover img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
   .cover.square { aspect-ratio: 1; }
   .words { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 3px; }
-  .words > .title, .words > .sub { flex: none; max-width: 100%; }
+  .words > * { flex: none; max-width: 100%; }
 
   /* Progress that is worth looking at. */
   .track { position: relative; flex: none; height: 6px; border-radius: 3px; overflow: hidden;
@@ -220,14 +219,15 @@ const CSS = `
   .stream .timing { display: flex; align-items: center; gap: var(--colony-space-2); margin-top: 3px; font-size: var(--colony-text-xs);
     color: var(--colony-color-text-muted); font-variant-numeric: tabular-nums; white-space: nowrap; }
   .stream .timing .track { flex: 1; }
-  @container (max-width: 330px) { .stream .where { display: none; } .stream { padding: var(--colony-space-2); } }
-  @container (max-height: 150px) { .stream { min-height: 84px; padding: var(--colony-space-2) var(--colony-space-3); } }
+  @container (max-width: 330px) { .stream .where, .stream .pill .txt { display: none; } .stream { padding: var(--colony-space-2); } }
+  @container (max-height: 150px) { .stream { min-height: 100px; padding: var(--colony-space-2) var(--colony-space-3) var(--colony-space-2) var(--colony-space-2); }
+    .streams .head { display: none; } .load .cover { width: 38px; } }
   @container (min-width: 620px) { .list.wide { display: grid; grid-template-columns: 1fr 1fr; align-content: start; } }
 
   .load { display: flex; align-items: center; gap: var(--colony-space-3); padding: var(--colony-space-2) var(--colony-space-3) var(--colony-space-2) var(--colony-space-2); }
   .num { flex: none; font-family: var(--colony-font-display); font-size: var(--colony-text-xl); font-weight: var(--colony-weight-bold); line-height: 1.1;
     font-variant-numeric: tabular-nums; }
-  .num small { font-size: 0.6em; font-weight: var(--colony-weight-medium); color: var(--colony-color-text-muted); margin-inline-start: 1px; }
+  .num small { font-size: 0.6em; font-weight: var(--colony-weight-medium); color: var(--colony-color-text-muted); margin-inline-start: 2px; }
   .load .track { margin-top: 3px; }
   @container (max-width: 270px) { .load .num { font-size: var(--colony-text-lg); } }
 
@@ -245,13 +245,14 @@ const CSS = `
   .leaf.today small { color: var(--colony-color-accent-contrast); background: var(--colony-color-accent); }
   .airing { display: flex; align-items: center; gap: var(--colony-space-3); min-width: 0; }
   .airing .cover { width: 34px; }
-  @container (max-height: 260px) { .next { display: none; } }
+  @container (max-width: 300px) { .airing .pill .txt { display: none; } .agenda { column-gap: var(--colony-space-2); } .airing { gap: var(--colony-space-2); } }
+  @container (max-height: 260px) { .next { display: none; } .leaf.echo { visibility: hidden; } }
   @container (min-height: 260.01px) { .again { display: none !important; } }
 
   .shelf { position: relative; height: 100%; box-sizing: border-box; padding: var(--colony-space-2) var(--colony-space-3) var(--colony-space-3);
     display: flex; flex-direction: column; justify-content: center; gap: var(--colony-space-3); isolation: isolate; }
   .counts { flex: none; display: flex; flex-wrap: wrap; gap: var(--colony-space-2); }
-  .count { flex: 1 1 110px; min-width: 0; display: flex; align-items: center; gap: var(--colony-space-2); box-sizing: border-box;
+  .count { flex: 1 1 100px; min-width: 0; display: flex; align-items: center; gap: var(--colony-space-2); box-sizing: border-box;
     padding: var(--colony-space-2); border-radius: var(--colony-radius); border: 1px solid color-mix(in srgb, var(--c) 24%, transparent);
     background: linear-gradient(135deg, color-mix(in srgb, var(--c) 17%, transparent), color-mix(in srgb, var(--c) 5%, transparent)); }
   .count > div { min-width: 0; }
@@ -260,15 +261,18 @@ const CSS = `
   .newest .day { font-size: 11px; }
   .posters { flex: 1; min-height: 0; display: flex; flex-wrap: wrap; justify-content: space-between; gap: 0 var(--colony-space-2); overflow: hidden; }
   .posters .cover { width: auto; height: 100%; }
-  @container (max-height: 150px) { .newest { display: none; } }
-  @container (max-height: 74px) { .count { padding: 3px var(--colony-space-2); flex-basis: 80px; } .count .chip { display: none; } .count .num { font-size: var(--colony-text-lg); } }
-  @container (max-width: 300px) { .count { flex-basis: 84px; } .count .chip { display: none; } .count .num { font-size: var(--colony-text-lg); } }
+  @container (max-width: 400px) { .count { flex-basis: 84px; } .count .chip { display: none; } .count .num { font-size: var(--colony-text-lg); } }
+  @container (max-height: 150px) { .shelf { gap: var(--colony-space-2); padding-top: 0; } .newest .day { display: none; } }
+  @container (max-height: 150px) and (max-width: 440px) { .newest { display: none; } }
+  @container (max-height: 90px) { .newest, .count .chip { display: none; } .shelf { padding-bottom: var(--colony-space-1); } .counts { flex-wrap: nowrap; }
+    .count { padding: 4px var(--colony-space-2); flex-basis: 0; } .count > div { display: flex; align-items: baseline; gap: 5px; } .count .num { font-size: var(--colony-text-lg); } }
 
   .speeds { flex: none; display: flex; gap: var(--colony-space-2); padding: 0 var(--colony-space-3) var(--colony-space-2); }
   .speed { flex: 1; position: relative; isolation: isolate; overflow: hidden; min-width: 0; display: flex; align-items: center; gap: var(--colony-space-2);
     padding: var(--colony-space-2) var(--colony-space-3) var(--colony-space-2) var(--colony-space-2); border-radius: var(--colony-radius);
     border: 1px solid color-mix(in srgb, var(--c) 24%, transparent); background: color-mix(in srgb, var(--c) 8%, transparent); }
-  .speed svg { position: absolute; z-index: -1; inset: 0; width: 100%; height: 100%; }
+  .speed svg { position: absolute; z-index: -1; inset: 0 0 0 auto; width: calc(100% - 130px); height: 100%;
+    mask-image: linear-gradient(to right, transparent, black 48px); }
   .speed path.area { fill: color-mix(in srgb, var(--c) 20%, transparent); }
   .speed path.line { fill: none; stroke: var(--c); stroke-width: 1.5; vector-effect: non-scaling-stroke; opacity: 0.75; }
   .speed .l { display: block; font-size: var(--colony-text-xs); color: var(--colony-color-text-muted); white-space: nowrap; }
@@ -297,6 +301,7 @@ const CSS = `
   .tile.down { grid-column: 1 / -1; }
   .tile.off { opacity: 0.6; border-style: dashed; }
   @container (max-height: 190px) { .health .ring { width: 34px; height: 34px; } .tile { padding: 4px var(--colony-space-2); } .tile:not(.down) .sub { display: none; } }
+  @container (max-width: 260px) { .health .sub { display: none; } .health { gap: var(--colony-space-2); } }
 
   @media (prefers-reduced-motion: reduce) { .eq i, .beat, .track i, .track.live i::after { animation: none !important; } .eq i:nth-child(2) { height: 60%; } }
 `;
@@ -345,10 +350,11 @@ function chip(glyph: string, cls: string, size = 18) {
   return c;
 }
 
+/** With an icon, the text goes away where a widget is too narrow for both (`.txt`). */
 function pill(cls: string, text: string, before?: Node) {
-  const p = el('span', `pill ${cls}`);
-  if (before) p.append(before);
-  p.append(text);
+  const p = el('span', `pill ${cls}`, before ? undefined : text);
+  if (before) p.append(before, el('span', 'txt', text));
+  p.title = text;
   return p;
 }
 
@@ -554,6 +560,7 @@ class Streams extends Base<StreamsData> {
     const list = el('div', d.streams.length > 1 ? 'list wide' : 'list');
     for (const s of d.streams) list.append(this.#card(s));
     pad.append(head, list);
+    pad.classList.add('streams');
     return framed(pad);
   }
 
@@ -846,12 +853,15 @@ class Upcoming extends Base<UpcomingData> {
     if (next) list.append(this.#next(next));
     const agenda = el('div', 'agenda');
     let lastDay = '';
+    let shown = '';
     for (const u of d.items) {
       const day = this.#day(d, u.at);
       const key = day('en-CA', DAY);
       const again = u === next ? ' again' : '';
       const leaf = el('div', `leaf${again}`);
-      if (key !== lastDay || u === next) {
+      if (key !== lastDay) {
+        // Shown again after the big picture; not where that is a row like the others.
+        if (key === shown) leaf.classList.add('echo');
         const today = key === this.#day({ service: 'sonarr' }, now)('en-CA', DAY);
         if (today) leaf.classList.add('today');
         leaf.append(
@@ -862,6 +872,7 @@ class Upcoming extends Base<UpcomingData> {
       } else leaf.style.visibility = 'hidden';
       // Its day still has to show on the row after it when it's in the big picture.
       if (u !== next) lastDay = key;
+      shown = key;
       agenda.append(leaf, this.#row(d, u, again));
     }
     if (d.items.length > 1 || !next) list.append(agenda);
@@ -934,15 +945,7 @@ class Queue extends Base<QueueData> {
     const head = el('div', 'head');
     head.append(
       pill('c2', plural(d.total, 'download', 'downloads'), icon('download', 12)),
-      ...(d.problems
-        ? [
-            pill(
-              'down',
-              `${d.problems} ${d.problems === 1 ? 'needs' : 'need'} a look`,
-              icon('alert', 12),
-            ),
-          ]
-        : []),
+      ...(d.problems ? [pill('down', `${d.problems} stuck`, icon('alert', 12))] : []),
     );
     const list = el('div', 'list');
     for (const q of d.items) {
@@ -1237,7 +1240,7 @@ const TORRENT_ICONS: Record<keyof typeof TORRENT_STATES, string> = {
   error: 'alert',
 };
 
-/** The last minutes as a line behind a number: 100 × 40, the highest at the top. */
+/** The last minutes as a line beside a number: 100 × 40, the highest at the top. */
 function sparkline(values: number[]) {
   const ns = 'http://www.w3.org/2000/svg';
   const svg = document.createElementNS(ns, 'svg');
@@ -1548,6 +1551,15 @@ class Indexers extends Base<IndexersData> {
         el('span', 'sub', `${n(total('queries'))} searches · ${n(total('grabs'))} grabs`),
       );
     health.append(ring(good, on), words);
+    if (this.context?.runAction && !this.context.readOnly) {
+      const b = ds(
+        'colony-button',
+        { size: 'sm', ...(this.#testing ? { loading: '' } : {}) },
+        this.#testing ? 'Testing…' : 'Test all',
+      );
+      b.addEventListener('click', () => void this.#testAll(d.integrationId));
+      health.append(b);
+    }
     pad.append(health);
 
     const list = el('div', 'list tiles');
@@ -1589,17 +1601,8 @@ class Indexers extends Base<IndexersData> {
     }
     pad.append(list);
 
-    if (this.context?.runAction && !this.context.readOnly) {
-      if (this.#message)
-        pad.append(el('p', this.#message.bad ? 'fail' : 'summary', this.#message.text));
-      const b = ds(
-        'colony-button',
-        { size: 'sm', class: 'wide-button', ...(this.#testing ? { loading: '' } : {}) },
-        this.#testing ? 'Testing…' : 'Test all',
-      );
-      b.addEventListener('click', () => void this.#testAll(d.integrationId));
-      pad.append(b);
-    }
+    if (this.#message)
+      health.after(el('p', this.#message.bad ? 'fail' : 'summary', this.#message.text));
     return framed(pad);
   }
 }

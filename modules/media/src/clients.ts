@@ -127,7 +127,9 @@ function certificateProblem(c: Conn, message: string): string | null {
  * way, and refuses more. A board of these widgets asks for more than that when it opens, so
  * requests take turns, a little below those limits.
  */
-const PACE = { burst: 15, everyMs: 220, concurrent: 8 };
+const PACE = { burst: 15, everyMs: 220, concurrent: 6 };
+/** Pictures have a count of their own: 10 per second, 40 at once after a pause. */
+const ART_PACE = { burst: 35, everyMs: 110, concurrent: 4 };
 interface Turns {
   /** When the next request may start, if the burst were used up. */
   next: number;
@@ -135,16 +137,19 @@ interface Turns {
   waiting: (() => void)[];
 }
 const turnsOf = new WeakMap<Sdk, Turns>();
+const artTurnsOf = new WeakMap<Sdk, Turns>();
 
-async function inTurn<T>(sdk: Sdk, run: () => Promise<T>): Promise<T> {
-  let t = turnsOf.get(sdk);
-  if (!t) turnsOf.set(sdk, (t = { next: 0, busy: 0, waiting: [] }));
+async function inTurn<T>(sdk: Sdk, art: boolean, run: () => Promise<T>): Promise<T> {
+  const pace = art ? ART_PACE : PACE;
+  const turns = art ? artTurnsOf : turnsOf;
+  let t = turns.get(sdk);
+  if (!t) turns.set(sdk, (t = { next: 0, busy: 0, waiting: [] }));
   // Whoever finishes hands its place on, so `busy` stays as it is then.
-  if (t.busy >= PACE.concurrent) await new Promise<void>((go) => t.waiting.push(go));
+  if (t.busy >= pace.concurrent) await new Promise<void>((go) => t.waiting.push(go));
   else t.busy++;
   try {
     const now = Date.now();
-    t.next = Math.max(t.next, now - PACE.burst * PACE.everyMs) + PACE.everyMs;
+    t.next = Math.max(t.next, now - pace.burst * pace.everyMs) + pace.everyMs;
     if (t.next > now) await new Promise((r) => setTimeout(r, t.next - now));
     return await run();
   } finally {
@@ -168,7 +173,7 @@ async function send(
       ? `${c.base}${path}${path.includes('?') ? '&' : '?'}apikey=${encodeURIComponent(c.key)}`
       : `${c.base}${path}`;
   try {
-    return await inTurn(sdk, () =>
+    return await inTurn(sdk, init.encoding !== undefined, () =>
       sdk.http.fetch(url, {
         timeoutMs: 10_000,
         ...init,
@@ -242,13 +247,10 @@ const ART_TYPES = /^image\/(jpeg|png|webp)$/;
 const ART_TTL_MS = 6 * 3600_000;
 const ART_RETRY_MS = 5 * 60_000;
 const ART_KEPT = 150;
-/** At a time, so that pictures don't hold up the widgets' own requests. */
-const ART_AT_ONCE = 2;
 /** How long a widget waits for its pictures. Late ones are there on the next refresh. */
-const ART_WAIT_MS = 6000;
+const ART_WAIT_MS = 5000;
 
 const artCache = new Map<string, { until: number; data: Promise<string | null> }>();
-const artTurns = { busy: 0, waiting: [] as (() => void)[] };
 
 /**
  * A picture as a `data:` address, or null. The browser can't load it from the media server
@@ -271,8 +273,6 @@ export function artwork(sdk: Sdk, c: Conn, path: string | null): Promise<string 
 }
 
 async function loadArt(sdk: Sdk, c: Conn, path: string): Promise<string | null> {
-  if (artTurns.busy >= ART_AT_ONCE) await new Promise<void>((go) => artTurns.waiting.push(go));
-  else artTurns.busy++;
   try {
     const res = await send(sdk, c, path, { encoding: 'base64', headers: { accept: 'image/*' } });
     const type = (res.headers['content-type'] ?? '').split(';')[0]!.trim().toLowerCase();
@@ -281,10 +281,6 @@ async function loadArt(sdk: Sdk, c: Conn, path: string): Promise<string | null> 
     return `data:${type};base64,${res.body}`;
   } catch {
     return null; // a picture is a bonus
-  } finally {
-    const next = artTurns.waiting.shift();
-    if (next) next();
-    else artTurns.busy--;
   }
 }
 

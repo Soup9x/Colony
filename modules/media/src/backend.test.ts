@@ -79,6 +79,9 @@ const ANSWERS: Record<string, unknown> = {
         {
           type: 'episode',
           title: 'Thaw',
+          thumb: '/library/metadata/3/thumb/1',
+          grandparentThumb: '/library/metadata/1/thumb/1',
+          art: '/library/metadata/1/art/1',
           grandparentTitle: 'The Long Winter',
           parentIndex: 2,
           index: 5,
@@ -514,7 +517,7 @@ describe('media', () => {
     const core = setup();
     const plex = (await core.widget('streams', {}, integration('plex'))) as StreamsData;
     expect(plex).toMatchObject({ server: 'My plex', service: 'plex', transcoding: 1 });
-    expect(plex.streams).toEqual([
+    expect(plex.streams).toMatchObject([
       {
         title: 'The Long Winter',
         subtitle: 'S02E05 · Thaw',
@@ -522,6 +525,8 @@ describe('media', () => {
         player: 'Living room',
         state: 'playing',
         progress: 0.25,
+        left: 1800,
+        kind: 'video',
         transcoding: true,
       },
       {
@@ -536,7 +541,7 @@ describe('media', () => {
     ]);
 
     const jelly = (await core.widget('streams', {}, integration('jellyfin'))) as StreamsData;
-    expect(jelly.streams).toEqual([
+    expect(jelly.streams).toMatchObject([
       {
         title: 'Paper Boats',
         subtitle: '2021',
@@ -563,7 +568,7 @@ describe('media', () => {
     const core = setup();
     const d = (await core.widget('streams', {}, integration('tracearr'))) as StreamsData;
     expect(d.transcoding).toBe(1);
-    expect(d.streams).toEqual([
+    expect(d.streams).toMatchObject([
       {
         title: 'The Long Winter',
         subtitle: 'S02E05 · Thaw',
@@ -576,6 +581,8 @@ describe('media', () => {
       },
       {
         title: 'Slow Song',
+        kind: 'music',
+        left: null,
         subtitle: 'The Band',
         user: 'kim',
         player: 'Phone',
@@ -585,6 +592,111 @@ describe('media', () => {
         from: 'Cellar',
       },
     ]);
+  });
+
+  describe('pictures of the media server', () => {
+    const PNG = Buffer.from('a picture').toString('base64');
+    const pictures = (type = 'image/jpeg', body = PNG) =>
+      setup((req) =>
+        req.encoding === 'base64' ? { headers: { 'content-type': type }, body } : undefined,
+      );
+    const asked = (core: ReturnType<typeof setup>) =>
+      core.httpCalls.filter((c) => c.encoding === 'base64').map((c) => new URL(c.url));
+    /** Another address each time: pictures are remembered per server. */
+    let n = 0;
+    const fresh = (service: Service) =>
+      integration(service, { secrets: { apiKey: KEY }, config: { url: at(service, ++n) } });
+    const at = (service: Service, id: number) => `http://${HOSTS[service]}/base/${id}/..`;
+
+    it("puts small ones in the data, once asked for and without the server's key", async () => {
+      const core = pictures();
+      const plex = fresh('plex');
+      const d = (await core.widget('streams', {}, plex)) as StreamsData;
+      expect(d.streams[0]).toMatchObject({
+        poster: `data:image/jpeg;base64,${PNG}`,
+        backdrop: `data:image/jpeg;base64,${PNG}`,
+      });
+      // It has none.
+      expect(d.streams[1]).toMatchObject({ poster: null, backdrop: null });
+      const urls = asked(core);
+      // The series' poster, not the episode's still.
+      expect(urls.map((u) => u.searchParams.get('url'))).toEqual([
+        '/library/metadata/1/thumb/1',
+        '/library/metadata/1/art/1',
+      ]);
+      expect(urls[0]!.pathname).toContain('/photo/:/transcode');
+      expect(JSON.stringify(d) + urls.join()).not.toContain(KEY);
+      await core.widget('streams', {}, plex);
+      expect(asked(core)).toHaveLength(2);
+    });
+
+    it('leaves out what is not a small picture, and all of them when asked to', async () => {
+      for (const core of [
+        pictures('image/svg+xml'),
+        pictures('text/html'),
+        pictures('image/png', 'A'.repeat(200_000)),
+      ]) {
+        const d = (await core.widget('streams', {}, fresh('plex'))) as StreamsData;
+        expect(d.streams[0]).toMatchObject({ title: 'The Long Winter', poster: null });
+      }
+      const core = pictures();
+      await core.widget('streams', { showPosters: false }, fresh('plex'));
+      expect(asked(core)).toHaveLength(0);
+    });
+
+    it("asks Tracearr's own server only", async () => {
+      const from = async (posterUrl: string) => {
+        const core = setup((req) => {
+          if (req.encoding === 'base64')
+            return { headers: { 'content-type': 'image/webp' }, body: PNG };
+          if (!req.url.includes('/streams')) return undefined;
+          const s = { serverId: 'a', mediaTitle: 'X', mediaType: 'movie', posterUrl };
+          return { body: JSON.stringify({ data: [s] }) };
+        });
+        const tracearr = integration('tracearr');
+        const d = (await core.widget('streams', {}, tracearr)) as StreamsData;
+        return [d.streams[0]!.poster, asked(core).map(String)] as const;
+      };
+      const own = `http://${HOSTS.tracearr}/base/api/v1/images/proxy?server=a&url=y`;
+      const data = `data:image/webp;base64,${PNG}`;
+      expect(await from('/api/v1/images/proxy?server=a&url=y')).toEqual([data, [own]]);
+      expect(await from('https://elsewhere.example/x.jpg')).toEqual([null, []]);
+      expect(await from('javascript:alert(1)')).toEqual([null, []]);
+    });
+
+    it('shows what was added last, a series once', async () => {
+      const added = (title: string, k: number, show = '') => ({
+        title,
+        type: show ? 'episode' : 'movie',
+        ...(show ? { grandparentTitle: show } : {}),
+        thumb: `/library/metadata/${k}/thumb/1`,
+      });
+      const core = setup((req) =>
+        req.encoding === 'base64'
+          ? { headers: { 'content-type': 'image/jpeg' }, body: PNG }
+          : req.url.includes('/recentlyAdded')
+            ? {
+                body: JSON.stringify({
+                  MediaContainer: {
+                    Metadata: [
+                      added('E2', 71, 'Harbour'),
+                      added('E1', 72, 'Harbour'),
+                      added('Zero', 73),
+                    ],
+                  },
+                }),
+              }
+            : undefined,
+      );
+      const plex = fresh('plex');
+      const d = (await core.widget('library', {}, plex)) as LibraryData;
+      expect(d.recent.map((r) => [r.title, r.poster?.slice(0, 15)])).toEqual([
+        ['Harbour', 'data:image/jpeg'],
+        ['Zero', 'data:image/jpeg'],
+      ]);
+      const bare = (await core.widget('library', { showRecent: false }, plex)) as LibraryData;
+      expect(bare).toMatchObject({ counts: d.counts, recent: [] });
+    });
   });
 
   it("shows Tracearr's history, what is on now first, with today's numbers", async () => {
@@ -634,9 +746,11 @@ describe('media', () => {
       setup((req, s) => {
         const u = new URL(req.url);
         if (s !== 'tracearr') return undefined;
+        if (req.encoding) return { headers: { 'content-type': 'image/png' }, body: 'cG9zdGVy' };
         const n = Number(u.searchParams.get('page'));
         return { body: JSON.stringify({ data: page(n), meta: { total, page: n } }) };
       });
+    const pages = (core: ReturnType<typeof setup>) => core.httpCalls.filter((c) => !c.encoding);
     const names = (d: PopularData, kind: string) =>
       d.lists.find((l) => l.kind === kind)!.items.map((i) => [i.name, i.plays, i.people]);
 
@@ -656,7 +770,7 @@ describe('media', () => {
         core.widget('popular', {}, tracearr),
         core.widget('popular', { show: 'people' }, tracearr),
       ])) as [PopularData, PopularData];
-      expect(core.httpCalls).toHaveLength(2);
+      expect(pages(core)).toHaveLength(2);
       expect(names(d, 'movies')).toEqual([['Night Train', 2, 2]]);
       expect(names(d, 'shows')).toEqual([['Harbour', 3, 2]]);
       expect(names(d, 'devices')).toEqual([
@@ -672,7 +786,7 @@ describe('media', () => {
       expect(d.lists[0]!.items[0]).toMatchObject({
         detail: '2019',
         hours: 2,
-        poster: `http://${HOSTS.tracearr}/base/api/v1/images/proxy?server=a&url=x`,
+        poster: 'data:image/png;base64,cG9zdGVy',
       });
       expect(d.lists[1]!.items[0]!.poster).toBeNull();
       const asked = new URL(core.httpCalls[0]!.url).searchParams;
@@ -690,7 +804,7 @@ describe('media', () => {
           config: { url: `http://${HOSTS.tracearr}/base/busy` },
         }),
       )) as PopularData;
-      expect(core.httpCalls).toHaveLength(10);
+      expect(pages(core)).toHaveLength(10);
       expect(d).toMatchObject({ server: 'Busy', days: 90, only: 1000 });
     });
 
@@ -803,6 +917,7 @@ describe('media', () => {
         status: 'downloading',
         problem: null,
         poster: null,
+        backdrop: null,
       },
       {
         title: 'Harbour.S01E02.1080p',
@@ -812,6 +927,7 @@ describe('media', () => {
         status: 'completed',
         problem: 'No files found are eligible for import',
         poster: null,
+        backdrop: null,
       },
     ]);
     expect(await core.widget('queue', {}, integration('radarr'))).toMatchObject({
