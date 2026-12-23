@@ -125,6 +125,7 @@ Apps, Essentials and Needs attention are installed for you. The rest are one cli
 | [Player for Spotify](modules/spotify)     | What is playing, with playback buttons                                              |
 | [Ford car](modules/ford)                  | Gas, range, mileage, tires and status of your Ford                                  |
 | [Home Assistant](modules/home-assistant)  | Lights you can switch and dim, room temperatures, doors, batteries and more         |
+| [Morning brief](modules/brief)            | Weather, your day, the car and what broke overnight, on one card                    |
 | [Calendar and reminders](modules/planner) | Calendar, to-dos and notes per person, with Google Calendar both ways               |
 | [Local AI](modules/local-ai)              | Ask your own model: Ollama or any OpenAI-compatible server                          |
 

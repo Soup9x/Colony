@@ -20,6 +20,25 @@ created on 2026-12-22 (`agent/internal/update/keys/release-2026.pem`).
 
 ### After v1 (2026-12-19)
 
+- **Morning brief** (branch `claude/project-thread-j746jw`, 2026-12-23): asked for by the owner. New
+  module `brief` 1.0.0, one widget: a sentence that sums up the day, the weather with the next hours,
+  today's calendar and to-dos (to tick off), the car's gas, and what broke or was fixed overnight. No
+  new API revision (it needs 13), no migration, no new dependency.
+  - **The first official modules that use each other's services** (`provides`/`consumes`): essentials
+    1.2.0 `weather@1`, planner 1.1.0 `planner-day@1`, ford 1.2.0 `ford-car@1`, attention 1.1.0
+    `attention-hidden@1`. Any of them may be missing; the card then leaves that part out, and the
+    brief's page under Admin says the service has no provider.
+  - **Decision: planner answers only `module:brief`, or Colony itself for the signed-in user.** The core
+    tells a service which module calls, not for whom, and the admin isn't asked to approve `consumes`:
+    any module could otherwise read anyone's calendar.
+  - **Decision: what a board shares has no calendar in it.** The element asks again as the signed-in
+    person (`context.load`). The place of someone's weather widget is only used then too.
+  - Colony only knows what is wrong now, so the brief keeps a log (kv, 36 hours) of when problems came
+    and went, looking every five minutes and on every status change. Under three minutes isn't news.
+  - Commute and severe weather were being built at the same time. Severe weather's lines in Needs
+    attention show up here by themselves; a commute part would need a service from that module.
+  - Tests: unit tests, planner's against a real database, and a real core in Chromium with stand-ins for
+    Open-Meteo and Ford over https. **Not tried: Open-Meteo itself, a real night, a real car.**
 - **Ford car drawing** (branch `claude/project-thread-vkqi3z`, 2026-12-23): asked for by the owner.
   `ford` 1.1.0 draws the car from above in detail and shows open doors, trunk and hood; frontend only.
   The owner's 2019 Fusion now works with 1.0.0 and reports every reading the widget shows. When Ford
