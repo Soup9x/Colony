@@ -380,7 +380,9 @@ function requestOnce(
         lookup: guard.lookup as never,
         // Always: no caller, and so no module, can turn this off.
         rejectUnauthorized: true,
-        ...(ca ? { ca } : {}),
+        // A certificate that was given is trusted itself, also when another one issued it (ESXi's
+        // own are like that). Its name and dates, and the chain up to it, are still checked.
+        ...(ca ? { ca, allowPartialTrustChain: true } : {}),
         // Of the socket: how long it may stay silent.
         timeout: stream
           ? Math.min(

@@ -1,5 +1,6 @@
 import type { Json, Sdk } from '@colony/sdk';
-import type { Cluster, Guest, History, State } from './vms.ts';
+import { explain, originOf, sleep, VmsError, type Platform, type Range } from './connect.ts';
+import type { Cluster, Guest, History, Power, State } from './vms.ts';
 
 /**
  * Proxmox VE's API (`/api2/json`, https://pve.proxmox.com/pve-docs/api-viewer/) with an API
@@ -8,19 +9,11 @@ import type { Cluster, Guest, History, State } from './vms.ts';
  * token may not see, are missing: they read as unknown.
  */
 
-export interface Conn {
+interface Conn {
   base: string;
   token: string;
   secret: string;
   caCert?: string;
-}
-
-export class ProxmoxError extends Error {
-  readonly status: number | null;
-  constructor(message: string, status: number | null = null) {
-    super(message);
-    this.status = status;
-  }
 }
 
 type Obj = Record<string, unknown>;
@@ -36,55 +29,25 @@ const num = (v: unknown) => {
 const pct = (fraction: number | null) =>
   fraction === null ? null : Math.max(0, Math.min(100, fraction * 100));
 
-export function connOf(config: Record<string, Json>, secrets: Record<string, string>): Conn {
-  let url: URL;
-  try {
-    url = new URL(typeof config.url === 'string' ? config.url.trim() : '');
-  } catch {
-    throw new ProxmoxError('Set the address of the Proxmox server.');
-  }
-  if (url.protocol !== 'https:') throw new ProxmoxError('The address has to start with https://.');
+function connOf(config: Record<string, Json>, secrets: Record<string, string>): Conn {
+  const base = originOf(config.url, 'Proxmox');
   const id = typeof config.tokenId === 'string' ? config.tokenId.trim() : '';
   if (!/^[^\s!=]+@[^\s!=]+![^\s!=]+$/.test(id)) {
-    throw new ProxmoxError('The token ID has to look like colony@pve!colony.');
+    throw new VmsError('The token ID has to look like colony@pve!colony.');
   }
   const secret = (secrets.tokenSecret ?? '').trim();
-  if (!secret) throw new ProxmoxError('Set the token secret.');
+  if (!secret) throw new VmsError('Set the token secret.');
   const caCert = typeof config.caCert === 'string' ? config.caCert.trim() : '';
-  // Only the host counts: people paste the page they have open.
-  return {
-    base: url.origin,
-    token: `PVEAPIToken=${id}=${secret}`,
-    secret,
-    ...(caCert ? { caCert } : {}),
-  };
+  return { base, token: `PVEAPIToken=${id}=${secret}`, secret, ...(caCert ? { caCert } : {}) };
 }
 
-/** What went wrong with the connection, in words someone can act on. */
-function explain(err: unknown, conn: Conn): Error {
-  const e = err as Error & { code?: string };
-  const message = err instanceof Error ? err.message : String(err);
-  if (e.code === 'ERR_PERMISSION' || e.code === 'ERR_RATE_LIMIT') return e;
-  if (/SELF_SIGNED|UNABLE_TO_VERIFY|UNABLE_TO_GET_ISSUER|CERT_UNTRUSTED/.test(message)) {
-    return new ProxmoxError(
-      conn.caCert
-        ? "The server's certificate isn't signed by the one you gave. Paste /etc/pve/pve-root-ca.pem from this server under Certificate to trust."
-        : "Colony doesn't trust the server's certificate. Edit the integration and paste /etc/pve/pve-root-ca.pem from the server under Certificate to trust.",
-    );
-  }
-  if (/ALTNAME/.test(message)) {
-    return new ProxmoxError(
-      "The server's certificate is for another name. Use the server's IP address or its name as Proxmox shows it.",
-    );
-  }
-  if (/CERT_HAS_EXPIRED|CERT_NOT_YET_VALID/.test(message)) {
-    return new ProxmoxError("The server's certificate has expired, or isn't valid yet.");
-  }
-  const text = message.split(conn.secret).join('…').slice(0, 200);
-  return new ProxmoxError(
-    `Proxmox did not answer: ${text}${new URL(conn.base).port ? '' : ' (its own port is 8006)'}`,
-  );
-}
+const HELP = {
+  untrusted:
+    "Colony doesn't trust the server's certificate. Edit the integration and paste /etc/pve/pve-root-ca.pem from the server under Certificate to trust.",
+  wrongCert:
+    "The server's certificate isn't signed by the one you gave. Paste /etc/pve/pve-root-ca.pem from this server under Certificate to trust.",
+  name: "The server's certificate is for another name. Use the server's IP address or its name as Proxmox shows it.",
+};
 
 async function call(
   sdk: Sdk,
@@ -101,7 +64,7 @@ async function call(
       ...(conn.caCert ? { caCert: conn.caCert } : {}),
     });
   } catch (err) {
-    throw explain(err, conn);
+    throw explain(err, 'Proxmox', HELP, !!conn.caCert, conn.secret);
   }
   let body: Obj | null;
   try {
@@ -110,23 +73,22 @@ async function call(
     body = null;
   }
   if (res.status === 401) {
-    throw new ProxmoxError('Proxmox refused the API token. Check its ID and secret.', 401);
+    throw new VmsError('Proxmox refused the API token. Check its ID and secret.', 401);
   }
   if (res.status === 403) {
-    throw new ProxmoxError(
+    throw new VmsError(
       `The API token may not ${method === 'GET' ? 'read' : 'do'} this in Proxmox.`,
       403,
     );
   }
   if (!res.ok) {
     const why = str(body?.message)?.split(conn.secret).join('…').slice(0, 200);
-    throw new ProxmoxError(
+    throw new VmsError(
       why ? `Proxmox says: ${why}` : `Proxmox answered HTTP ${res.status}.`,
       res.status,
     );
   }
-  if (!body || !('data' in body))
-    throw new ProxmoxError('There is no Proxmox API at this address.');
+  if (!body || !('data' in body)) throw new VmsError('There is no Proxmox API at this address.');
   return body.data;
 }
 
@@ -195,9 +157,9 @@ function guestOf(r: Obj): Guest | null {
 }
 
 /** "qemu/100" or "lxc/101". */
-export const GUEST_ID = /^(qemu|lxc)\/\d{1,9}$/;
+const GUEST_ID = /^(qemu|lxc)\/\d{1,9}$/;
 
-export async function readCluster(sdk: Sdk, conn: Conn): Promise<Cluster> {
+async function readCluster(sdk: Sdk, conn: Conn): Promise<Cluster> {
   const all = arr(await call(sdk, conn, '/cluster/resources'));
   const stores = new Map<string, Cluster['stores'][number]>();
   for (const r of all) {
@@ -238,7 +200,7 @@ export async function readCluster(sdk: Sdk, conn: Conn): Promise<Cluster> {
   };
 }
 
-export async function readVersion(sdk: Sdk, conn: Conn): Promise<string | null> {
+async function readVersion(sdk: Sdk, conn: Conn): Promise<string | null> {
   return str(obj(await call(sdk, conn, '/version')).version);
 }
 
@@ -257,7 +219,7 @@ const OS: Record<string, string> = {
   w2k8: 'Windows Vista or Server 2008',
 };
 
-export async function readConfig(sdk: Sdk, conn: Conn, g: Guest) {
+async function readConfig(sdk: Sdk, conn: Conn, g: Guest) {
   const c = obj(await call(sdk, conn, `${pathOf(g)}/config`));
   const os = str(c.ostype);
   return {
@@ -271,7 +233,7 @@ export async function readConfig(sdk: Sdk, conn: Conn, g: Guest) {
 }
 
 /** Addresses the guest has. A virtual machine tells only with the QEMU guest agent in it. */
-export async function readAddresses(sdk: Sdk, conn: Conn, g: Guest): Promise<string[]> {
+async function readAddresses(sdk: Sdk, conn: Conn, g: Guest): Promise<string[]> {
   if (g.state !== 'running') return [];
   const answer = await call(
     sdk,
@@ -292,7 +254,7 @@ export async function readAddresses(sdk: Sdk, conn: Conn, g: Guest): Promise<str
   return [...out].sort((a, b) => Number(a.includes(':')) - Number(b.includes(':'))).slice(0, 10);
 }
 
-export async function readSnapshots(sdk: Sdk, conn: Conn, g: Guest) {
+async function readSnapshots(sdk: Sdk, conn: Conn, g: Guest) {
   // "current" is the guest as it is now, not a snapshot.
   const list = arr(await call(sdk, conn, `${pathOf(g)}/snapshot`)).filter(
     (s) => str(s.name) !== 'current',
@@ -301,15 +263,12 @@ export async function readSnapshots(sdk: Sdk, conn: Conn, g: Guest) {
   return { count: list.length, latest: latest ? new Date(latest * 1000).toISOString() : null };
 }
 
+const TIMEFRAME: Record<Range, string> = { '1h': 'hour', '24h': 'day', '7d': 'week' };
+
 /** Proxmox's own history: a point a minute for an hour, or every half hour for a day. */
-export async function readHistory(
-  sdk: Sdk,
-  conn: Conn,
-  g: Guest,
-  range: 'hour' | 'day' | 'week',
-): Promise<History> {
+async function readHistory(sdk: Sdk, conn: Conn, g: Guest, range: Range): Promise<History> {
   const points = arr(
-    await call(sdk, conn, `${pathOf(g)}/rrddata?timeframe=${range}&cf=AVERAGE`),
+    await call(sdk, conn, `${pathOf(g)}/rrddata?timeframe=${TIMEFRAME[range]}&cf=AVERAGE`),
   ).filter((p) => num(p.time) !== null);
   points.sort((a, b) => num(a.time)! - num(b.time)!);
   return {
@@ -320,22 +279,19 @@ export async function readHistory(
 }
 
 /** The guest's page in Proxmox. */
-export const linkOf = (conn: Conn, g: Guest) => `${conn.base}/#v1:0:=${encodeURIComponent(g.id)}`;
+const linkOf = (conn: Conn, g: Guest) => `${conn.base}/#v1:0:=${encodeURIComponent(g.id)}`;
 
-const POWER = { start: 'start', shutdown: 'shutdown', restart: 'reboot' } as const;
-export type Power = keyof typeof POWER;
-
-const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+const POWER: Record<Power, string> = { start: 'start', shutdown: 'shutdown', restart: 'reboot' };
 
 /**
  * Start, shut down or restart. Proxmox answers with a task, and only that says whether it
  * worked, so follow it for a while: true when it finished, false when it is still at it.
  */
-export async function power(sdk: Sdk, conn: Conn, g: Guest, what: Power, pollMs = 1_000) {
+async function power(sdk: Sdk, conn: Conn, g: Guest, what: Power) {
   const task = str(await call(sdk, conn, `${pathOf(g)}/status/${POWER[what]}`, 'POST'));
   if (!task) return false;
   for (let i = 0; i < 8; i++) {
-    await sleep(pollMs);
+    await sleep(1_000);
     let t: Obj;
     try {
       t = obj(
@@ -351,7 +307,42 @@ export async function power(sdk: Sdk, conn: Conn, g: Guest, what: Power, pollMs 
     if (str(t.status) !== 'stopped') continue;
     const result = str(t.exitstatus) ?? 'OK';
     if (result === 'OK' || result.startsWith('WARNINGS')) return true;
-    throw new ProxmoxError(`Proxmox says: ${result.slice(0, 300)}`);
+    throw new VmsError(`Proxmox says: ${result.slice(0, 300)}`);
   }
   return false;
+}
+
+export function proxmox(
+  sdk: Sdk,
+  config: Record<string, Json>,
+  secrets: Record<string, string>,
+): Platform {
+  const conn = connOf(config, secrets);
+  return {
+    name: 'Proxmox',
+    key: JSON.stringify(conn),
+    base: conn.base,
+    powerHelp:
+      "The API token may only look. To let Colony do this, give it VM.PowerMgmt in Proxmox; the module's README has the command.",
+    read: () => readCluster(sdk, conn),
+    version: async () => `Proxmox VE ${(await readVersion(sdk, conn)) ?? ''}`.trim(),
+    startsWithHost: async (g) => (await readConfig(sdk, conn, g)).startsWithHost,
+    history: (g, range) => readHistory(sdk, conn, g, range),
+    async detail(g) {
+      const [config, addresses, snapshots] = await Promise.all([
+        readConfig(sdk, conn, g).catch(() => null),
+        readAddresses(sdk, conn, g).catch(() => []),
+        readSnapshots(sdk, conn, g).catch(() => null),
+      ]);
+      return {
+        os: config?.os ?? null,
+        startsWithHost: config?.startsWithHost ?? null,
+        addresses,
+        snapshots,
+        ranges: Object.keys(TIMEFRAME),
+        link: linkOf(conn, g),
+      };
+    },
+    power: (g, what) => power(sdk, conn, g, what),
+  };
 }

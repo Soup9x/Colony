@@ -112,7 +112,7 @@ Apps, Essentials and Needs attention are installed for you. The rest are one cli
 | [Needs attention](modules/attention)      | One list of everything that is wrong right now                                      |
 | [Host stats](modules/hosts)               | CPU, memory, disk and network of every host, with history                           |
 | [Docker](modules/docker)                  | Containers on every host; start, stop and restart them                              |
-| [Virtual machines](modules/vms)           | Virtual machines and containers on Proxmox: load, problems, start and shut down     |
+| [Virtual machines](modules/vms)           | Virtual machines on Proxmox and VMware ESXi: load, problems, start and shut down    |
 | [Disks](modules/disks)                    | Drive health (SMART), ZFS pools and Linux RAID                                      |
 | [Pulse](modules/pulse)                    | Uptime of your services: web, ping, port and DNS                                    |
 | [Speed test](modules/speedtest)           | Your internet connection, measured on a schedule                                    |

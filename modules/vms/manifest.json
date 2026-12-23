@@ -2,7 +2,7 @@
   "id": "vms",
   "name": "Virtual machines",
   "version": "1.0.0",
-  "description": "Every virtual machine and container on your Proxmox servers: what is running, how busy it is and what needs attention, with start, shut down and restart after you confirm.",
+  "description": "Every virtual machine on your Proxmox and VMware ESXi servers: what is running, how busy it is and what needs attention, with start, shut down and restart after you confirm.",
   "author": "Colony",
   "license": "MIT",
   "colonyApi": 1,
@@ -57,6 +57,46 @@
           }
         }
       }
+    },
+    {
+      "id": "esxi",
+      "name": "VMware ESXi",
+      "icon": "di:vmware-esxi.svg",
+      "configSchema": {
+        "type": "object",
+        "description": "A VMware ESXi host, or a vCenter Server for all of its hosts. Add an integration for each host that isn't in a vCenter.",
+        "required": ["url", "username", "password"],
+        "properties": {
+          "url": {
+            "type": "string",
+            "format": "uri",
+            "title": "Address",
+            "description": "Where you open ESXi, by the name in its certificate, e.g. https://esxi1.home.lan.",
+            "pattern": "^https://",
+            "maxLength": 300
+          },
+          "username": {
+            "type": "string",
+            "title": "User name",
+            "description": "Best an account of its own with the role Read-only; the module's README says how to make one.",
+            "minLength": 1,
+            "maxLength": 200
+          },
+          "password": {
+            "type": "string",
+            "title": "Password",
+            "format": "password",
+            "minLength": 1,
+            "maxLength": 200
+          },
+          "caCert": {
+            "type": "string",
+            "title": "Certificate to trust",
+            "description": "ESXi makes its own certificate. Paste the contents of /etc/vmware/ssl/rui.crt from the host (for a vCenter: its root certificate).",
+            "maxLength": 20000
+          }
+        }
+      }
     }
   ],
   "widgets": [
@@ -66,7 +106,7 @@
       "description": "How many are running, a block for each one, and how busy the servers under them are.",
       "element": "colony-vms-overview",
       "sizes": ["4x3", "2x2", "3x2", "4x2", "3x3", "4x4", "6x2", "6x3", "6x4"],
-      "integrationTypes": ["proxmox"],
+      "integrationTypes": ["proxmox", "esxi"],
       "combinesIntegrations": true,
       "data": {
         "provider": "overview",
@@ -80,9 +120,18 @@
             "title": "Show",
             "type": "string",
             "oneOf": [
-              { "const": "all", "title": "Virtual machines and containers" },
-              { "const": "vm", "title": "Only virtual machines" },
-              { "const": "container", "title": "Only containers (LXC)" }
+              {
+                "const": "all",
+                "title": "Virtual machines and containers"
+              },
+              {
+                "const": "vm",
+                "title": "Only virtual machines"
+              },
+              {
+                "const": "container",
+                "title": "Only containers (LXC)"
+              }
             ],
             "default": "all"
           }
@@ -95,7 +144,7 @@
       "description": "A card for each one with its processor and memory use. Click one for its details and to start, shut down or restart it.",
       "element": "colony-vms-list",
       "sizes": ["6x4", "3x3", "4x3", "4x4", "6x3", "6x6", "8x4", "8x6", "12x4", "12x6"],
-      "integrationTypes": ["proxmox"],
+      "integrationTypes": ["proxmox", "esxi"],
       "combinesIntegrations": true,
       "data": {
         "provider": "list",
@@ -116,9 +165,18 @@
             "title": "Show",
             "type": "string",
             "oneOf": [
-              { "const": "all", "title": "Virtual machines and containers" },
-              { "const": "vm", "title": "Only virtual machines" },
-              { "const": "container", "title": "Only containers (LXC)" }
+              {
+                "const": "all",
+                "title": "Virtual machines and containers"
+              },
+              {
+                "const": "vm",
+                "title": "Only virtual machines"
+              },
+              {
+                "const": "container",
+                "title": "Only containers (LXC)"
+              }
             ],
             "default": "all"
           },
@@ -131,9 +189,18 @@
             "title": "Order",
             "type": "string",
             "oneOf": [
-              { "const": "name", "title": "By name" },
-              { "const": "cpu", "title": "Busiest processor first" },
-              { "const": "memory", "title": "Most memory first" }
+              {
+                "const": "name",
+                "title": "By name"
+              },
+              {
+                "const": "cpu",
+                "title": "Busiest processor first"
+              },
+              {
+                "const": "memory",
+                "title": "Most memory first"
+              }
             ],
             "default": "name"
           }
@@ -146,7 +213,7 @@
       "description": "One virtual machine or container: whether it runs, and its last hour.",
       "element": "colony-vms-guest",
       "sizes": ["3x2", "2x2", "4x2", "3x3", "4x3"],
-      "integrationTypes": ["proxmox"],
+      "integrationTypes": ["proxmox", "esxi"],
       "combinesIntegrations": true,
       "data": {
         "provider": "guest",
@@ -159,7 +226,7 @@
           "vm": {
             "type": "string",
             "title": "Virtual machine",
-            "description": "Type to pick one. Its number works too, e.g. 104.",
+            "description": "Type to pick one.",
             "maxLength": 200,
             "x-colony-lookup": "guests"
           }
@@ -183,10 +250,14 @@
           "vm": {
             "type": "string",
             "title": "Which one",
-            "description": "qemu/100 or lxc/101.",
-            "maxLength": 20
+            "description": "qemu/100 or lxc/101 in Proxmox, vm/12 in ESXi.",
+            "maxLength": 40
           },
-          "name": { "type": "string", "title": "Its name, to be sure", "maxLength": 200 }
+          "name": {
+            "type": "string",
+            "title": "Its name, to be sure",
+            "maxLength": 200
+          }
         }
       }
     },
@@ -205,10 +276,14 @@
           "vm": {
             "type": "string",
             "title": "Which one",
-            "description": "qemu/100 or lxc/101.",
-            "maxLength": 20
+            "description": "qemu/100 or lxc/101 in Proxmox, vm/12 in ESXi.",
+            "maxLength": 40
           },
-          "name": { "type": "string", "title": "Its name, to be sure", "maxLength": 200 }
+          "name": {
+            "type": "string",
+            "title": "Its name, to be sure",
+            "maxLength": 200
+          }
         }
       }
     },
@@ -227,10 +302,14 @@
           "vm": {
             "type": "string",
             "title": "Which one",
-            "description": "qemu/100 or lxc/101.",
-            "maxLength": 20
+            "description": "qemu/100 or lxc/101 in Proxmox, vm/12 in ESXi.",
+            "maxLength": 40
           },
-          "name": { "type": "string", "title": "Its name, to be sure", "maxLength": 200 }
+          "name": {
+            "type": "string",
+            "title": "Its name, to be sure",
+            "maxLength": 200
+          }
         }
       }
     }

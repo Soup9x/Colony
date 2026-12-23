@@ -1,6 +1,6 @@
 import type { WidgetElementContext } from '@colony/sdk';
 import type { GuestData, ListData, OverviewData } from './backend.ts';
-import type { GuestDetail, GuestView, History, HostView, Problem } from './vms.ts';
+import type { GuestDetail, GuestView, History, HostView, Power, Problem } from './vms.ts';
 
 /**
  * Virtual machines on a board: an overview with a block for each one, a card for each one, and
@@ -442,6 +442,7 @@ const DETAIL_CSS = `
   .detail h3 { margin: 0; font-size: var(--colony-text-md); font-weight: var(--colony-weight-medium); }
   .detail a { color: var(--colony-color-accent-text, var(--colony-color-accent)); }
   .detail [hidden] { display: none; }
+  .group button[hidden] { display: none; }
   .group { display: inline-flex; border: 1px solid var(--colony-color-border); border-radius: var(--colony-radius); overflow: hidden; align-self: flex-start; }
   .group button { all: unset; cursor: pointer; padding: var(--colony-space-1) var(--colony-space-3); font-size: var(--colony-text-xs); color: var(--colony-color-text-muted); }
   .group button + button { border-inline-start: 1px solid var(--colony-color-border); }
@@ -455,7 +456,6 @@ const RANGES = [
   ['7d', 'Last 7 days'],
 ] as const;
 
-type Power = 'start' | 'shutdown' | 'restart';
 const LABEL: Record<Power, string> = { start: 'Start', shutdown: 'Shut down', restart: 'Restart' };
 
 function question(what: Power, g: GuestView) {
@@ -493,6 +493,7 @@ class Detail {
   readonly #facts = el('dl');
   readonly #empty = el('p', 'muted', 'Loading…');
   readonly #charts = el('div', 'charts');
+  readonly #ranges = el('div', 'group');
   readonly #cpu = make('colony-chart', { height: '160', role: 'img' }) as Chart;
   readonly #mem = make('colony-chart', { height: '160', role: 'img' }) as Chart;
   readonly #memAbout = el('p', 'muted');
@@ -509,12 +510,13 @@ class Detail {
     this.#message.setAttribute('role', 'status');
     this.#message.hidden = this.#ask.hidden = this.#charts.hidden = true;
 
-    const group = el('div', 'group');
+    const group = this.#ranges;
     group.setAttribute('role', 'group');
     group.setAttribute('aria-label', 'Time shown');
     for (const [id, text] of RANGES) {
       const b = el('button', '', text);
       b.type = 'button';
+      b.dataset.range = id;
       b.setAttribute('aria-pressed', String(id === this.#range));
       b.addEventListener('click', () => {
         this.#range = id;
@@ -635,7 +637,7 @@ class Detail {
   async #run(what: Power, g: GuestView) {
     if (this.#busy) return;
     this.#busy = true;
-    this.#say(`${LABEL[what]}: waiting for Proxmox…`, true);
+    this.#say(`${LABEL[what]}: waiting for ${this.#data?.platform ?? 'the server'}…`, true);
     this.#draw();
     try {
       const r = await this.#owner.context!.runAction!(`vms.${what}`, `integration:${g.via}`, {
@@ -685,7 +687,7 @@ class Detail {
     const total = g.maxMemBytes !== null && f ? f.bytes(g.maxMemBytes) : null;
     const snaps = d?.snapshots;
     const rows: [string, string | null][] = [
-      ['Kind', `${KIND[g.kind]} ${g.number}`],
+      ['Kind', d?.platform === 'ESXi' ? KIND[g.kind] : `${KIND[g.kind]} ${g.number}`],
       ['System', d?.os ?? null],
       ['Address', d?.addresses.join(', ') || null],
       ['Processors', g.cpus === null ? null : String(g.cpus)],
@@ -713,7 +715,7 @@ class Detail {
       });
     if (d) {
       const row = el('div');
-      const a = el('a', '', 'Open in Proxmox');
+      const a = el('a', '', `Open in ${d.platform}`);
       a.href = d.link;
       a.target = '_blank';
       a.rel = 'noreferrer';
@@ -724,11 +726,13 @@ class Detail {
     }
     this.#facts.replaceChildren(...facts);
 
+    for (const b of this.#ranges.querySelectorAll('button'))
+      b.hidden = !!d && !d.ranges.includes(b.dataset.range!);
     const h = d?.history;
     const enough = !!h && !!f && h.x.length > 1;
     this.#charts.hidden = !enough;
     this.#empty.hidden = enough;
-    this.#empty.textContent = d ? 'Proxmox has no history for it.' : 'Loading…';
+    this.#empty.textContent = d ? `${d.platform} has no history for it.` : 'Loading…';
     if (!h || !f || !enough) return;
     this.#cpu.data = {
       x: h.x,
@@ -737,7 +741,7 @@ class Detail {
       format: (v) => `${Number(v.toFixed(1))}%`,
     };
     this.#memAbout.textContent = total
-      ? `Memory (RAM) in use. The top is all it has: ${total}.`
+      ? `${d.platform === 'ESXi' ? 'Memory (RAM) in active use, as ESXi estimates it.' : 'Memory (RAM) in use.'} The top is all it has: ${total}.`
       : 'Memory (RAM) in use.';
     this.#mem.data = {
       x: h.x,

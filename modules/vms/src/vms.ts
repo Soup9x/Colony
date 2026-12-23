@@ -1,6 +1,6 @@
 /**
- * What the widgets know about virtual machines, whichever platform runs them. `proxmox.ts` is
- * the only source today; another one (Hyper-V) fills in the same shapes.
+ * What the widgets know about virtual machines, whichever platform runs them. `proxmox.ts` and
+ * `esxi.ts` fill them in.
  */
 
 export type State = 'running' | 'stopped' | 'paused' | 'error' | 'unknown';
@@ -17,7 +17,7 @@ export interface Host {
 }
 
 export interface Guest {
-  /** The platform's own name for it ("qemu/100"): what details and actions take. */
+  /** The platform's own name for it ("qemu/100", "vm/12"): what details and actions take. */
   id: string;
   number: number;
   name: string;
@@ -34,11 +34,13 @@ export interface Guest {
   maxMemBytes: number | null;
   uptimeSec: number | null;
   tags: string[];
+  /** When the platform says so without being asked for each one. */
+  startsWithHost?: boolean | null;
 }
 
 export interface Store {
   name: string;
-  /** Null when all hosts share it. */
+  /** Null when hosts share it, or there is nothing to tell apart. */
   host: string | null;
   usedPct: number;
 }
@@ -75,13 +77,19 @@ export interface History {
   mem: (number | null)[];
 }
 
+export type Power = 'start' | 'shutdown' | 'restart';
+
 export interface GuestDetail {
   guest: GuestView;
+  /** "Proxmox" or "ESXi". */
+  platform: string;
   os: string | null;
   startsWithHost: boolean | null;
   addresses: string[];
   snapshots: { count: number; latest: string | null } | null;
   history: History;
+  /** How far back the platform remembers: "1h", "24h", "7d". */
+  ranges: string[];
   /** Its page in the platform's own interface. */
   link: string;
 }
@@ -116,7 +124,7 @@ export function problemsOf(
         detail: `On ${g.host}`,
         severity: 'critical',
       });
-    } else if (g.state === 'stopped' && !g.busy && startsWithHost(g)) {
+    } else if (g.label === 'stopped' && !g.busy && (g.startsWithHost ?? startsWithHost(g))) {
       out.push({
         key: `guest:${g.id}`,
         title: `${g.name} is stopped`,

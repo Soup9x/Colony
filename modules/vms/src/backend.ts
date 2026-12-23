@@ -7,21 +7,9 @@ import {
   type WidgetContext,
   type WidgetIntegration,
 } from '@colony/sdk';
-import {
-  connOf,
-  GUEST_ID,
-  linkOf,
-  power,
-  ProxmoxError,
-  readAddresses,
-  readCluster,
-  readConfig,
-  readHistory,
-  readSnapshots,
-  readVersion,
-  type Conn,
-  type Power,
-} from './proxmox.ts';
+import { VmsError, type Platform, type Range } from './connect.ts';
+import { closeSessions, esxi, forgetSessions } from './esxi.ts';
+import { proxmox } from './proxmox.ts';
 import {
   problemsOf,
   type Cluster,
@@ -30,6 +18,7 @@ import {
   type GuestView,
   type History,
   type HostView,
+  type Power,
   type Problem,
 } from './vms.ts';
 
@@ -70,7 +59,7 @@ export interface GuestData extends Shown {
 interface Source {
   id: number;
   name: string;
-  conn: Conn;
+  platform: Platform;
   cluster: Cluster;
 }
 
@@ -86,21 +75,36 @@ const boot = new Map<string, { at: number; on: boolean | null }>();
 export function forget() {
   recent.clear();
   boot.clear();
+  forgetSessions();
 }
 
-function clusterOf(sdk: Sdk, conn: Conn, fresh = false): Promise<Cluster> {
+/** What an integration connects to. */
+function platformOf(
+  sdk: Sdk,
+  type: string,
+  config: Record<string, Json>,
+  secrets: Record<string, string>,
+): Platform {
+  return type.replace(/^.*\./, '') === 'esxi'
+    ? esxi(sdk, config, secrets)
+    : proxmox(sdk, config, secrets);
+}
+const platformFor = (sdk: Sdk, i: WidgetIntegration) =>
+  platformOf(sdk, i.type, i.config, i.secrets);
+
+function clusterOf(sdk: Sdk, p: Platform, fresh = false): Promise<Cluster> {
   const now = Date.now();
   for (const [k, v] of recent) if (now - v.at >= SHARE_MS) recent.delete(k);
-  const key = JSON.stringify(conn);
+  const key = p.key;
   const hit = recent.get(key);
   if (hit && !fresh) return hit.answer;
-  const entry = { at: now, answer: readCluster(sdk, conn) };
+  const entry = { at: now, answer: p.read() };
   recent.set(key, entry);
   entry.answer.then(
     (c) =>
       sdk.kv
         .set(
-          `names:${conn.base}`,
+          `names:${p.base}`,
           {
             hosts: c.hosts.map((h) => h.name),
             guests: c.guests.map((g) => ({ name: g.name, number: g.number, host: g.host })),
@@ -118,26 +122,26 @@ function clusterOf(sdk: Sdk, conn: Conn, fresh = false): Promise<Cluster> {
 
 const reason = (err: unknown) => (err instanceof Error ? err.message : String(err));
 
-/** Every Proxmox the widget shows. One that fails is named; all failing is an error. */
+/** Every server the widget shows. One that fails is named; all failing is an error. */
 async function sourcesOf(ctx: WidgetContext): Promise<{ sources: Source[]; shown: Shown }> {
   const all = ctx.integration ? [ctx.integration] : (ctx.integrations ?? []);
   if (!all.length) {
-    throw new ProxmoxError('Add your Proxmox server under Admin → Integrations first.');
+    throw new VmsError('Add your Proxmox or ESXi server under Admin → Integrations first.');
   }
   const sources: Source[] = [];
   const failed: string[] = [];
   await Promise.all(
     all.map(async (i) => {
       try {
-        const conn = connOf(i.config, i.secrets);
-        const cluster = await clusterOf(ctx.sdk, conn);
-        sources.push({ id: i.id, name: i.name, conn, cluster });
+        const platform = platformFor(ctx.sdk, i);
+        const cluster = await clusterOf(ctx.sdk, platform);
+        sources.push({ id: i.id, name: i.name, platform, cluster });
       } catch (err) {
         failed.push(all.length > 1 ? `${i.name}: ${reason(err)}` : reason(err));
       }
     }),
   );
-  if (!sources.length) throw new ProxmoxError(failed.sort().join(' '));
+  if (!sources.length) throw new VmsError(failed.sort().join(' '));
   // They answer in any order; a board shouldn't shuffle.
   sources.sort((a, b) => a.name.localeCompare(b.name) || a.id - b.id);
   return {
@@ -149,21 +153,22 @@ async function sourcesOf(ctx: WidgetContext): Promise<{ sources: Source[]; shown
   };
 }
 
-const bootKey = (conn: Conn, g: Guest) => `${conn.base} ${g.id}`;
+const bootKey = (p: Platform, g: Guest) => `${p.base} ${g.id}`;
 
 /** Look up a few stopped guests; the rest follow at the next refreshes. */
-async function learnBoot(sdk: Sdk, conn: Conn, cluster: Cluster) {
+async function learnBoot(p: Platform, cluster: Cluster) {
+  if (!p.startsWithHost) return;
   const now = Date.now();
   const offline = new Set(cluster.hosts.filter((h) => !h.online).map((h) => h.name));
   const ask = cluster.guests
     .filter((g) => g.state === 'stopped' && !g.busy && !offline.has(g.host))
-    .filter((g) => now - (boot.get(bootKey(conn, g))?.at ?? 0) >= BOOT_MS)
+    .filter((g) => now - (boot.get(bootKey(p, g))?.at ?? 0) >= BOOT_MS)
     .slice(0, BOOT_AT_ONCE);
   await Promise.all(
     ask.map(async (g) => {
-      const key = bootKey(conn, g);
+      const key = bootKey(p, g);
       try {
-        boot.set(key, { at: now, on: (await readConfig(sdk, conn, g)).startsWithHost });
+        boot.set(key, { at: now, on: await p.startsWithHost!(g) });
       } catch {
         boot.set(key, { at: now, on: boot.get(key)?.on ?? null });
       }
@@ -171,9 +176,9 @@ async function learnBoot(sdk: Sdk, conn: Conn, cluster: Cluster) {
   );
 }
 
-async function problems(sdk: Sdk, conn: Conn, cluster: Cluster): Promise<Problem[]> {
-  await learnBoot(sdk, conn, cluster);
-  return problemsOf(cluster, (g) => boot.get(bootKey(conn, g))?.on ?? null);
+async function problems(p: Platform, cluster: Cluster): Promise<Problem[]> {
+  await learnBoot(p, cluster);
+  return problemsOf(cluster, (g) => boot.get(bootKey(p, g))?.on ?? null);
 }
 
 const text = (options: Record<string, Json>, name: string) => {
@@ -185,15 +190,15 @@ const same = (a: string, b: string) => a.toLowerCase() === b.toLowerCase();
 const byKind = (options: Record<string, Json>) => (g: Guest) =>
   options.show === 'vm' || options.show === 'container' ? g.kind === options.show : true;
 
-const viewsOf = (sources: Source[]) => ({
+const viewsOf = (sources: Pick<Source, 'id' | 'cluster'>[]) => ({
   hosts: sources.flatMap((s) => s.cluster.hosts.map((h): HostView => ({ ...h, via: s.id }))),
   guests: sources.flatMap((s) => s.cluster.guests.map((g): GuestView => ({ ...g, via: s.id }))),
 });
 
 /**
  * The guest an option names: "web (104)" as the search box fills it in, a name, or a number.
- * The number wins, so renaming one doesn't lose it; the name decides when two servers use the
- * same number.
+ * Then the name decides, as ESXi gives one that is registered again another number; and the
+ * number finds one that was renamed.
  */
 function chosen(sources: Source[], wanted: string): { source: Source; guest: Guest } | null {
   const m = /^(?:(.*?)\s*\()?(\d{1,9})\)?$/.exec(wanted);
@@ -203,66 +208,56 @@ function chosen(sources: Source[], wanted: string): { source: Source; guest: Gue
     source.cluster.guests.map((guest) => ({ source, guest })),
   );
   const numbered = all.filter((x) => x.guest.number === number);
-  return (
-    numbered.find((x) => name !== null && same(x.guest.name, name)) ??
-    numbered[0] ??
-    all.find((x) => same(x.guest.name, wanted)) ??
-    null
-  );
+  const named = (list: typeof all) =>
+    list.find((x) => same(x.guest.name, wanted) || (name !== null && same(x.guest.name, name)));
+  return named(numbered) ?? named(all) ?? numbered[0] ?? null;
 }
 
-const RANGES = { '1h': 'hour', '24h': 'day', '7d': 'week' } as const;
+const RANGES: Range[] = ['1h', '24h', '7d'];
 
 /** What a click on one shows. Each part may be missing: a token can have fewer rights. */
 async function detailOf(
-  sdk: Sdk,
   sources: Source[],
   params: Record<string, string>,
 ): Promise<GuestDetail | null> {
   const s = sources.find((x) => String(x.id) === params.via);
   const g = s?.cluster.guests.find((x) => x.id === params.vm);
   if (!s || !g) return null;
-  const range = Object.hasOwn(RANGES, params.range ?? '')
-    ? RANGES[params.range as keyof typeof RANGES]
-    : 'day';
-  const [config, addresses, snapshots, history] = await Promise.all([
-    readConfig(sdk, s.conn, g).catch(() => null),
-    readAddresses(sdk, s.conn, g).catch(() => []),
-    readSnapshots(sdk, s.conn, g).catch(() => null),
-    readHistory(sdk, s.conn, g, range).catch((): History => ({ x: [], cpu: [], mem: [] })),
+  const range = RANGES.find((r) => r === params.range) ?? '24h';
+  const [detail, history] = await Promise.all([
+    s.platform.detail(g),
+    s.platform.history(g, range).catch((): History => ({ x: [], cpu: [], mem: [] })),
   ]);
-  return {
-    guest: { ...g, via: s.id },
-    os: config?.os ?? null,
-    startsWithHost: config?.startsWithHost ?? null,
-    addresses,
-    snapshots,
-    history,
-    link: linkOf(s.conn, g),
-  };
+  return { ...detail, guest: { ...g, via: s.id }, platform: s.platform.name, history };
 }
 
 const plural = (n: number, one: string) => `${n} ${one}${n === 1 ? '' : 's'}`;
 
 async function test(
+  type: string,
   config: Record<string, Json>,
   secrets: Record<string, string>,
   sdk: Sdk,
 ): Promise<Status> {
   try {
-    const conn = connOf(config, secrets);
-    const version = await readVersion(sdk, conn);
-    const c = await clusterOf(sdk, conn, true);
-    const what = `Proxmox VE${version ? ` ${version}` : ''}`;
+    const p = platformOf(sdk, type, config, secrets);
+    const what = await p.version();
+    const c = await clusterOf(sdk, p, true);
     if (!c.guests.length && c.hosts.every((h) => h.cpuPct === null)) {
       return {
         state: 'degraded',
-        reason: `${what} accepts the token, but shows it nothing. Give the token (or its user, without privilege separation) the role PVEAuditor on /.`,
+        reason: `${what} lets Colony in, but shows it nothing. ${
+          p.name === 'Proxmox'
+            ? 'Give the token (or its user, without privilege separation) the role PVEAuditor on /.'
+            : 'Give the account the role Read-only on the host.'
+        }`,
       };
     }
     const offline = c.hosts.filter((h) => !h.online).map((h) => h.name);
     const vms = c.guests.filter((g) => g.kind === 'vm').length;
-    const reason = `${what}: ${plural(c.hosts.length, 'server')}, ${plural(vms, 'virtual machine')}, ${plural(c.guests.length - vms, 'container')}.`;
+    const parts = [plural(c.hosts.length, 'server'), plural(vms, 'virtual machine')];
+    if (p.name === 'Proxmox') parts.push(plural(c.guests.length - vms, 'container'));
+    const reason = `${what}: ${parts.join(', ')}.`;
     return offline.length
       ? { state: 'degraded', reason: `${reason} Offline: ${offline.join(', ')}.` }
       : { state: 'up', reason };
@@ -283,12 +278,11 @@ function action(what: Power) {
   return async (_target: string | null, params: Record<string, Json>, ctx: ActionContext) => {
     const fail = (message: string) => ({ ok: false, message });
     const i = ctx.integration;
-    if (!i || !i.type.startsWith('vms.')) return fail('Choose a Proxmox integration.');
+    if (!i || !i.type.startsWith('vms.')) return fail('Choose a Proxmox or ESXi integration.');
     const id = String(params.vm);
-    if (!GUEST_ID.test(id)) return fail('Say which one as qemu/100 or lxc/101.');
     try {
-      const conn = connOf(i.config, i.secrets);
-      const g = (await clusterOf(ctx.sdk, conn, true)).guests.find((x) => x.id === id);
+      const p = platformFor(ctx.sdk, i);
+      const g = (await clusterOf(ctx.sdk, p, true)).guests.find((x) => x.id === id);
       if (!g) return fail(`${i.name} has no ${id}.`);
       if (g.name !== params.name) return fail(`${id} is ${g.name} now. Nothing was done.`);
       if (g.busy) return fail(`${g.name} is ${g.busy}. Try again when that is done.`);
@@ -296,18 +290,16 @@ function action(what: Power) {
         return fail(`${g.name} is ${g.label}.`);
       }
       try {
-        const done = await power(ctx.sdk, conn, g, what, ctx.sdk.mock ? 1 : undefined);
+        const done = await p.power(g, what);
         return { ok: true, message: `${g.name} ${done ? DONE[what] : ASKED[what]}.` };
       } catch (err) {
-        if (err instanceof ProxmoxError && err.status === 403) {
-          return fail(
-            "The API token may only look. To let Colony do this, give it VM.PowerMgmt in Proxmox; the module's README has the command.",
-          );
+        if (err instanceof VmsError && err.status === 403) {
+          return fail(p.powerHelp);
         }
         throw err;
       } finally {
         // The next refresh shows what became of it.
-        recent.delete(JSON.stringify(conn));
+        recent.delete(p.key);
       }
     } catch (err) {
       return fail(reason(err));
@@ -316,8 +308,8 @@ function action(what: Power) {
 }
 
 async function attentionOf(sdk: Sdk, i: WidgetIntegration) {
-  const conn = connOf(i.config, i.secrets);
-  const found = await problems(sdk, conn, await clusterOf(sdk, conn));
+  const p = platformFor(sdk, i);
+  const found = await problems(p, await clusterOf(sdk, p));
   return found.map((p) => ({ ...p, key: `${i.id}:${p.key}` }));
 }
 
@@ -329,6 +321,8 @@ const namesOf = async (sdk: Sdk) =>
   (await sdk.kv.list('names:')).map(({ value }) => value as unknown as Names);
 
 export default defineModule({
+  onDisable: closeSessions,
+
   async attention({ sdk, integrations }) {
     // One that is down is listed by Colony itself.
     const up = integrations.filter((i) => i.status?.state !== 'down');
@@ -336,7 +330,8 @@ export default defineModule({
   },
 
   integrations: {
-    proxmox: { test: (config, secrets, { sdk }) => test(config, secrets, sdk) },
+    proxmox: { test: (config, secrets, { sdk }) => test('proxmox', config, secrets, sdk) },
+    esxi: { test: (config, secrets, { sdk }) => test('esxi', config, secrets, sdk) },
   },
 
   lookups: {
@@ -366,9 +361,9 @@ export default defineModule({
   widgets: {
     async overview(options, ctx): Promise<OverviewData | GuestDetail | null> {
       const { sources, shown } = await sourcesOf(ctx);
-      if (ctx.params.vm) return detailOf(ctx.sdk, sources, ctx.params);
+      if (ctx.params.vm) return detailOf(sources, ctx.params);
       const { hosts, guests } = viewsOf(sources);
-      const found = await Promise.all(sources.map((s) => problems(ctx.sdk, s.conn, s.cluster)));
+      const found = await Promise.all(sources.map((s) => problems(s.platform, s.cluster)));
       return {
         ...shown,
         hosts,
@@ -381,12 +376,12 @@ export default defineModule({
 
     async list(options, ctx): Promise<ListData | GuestDetail | null> {
       const { sources, shown } = await sourcesOf(ctx);
-      if (ctx.params.vm) return detailOf(ctx.sdk, sources, ctx.params);
+      if (ctx.params.vm) return detailOf(sources, ctx.params);
       const all = viewsOf(sources);
       const host = text(options, 'host');
       const hosts = host ? all.hosts.filter((h) => same(h.name, host)) : all.hosts;
       if (host && !hosts.length) {
-        throw new ProxmoxError(
+        throw new VmsError(
           `There is no server ${host}. There is ${all.hosts.map((h) => h.name).join(', ')}.`,
         );
       }
@@ -399,16 +394,14 @@ export default defineModule({
 
     async guest(options, ctx): Promise<GuestData | GuestDetail | null> {
       const { sources, shown } = await sourcesOf(ctx);
-      if (ctx.params.vm) return detailOf(ctx.sdk, sources, ctx.params);
+      if (ctx.params.vm) return detailOf(sources, ctx.params);
       const wanted = text(options, 'vm');
       const hit = wanted ? chosen(sources, wanted) : null;
       return {
         ...shown,
         wanted,
         guest: hit && { ...hit.guest, via: hit.source.id },
-        history: hit
-          ? await readHistory(ctx.sdk, hit.source.conn, hit.guest, 'hour').catch(() => null)
-          : null,
+        history: hit ? await hit.source.platform.history(hit.guest, '1h').catch(() => null) : null,
       };
     },
   },
@@ -445,7 +438,7 @@ const busyness = (g: Guest) => (g.cpuPct ?? 0) * (g.cpus ?? 1);
 const MOCK_SHOWN: Shown = { warnings: [], sources: { '1': 'Home' } };
 
 /** Sample data for mock mode (module development and screenshots). */
-function mockSource(): Source {
+function mockSource(): Pick<Source, 'id' | 'cluster'> {
   const GiB = 2 ** 30;
   const host = (name: string, cpu: number, mem: number) => ({
     name,
@@ -482,8 +475,6 @@ function mockSource(): Source {
   });
   return {
     id: 1,
-    name: 'Home',
-    conn: { base: 'https://pve.example', token: '', secret: '' },
     cluster: {
       hosts: [host('pve1', 23, 41), host('pve2', 8, 22)],
       guests: [

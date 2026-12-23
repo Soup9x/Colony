@@ -351,7 +351,7 @@ describe('start, shut down and restart', () => {
       ['shutdown', 'qemu/102', 'old', 'old is stopped.'],
       ['start', 'qemu/100', 'web', 'web is running.'],
       ['shutdown', 'qemu/555', 'web', 'Rack has no qemu/555.'],
-      ['shutdown', '../../access', 'web', 'Say which one as qemu/100 or lxc/101.'],
+      ['shutdown', '../../access', 'web', 'Rack has no ../../access.'],
     ] as const) {
       forget();
       const { r, posts } = await run(action, { vm, name });
