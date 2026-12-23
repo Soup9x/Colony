@@ -114,7 +114,7 @@ asks for more. Ask for as little as you can.
 
 - **network**: hosts the backend may reach with `sdk.http.fetch`, as `host`, `host:port` or
   `*.domain`. `"integration"` means "the hosts of this module's integrations": each http(s)
-  URL in their settings, as `host:port` (in tests, the fake core's `integrationHosts` option). `"widgets"` means "the hosts of http(s) URLs in this module's widget options on boards"
+  URL in their settings, as `host:port` (in tests, the fake core's `integrationHosts` option), except fields marked `"x-colony-link": true` (see **integrations** below). `"widgets"` means "the hosts of http(s) URLs in this module's widget options on boards"
   (top-level option values; an admin typed them in), for feeds and calendars (in tests, those
   of the options you pass to `core.widget()`, plus the `widgetHosts` option). Loopback (`localhost`, `127.0.0.1`) is allowed only when listed literally, and is
   flagged on the approval screen. A name that _resolves_ to a loopback or link-local address
@@ -316,6 +316,14 @@ params?, target? }`. Choosing a result with `actionId` runs that action with `pa
   where `status` is its last health check). `"*"` in a widget's `integrationTypes` accepts
   any integration (Apps tiles use it to show a linked service's health). See
   `modules/hello` (the `endpoint` type and the Greeting widget).
+  When your widgets link to the service, add an optional public address for people whose
+  browser can't open the one Colony uses, and mark it `"x-colony-link": true` (top-level
+  fields, module API revision 10): Colony then doesn't ask for the secrets again when it changes,
+  and your backend can't reach it. An older Colony ignores the mark. `modules/riskwatch` has one
+  (`linkUrl`).
+  A widget added from the picker starts bound to an integration that is already set up: the
+  first of the type listed first, so list the best source first. `"*"` and combining widgets
+  (below) start unbound. Still handle `ctx.integration` being absent.
   With `combinesIntegrations: true` a widget shows all of them until the admin chooses one: its
   provider then gets `ctx.integrations`, every integration it accepts by name (at most 20),
   instead of `ctx.integration`. Needs `requires.apiRevision: 8`; `modules/media` uses it.

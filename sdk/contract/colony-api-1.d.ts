@@ -770,13 +770,16 @@ export declare function parseCheckUrl(input: string): CheckTarget | {
 };
 
 // ==== network.ts ====
+import type { JsonSchemaObject } from './manifest.ts';
 /** Does `allow` (manifest permissions.network + integration hosts) permit this URL? Shared by
  * the core's HTTP proxy and the fake core, so tests and production agree. */
 /**
  * What `"integration"` in permissions.network allows for one integration: `hostname:port` of
  * each top-level config value that is an http(s) URL. Shared by the core and the fake core.
+ * With the type's configSchema, fields marked `"x-colony-link": true` are left out: only the
+ * browser opens those addresses.
  */
-export declare function integrationHosts(config: Record<string, unknown>): string[];
+export declare function integrationHosts(config: Record<string, unknown>, schema?: JsonSchemaObject): string[];
 export declare function hostAllowed(url: URL, allow: string[]): boolean;
 /**
  * What is wrong with an `sdk.agents.setTargets` call, or null. Shared by the core and the

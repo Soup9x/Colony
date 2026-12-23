@@ -721,6 +721,24 @@ describe('media', () => {
     expect(core.httpCalls.length).toBe(calls + 1);
   });
 
+  it('shows the posters of the history, unless they are switched off', async () => {
+    const core = setup((req) => {
+      if (req.encoding) return { headers: { 'content-type': 'image/png' }, body: 'cG9zdGVy' };
+      if (!req.url.includes('/history')) return undefined;
+      const p = { mediaType: 'movie', mediaTitle: 'Night Train', stoppedAt: soon(-1) };
+      const own = { ...p, posterUrl: '/api/v1/images/proxy?url=history' };
+      const other = { ...p, posterUrl: 'https://elsewhere.example/x.jpg' };
+      return { body: JSON.stringify({ data: [own, other] }) };
+    });
+    const posters = async (options: Record<string, Json>) =>
+      ((await core.widget('history', options, integration('tracearr'))) as HistoryData).items.map(
+        (i) => i.poster,
+      );
+    expect(await posters({ showPosters: false })).toEqual([null, null]);
+    expect(core.httpCalls.filter((c) => c.encoding)).toHaveLength(0);
+    expect(await posters({})).toEqual(['data:image/png;base64,cG9zdGVy', null]);
+  });
+
   it("still shows the history without today's numbers", async () => {
     const core = setup((req) => (req.url.includes('/stats/') ? { status: 500 } : undefined));
     const d = (await core.widget('history', {}, integration('tracearr'))) as HistoryData;

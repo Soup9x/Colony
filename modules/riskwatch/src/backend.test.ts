@@ -305,6 +305,22 @@ describe('riskwatch games widget', () => {
   });
 });
 
+describe('riskwatch games widget, teams', () => {
+  it('has the teams with colors and logos, and hides scores for spoiler-free users', async () => {
+    const d = (await core().widget('games', {}, integration())) as unknown as GamesData;
+    expect(d.live[0]).toMatchObject({
+      away: { name: 'Hawks', score: '91', leading: true },
+      home: { name: 'Lakers', color: '#552583', logo: expect.stringContaining('espncdn.com') },
+    });
+    const free = (await core({ spoilerFree: true }).widget(
+      'games',
+      { logos: false },
+      integration(),
+    )) as unknown as GamesData;
+    expect(free.live[0]?.home).toMatchObject({ score: null, leading: false, logo: null });
+  });
+});
+
 describe('riskwatch scoreboard widget', () => {
   it('adds teams, colors and logos to the games, live first', async () => {
     const calls: FakeHttpRequest[] = [];
@@ -398,13 +414,31 @@ describe('riskwatch now watching widget', () => {
     expect(d.channels).toHaveLength(2);
     expect(d.channels[0]).toMatchObject({
       name: 'Channel 9001',
-      game: { title: 'Hawks @ Lakers', league: 'NBA', detail: 'Q3 4:12' },
+      game: {
+        title: 'Hawks @ Lakers',
+        league: 'NBA',
+        detail: 'Q3 4:12',
+        away: { abbreviation: 'ATL', score: '91', leading: true },
+        home: { abbreviation: 'LAL', score: '88', color: '#552583' },
+      },
       quality: '1080p60',
       watchUrl: `${URL_}/watch/9001`,
     });
     expect(d.channels[0]?.viewers.map((v) => v.name)).toEqual(['alex', 'sam']);
     expect(d.channels[1]).toMatchObject({ name: 'Channel 12', game: null, quality: '' });
     expect(JSON.stringify(d)).not.toContain('203.0.113.9');
+  });
+
+  it('gives no score away to spoiler-free users, and can leave logos out', async () => {
+    const d = (await core({ streams, spoilerFree: true }).widget(
+      'watching',
+      { logos: false },
+      integration(),
+    )) as unknown as WatchingData;
+    const game = d.channels[0]?.game;
+    expect(game).toMatchObject({ title: 'Hawks @ Lakers', score: null });
+    for (const side of [game?.away, game?.home])
+      expect(side).toMatchObject({ score: null, leading: false, logo: null });
   });
 
   it('leaves names out when asked, and needs an admin key', async () => {

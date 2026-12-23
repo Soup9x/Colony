@@ -409,7 +409,8 @@ jsonb, device_id → devices on delete set null)`; at most 200 per module.
   plain fields are replaced as a whole); Ajv validates the merged result. A stored secret is
   only used for the hosts it was saved for: a save or draft test whose settings name a new
   `hostname:port` must send the secrets again (`integration_secret_required`), so repointing
-  an integration can't hand its key to another server.
+  an integration can't hand its key to another server. Fields marked `x-colony-link` (a public
+  address only the browser opens) don't count as hosts, here or under **Network**.
 - **Health.** "Test connection" calls the module's `integrations.<type>.test(config, secrets,
 ctx)` (30 s). Saved integrations are rechecked every 5 minutes (4 at a time); the result is
   the status subject `integration:<id>` (parent `device:<id>` when linked). Going down also

@@ -1,7 +1,7 @@
 {
   "id": "media",
   "name": "Media",
-  "version": "1.4.0",
+  "version": "1.5.0",
   "description": "Your media stack on the dashboard: what is playing on Plex or Jellyfin, who watched what, a release calendar, what is missing, downloads, requests and indexers.",
   "author": "Colony",
   "license": "MIT",
@@ -384,6 +384,12 @@
           "showUsers": {
             "type": "boolean",
             "title": "Show who watched",
+            "default": true
+          },
+          "showPosters": {
+            "type": "boolean",
+            "title": "Show posters",
+            "description": "Colony fetches small copies from Tracearr.",
             "default": true
           }
         }

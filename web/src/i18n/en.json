@@ -368,6 +368,7 @@
       "collapsedDefault": "Collapsed by default",
       "transparent": "Transparent background",
       "border": "Border",
+      "look": "Appearance",
       "options": "Options",
       "integration": "Integration",
       "noIntegration": "None",
