@@ -134,6 +134,10 @@ export function validateManifest(input: unknown): Manifest {
     'action id',
     (m.actions ?? []).map((a) => a.id),
   );
+  for (const a of m.actions ?? []) {
+    if (a.access === 'user' && a.target !== 'none')
+      problems.push(`action "${a.id}": access "user" needs target "none"`);
+  }
   unique(
     'job id',
     (m.jobs ?? []).map((j) => j.id),

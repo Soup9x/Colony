@@ -368,6 +368,7 @@
       "collapsedDefault": "Collapsed by default",
       "transparent": "Transparent background",
       "border": "Border",
+      "look": "Appearance",
       "options": "Options",
       "integration": "Integration",
       "noIntegration": "None",
@@ -1279,7 +1280,7 @@
   "notifications": {
     "title": "Notification channels",
     "add": "Add a channel",
-    "intro": "Where Colony sends alerts and module notifications. Each channel gets everything at or above its minimum severity.",
+    "intro": "Where Colony sends alerts, module notifications and people's reminders. Send a test after adding one.",
     "none": "No channels yet. Without one, notifications only appear in the activity log.",
     "name": "Name",
     "type": "Type",
@@ -1300,6 +1301,9 @@
     "editTitle": "Edit {{name}}",
     "types": {
       "discord": "Discord webhook",
+      "teams": "Microsoft Teams",
+      "slack": "Slack",
+      "ntfy": "ntfy (push to a phone)",
       "email": "Email (SMTP)"
     },
     "severity": {
@@ -1308,7 +1312,6 @@
       "critical": "Critical"
     },
     "webhookUrl": "Webhook URL",
-    "webhookHint": "In Discord: Server settings → Integrations → Webhooks → Copy webhook URL. Kept encrypted and never shown again.",
     "host": "SMTP server",
     "port": "Port",
     "security": "Encryption",
@@ -1323,7 +1326,32 @@
     "from": "From address",
     "to": "To",
     "toHint": "One or more addresses, separated by commas.",
-    "enabled": "Send notifications to this channel"
+    "enabled": "On. Untick to pause everything sent here.",
+    "webhookHints": {
+      "discord": "In Discord: Server settings → Integrations → Webhooks → Copy webhook URL. Kept encrypted and never shown again.",
+      "teams": "In Teams: Workflows → \"Send webhook alerts to a channel\" (or \"to a chat\") → pick where it posts → Save → copy the webhook URL. Kept encrypted and never shown again.",
+      "slack": "At api.slack.com/apps: create an app → Incoming Webhooks → turn it on → Add New Webhook → pick a channel → copy the URL. Kept encrypted and never shown again."
+    },
+    "receives": "Gets",
+    "receivesAlerts": {
+      "info": "All alerts",
+      "warning": "Warning and critical alerts",
+      "critical": "Critical alerts"
+    },
+    "receivesReminders": "Reminders for {{name}}",
+    "receivesNothing": "Nothing",
+    "alerts": "Send alerts and module notifications here",
+    "reminders": "Reminders for",
+    "remindersNobody": "Nobody",
+    "remindersHint": "That person's own reminders, whatever their severity. Others who can read this channel see them too.",
+    "topic": "Topic",
+    "topicHint": "Install the ntfy app, tap +, and subscribe to exactly this topic. On ntfy.sh anyone who knows the name can read it, so keep it hard to guess.",
+    "server": "Server",
+    "serverHint": "ntfy.sh is free and needs no account. Messages pass through it, so use your own ntfy server if they shouldn't.",
+    "token": "Access token",
+    "tokenHint": "Only if the server or topic is protected. Kept encrypted and never shown again.",
+    "linkAddress": "Colony's address for links",
+    "linkAddressHint": "What a tap on a notification opens, so use one your phone can reach. Empty: the address Colony was installed with."
   },
   "maintenance": {
     "title": "Maintenance windows",

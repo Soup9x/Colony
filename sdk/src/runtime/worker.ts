@@ -218,7 +218,7 @@ function makeSdk(i: WorkerInit): Sdk {
       list: () => call('checks.list', {}),
       remove: async (key) => void (await call('checks.remove', { key })),
     },
-    notify: async (n) => void (await call('notify', n)),
+    notify: (n) => call('notify', n),
     attention: { list: () => call('attention.list', {}, 15_000) },
     services: {
       call: (ref, method, args) =>

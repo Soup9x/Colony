@@ -9,24 +9,30 @@ import {
   serial,
   text,
   timestamp,
+  uuid,
 } from 'drizzle-orm/pg-core';
+import { users } from './auth.js';
 import { core } from './core.js';
 
 /**
- * Notification channels (ARCHITECTURE §5.11). Non-secret settings live in `config`; the
- * Discord webhook URL and the SMTP password are sealed in core.secrets (owner `channel:<id>`)
+ * Notification channels (ARCHITECTURE §5.11). Non-secret settings live in `config`; webhook
+ * URLs, the ntfy token and the SMTP password are sealed in core.secrets (owner `channel:<id>`)
  * and never returned.
  */
 export const notificationChannels = core.table('notification_channels', {
   id: serial('id').primaryKey(),
   name: text('name').notNull(),
-  type: text('type', { enum: ['discord', 'email'] }).notNull(),
+  type: text('type', { enum: ['discord', 'teams', 'slack', 'ntfy', 'email'] }).notNull(),
   config: jsonb('config').notNull().default({}),
   /** Lowest severity this channel receives. */
   minSeverity: text('min_severity', { enum: ['info', 'warning', 'critical'] })
     .notNull()
     .default('info'),
   enabled: boolean('enabled').notNull().default(true),
+  /** Gets alerts and modules' notifications for everyone. */
+  alerts: boolean('alerts').notNull().default(true),
+  /** The person whose own reminders (`sdk.notify` with a userId) it also gets. */
+  userId: uuid('user_id').references(() => users.id, { onDelete: 'set null' }),
   lastSentAt: timestamp('last_sent_at', { withTimezone: true }),
   lastError: text('last_error'),
   lastErrorAt: timestamp('last_error_at', { withTimezone: true }),

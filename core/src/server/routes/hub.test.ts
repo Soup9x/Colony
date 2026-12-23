@@ -11,6 +11,10 @@ const backend = `export default {
     reboot: async (target) => ({ ok: true, message: 'Rebooting ' + target }),
     broken: async () => { throw new Error('the frobnicator is jammed'); },
     soft: async () => ({ ok: false, message: 'Nothing to do' }),
+    note: async (_t, params, { actor, agents }) => {
+      const act = await agents.act('a', 'docker', 'restart').then(() => 'ran', () => 'refused');
+      return { ok: true, message: 'private ' + params.text, data: { actor, act } };
+    },
   },
   widgets: {
     clock: async (options, { params, actor }) => ({
@@ -60,6 +64,7 @@ describe.runIf(TEST_DB_URL)('actions, widgets and search API (integration)', () 
         { id: 'reboot', name: 'Reboot', target: 'device', confirm: true },
         { id: 'broken', name: 'Broken', target: 'none' },
         { id: 'soft', name: 'Soft failure', target: 'none', hidden: true, logParams: false },
+        { id: 'note', name: 'Keep a note', target: 'none', access: 'user' },
         { id: 'missing', name: 'Not implemented', target: 'none' },
       ],
       widgets: [
@@ -165,6 +170,31 @@ describe.runIf(TEST_DB_URL)('actions, widgets and search API (integration)', () 
         params: { name: 'x' },
       }),
     ).rejects.toMatchObject({ code: 'forbidden' });
+  });
+
+  it('lets a viewer run an action for their own data, without logging what it says', async () => {
+    const { password } = (await admin.post('/api/v1/users', { username: 'vera' })).body;
+    const vera = new TestClient(t.app);
+    await vera.post('/api/v1/auth/login', { username: 'vera', password });
+    await vera.post('/api/v1/auth/password', {
+      currentPassword: password,
+      newPassword: 'another long password 7',
+    });
+    const r = await vera.post('/api/v1/actions/greeter.note/run', { params: { text: 'gift' } });
+    expect(r.body).toMatchObject({
+      status: 'ok',
+      message: 'private gift',
+      data: { actor: { type: 'user', role: 'viewer', name: 'vera' }, act: 'refused' },
+    });
+    const log = await admin.get('/api/v1/actions/log?action=greeter.note');
+    expect(log.body.items[0]).toMatchObject({ state: 'ok', params: {}, message: null });
+    expect(JSON.stringify(log.body)).not.toContain('gift');
+    const audit = await searchActivity(t.deps.db, { action: 'action.run' });
+    expect(JSON.stringify(audit)).not.toContain('greeter.note');
+    // Everything else stays with the admins.
+    const greet = await vera.post('/api/v1/actions/greeter.greet/run', { params: { name: 'V' } });
+    expect(greet.status).toBe(403);
+    expect(greet.body.error).toBe('action_forbidden');
   });
 
   it('serves widget types and data', async () => {

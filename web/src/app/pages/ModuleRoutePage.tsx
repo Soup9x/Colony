@@ -5,7 +5,7 @@ import { useNavigate, useParams } from 'react-router';
 import { get } from '../api.js';
 import { useMe } from '../auth.js';
 import { boardsApi } from '../board/moduleContext.js';
-import { loadFrontend, runAction } from '../board/modules.js';
+import { loadFrontend, runAction, runUserAction } from '../board/modules.js';
 import { FullPageMessage } from '../components/FullPageMessage.js';
 import { useFormat } from '../useFormat.js';
 
@@ -34,6 +34,7 @@ export const usePages = () =>
  * `/m/:module/:page` (admin-only pages: `/admin/m/:module/:page`, inside Admin): a module's full page (manifest.pages). The shell loads the module's
  * frontend, creates the page element and gives it `context`: format, t, navigate, refresh, and
  * for admins `runAction` and `boards` (list boards, add items). Viewers get `readOnly: true`.
+ * `runUserAction` runs the actions every signed-in user may run.
  * A page with `data` gets its provider's result as the element's `data`, refreshed every
  * `intervalSec`.
  */
@@ -95,6 +96,7 @@ export function ModuleRoutePage({ embedded = false }: { embedded?: boolean }) {
           `/pages/${encodeURIComponent(pageKey!)}/data?params=${encodeURIComponent(JSON.stringify(params))}`,
         ).then((r) => r.data),
       readOnly: !isAdmin,
+      runUserAction,
       ...(isAdmin ? { runAction, boards: boardsApi } : {}),
     }),
     [format, i18n, navigate, isAdmin, refetchData, pageKey],

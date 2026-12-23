@@ -88,6 +88,12 @@ export interface ManifestAction {
   hidden?: boolean;
   /** `false`: the actions log records each run, but not its parameters (private text). */
   logParams?: boolean;
+  /**
+   * `'user'`: every signed-in user may run it, viewers too (API revision 12); default: admins.
+   * For a person's own data: check `ctx.actor`. Only with `target: 'none'`; it can't act on
+   * agents, and the actions log keeps none of its parameters, message or data.
+   */
+  access?: 'admin' | 'user';
   paramsSchema?: JsonSchemaObject;
 }
 

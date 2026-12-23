@@ -15,6 +15,7 @@ import { isCoreEvent } from './coreEvents.ts';
 import type { Manifest } from './manifest.ts';
 import type {
   ActionContext,
+  Actor,
   AgentInfo,
   AgentTarget,
   AttentionItem,
@@ -82,6 +83,8 @@ export interface FakeCoreOptions {
   checks?: (url: string) => Partial<Omit<CheckResult, 'key' | 'url' | 'intervalSec'>>;
   /** Answers sdk.attention.list (permissions.attention). Default: nothing is wrong. */
   attention?: () => Partial<AttentionList>;
+  /** How many notification channels a person has, by user id (`sdk.notify` with `userId`); default 1. */
+  userChannels?: Record<string, number>;
   /** Agents for sdk.agents.list (permissions.agentCollectors). */
   agents?: AgentInfo[];
   /**
@@ -410,7 +413,10 @@ export function createFakeCore(def: ModuleDefinition, opts: FakeCoreOptions = {}
       },
     },
     async notify(n) {
+      if (n.link !== undefined && !/^\/(?![/\\])/.test(n.link))
+        throw invalid('link: Use a path in Colony, like /m/my-module.');
       state.notifications.push(n);
+      return { channels: n.userId ? (opts.userChannels?.[n.userId] ?? 1) : 1 };
     },
     attention: {
       async list() {
@@ -448,13 +454,13 @@ export function createFakeCore(def: ModuleDefinition, opts: FakeCoreOptions = {}
   };
 
   /** ctx.agents for one action run: refused once the handler has finished, like the core. */
-  const agentsFor = (): { api: ActionContext['agents']; done(): void } => {
+  const agentsFor = (personal: boolean): { api: ActionContext['agents']; done(): void } => {
     let open = true;
     return {
       done: () => void (open = false),
       api: {
         async act(agentId, collector, action, params) {
-          if (!open) throw denied('agents.act outside a running action');
+          if (!open || personal) throw denied('agents.act outside a running action');
           if (!perms.actions) throw denied('actions');
           if (!collectorsAllowed.includes(collector))
             throw denied(`collector "${collector}" is not in permissions.agentCollectors`);
@@ -474,7 +480,8 @@ export function createFakeCore(def: ModuleDefinition, opts: FakeCoreOptions = {}
     };
   };
 
-  const ctx = (actor?: HandlerContext['actor']): HandlerContext => ({
+  let user: Actor = { type: 'user', id: 'test-user', role: 'admin', name: 'test-user' };
+  const ctx = (actor?: Actor): HandlerContext => ({
     sdk,
     ...(actor ? { actor } : {}),
   });
@@ -517,7 +524,7 @@ export function createFakeCore(def: ModuleDefinition, opts: FakeCoreOptions = {}
       const fn = need(def.widgets?.[provider], `widget data provider "${provider}"`);
       return Promise.resolve(
         fn(options, {
-          ...ctx({ type: 'user', id: 'test-user' }),
+          ...ctx(user),
           widgetId: 'test-widget',
           params,
           ...(Array.isArray(integration)
@@ -539,10 +546,7 @@ export function createFakeCore(def: ModuleDefinition, opts: FakeCoreOptions = {}
     ) {
       const fn = need(def.deviceSections?.[provider], `device section provider "${provider}"`);
       return Promise.resolve(
-        fn(
-          { typeId: null, agentId: null, ...device },
-          { ...ctx({ type: 'user', id: 'test-user' }), params },
-        ),
+        fn({ typeId: null, agentId: null, ...device }, { ...ctx(user), params }),
       );
     },
     /** Run a Devices list column provider (manifest deviceColumns[].provider). */
@@ -554,14 +558,18 @@ export function createFakeCore(def: ModuleDefinition, opts: FakeCoreOptions = {}
       return Promise.resolve(
         fn(
           devices.map((d) => ({ typeId: null, agentId: null, ...d })),
-          ctx({ type: 'user', id: 'test-user' }),
+          ctx(user),
         ),
       );
     },
     /** Run a page's data provider (manifest pages[].data.provider), as for deviceSection. */
     page(provider: string, params: Record<string, string> = {}) {
       const fn = need(def.pages?.[provider], `page data provider "${provider}"`);
-      return Promise.resolve(fn({ ...ctx({ type: 'user', id: 'test-user' }), params }));
+      return Promise.resolve(fn({ ...ctx(user), params }));
+    },
+    /** Whose widget, page, search and action calls the next ones are (default: an admin). */
+    as(actor: Partial<Actor>) {
+      user = { type: 'user', id: 'test-user', role: 'admin', name: 'test-user', ...actor };
     },
     /**
      * Run an action as a confirmed user would (ctx.agents works while it runs); `integration`
@@ -574,25 +582,29 @@ export function createFakeCore(def: ModuleDefinition, opts: FakeCoreOptions = {}
       integration?: WidgetIntegration,
     ) {
       const fn = need(def.actions?.[actionId], `action "${actionId}"`);
-      const agents = agentsFor();
+      const decl = manifest.actions?.find((a) => a.id === actionId);
+      const personal = decl?.access === 'user' && decl.target === 'none';
+      if (user.role === 'viewer' && !personal)
+        return Promise.reject(denied("viewers can't run this action"));
+      const agents = agentsFor(personal);
       return Promise.resolve()
         .then(() =>
           fn(target, params, {
-            ...ctx({ type: 'user', id: 'test-user' }),
+            ...ctx(user),
             ...(integration ? { integration } : {}),
             agents: agents.api,
           }),
         )
         .finally(agents.done);
     },
-    search: (query: string) => Promise.resolve(def.search ? def.search(query, ctx()) : []),
+    search: (query: string) => Promise.resolve(def.search ? def.search(query, ctx(user)) : []),
     /** What the module says needs attention, given its integrations. */
     attention: (integrations: WidgetIntegration[] = []): Promise<AttentionItem[]> =>
       Promise.resolve(def.attention ? def.attention({ ...ctx(), integrations }) : []),
     /** Run a settings lookup (the name an options field gives in `x-colony-lookup`). */
     lookup(name: string, query: string) {
       const fn = need(def.lookups?.[name], `settings lookup "${name}"`);
-      return Promise.resolve(fn(query, ctx({ type: 'user', id: 'test-user' })));
+      return Promise.resolve(fn(query, ctx(user)));
     },
     job(jobId: string, data: Json = null) {
       const fn = need(def.jobs?.[jobId], `job handler "${jobId}"`);
@@ -617,7 +629,8 @@ export function createFakeCore(def: ModuleDefinition, opts: FakeCoreOptions = {}
     ) {
       // Like the core: the hosts in the settings being tested are allowed during the test.
       const t = need(def.integrations?.[type], `integration type "${type}"`);
-      const hosts = integrationHosts(config);
+      const schema = manifest.integrationTypes?.find((x) => x.id === type)?.configSchema;
+      const hosts = integrationHosts(config, schema);
       testingHosts.push(...hosts);
       return Promise.resolve(t.test(config, secrets, ctx())).finally(() => {
         for (const h of hosts) testingHosts.splice(testingHosts.indexOf(h), 1);

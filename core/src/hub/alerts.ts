@@ -381,7 +381,7 @@ export class AlertService {
     if (await this.downParent(s.subject)) return;
     const subjectName = (await this.subjectNames([s.subject])).get(s.subject) ?? s.subject;
     const msg = describe(rule, subjectName, o);
-    const r = await this.notify.send(
+    const { result: r } = await this.notify.send(
       'core:alerts',
       {
         title: msg.title,
@@ -440,7 +440,7 @@ export class AlertService {
         details: { rule: rule.name, title: msg.title, parent },
       });
     } else {
-      const r = await this.notify.send(
+      const { result: r } = await this.notify.send(
         'core:alerts',
         {
           title: msg.title,

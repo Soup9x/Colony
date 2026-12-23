@@ -260,12 +260,18 @@ export class ModuleManager {
         severity: z.enum(['info', 'warning', 'critical']).optional(),
         subject: z.string().max(200).optional(),
         dedupKey: z.string().max(200).optional(),
+        userId: z.uuid().optional(),
+        link: z
+          .string()
+          .max(500)
+          .regex(/^\/(?![/\\])/, 'Use a path in Colony, like /m/my-module.')
+          .optional(),
       }),
       async (ctx, p) => {
         const r = await this.deps.notify.send(`module:${ctx.id}`, p);
-        if (r === 'rate_limited')
+        if (r.result === 'rate_limited')
           throw new RpcError('Too many notifications; slow down.', 'ERR_RATE_LIMIT');
-        return null;
+        return { channels: r.channels };
       },
     );
     this.supervisor = new Supervisor({

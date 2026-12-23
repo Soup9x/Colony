@@ -604,6 +604,8 @@ const tracearrPlayer = (s: Obj) => str(s.player) || str(s.device) || str(s.produ
 export interface Play {
   title: string;
   subtitle: string;
+  kind: Stream['kind'];
+  poster: string | null;
   user: string;
   player: string;
   /** The media server. */
@@ -616,6 +618,8 @@ export interface Play {
   /** How far they got, 0..1 */
   progress: number | null;
 }
+/** One whose poster isn't loaded yet. */
+type Played = Omit<Play, 'poster'> & { art: Art };
 export interface Today {
   plays: number;
   hours: number;
@@ -624,12 +628,14 @@ export interface Today {
 
 const TRACEARR_ITEMS = 20;
 
-export async function plays(sdk: Sdk, c: Conn): Promise<Play[]> {
+export async function plays(sdk: Sdk, c: Conn): Promise<Played[]> {
   const page = obj(await get(sdk, c, `/api/v1/public/history?page=1&pageSize=${TRACEARR_ITEMS}`));
   return arr(page.data).map((s) => {
     const playing = !s.stoppedAt && str(s.state) !== 'stopped';
     return {
       ...tracearrTitles(s),
+      kind: kindOf(str(s.mediaType)),
+      art: tracearrArt(c, s),
       user: str(obj(s.user).username),
       player: tracearrPlayer(s),
       from: str(s.serverName),

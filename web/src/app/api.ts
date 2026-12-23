@@ -180,6 +180,8 @@ export type Settings = {
   sessionMaxHours: number;
   /** Admins only. */
   trustedProxies?: string[];
+  /** Colony's own address for links in notifications; null = the one it was installed with. */
+  linkAddress: string | null;
 };
 
 export interface Bang {

@@ -114,7 +114,7 @@ asks for more. Ask for as little as you can.
 
 - **network**: hosts the backend may reach with `sdk.http.fetch`, as `host`, `host:port` or
   `*.domain`. `"integration"` means "the hosts of this module's integrations": each http(s)
-  URL in their settings, as `host:port` (in tests, the fake core's `integrationHosts` option). `"widgets"` means "the hosts of http(s) URLs in this module's widget options on boards"
+  URL in their settings, as `host:port` (in tests, the fake core's `integrationHosts` option), except fields marked `"x-colony-link": true` (see **integrations** below). `"widgets"` means "the hosts of http(s) URLs in this module's widget options on boards"
   (top-level option values; an admin typed them in), for feeds and calendars (in tests, those
   of the options you pass to `core.widget()`, plus the `widgetHosts` option). Loopback (`localhost`, `127.0.0.1`) is allowed only when listed literally, and is
   flagged on the approval screen. A name that _resolves_ to a loopback or link-local address
@@ -197,27 +197,35 @@ its migrations.
 
 ### The `sdk`
 
-| Area                     | Calls                                                                                                      |
-| ------------------------ | ---------------------------------------------------------------------------------------------------------- |
-| `sdk.log`                | `debug/info/warn/error(msg, data?)`, shown on the module's page                                            |
-| `sdk.settings`           | `get()`, `onChange(fn)`                                                                                    |
-| `sdk.kv`                 | `get/set(key, value, {ttlSec?})/delete/list(prefix)`: small JSON values                                    |
-| `sdk.db`                 | `query(sql, params)` in your schema, created by `migrations/`                                              |
-| `sdk.secrets`            | `get/set/delete(name)`: encrypted at rest                                                                  |
-| `sdk.http`               | `fetch(url, {method, headers, body, timeoutMs, caCert})`; `stream(url, init, onText)`: see below           |
-| `sdk.schedule`           | `every('5m', fn)` (or milliseconds), `cron('0 3 * * *', fn)`; overlapping runs are skipped                 |
-| `sdk.status`             | `set({state, reason, subject?})`: `up`, `degraded`, `down`, `unknown`                                      |
-| `sdk.events`             | `publish(type, payload)` for declared types; `subscribe('device.*', fn)`                                   |
-| `sdk.metrics`            | `write([{key, value, deviceId?, tags?}])`, `query({key, from, ...})`                                       |
-| `sdk.devices`            | `list({tag?, typeId?})`, `get(id)`                                                                         |
-| `sdk.checks`             | `http` or `watch(key, {url, intervalSec?})`, `get(key)`, `list()`, `remove(key)`: see below                |
-| `sdk.jobs`               | `enqueue(type, data)` for durable work; handlers in `jobs:` get `progress`                                 |
-| `sdk.notify`             | `notify({title, body, severity, subject?, dedupKey?})`: sent to the admin's channels                       |
-| `sdk.attention`          | `list()`: everything that is wrong now, from the core and all modules (permission `attention`)             |
-| `sdk.services`           | `call('other-service@1', method, args)`                                                                    |
-| `sdk.agents`             | `list()`: agents with `online`, `allowActions`, `deviceId` and the collectors you may read; `setTargets()` |
-| `sdk.format`             | dates, times, relative time, bytes, temperatures in the user's settings                                    |
-| `sdk.mock`, `sdk.module` | whether mock mode is on; your id and version                                                               |
+| Area                     | Calls                                                                                                            |
+| ------------------------ | ---------------------------------------------------------------------------------------------------------------- |
+| `sdk.log`                | `debug/info/warn/error(msg, data?)`, shown on the module's page                                                  |
+| `sdk.settings`           | `get()`, `onChange(fn)`                                                                                          |
+| `sdk.kv`                 | `get/set(key, value, {ttlSec?})/delete/list(prefix)`: small JSON values                                          |
+| `sdk.db`                 | `query(sql, params)` in your schema, created by `migrations/`                                                    |
+| `sdk.secrets`            | `get/set/delete(name)`: encrypted at rest                                                                        |
+| `sdk.http`               | `fetch(url, {method, headers, body, timeoutMs, caCert})`; `stream(url, init, onText)`: see below                 |
+| `sdk.schedule`           | `every('5m', fn)` (or milliseconds), `cron('0 3 * * *', fn)`; overlapping runs are skipped                       |
+| `sdk.status`             | `set({state, reason, subject?})`: `up`, `degraded`, `down`, `unknown`                                            |
+| `sdk.events`             | `publish(type, payload)` for declared types; `subscribe('device.*', fn)`                                         |
+| `sdk.metrics`            | `write([{key, value, deviceId?, tags?}])`, `query({key, from, ...})`                                             |
+| `sdk.devices`            | `list({tag?, typeId?})`, `get(id)`                                                                               |
+| `sdk.checks`             | `http` or `watch(key, {url, intervalSec?})`, `get(key)`, `list()`, `remove(key)`: see below                      |
+| `sdk.jobs`               | `enqueue(type, data)` for durable work; handlers in `jobs:` get `progress`                                       |
+| `sdk.notify`             | `notify({title, body, severity, subject?, dedupKey?, userId?, link?})`: to the admin's channels, or one person's |
+| `sdk.attention`          | `list()`: everything that is wrong now, from the core and all modules (permission `attention`)                   |
+| `sdk.services`           | `call('other-service@1', method, args)`                                                                          |
+| `sdk.agents`             | `list()`: agents with `online`, `allowActions`, `deviceId` and the collectors you may read; `setTargets()`       |
+| `sdk.format`             | dates, times, relative time, bytes, temperatures in the user's settings                                          |
+| `sdk.mock`, `sdk.module` | whether mock mode is on; your id and version                                                                     |
+
+`sdk.notify` with a `userId` (API revision 11; `ctx.actor.id` is one) is for something that person
+asked for, such as a reminder. It goes only to the channels an admin set for that person's
+reminders, whatever their minimum severity and also during maintenance, and its text stays out of
+the activity log. It resolves with `{channels}`: 0 means nobody set up a channel for them yet, so
+say so. Give each occurrence its own `dedupKey`, as equal ones are dropped for 15 minutes. `link`
+is a path in Colony (`/m/my-module`) that opens from the notification, if Colony knows its own
+address. Retries are kept in memory: a notification waiting for one is lost when Colony restarts.
 
 `sdk.http.fetch` with `encoding: 'base64'` (API revision 9) returns the body as base64, for
 pictures: `modules/media` puts posters from the media server on a board that way, as small
@@ -263,10 +271,16 @@ than looking for a way around it.
   `context.load` is absent when signed out.
 - **actions**: `(target, params, ctx)` → `{ ok, message?, data? }`. Colony validates `params`
   against `paramsSchema`, checks the target (`device:<id>`, `container:…`, `integration:…`),
-  asks for confirmation when `confirm: true`, and logs every run. Only admins can run actions.
+  asks for confirmation when `confirm: true`, and logs every run. Only admins can run
+  actions, except those with `access: 'user'` (below).
   With an `integration` target, `ctx.integration` is that integration, with its secrets when it's
   of your own type. `hidden: true` keeps an action out of Ctrl+K, and `logParams: false` keeps
   its parameters out of the actions log (all three: API revision 7).
+  `access: "user"` (API revision 12) is for something of the person's own, such as their to-do
+  list: everyone who signs in may run it, viewers too. The handler finds who it is in `ctx.actor`
+  (`id`, `name`, `role`) and must only touch what's theirs. Such an action needs
+  `target: "none"`, can't act on agents, and the actions log says only that it ran: no
+  parameters, message or result. `modules/planner` works this way.
   While a handler runs, and only then, `ctx.agents.act(agentId, collector, action, params)`
   runs one of an agent collector's built-in actions (the Docker module's `restart` is
   `ctx.agents.act(id, 'docker', 'restart', { id: 'web' })`). Colony checks `actions`,
@@ -315,6 +329,14 @@ params?, target? }`. Choosing a result with `actionId` runs that action with `pa
   where `status` is its last health check). `"*"` in a widget's `integrationTypes` accepts
   any integration (Apps tiles use it to show a linked service's health). See
   `modules/hello` (the `endpoint` type and the Greeting widget).
+  When your widgets link to the service, add an optional public address for people whose
+  browser can't open the one Colony uses, and mark it `"x-colony-link": true` (top-level
+  fields, module API revision 10): Colony then doesn't ask for the secrets again when it changes,
+  and your backend can't reach it. An older Colony ignores the mark. `modules/riskwatch` has one
+  (`linkUrl`).
+  A widget added from the picker starts bound to an integration that is already set up: the
+  first of the type listed first, so list the best source first. `"*"` and combining widgets
+  (below) start unbound. Still handle `ctx.integration` being absent.
   With `combinesIntegrations: true` a widget shows all of them until the admin chooses one: its
   provider then gets `ctx.integrations`, every integration it accepts by name (at most 20),
   instead of `ctx.integration`. Needs `requires.apiRevision: 8`; `modules/media` uses it.
@@ -372,7 +394,9 @@ A widget with a background of its own can set the attribute `data-bleed` on its 
 inside your own padding.
 
 For viewers (also those who may edit the board) and on public kiosk boards the context has `readOnly: true` and no `runAction`:
-hide buttons that run actions then (the core refuses them anyway).
+hide buttons that run actions then (the core refuses them anyway). `context.runUserAction(key,
+params)` (API revision 12) runs an `access: "user"` action and is there for everyone who is
+signed in; it throws with the message when the action fails.
 
 **Pages** (`manifest.pages`) are served at `/m/<module>/<page>`; `nav: true` adds them to the
 top bar, `admin: true` hides them from viewers. A page with both is an admin tool: it's listed

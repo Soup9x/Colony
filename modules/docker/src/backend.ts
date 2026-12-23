@@ -203,9 +203,9 @@ function action(kind: keyof typeof VERB) {
     if (!ref) return { ok: false, message: 'The target must be container:<agent>/<name>.' };
     const agent = (await agents(ctx.sdk, 0)).find((a) => a.id === ref.agentId);
     if (!agent) return { ok: false, message: `There's no agent ${ref.agentId}.` };
-    const snap = snaps.get(agent.id);
-    const container = snap?.reading?.containers.find((c) => c.name === ref.name);
-    if (!container)
+    const latest = () => snaps.get(agent.id)?.reading?.containers.find((c) => c.name === ref.name);
+    const known = latest();
+    if (!known)
       return { ok: false, message: `${agent.name} hasn't reported a container ${ref.name}.` };
 
     let result: { id?: string; state?: string };
@@ -219,7 +219,9 @@ function action(kind: keyof typeof VERB) {
     }
 
     // Show the new state now instead of after the next reading, and say what happened (the
-    // next reading then sees no change, so the event isn't sent twice).
+    // next reading then sees no change, so the event isn't sent twice). Look it up again: a
+    // reading that came in while the action ran replaced the one from before.
+    const container = latest() ?? known;
     const before = container.state;
     if (typeof result.state === 'string' && result.state) container.state = result.state;
     if (!isRunning(container.state)) {

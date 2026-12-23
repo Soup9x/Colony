@@ -667,7 +667,9 @@
 }
 
 /* Module pages (/m/:module/:page) */
+/* Full width whatever is in it: a page would otherwise be as narrow as its content. */
 .module-page {
+  width: 100%;
   padding: var(--colony-space-5) var(--colony-space-4);
   max-width: 1200px;
   margin-inline: auto;

@@ -246,6 +246,24 @@ describe('docker module', () => {
     });
   });
 
+  it('shows the result of an action when a reading came in while it ran', async () => {
+    // Stopping can take ten seconds; the host reports the container as running meanwhile.
+    let during = () => Promise.resolve();
+    const { core, sample } = setup({
+      agentAct: async () => {
+        await during();
+        return { id: 'web000000000', state: 'exited' };
+      },
+    });
+    during = async () => void (await sample('nas', reading(c('web'))));
+    await core.start();
+    await sample('nas', reading(c('web')));
+    expect(await core.action('stop', 'container:nas/web')).toMatchObject({ ok: true });
+    const page = (await core.page('all')) as Page;
+    expect(page.hosts[0]!.containers[0]).toMatchObject({ state: 'exited', status: 'Exited' });
+    expect(core.published.map((e) => e.type)).toEqual(['container.stopped']);
+  });
+
   it('starts, stops and restarts through the agent, after the checks', async () => {
     const { core, sample } = setup({
       agentAct: (_agent, _col, action) => ({

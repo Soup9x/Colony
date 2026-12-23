@@ -108,6 +108,12 @@ export interface ManifestAction {
     hidden?: boolean;
     /** `false`: the actions log records each run, but not its parameters (private text). */
     logParams?: boolean;
+    /**
+     * `'user'`: every signed-in user may run it, viewers too (API revision 12); default: admins.
+     * For a person's own data: check `ctx.actor`. Only with `target: 'none'`; it can't act on
+     * agents, and the actions log keeps none of its parameters, message or data.
+     */
+    access?: 'admin' | 'user';
     paramsSchema?: JsonSchemaObject;
 }
 /**
@@ -293,6 +299,23 @@ export interface Notification {
     /** Status subject this is about (e.g. `device:12`); used for dedup and maintenance windows. */
     subject?: string;
     dedupKey?: string;
+    /**
+     * For this person only (`ctx.actor.id`): it goes to the channels an admin set for their
+     * reminders, whatever the channel's minimum severity, also during maintenance, and its text
+     * isn't written to the activity log. Give each occurrence of a reminder its own `dedupKey`.
+     * API revision 11.
+     */
+    userId?: string;
+    /**
+     * A path in Colony to open from the notification, like `/m/my-module`. Left out when Colony
+     * doesn't know its own address. API revision 11.
+     */
+    link?: string;
+}
+/** What `sdk.notify` did (API revision 11; nothing before that). */
+export interface NotifyReceipt {
+    /** Channels it goes to. 0 for a `userId`: nobody set up a channel for that person yet. */
+    channels: number;
 }
 /** What a module's backend can do. Each call is checked against the manifest's permissions. */
 /** The latest result of a check (`sdk.checks`). */
@@ -448,7 +471,12 @@ export interface Sdk {
             delaySec?: number;
         }): Promise<string>;
     };
-    notify(n: Notification): Promise<void>;
+    /**
+     * Send a notification to the admin's channels, or to one person's (`userId`). Resolves once
+     * it is queued: retries are the core's, kept in memory. Rejects with `ERR_RATE_LIMIT` above
+     * 20 a minute.
+     */
+    notify(n: Notification): Promise<NotifyReceipt>;
     /**
      * Checks the core runs (permission `checks`), timings included. Call `http` or `watch`
      * again with the same key to keep using a check; checks not asked about for a day are
@@ -506,13 +534,19 @@ export interface ColonyEvent {
     time: string;
     payload: Json;
 }
+export interface Actor {
+    type: 'user' | 'apiKey' | 'system';
+    /** The user's id: stays the same when they're renamed, so keep someone's data under it. */
+    id?: string;
+    /** API revision 12. */
+    role?: 'admin' | 'viewer';
+    /** The user name (API revision 12). */
+    name?: string;
+}
 export interface HandlerContext {
     sdk: Sdk;
     /** The signed-in user who triggered this, when there is one. */
-    actor?: {
-        type: 'user' | 'apiKey' | 'system';
-        id?: string;
-    };
+    actor?: Actor;
 }
 /** What a page's or device section's data provider gets. */
 export interface ViewContext extends HandlerContext {
@@ -794,13 +828,16 @@ export declare function parseCheckUrl(input: string): CheckTarget | {
 };
 
 // ==== network.ts ====
+import type { JsonSchemaObject } from './manifest.ts';
 /** Does `allow` (manifest permissions.network + integration hosts) permit this URL? Shared by
  * the core's HTTP proxy and the fake core, so tests and production agree. */
 /**
  * What `"integration"` in permissions.network allows for one integration: `hostname:port` of
  * each top-level config value that is an http(s) URL. Shared by the core and the fake core.
+ * With the type's configSchema, fields marked `"x-colony-link": true` are left out: only the
+ * browser opens those addresses.
  */
-export declare function integrationHosts(config: Record<string, unknown>): string[];
+export declare function integrationHosts(config: Record<string, unknown>, schema?: JsonSchemaObject): string[];
 export declare function hostAllowed(url: URL, allow: string[]): boolean;
 /**
  * What is wrong with an `sdk.agents.setTargets` call, or null. Shared by the core and the
@@ -811,7 +848,7 @@ export declare function targetsProblem(collector: string, targets: unknown): str
 // ==== testing.ts ====
 import { type FormatPrefs } from './format.ts';
 import type { Manifest } from './manifest.ts';
-import type { AgentInfo, AgentTarget, AttentionItem, AttentionList, ColonyEvent, Device, DeviceColumnCells, DeviceSectionTarget, HttpRequest, HttpResponse, Json, CheckResult, MetricSample, ModuleDefinition, Notification, Sdk, Status, WidgetIntegration } from './module.ts';
+import type { Actor, AgentInfo, AgentTarget, AttentionItem, AttentionList, ColonyEvent, Device, DeviceColumnCells, DeviceSectionTarget, HttpRequest, HttpResponse, Json, CheckResult, MetricSample, ModuleDefinition, Notification, Sdk, Status, WidgetIntegration } from './module.ts';
 export interface FakeHttpRequest extends HttpRequest {
     url: string;
 }
@@ -855,6 +892,8 @@ export interface FakeCoreOptions {
     checks?: (url: string) => Partial<Omit<CheckResult, 'key' | 'url' | 'intervalSec'>>;
     /** Answers sdk.attention.list (permissions.attention). Default: nothing is wrong. */
     attention?: () => Partial<AttentionList>;
+    /** How many notification channels a person has, by user id (`sdk.notify` with `userId`); default 1. */
+    userChannels?: Record<string, number>;
     /** Agents for sdk.agents.list (permissions.agentCollectors). */
     agents?: AgentInfo[];
     /**
@@ -897,6 +936,8 @@ export declare function createFakeCore(def: ModuleDefinition, opts?: FakeCoreOpt
     })[]): Promise<DeviceColumnCells>;
     /** Run a page's data provider (manifest pages[].data.provider), as for deviceSection. */
     page(provider: string, params?: Record<string, string>): Promise<unknown>;
+    /** Whose widget, page, search and action calls the next ones are (default: an admin). */
+    as(actor: Partial<Actor>): void;
     /**
      * Run an action as a confirmed user would (ctx.agents works while it runs); `integration`
      * is what an `integration:<id>` target stands for.
@@ -1075,6 +1116,13 @@ export declare class RpcPeer {
       "items": {
         "additionalProperties": false,
         "properties": {
+          "access": {
+            "description": "\"user\": every signed-in user may run it, on their own data (target \"none\" only). Default: admins.",
+            "enum": [
+              "admin",
+              "user"
+            ]
+          },
           "confirm": {
             "type": "boolean"
           },

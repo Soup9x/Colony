@@ -14,6 +14,17 @@ describe('fake core enforces the manifest like the real core', () => {
     });
   });
 
+  it("answers sdk.notify with a person's channels and refuses links out of Colony", async () => {
+    const core = createFakeCore(mod, { manifest: { id: 'x' }, userChannels: { ann: 2, bob: 0 } });
+    const send = (userId: string) => core.sdk.notify({ title: 'Milk', userId, link: '/m/x' });
+    expect(await send('ann')).toEqual({ channels: 2 });
+    expect(await send('bob')).toEqual({ channels: 0 });
+    for (const link of ['https://evil.example', '//evil.example', '/\\evil.example'])
+      await expect(core.sdk.notify({ title: 'x', link })).rejects.toMatchObject({
+        code: 'ERR_INVALID',
+      });
+  });
+
   it('allows declared hosts, events, jobs and services only', async () => {
     const core = createFakeCore(mod, {
       manifest: {
@@ -51,6 +62,46 @@ describe('fake core enforces the manifest like the real core', () => {
     });
     await sdk.status.set({ state: 'down', subject: 'device:3' });
     expect(core.statuses).toEqual([{ state: 'down', subject: 'device:3' }]);
+  });
+
+  it('allows the addresses of tested settings, not the ones only the browser opens', async () => {
+    const core = createFakeCore(
+      defineModule({
+        integrations: {
+          server: {
+            test: async (config, _secrets, { sdk }) => {
+              await sdk.http.fetch(String(config.linkFirst ? config.linkUrl : config.url));
+              return { state: 'up' };
+            },
+          },
+        },
+      }),
+      {
+        manifest: {
+          id: 'x',
+          permissions: { network: ['integration'] },
+          integrationTypes: [
+            {
+              id: 'server',
+              name: 'Server',
+              configSchema: {
+                type: 'object',
+                properties: {
+                  url: { type: 'string' },
+                  linkUrl: { type: 'string', 'x-colony-link': true },
+                },
+              },
+            },
+          ],
+        },
+        http: () => ({ status: 200, body: '' }),
+      },
+    );
+    const config = { url: 'http://nas.lan/', linkUrl: 'https://nas.example.com/' };
+    expect(await core.integrationTest('server', config)).toEqual({ state: 'up' });
+    await expect(
+      core.integrationTest('server', { ...config, linkFirst: true }),
+    ).rejects.toMatchObject({ code: 'ERR_PERMISSION' });
   });
 
   it('kv honours TTLs on the injected clock', async () => {

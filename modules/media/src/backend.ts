@@ -278,7 +278,8 @@ export default defineModule({
           // A bonus: the list is still worth showing without them.
           options.showToday === false ? null : today(ctx.sdk, c, timezone).catch(() => null),
         ]);
-        return { items, numbers };
+        const take = options.showPosters === false ? 0 : items.length;
+        return { items: await withPosters(ctx.sdk, c, items, take), numbers };
       });
       const numbers = results.flatMap((r) => (r.numbers ? [r.numbers] : []));
       const items = results
@@ -567,6 +568,8 @@ export default defineModule({
             {
               title: 'The Long Winter',
               subtitle: 'S02E05 · Thaw',
+              kind: 'video',
+              poster: null,
               user: 'alex',
               player: 'Living room TV',
               from: 'Plex',
@@ -578,6 +581,8 @@ export default defineModule({
             {
               title: 'Paper Boats',
               subtitle: '2021',
+              kind: 'video',
+              poster: null,
               user: 'kim',
               player: 'Bedroom',
               from: 'Jellyfin',

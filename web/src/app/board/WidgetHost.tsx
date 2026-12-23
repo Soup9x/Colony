@@ -6,7 +6,7 @@ import { withDefaults } from '../components/SchemaForm.js';
 import { useLive } from '../live.js';
 import { slimScrollbars } from '../scrollbars.js';
 import { useFormat } from '../useFormat.js';
-import { loadFrontend, runAction } from './modules.js';
+import { loadFrontend, runAction, runUserAction } from './modules.js';
 
 /** Re-render every `ms` (for "stale" checks). */
 function useNow(ms: number) {
@@ -93,6 +93,7 @@ export function WidgetHost({
       ...(signedOut
         ? {}
         : {
+            runUserAction,
             load: (params: Record<string, string>) =>
               get<{ data: unknown }>(
                 `/widget-items/${boardId}/${encodeURIComponent(item.id)}/data?params=${encodeURIComponent(JSON.stringify(params))}`,

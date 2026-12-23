@@ -5,6 +5,11 @@
 - **Needs attention** (the new widget) lists containers that keep restarting, are unhealthy, stopped with an error,
   or are stopped although their restart policy says they should run.
 
+## 1.3.1
+
+- A container you stop, start or restart shows its new state at once, also when the host reported
+  while it was still stopping. It could show the old state for up to 15 seconds.
+
 ## 1.3.0
 
 - Fold a host's containers on the Containers page by its name, or all hosts at once. Your browser

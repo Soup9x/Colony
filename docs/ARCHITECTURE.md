@@ -59,7 +59,7 @@ colony/
     src/app/             routes, board engine, wizard, admin pages, i18n
   sdk/             @colony/sdk — module types, worker runtime, test harness, CLI (`colony module ...`)
     templates/module/    scaffold used by `colony module create`
-  modules/         official modules: hello/, apps/, essentials/, riskwatch/, docker/, hosts/, speedtest/, pulse/, media/, ups/, disks/, stratum/, local-ai/, spotify/, unifi/
+  modules/         official modules: hello/, apps/, essentials/, attention/, riskwatch/, docker/, hosts/, speedtest/, pulse/, media/, ups/, disks/, stratum/, local-ai/, spotify/, unifi/, planner/
   agent/           Go module: cmd/colony-agent, internal/{conn,collectors,service,update}
   registry/        registry.json (+ JSON Schema for it)
   deploy/          install.sh, docker-compose.yml, .env.example, Dockerfile(s)
@@ -328,7 +328,9 @@ There's one execution path, `ActionService.run(actor, actionId, target, params)`
 check → confirmation token check (if `confirm`) → `actions_log` row (pending) → dispatch to the
 module worker handler → result → activity log. Widgets, device pages, Ctrl+K, `POST
 /api/v1/actions/:id/run` and future automations all call this. Viewers and kiosk sessions
-can't run actions.
+can't run actions, with one exception: a module's `access: 'user'` action is about the caller's
+own things (`modules/planner`), so everyone signed in may run it. It has no target, gets no agent
+grant, and its log row has no parameters, message or result.
 
 ### 5.7 Scheduler vs job queue
 
@@ -418,7 +420,8 @@ jsonb, device_id → devices on delete set null)`; at most 200 per module.
   plain fields are replaced as a whole); Ajv validates the merged result. A stored secret is
   only used for the hosts it was saved for: a save or draft test whose settings name a new
   `hostname:port` must send the secrets again (`integration_secret_required`), so repointing
-  an integration can't hand its key to another server.
+  an integration can't hand its key to another server. Fields marked `x-colony-link` (a public
+  address only the browser opens) don't count as hosts, here or under **Network**.
 - **Health.** "Test connection" calls the module's `integrations.<type>.test(config, secrets,
 ctx)` (30 s). Saved integrations are rechecked every 5 minutes (4 at a time); the result is
   the status subject `integration:<id>` (parent `device:<id>` when linked). Going down also
@@ -451,11 +454,26 @@ recovery?})`: a per-source rate limit (modules 20/min, the core's own sources 30
   in-process queue with retries after 10 s, 1 min and 5 min for network trouble, 429 and 5xx;
   each channel shows its last delivery and last error, and a final failure is logged as
   `notification.failed`. Results: `sent`, `deduplicated`, `rate_limited`, `suppressed`.
-- **Channels** (`core.notification_channels`): a Discord webhook (only
-  `https://discord.com/api/webhooks/…` and its sibling hosts; `allowed_mentions` is empty so
-  nothing pings) and SMTP via nodemailer (`tls`, `starttls` = required, or `none` for a local
-  relay without a login; certificates are always verified). The webhook URL and SMTP password
-  are sealed in `core.secrets` (owner `channel:<id>`) and never returned.
+- **Channels** (`core.notification_channels`): `discord`, `teams`, `slack`, `ntfy` and `email`.
+  - Discord, Teams and Slack take a webhook URL, checked against the service's own hosts and
+    path so the core never posts to an arbitrary address. Text can't ping anyone (Discord:
+    empty `allowed_mentions`; Slack: escaped). Teams means a Workflows webhook (Adaptive Card
+    to `*.api.powerplatform.com`, or an organization's own Logic App); Microsoft retired the
+    old connector URLs in 2026 and they are refused with that explanation. Teams answers 202
+    before its workflow runs, so "sent" there means accepted.
+  - ntfy takes a server (ntfy.sh or one's own; `http://` only without a token), a topic and an
+    optional access token, and publishes JSON to the server's root. Severity sets the priority.
+  - Email is SMTP via nodemailer (`tls`, `starttls` = required, or `none` for a local relay
+    without a login). Certificates are always verified, for every channel.
+  - Webhook URLs, the ntfy token and the SMTP password are sealed in `core.secrets` (owner
+    `channel:<id>`) and never returned.
+  - `alerts` (default on): it gets alerts and modules' notifications. `user_id`: it also gets
+    that person's reminders.
+- **Personal notifications**: `sdk.notify` with a `userId` goes only to that person's channels.
+  It ignores minimum severity, `alerts` and maintenance windows, and the activity log records
+  that one was sent, not its text. The result says how many channels it goes to.
+- **Links**: `sdk.notify`'s `link` is a path; the core puts the `linkAddress` setting in front
+  (else `COLONY_LAN_URL`, else the link is left out) and never lets it leave that origin.
 - **Maintenance windows** (`core.maintenance_windows`): a time range and devices (none =
   everything). A notification whose subject belongs to a covered device, or a device behind
   one, is held back and logged as `notification.suppressed`. Which device a subject belongs

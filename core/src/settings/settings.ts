@@ -62,6 +62,15 @@ export const SecuritySettings = z.object({
     .max(20),
 });
 
+export const NotificationSettings = z.object({
+  /** Colony's own address, for links in notifications; null = the one it was installed with. */
+  linkAddress: z
+    .url({ protocol: /^https?$/ })
+    .max(300)
+    .transform((u) => new URL(u).origin)
+    .nullable(),
+});
+
 export const AgentSettings = z.object({
   /** Offer newer bundled agent builds to agents as they connect. */
   agentAutoUpdate: z.boolean(),
@@ -100,6 +109,7 @@ export const WizardSettings = z.object({
 export const AllSettings = z.object({
   ...GeneralSettings.shape,
   ...SecuritySettings.shape,
+  ...NotificationSettings.shape,
   ...AgentSettings.shape,
   ...UpdateSettings.shape,
   ...SystemSettings.shape,
@@ -124,6 +134,7 @@ export const DEFAULT_SETTINGS: AllSettings = {
   sessionIdleMinutes: 30 * 24 * 60,
   sessionMaxHours: 30 * 24,
   trustedProxies: [],
+  linkAddress: null,
   agentAutoUpdate: true,
   updateCheckHours: 6,
   backupSchedule: 'daily',

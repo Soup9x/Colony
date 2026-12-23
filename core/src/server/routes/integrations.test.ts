@@ -66,6 +66,7 @@ describe.runIf(TEST_DB_URL)('integrations API (integration)', () => {
             required: ['url', 'apiKey'],
             properties: {
               url: { type: 'string', format: 'uri' },
+              linkUrl: { type: 'string', format: 'uri', 'x-colony-link': true },
               apiKey: { type: 'string', format: 'password' },
               verbose: { type: 'boolean' },
             },
@@ -206,6 +207,22 @@ describe.runIf(TEST_DB_URL)('integrations API (integration)', () => {
     });
     expect(clear).toMatchObject({ status: 400, body: { error: 'integration_invalid' } });
     expect((await admin.post(`/api/v1/integrations/${id}/test`)).body.state).toBe('up');
+  });
+
+  it('takes an address for links without the secret, and never lets the module reach it', async () => {
+    const config = { url: 'http://127.0.0.3:9/', linkUrl: 'https://nas.example.com/' };
+    const draft = await admin.post('/api/v1/integrations/test', { type: 'svc.server', id, config });
+    expect(draft.body).toEqual({ state: 'up', reason: 'allowed' });
+    const saved = await admin.patch(`/api/v1/integrations/${id}`, { config });
+    expect(saved).toMatchObject({ status: 200, body: { config, secrets: { apiKey: true } } });
+    expect(t.deps.hub.integrations.hostsFor('svc')).toEqual(['127.0.0.3:9']);
+    // The address Colony itself calls still needs the secret again, also when the browser
+    // already opens it.
+    const moved = await admin.patch(`/api/v1/integrations/${id}`, {
+      config: { ...config, url: 'https://nas.example.com/' },
+    });
+    expect(moved).toMatchObject({ status: 400, body: { error: 'integration_secret_required' } });
+    await admin.patch(`/api/v1/integrations/${id}`, { config: { url: config.url } });
   });
 
   it('binds widgets of accepting types only, and their provider gets the integration', async () => {

@@ -1,7 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { del, get, patch, post, put } from '../../api.js';
+import { del, get, patch, post, put, type Settings } from '../../api.js';
 import { ErrorNote } from '../../components/ErrorNote.js';
 import { Field, SelectField } from '../../components/Field.js';
 import { useFormat } from '../../useFormat.js';
@@ -9,13 +9,20 @@ import { useFormat } from '../../useFormat.js';
 export type Severity = 'info' | 'warning' | 'critical';
 export const SEVERITIES: Severity[] = ['info', 'warning', 'critical'];
 
+export const CHANNEL_TYPES = ['discord', 'teams', 'slack', 'ntfy', 'email'] as const;
+type ChannelType = (typeof CHANNEL_TYPES)[number];
+
 export interface Channel {
   id: number;
   name: string;
-  type: 'discord' | 'email';
+  type: ChannelType;
   config: Record<string, unknown>;
   minSeverity: Severity;
   enabled: boolean;
+  /** Gets alerts and modules' notifications for everyone. */
+  alerts: boolean;
+  /** Also gets this person's own reminders. */
+  userId: string | null;
   secrets: Record<string, boolean>;
   lastSentAt: string | null;
   lastError: string | null;
@@ -36,6 +43,21 @@ interface DeviceLite {
   name: string;
 }
 
+interface UserLite {
+  id: string;
+  username: string;
+}
+
+/**
+ * On a public ntfy server the topic's name is all that keeps others from reading it, so Colony
+ * proposes one nobody can guess.
+ */
+function randomTopic(): string {
+  const chars = 'abcdefghijkmnpqrstuvwxyz23456789'; // 32: no bias
+  const bytes = crypto.getRandomValues(new Uint8Array(20));
+  return `colony-${Array.from(bytes, (b) => chars[b % 32]).join('')}`;
+}
+
 /** Admin → Notifications: where notifications go, and when to hold them back. */
 export function NotificationsPage() {
   const { t } = useTranslation();
@@ -52,6 +74,10 @@ export function NotificationsPage() {
   const devices = useQuery({
     queryKey: ['devices'],
     queryFn: () => get<{ items: DeviceLite[] }>('/devices'),
+  });
+  const users = useQuery({
+    queryKey: ['users'],
+    queryFn: () => get<{ items: UserLite[] }>('/users'),
   });
   const [editing, setEditing] = useState<Channel | 'new' | null>(null);
   const [editingWindow, setEditingWindow] = useState<MaintenanceWindow | 'new' | null>(null);
@@ -76,6 +102,16 @@ export function NotificationsPage() {
   });
   const deviceName = (id: number) => devices.data?.items.find((d) => d.id === id)?.name ?? `#${id}`;
 
+  const receives = (c: Channel) => {
+    const name = c.userId ? users.data?.items.find((u) => u.id === c.userId)?.username : null;
+    return (
+      [
+        ...(c.alerts ? [t(`notifications.receivesAlerts.${c.minSeverity}`)] : []),
+        ...(c.userId ? [t('notifications.receivesReminders', { name: name ?? '?' })] : []),
+      ].join(' · ') || t('notifications.receivesNothing')
+    );
+  };
+
   return (
     <div className="colony-stack">
       <div className="colony-row page-head">
@@ -94,7 +130,7 @@ export function NotificationsPage() {
               <tr>
                 <th>{t('notifications.name')}</th>
                 <th>{t('notifications.type')}</th>
-                <th>{t('notifications.minSeverity')}</th>
+                <th>{t('notifications.receives')}</th>
                 <th>{t('notifications.lastResult')}</th>
                 <th className="end">{t('notifications.actions')}</th>
               </tr>
@@ -109,7 +145,7 @@ export function NotificationsPage() {
                     ) : null}
                   </td>
                   <td>{t(`notifications.types.${c.type}`)}</td>
-                  <td>{t(`notifications.severity.${c.minSeverity}`)}</td>
+                  <td>{receives(c)}</td>
                   <td>
                     {c.lastError && (!c.lastSentAt || (c.lastErrorAt ?? '') > c.lastSentAt) ? (
                       <colony-status
@@ -136,7 +172,7 @@ export function NotificationsPage() {
                     ) : null}
                   </td>
                   <td className="end">
-                    <div className="colony-row row-end">
+                    <div className="colony-row row-end channel-actions">
                       <colony-button
                         size="sm"
                         variant="ghost"
@@ -166,6 +202,7 @@ export function NotificationsPage() {
       ) : channels.data ? (
         <p className="colony-muted">{t('notifications.none')}</p>
       ) : null}
+      <LinkAddress />
 
       <div className="colony-row page-head">
         <h2>{t('maintenance.title')}</h2>
@@ -236,6 +273,7 @@ export function NotificationsPage() {
       {editing ? (
         <ChannelDialog
           channel={editing === 'new' ? null : editing}
+          users={users.data?.items ?? []}
           onClose={() => setEditing(null)}
           onSaved={() => {
             setEditing(null);
@@ -255,6 +293,50 @@ export function NotificationsPage() {
         />
       ) : null}
     </div>
+  );
+}
+
+/** Colony's own address, so that a notification can open the right page. */
+function LinkAddress() {
+  const { t } = useTranslation();
+  const qc = useQueryClient();
+  const settings = useQuery({ queryKey: ['settings'], queryFn: () => get<Settings>('/settings') });
+  const [draft, setDraft] = useState<string | null>(null);
+  const stored = settings.data?.linkAddress ?? '';
+  const save = useMutation({
+    mutationFn: (v: string) => patch<Settings>('/settings', { linkAddress: v.trim() || null }),
+    onSuccess: (s) => {
+      qc.setQueryData(['settings'], s);
+      setDraft(null);
+    },
+  });
+  if (!settings.data) return null;
+  return (
+    <form
+      className="colony-stack link-address"
+      noValidate
+      onSubmit={(e) => {
+        e.preventDefault();
+        save.mutate(draft ?? stored);
+      }}
+    >
+      <Field
+        label={t('notifications.linkAddress')}
+        hint={t('notifications.linkAddressHint')}
+        type="url"
+        placeholder="https://colony.example.com"
+        value={draft ?? stored}
+        onChange={(e) => setDraft(e.target.value)}
+      />
+      <ErrorNote error={save.error} />
+      {draft !== null && draft !== stored ? (
+        <div>
+          <colony-button type="submit" size="sm" loading={save.isPending || undefined}>
+            {t('common.save')}
+          </colony-button>
+        </div>
+      ) : null}
+    </form>
   );
 }
 
@@ -294,12 +376,14 @@ function SecretField({
   );
 }
 
-function ChannelDialog({
+export function ChannelDialog({
   channel,
+  users,
   onClose,
   onSaved,
 }: {
   channel: Channel | null;
+  users: UserLite[];
   onClose: () => void;
   onSaved: () => void;
 }) {
@@ -309,6 +393,11 @@ function ChannelDialog({
   const [name, setName] = useState(channel?.name ?? '');
   const [minSeverity, setMinSeverity] = useState<Severity>(channel?.minSeverity ?? 'info');
   const [enabled, setEnabled] = useState(channel?.enabled ?? true);
+  const [alerts, setAlerts] = useState(channel?.alerts ?? true);
+  const [userId, setUserId] = useState(channel?.userId ?? '');
+  const [server, setServer] = useState(String(c.server ?? 'https://ntfy.sh'));
+  const [topic, setTopic] = useState(() => String(c.topic ?? randomTopic()));
+  const [token, setToken] = useState<string | null | undefined>(undefined);
   const [url, setUrl] = useState<string | null | undefined>(undefined);
   const [password, setPassword] = useState<string | null | undefined>(undefined);
   const [host, setHost] = useState(String(c.host ?? ''));
@@ -333,11 +422,24 @@ function ChannelDialog({
                 .map((x) => x.trim())
                 .filter(Boolean),
             }
-          : {};
+          : type === 'ntfy'
+            ? { server: server.trim(), topic: topic.trim() }
+            : {};
       const secrets: Record<string, string | null> = {};
-      if (type === 'discord' && url !== undefined) secrets.url = url;
-      if (type === 'email' && password !== undefined) secrets.password = password;
-      const body = { name: name.trim(), config, secrets, minSeverity, enabled };
+      if (type === 'email') {
+        if (password !== undefined) secrets.password = password;
+      } else if (type === 'ntfy') {
+        if (token !== undefined) secrets.token = token;
+      } else if (url !== undefined) secrets.url = url;
+      const body = {
+        name: name.trim(),
+        config,
+        secrets,
+        minSeverity,
+        enabled,
+        alerts,
+        userId: userId || null,
+      };
       return channel
         ? patch(`/notification-channels/${channel.id}`, body)
         : post('/notification-channels', { ...body, type });
@@ -366,10 +468,10 @@ function ChannelDialog({
             label={t('notifications.type')}
             value={type}
             onChange={(v) => setType(v as Channel['type'])}
-            options={[
-              { value: 'discord', label: t('notifications.types.discord') },
-              { value: 'email', label: t('notifications.types.email') },
-            ]}
+            options={CHANNEL_TYPES.map((x) => ({
+              value: x,
+              label: t(`notifications.types.${x}`),
+            }))}
           />
         )}
         <Field
@@ -378,10 +480,36 @@ function ChannelDialog({
           maxLength={100}
           onChange={(e) => setName(e.target.value)}
         />
-        {type === 'discord' ? (
+        {type === 'ntfy' ? (
+          <>
+            <Field
+              label={t('notifications.topic')}
+              hint={t('notifications.topicHint')}
+              value={topic}
+              maxLength={64}
+              autoComplete="off"
+              spellCheck={false}
+              onChange={(e) => setTopic(e.target.value)}
+            />
+            <Field
+              label={t('notifications.server')}
+              hint={t('notifications.serverHint')}
+              type="url"
+              value={server}
+              onChange={(e) => setServer(e.target.value)}
+            />
+            <SecretField
+              label={t('notifications.token')}
+              hint={t('notifications.tokenHint')}
+              stored={channel?.secrets.token === true}
+              value={token}
+              onChange={setToken}
+            />
+          </>
+        ) : type !== 'email' ? (
           <SecretField
             label={t('notifications.webhookUrl')}
-            hint={t('notifications.webhookHint')}
+            hint={t(`notifications.webhookHints.${type}`)}
             stored={channel?.secrets.url === true}
             value={url}
             onChange={setUrl}
@@ -439,12 +567,28 @@ function ChannelDialog({
             />
           </>
         )}
+        <label className="check">
+          <input type="checkbox" checked={alerts} onChange={(e) => setAlerts(e.target.checked)} />
+          <span>{t('notifications.alerts')}</span>
+        </label>
+        {alerts ? (
+          <SelectField
+            label={t('notifications.minSeverity')}
+            value={minSeverity}
+            onChange={(v) => setMinSeverity(v as Severity)}
+            hint={t('notifications.minSeverityHint')}
+            options={SEVERITIES.map((s) => ({ value: s, label: t(`notifications.severity.${s}`) }))}
+          />
+        ) : null}
         <SelectField
-          label={t('notifications.minSeverity')}
-          value={minSeverity}
-          onChange={(v) => setMinSeverity(v as Severity)}
-          hint={t('notifications.minSeverityHint')}
-          options={SEVERITIES.map((s) => ({ value: s, label: t(`notifications.severity.${s}`) }))}
+          label={t('notifications.reminders')}
+          value={userId}
+          onChange={setUserId}
+          hint={t('notifications.remindersHint')}
+          options={[
+            { value: '', label: t('notifications.remindersNobody') },
+            ...users.map((u) => ({ value: u.id, label: u.username })),
+          ]}
         />
         <label className="check">
           <input type="checkbox" checked={enabled} onChange={(e) => setEnabled(e.target.checked)} />

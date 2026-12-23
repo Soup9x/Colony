@@ -34,6 +34,71 @@ created on 2026-12-22 (`agent/internal/update/keys/release-2026.pem`).
   - Tests: core, SDK and module tests, and a real core driven in Chromium with made-up agent
     readings. Not tried with real agents, a real Stratum or a real UniFi.
 
+- **Calendar and reminders** (branch `claude/project-thread-jxsges`, 2026-12-23): asked for by the
+  owner. New module `planner` 1.0.0: a calendar page (month, week, agenda), to-dos, notes and
+  reminders for each person, Google Calendar both ways, and four widgets. Builds on the Teams,
+  Slack and ntfy work (its `sdk.notify({userId})`). Module API revision 12, no core migration, no
+  new dependency in the core or the web.
+  - **Decision (owner): Google directly, with a calendar of Colony's own.** The main calendar is
+    shown; what's added in Colony goes to a separate one called "Colony". The scopes make that
+    a rule on Google's side: Colony can only change calendars it made.
+  - **Decision (owner): private, with an option to share.** That needed something new: actions
+    with `access: 'user'`, which viewers may run on their own things (ARCHITECTURE.md §5.6).
+    What a board pushes to everyone is only a change counter; each element loads its own person's
+    items.
+  - **Decision: a later change wins** when an item changed on both sides between two syncs (one a
+    minute). Google's client secret and sign-ins are in the module's encrypted secrets.
+  - Module requests to Google take turns: several boards at once went over the five a second a
+    module may make, and events went missing (found while trying it).
+  - `.module-page` is now as wide as the window allows also when its content is narrow.
+  - Tests: unit and database tests against a stand-in for Google; by hand a real core with that
+    stand-in over https: signing in, both directions, a second person, a restart with a reminder
+    coming due while Colony was off. **Not tried: Google itself, a real phone.**
+  - Known limits: "that morning" reminders of all-day things can't be passed on to Google's own
+    reminders. The other Google calendars are read again at most once a minute.
+  - Not built: adding by voice through Claude or a local AI (the owner wants to look at that
+    later). `planner.add` with an API key is the way in (docs/API.md). Attaching files, and
+    inviting people to events.
+
+- **Teams, Slack and ntfy notifications** (branch `claude/project-thread-ng2iz4`, 2026-12-23):
+  asked for by the owner, next to the existing Discord and email. Admin → Notifications; details
+  in ARCHITECTURE.md §5.11. Module API revision 11 (10 is PR 84's), migration 0024. No new
+  dependency.
+  - **Decision: a channel can belong to a person**, for the calendar and reminders module:
+    `sdk.notify({userId})` reaches only that person's channels and isn't logged with its text.
+    Admins set those channels up; people can't add their own yet.
+  - **Decision: Teams through Workflows webhooks**, the only kind Microsoft still runs.
+  - ntfy topics are proposed at random: on ntfy.sh, knowing the name is enough to read one.
+  - Tests: core, SDK and e2e tests; a real ntfy server (messages, links, a refused topic, a
+    token); the Teams card against Microsoft's Adaptive Cards library. **Not tried: a real Teams
+    or Slack webhook, ntfy.sh itself, a phone.**
+  - Known limit: retries are kept in memory, so one waiting for a retry is lost at a restart.
+  - Not built: Pushover, Telegram, Gotify.
+- **More flavor for Watch history and RiskWatch** (branch `claude/project-thread-d6plch`,
+  2026-12-23): the owner liked the RiskWatch scoreboard and asked for the same spirit elsewhere.
+  Media 1.5.0 redraws Watch history as cards with posters by day; RiskWatch 1.3.0 redraws games
+  and now watching with team colors, logos and scores. No module API change, no migration.
+  - Now watching shows scores now, so it asks for the user's spoiler-free setting like the others.
+  - Tried in a running Colony with stand-in servers and invented teams and titles. Not tried with
+    a real Tracearr or RiskWatch.
+- **Public address for integration links** (branch `claude/project-thread-ctdffq`, 2026-12-23):
+  the owner's Watch links opened RiskWatch's LAN address. The setting for that existed
+  ("Address for links", RiskWatch 1.1.0) but was hard to spot, and filling it in asked for the API
+  key again. It's now "Public address (for links)" (RiskWatch 1.2.1), and `"x-colony-link": true`
+  on an integration field (module API revision 10) says only the browser opens it: no key asked,
+  and the module can't reach it. No migration.
+  - No other module's widgets link to their service, so none got the field. App tiles already
+    have both addresses ("Address" and "Check this address instead").
+- **Wider settings window for board items** (branch `claude/project-thread-e5p6xf`, 2026-12-23):
+  the owner found an app tile's settings one long, thin column. A widget's look ("Appearance")
+  and its own settings ("Options", with the integration) now sit side by side, and short fields
+  share a row; on a phone they stay one column. Sections keep the narrow window. Shared by every
+  widget, so no widget changed. No API revision or migration.
+  - Docker 1.3.1, found by this change's CI run: a reading that came in while a container was
+    stopping hid the result of the action until the next reading.
+  - Not changed: an app tile still has two icons (the card's and the app's) and an Integration
+    setting. The groups now show which is which; hiding them for app tiles is the owner's call.
+
 - **Page file instead of "Swap" on Windows** (branch `claude/project-thread-sj7b88`, 2026-12-23):
   the owner saw "Swap 100%" on a Windows device. The agent took the commit limit beyond RAM as
   swap and reserved memory as its use. It now sends the page files' real size and use
@@ -43,6 +108,14 @@ created on 2026-12-22 (`agent/internal/update/keys/release-2026.pem`).
     agent's reading from a right one. It shows neither on a Windows host until its agent is updated.
   - Not built: a meter for reserved ("committed") memory itself, which matters when it nears its
     limit because programs then fail to get memory.
+
+- **New widgets start with an integration** (branch `claude/project-thread-kgfovp`, 2026-12-23):
+  the owner had to open the settings of each new widget before it worked. A widget that needs an
+  integration is now added with one already chosen: the first (by name) of the type its manifest
+  lists first. The settings change it. All in the web app; no module, API or migration change.
+  - **Decision: nothing is preselected where none is a real choice**: app tiles (`"*"`, an
+    optional link) and widgets with `combinesIntegrations`, which start with all of them.
+  - Widgets already on a board aren't touched.
 
 - **Cloudflare Access, LDAP and RADIUS sign-in** (branch `claude/project-thread-7v5p5l`,
   2026-12-23): asked for by the owner. Settings → Sign-in methods, with a test button; guide in
