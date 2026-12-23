@@ -326,6 +326,28 @@ describe.runIf(TEST_DB_URL)('SDK host (integration, real sandboxed workers)', ()
       expect(r.value.filter((c) => c === 'ok').length).toBeGreaterThanOrEqual(20);
       expect(r.value).toContain('ERR_RATE_LIMIT');
     });
+
+    it('counts files apart from other requests, with a limit too', async () => {
+      const run = await h.start(
+        'pictures',
+        backend(`
+          const get = async (n, encoding) => {
+            const codes = [];
+            for (let i = 0; i < n; i++) {
+              try { await sdk.http.fetch('http://127.0.0.1:${port}/json', { encoding }); codes.push('ok'); }
+              catch (e) { codes.push(e.code); }
+            }
+            return codes;
+          };
+          return { files: await get(120, 'base64'), others: await get(10) };
+        `),
+        { network: ['127.0.0.1'] },
+      );
+      const { value } = (await run()) as { value: { files: string[]; others: string[] } };
+      expect(value.files.filter((c) => c === 'ok').length).toBeGreaterThanOrEqual(40);
+      expect(value.files).toContain('ERR_RATE_LIMIT');
+      expect(new Set(value.others)).toEqual(new Set(['ok']));
+    });
   });
 
   describe('schedule', () => {

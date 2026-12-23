@@ -46,9 +46,9 @@ Add a widget to a board and choose the integration in its settings. _Missing and
 _Release calendar_, _Download client_, _Watch history_ and _Rule alerts_ show all the services
 they can use until you choose one; the others need one widget per service.
 
-- **Now playing** (Plex, Jellyfin, Tautulli, Tracearr): title, who is watching on which player,
-  how far along, and whether the server is converting the video. _Show who is watching_ can be
-  turned off, for boards other people see.
+- **Now playing** (Plex, Jellyfin, Tautulli, Tracearr): poster and artwork, title, who is
+  watching on which player, how far along, how long is left, and whether the server is converting
+  the video. _Show who is watching_ can be turned off, for boards other people see.
 - **Watch history** (Tracearr): plays, hours and people today (in Colony's time zone), and the
   latest 20 plays per Tracearr. "Watched" is Tracearr's own count: 85% or more. _Show who watched_
   can be turned off, for boards other people see.
@@ -58,10 +58,11 @@ they can use until you choose one; the others need one widget per service.
   people off, for boards other people see.
 - **Rule alerts** (Tracearr): broken rules that nobody has acknowledged in Tracearr, among its
   latest 100, or the latest ones with the open ones first. _Show who it was_ can be turned off.
-- **Library** (Plex, Jellyfin): the number of movies, series, episodes, artists and songs.
-  Counted at most every 10 minutes.
+- **Library** (Plex, Jellyfin): the number of movies, series, episodes, artists and songs,
+  and the posters of what was added last where the widget has room for them. Read at most
+  every 10 minutes.
 - **Upcoming** (Sonarr, Radarr): episodes by air time, movies by their next release date
-  (digital, physical or cinema), for the next 1 to 60 days.
+  (digital, physical or cinema), for the next 1 to 60 days, the next one with its artwork.
 - **Downloads** (Sonarr, Radarr): progress and time left, with the service's own message for
   downloads that are stuck.
 - **Missing and queued** (Sonarr, Radarr): the first 20 missing items per service (movies by
@@ -69,10 +70,11 @@ they can use until you choose one; the others need one widget per service.
 - **Release calendar** (Sonarr, Radarr): last month to three months ahead. A movie is there on
   each of its dates (cinema, digital, physical).
 - **Download client** (qBittorrent): the latest 200 downloads, unfinished ones first, with a
-  filter by state. The time left of a finished one is until it stops seeding.
+  filter by state. The time left of a finished one is until it stops seeding. The graph covers the
+  last 15 minutes, from when Colony started reading; it isn't stored.
 - **Requests** (Seerr, Overseerr, Jellyseerr): the latest 20, those waiting for approval first,
   and the totals. _Show who asked_ can be turned off, for boards other people see.
-- **Indexers** (Prowlarr): failing ones first; hover for queries, grabs and response time.
+- **Indexers** (Prowlarr): how many work, failing ones first; hover for queries, grabs and response time.
   Admins get **Test all**; what failed stays marked for an hour or until the next test.
 
 ### Posters
@@ -81,9 +83,10 @@ Your browser loads posters straight from TMDB and TheTVDB, and the pictures of p
 for something from where Seerr says they are, so those sites see your address. _Show posters_
 turns that off per widget.
 
-_Most watched_ loads Tracearr's posters from Tracearr's own address, as given in the integration.
-They stay away when your browser can't reach it, or when Colony is on https and Tracearr isn't.
-Tautulli's posters need its key, so they aren't shown.
+Pictures from Plex, Jellyfin, Tautulli and Tracearr (_Now playing_, _Library_, _Most watched_) are
+different: Colony fetches a small copy of each and keeps it in memory for up to 6 hours. So they
+show wherever you open the board, and your token or API key stays with Colony. A picture over
+90 KB, or one that takes too long, is left out and an icon shows instead.
 
 ## Limits
 

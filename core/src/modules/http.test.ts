@@ -12,7 +12,10 @@ const lan = Object.values(networkInterfaces())
   .flat()
   .find((a) => a && a.family === 'IPv4' && !a.internal)?.address;
 
-describe.skipIf(!lan)('sdk.http.fetch redirects', () => {
+/** Bytes that are not valid UTF-8, as in any picture. */
+const PICTURE = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x00, 0xff, 0xfe, 0x80]);
+
+describe.skipIf(!lan)('sdk.http.fetch', () => {
   const seen: { host: string; url: string; method: string; auth: string | undefined }[] = [];
   const server = http.createServer((req, res) => {
     seen.push({
@@ -22,6 +25,9 @@ describe.skipIf(!lan)('sdk.http.fetch redirects', () => {
       auth: req.headers.authorization,
     });
     const to = new URL(req.url ?? '/', 'http://x').searchParams.get('to');
+    if (req.url === '/picture') {
+      return res.writeHead(200, { 'content-type': 'image/png' }).end(PICTURE);
+    }
     if (to) return res.writeHead(req.url?.startsWith('/307') ? 307 : 302, { location: to }).end();
     res.writeHead(200, { 'content-type': 'text/plain' }).end(`hello from ${req.headers.host}`);
   });
@@ -51,6 +57,17 @@ describe.skipIf(!lan)('sdk.http.fetch redirects', () => {
     );
     expect(r.body).toBe(`hello from b.test:${port}`);
     expect(seen.map((s) => s.auth)).toEqual(['Bearer x', undefined]);
+  });
+
+  it('returns a file unharmed as base64', async () => {
+    const get = (encoding?: 'base64') =>
+      moduleFetch(
+        { url: at('a.test', '/picture'), ...(encoding ? { encoding } : {}) },
+        [`a.test:${port}`],
+        resolver,
+      );
+    expect((await get('base64')).body).toBe(PICTURE.toString('base64'));
+    expect(Buffer.from((await get()).body)).not.toEqual(PICTURE);
   });
 
   it('refuses a redirect to a host a fixed allowlist does not name', async () => {

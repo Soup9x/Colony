@@ -29,6 +29,21 @@ created on 2026-12-22 (`agent/internal/update/keys/release-2026.pem`).
   - Tests: core and web tests; a real Samba Active Directory (LDAPS, STARTTLS, nested groups) and
     a real FreeRADIUS. Not tried: a real Cloudflare Access application, Windows itself, NPS.
   - Not built: OpenID Connect, which would cover Authentik and Entra ID directly.
+- **Livelier media widgets** (branch `claude/project-thread-d6plch`, 2026-12-23): the owner found
+  the live ones bland. Media 1.4.0, on top of 1.3.0: Now playing, Library, Upcoming, Downloads,
+  Download client and Indexers are redrawn with artwork, icons and clearer progress.
+  - Module API revision 9: `encoding: 'base64'` on `sdk.http.fetch`, so a module can read a
+    picture. Such requests have a rate limit of their own (10 per second, 40 at once), or a board
+    of posters would starve the widgets' data. No migration.
+  - **Decision: media servers' pictures come through Colony** as small copies inside the widget's
+    data (at most 90 KB each, JPEG, PNG or WebP, never SVG), because their addresses need a key
+    and may not be reachable from the browser. Posters of Sonarr, Radarr and Seerr still load from
+    TMDB and TheTVDB. Pictures are on by default and can be turned off per widget.
+  - Colors come from the theme's accent and status tokens, so custom themes keep working.
+    Animations stop when the system asks for reduced motion.
+  - Tried in a running Colony with stand-in servers and invented titles: dark, light, small sizes,
+    phone, nothing playing. **Not tried with a real Plex, Jellyfin, Tautulli or Tracearr**: Plex's
+    picture resizing and "recently added" follow common use, as Plex doesn't document them.
 
 - **Several admins, and access per board** (branch `claude/project-thread-x93b1v`, 2026-12-23):
   asked for by the owner. Admin → Users adds admins as well as viewers and switches people between

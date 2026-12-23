@@ -1,5 +1,22 @@
 # Changelog
 
+## 1.4.0
+
+Needs a Colony with module API revision 9.
+
+- **Now playing** shows the poster and artwork of what is on, who watches it on which device, how
+  far along it is and how long is left.
+- **Library** has a tile with an icon per kind and the posters of what was added last, where
+  the widget has room for them.
+- **Upcoming** groups by day and leads with the next one, with artwork.
+- **Downloads** has posters and clearer progress. **Download client** shows its speeds as large
+  tiles, with a small graph of the last 15 minutes while the widget is being watched.
+- **Indexers** shows how many work as a ring, and names the failing ones first.
+- Pictures from Plex, Jellyfin, Tautulli and Tracearr are fetched by Colony as small copies, so
+  they show wherever the board is opened and no key reaches the browser. This includes the posters
+  of **Most watched**, now also with Tautulli.
+- _Show posters_ and _Show what was added last_ turn the pictures off per widget.
+
 ## 1.3.0
 
 - New integration: **Tracearr**, which watches Plex, Jellyfin and Emby servers. It needs a public
