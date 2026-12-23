@@ -60,6 +60,7 @@ COPY modules/home-assistant/package.json modules/home-assistant/
 COPY modules/vms/package.json modules/vms/
 COPY modules/github/package.json modules/github/
 COPY modules/steam/package.json modules/steam/
+COPY modules/severe-weather/package.json modules/severe-weather/
 RUN pnpm install --frozen-lockfile --filter @colony/core... --filter @colony/web... \
       --filter @colony/updater... \
       --filter colony-module-apps... --filter colony-module-essentials... \
@@ -72,7 +73,8 @@ RUN pnpm install --frozen-lockfile --filter @colony/core... --filter @colony/web
       --filter colony-module-spotify... \
       --filter colony-module-unifi... --filter colony-module-planner... \
       --filter colony-module-ford... --filter colony-module-cloudflare... --filter colony-module-home-assistant... --filter colony-module-vms... \
-      --filter colony-module-github... --filter colony-module-steam...
+      --filter colony-module-github... --filter colony-module-steam... \
+      --filter colony-module-severe-weather...
 COPY tsconfig.base.json ./
 COPY sdk sdk
 COPY core core
@@ -101,6 +103,7 @@ COPY modules/home-assistant modules/home-assistant
 COPY modules/vms modules/vms
 COPY modules/github modules/github
 COPY modules/steam modules/steam
+COPY modules/severe-weather modules/severe-weather
 COPY deploy/bundle-modules.mjs deploy/
 # "@colony/core..." builds core's workspace dependencies (the SDK) first. The official
 # modules are packed into the bundled registry and installed on first boot.

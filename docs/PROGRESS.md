@@ -20,6 +20,21 @@ created on 2026-12-22 (`agent/internal/update/keys/release-2026.pem`).
 
 ### After v1 (2026-12-19)
 
+- **Severe weather** (branch `claude/project-thread-q58iq7`, 2026-12-23): asked for by the owner. New
+  module `severe-weather` 1.0.0: the US National Weather Service's warnings, watches and advisories
+  for one place, on a widget and a page, in Needs attention, and as notifications. No API revision,
+  no migration, no new dependency.
+  - **Decision: a module of its own**, not part of Essentials' weather widget: it has to watch while
+    no board is open, and it covers the United States only.
+  - **Decision: advisories stay off Needs attention** and only warnings notify, unless the settings
+    say otherwise; in winter there's an advisory every other day.
+  - A warning is told once, by its event number (VTEC), which stays the same over its updates, and
+    again only when it gets worse. After ten minutes without an answer the widget and Needs
+    attention say that nothing can be checked, instead of "No warnings".
+  - Core: a module's settings can have a search box (`x-colony-lookup`), as widget settings do.
+  - Tests: unit tests, a real core in Chromium with made-up answers in the Weather Service's
+    format, and the module's reading of the real service's 970 alerts of 2026-12-23. **Not tried:**
+    a warning from start to end, and a notification on a phone.
 - **GitHub** (branch `claude/project-thread-4zwf36`, 2026-12-23): asked for by the owner. New module
   `github` 1.0.0: open pull requests with their checks, GitHub Actions on each main branch, and new
   releases, also of projects of others, in four widgets. A failed main branch goes to Needs attention.

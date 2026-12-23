@@ -33,6 +33,7 @@ const OPTIONAL_MODULES = [
   'vms',
   'github',
   'steam',
+  'severe-weather',
 ];
 
 const [outArg, ...ids] = process.argv.slice(2);
