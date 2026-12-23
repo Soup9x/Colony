@@ -9,39 +9,73 @@
   gap: var(--colony-space-3);
   align-content: start;
 }
+/* The board switcher: every board is a visible button, the current one in the accent. */
 .board-tabs {
   display: flex;
-  gap: var(--colony-space-1);
-  overflow-x: auto;
-  scrollbar-width: thin;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--colony-space-2);
+}
+.board-tabs-label {
+  margin-right: var(--colony-space-1);
+  color: var(--colony-color-text-muted);
+  font-size: var(--colony-text-sm);
 }
 .board-tab {
   display: inline-flex;
   align-items: center;
-  gap: var(--colony-space-1);
+  gap: var(--colony-space-2);
+  min-height: 36px;
   padding: var(--colony-space-1) var(--colony-space-3);
-  border: 1px solid transparent;
-  border-radius: var(--colony-radius-sm);
-  background: none;
-  color: var(--colony-color-text-muted);
+  border: 1px solid color-mix(in srgb, var(--colony-color-text) 22%, var(--colony-color-surface));
+  border-radius: var(--colony-radius);
+  background: var(--colony-color-surface);
+  color: var(--colony-color-text);
   font: inherit;
-  font-size: var(--colony-text-sm);
+  font-size: var(--colony-text-md);
+  font-weight: var(--colony-weight-medium);
   text-decoration: none;
   white-space: nowrap;
   cursor: pointer;
+  transition:
+    background var(--colony-motion-fast) var(--colony-ease),
+    border-color var(--colony-motion-fast) var(--colony-ease);
+}
+.board-tab colony-icon {
+  color: var(--colony-color-text-muted);
 }
 .board-tab:hover {
-  color: var(--colony-color-text);
+  border-color: var(--colony-color-text-muted);
   background: var(--colony-color-surface-raised);
 }
 .board-tab.is-active {
-  color: var(--colony-color-text);
-  border-color: var(--colony-color-border);
-  background: var(--colony-color-surface);
+  border-color: var(--colony-color-accent);
+  background: color-mix(in srgb, var(--colony-color-accent) 16%, var(--colony-color-surface));
+}
+.board-tab.is-active colony-icon {
+  color: var(--colony-color-accent-text);
 }
 .board-tab-new {
   border-style: dashed;
-  border-color: var(--colony-color-border);
+  background: none;
+}
+/* Phones: one row that scrolls sideways, with taller buttons for fingers. */
+@media (max-width: 640px) {
+  .board-tabs {
+    flex-wrap: nowrap;
+    overflow-x: auto;
+    scrollbar-width: none;
+    /* Room for the focus ring, which the scroll container would cut off. */
+    padding: 3px;
+    margin: -3px;
+  }
+  .board-tabs-label {
+    display: none;
+  }
+  .board-tab {
+    flex: none;
+    min-height: 44px;
+  }
 }
 .board-header {
   display: flex;
@@ -276,6 +310,7 @@
   min-height: 0;
   padding: var(--colony-space-2);
   overflow: auto;
+  scrollbar-width: thin;
 }
 .section-grid {
   min-height: 100%;
@@ -345,6 +380,12 @@
 /* Widgets */
 .board-item .item-body:has(.widget-host) {
   padding: 0;
+}
+/* A widget with a background of its own fills the card to its edges, and keeps its content
+   (and any scrollbar) clear of the corners itself. */
+.board-item .item-body:has(.widget-element[data-bleed]) {
+  margin: 0;
+  overflow: hidden;
 }
 .widget-host {
   position: relative;

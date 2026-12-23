@@ -29,6 +29,7 @@ import (
 	"github.com/soup9x/colony/agent/internal/config"
 	"github.com/soup9x/colony/agent/internal/dc"
 	"github.com/soup9x/colony/agent/internal/protocol"
+	"github.com/soup9x/colony/agent/internal/transport"
 	"github.com/soup9x/colony/agent/internal/update"
 )
 
@@ -79,6 +80,7 @@ Install commands with the right values are shown in Colony under Admin → Agent
 `
 
 func main() {
+	transport.UserAgent = "colony-agent/" + version
 	if len(os.Args) < 2 {
 		fmt.Fprintf(os.Stderr, usage, version)
 		os.Exit(2)

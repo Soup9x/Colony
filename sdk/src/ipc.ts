@@ -62,6 +62,7 @@ export interface CoreToWorker {
       widgetId: string;
       integrationId?: number;
       integration?: WidgetIntegration;
+      integrations?: WidgetIntegration[];
       params?: Record<string, string>;
       actor?: Actor;
     };

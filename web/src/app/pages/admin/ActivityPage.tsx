@@ -113,7 +113,8 @@ export function ActivityPage() {
 }
 
 function Details({ details }: { details: Record<string, unknown> }) {
-  const entries = Object.entries(details ?? {});
+  // Too long to read here; Sign-ins shows it as "Firefox on Windows".
+  const entries = Object.entries(details ?? {}).filter(([k, v]) => k !== 'userAgent' && v !== null);
   if (!entries.length) return null;
   return (
     <div className="colony-hint activity-details">

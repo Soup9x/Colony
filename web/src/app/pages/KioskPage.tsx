@@ -41,6 +41,9 @@ export function KioskPage() {
   const qc = useQueryClient();
 
   useEffect(() => {
+    // Opened in a browser that is signed in: when that session times out, the display goes on
+    // as a signed-out one.
+    live.onSignedOut = () => live.resume();
     const offAppearance = live.on('appearance', () => {
       void qc.invalidateQueries({ queryKey: ['appearance'] });
     });
@@ -51,6 +54,7 @@ export function KioskPage() {
       else void qc.invalidateQueries({ queryKey });
     });
     return () => {
+      live.onSignedOut = () => {};
       offAppearance();
       offModules();
     };

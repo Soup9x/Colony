@@ -2,6 +2,7 @@ import { eq } from 'drizzle-orm';
 import { z } from 'zod';
 import type { Db } from '../db/client.js';
 import { settings } from '../db/schema/index.js';
+import { isAddressOrRange } from '../server/trustProxy.js';
 
 /** A search shortcut: `!<key> words` opens `url` with `%s` replaced by the words. */
 export const Bang = z
@@ -41,6 +42,24 @@ export const GeneralSettings = z.object({
 export const SecuritySettings = z.object({
   /** Admin toggle: every account must enroll in 2FA. Off by default (SPEC). */
   require2fa: z.boolean(),
+  /** Minutes without anyone using the page before a session ends (5 minutes to 30 days). */
+  sessionIdleMinutes: z
+    .number()
+    .int()
+    .min(5)
+    .max(30 * 24 * 60),
+  /** Hours after signing in that a session ends however much it's used; 0 = no limit. */
+  sessionMaxHours: z
+    .number()
+    .int()
+    .min(0)
+    .max(365 * 24),
+  /** Proxies whose forwarded headers count, next to COLONY_TRUST_PROXY (IPs or CIDRs). */
+  trustedProxies: z
+    .array(
+      z.string().trim().refine(isAddressOrRange, 'Use an IP address or a range like 10.0.0.0/8.'),
+    )
+    .max(20),
 });
 
 export const AgentSettings = z.object({
@@ -102,6 +121,9 @@ export const DEFAULT_SETTINGS: AllSettings = {
     { key: 'yt', name: 'YouTube', url: 'https://www.youtube.com/results?search_query=%s' },
   ],
   require2fa: false,
+  sessionIdleMinutes: 30 * 24 * 60,
+  sessionMaxHours: 30 * 24,
+  trustedProxies: [],
   agentAutoUpdate: true,
   updateCheckHours: 6,
   backupSchedule: 'daily',
@@ -135,6 +157,11 @@ export class SettingsStore {
   /** Called after every update (e.g. to push new formatting prefs to module workers). */
   onChange(fn: (s: AllSettings) => void): void {
     this.#listeners.push(fn);
+  }
+
+  /** Without waiting: `req.ip` needs it. Empty until the first read (main.ts reads the settings before it is ready). */
+  get trustedProxies(): readonly string[] {
+    return this.#cache?.trustedProxies ?? DEFAULT_SETTINGS.trustedProxies;
   }
 
   async get(): Promise<AllSettings> {

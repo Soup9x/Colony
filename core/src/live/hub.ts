@@ -72,6 +72,8 @@ export type ResolvedWidget =
       hasData: boolean;
       /** Bound integration, if any. */
       integrationId?: number | null;
+      /** No integration chosen, and the widget shows all it accepts (combinesIntegrations). */
+      combines?: boolean;
       intervalSec?: number;
       staleAfterSec?: number;
     }
@@ -383,6 +385,7 @@ export class LiveHub {
       !before ||
       before.key !== r.key ||
       before.integrationId !== r.integrationId ||
+      before.combines !== r.combines ||
       JSON.stringify(before.options) !== JSON.stringify(r.options);
     if (!r.hasData) {
       this.stopFeed(feed);
@@ -516,10 +519,10 @@ export class LiveHub {
       for (const f of this.feeds.values()) if (f.widget?.moduleId === moduleId) this.soon(f);
     }
 
-    if (e.type === 'integration.updated' || e.type === 'integration.deleted') {
+    if (/^integration\.(created|updated|deleted)$/.test(e.type) && e.source === 'core') {
       const id = Number(payload.id);
       for (const f of this.feeds.values())
-        if (f.widget?.integrationId === id) void this.resolve(f, true);
+        if (f.widget?.integrationId === id || f.widget?.combines) void this.resolve(f, true);
     }
 
     if (e.type === 'board.updated' || e.type === 'board.deleted') {

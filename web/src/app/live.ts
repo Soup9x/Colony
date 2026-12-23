@@ -99,6 +99,11 @@ export class LiveClient {
     if (this.entries.size || this.broadcast.size) this.ensure();
   }
 
+  /** After the session ended: connect again, now signed out (public boards go on). */
+  resume() {
+    if (this.entries.size || this.broadcast.size) this.ensure();
+  }
+
   private send(msg: { type: 'sub' | 'unsub'; topics: string[] }) {
     if (this.socket?.readyState === WebSocket.OPEN && msg.topics.length) {
       this.socket.send(JSON.stringify(msg));

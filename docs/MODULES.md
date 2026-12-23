@@ -295,6 +295,9 @@ params?, target? }`. Choosing a result with `actionId` runs that action with `pa
   where `status` is its last health check). `"*"` in a widget's `integrationTypes` accepts
   any integration (Apps tiles use it to show a linked service's health). See
   `modules/hello` (the `endpoint` type and the Greeting widget).
+  With `combinesIntegrations: true` a widget shows all of them until the admin chooses one: its
+  provider then gets `ctx.integrations`, every integration it accepts by name (at most 20),
+  instead of `ctx.integration`. Needs `requires.apiRevision: 8`; `modules/media` uses it.
 - **services**: `services: { 'nas-stats': { query(args, ctx) {...} } }` for `provides`.
   Modules never import each other.
 
@@ -343,6 +346,10 @@ navigate }`). Render into shadow DOM, use the design-system elements (`<colony-s
 `context.format` formats in the user's settings; `context.format.prefs` has those settings
 (`timezone`, `timeFormat`, `temperatureUnit`, …) for widgets that format themselves (clocks
 in other zones, compact temperatures).
+
+A widget with a background of its own can set the attribute `data-bleed` on its element (in
+`connectedCallback`): it then fills the card to its rounded edges. Keep text and scrolling lists
+inside your own padding.
 
 For viewers (also those who may edit the board) and on public kiosk boards the context has `readOnly: true` and no `runAction`:
 hide buttons that run actions then (the core refuses them anyway).

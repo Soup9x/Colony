@@ -39,8 +39,10 @@ import type { AgentCert } from '../agents/cert.js';
 import { moduleAssetRoutes } from './routes/moduleAssets.js';
 import { moduleRoutes } from './routes/modules.js';
 import { settingsRoutes } from './routes/settings.js';
+import { sessionRoutes } from './routes/sessions.js';
 import { setupRoutes } from './routes/setup.js';
 import { serveWeb } from './static.js';
+import { proxyTrust } from './trustProxy.js';
 
 export interface RouteInfo {
   method: string;
@@ -70,6 +72,8 @@ export type AppDeps = {
   settings: SettingsStore;
   limiters: Limiters;
   hub: Hub;
+  /** Which peers' X-Forwarded-* headers count (trustProxy.ts). `buildApp` sets it. */
+  trustProxy: (address: string, hop: number) => boolean;
   /** Colony's self-signed certificate for agents (null when TLS isn't served). */
   agentCert?: AgentCert | null;
 };
@@ -119,14 +123,18 @@ export const CSP = [
   "frame-ancestors 'self'",
 ].join('; ');
 
-export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
+export async function buildApp(given: Omit<AppDeps, 'trustProxy'>): Promise<FastifyInstance> {
+  const deps: AppDeps = {
+    ...given,
+    trustProxy: proxyTrust(given.config.trustProxy, () => given.settings.trustedProxies),
+  };
   const app = Fastify({
     logger: {
       level: deps.config.logLevel,
       // Never log credentials, even by accident.
       redact: ['req.headers.authorization', 'req.headers.cookie', 'res.headers["set-cookie"]'],
     },
-    trustProxy: deps.config.trustProxy,
+    trustProxy: deps.trustProxy,
     logController: new QuietLogController(),
   });
 
@@ -242,6 +250,7 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
   });
   await app.register(healthRoutes, deps);
   await app.register(authRoutes, { ...deps, prefix: '/api/v1/auth' });
+  await app.register(sessionRoutes, { ...deps, prefix: '/api/v1/auth' });
   await app.register(setupRoutes, { ...deps, prefix: '/api/v1/setup' });
   await app.register(settingsRoutes, { ...deps, prefix: '/api/v1/settings' });
   await app.register(activityRoutes, { ...deps, prefix: '/api/v1/activity' });

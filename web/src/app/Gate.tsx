@@ -4,6 +4,7 @@ import { useMe, useSetupStatus } from './auth.js';
 import { AppearanceBridge } from './components/AppearanceBridge.js';
 import { FullPageMessage } from './components/FullPageMessage.js';
 import { isStarting } from './queryClient.js';
+import { SessionWatch, useSessionEnd } from './session.js';
 
 /**
  * Decides where a visitor belongs before any page renders:
@@ -17,6 +18,7 @@ import { isStarting } from './queryClient.js';
 export function Gate() {
   return (
     <>
+      <SessionWatch />
       <AppearanceBridge />
       <Route />
     </>
@@ -28,6 +30,7 @@ function Route() {
   const setup = useSetupStatus();
   const me = useMe();
   const { pathname } = useLocation();
+  useSessionEnd(me.data);
 
   if (setup.isPending || me.isPending) {
     // After a restart or an update the API says "starting" for a while: the queries keep

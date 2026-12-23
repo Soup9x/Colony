@@ -52,6 +52,13 @@ export const PAGES: PageLink[] = [
   { id: 'agents', title: 'admin.agents', href: '/admin/agents', icon: 'terminal', admin: true },
   { id: 'users', title: 'admin.users', href: '/admin/users', icon: 'user', admin: true },
   {
+    id: 'sign-ins',
+    title: 'admin.signIns',
+    href: '/admin/sign-ins',
+    icon: 'shield',
+    admin: true,
+  },
+  {
     id: 'appearance',
     title: 'admin.appearance',
     href: '/admin/appearance',

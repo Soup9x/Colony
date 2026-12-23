@@ -24,9 +24,10 @@ export const liveRoutes: FastifyPluginAsync<AppDeps> = async (app, deps) => {
       socket,
       async () => {
         if (!token) return false;
-        const found = await loadSession(deps.db, token);
+        const settings = await deps.settings.get();
+        const found = await loadSession(deps.db, token, settings);
         if (!found) return false;
-        return sessionState(found.user, found.session, await deps.settings.get()) === 'ok';
+        return sessionState(found.user, found.session, settings) === 'ok';
       },
       (boardId) => deps.hub.boards.visibleTo(boardId, userId),
     );

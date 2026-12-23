@@ -59,7 +59,7 @@ colony/
     src/app/             routes, board engine, wizard, admin pages, i18n
   sdk/             @colony/sdk — module types, worker runtime, test harness, CLI (`colony module ...`)
     templates/module/    scaffold used by `colony module create`
-  modules/         official modules: hello/, apps/, essentials/, riskwatch/, docker/, hosts/, speedtest/, pulse/, media/, ups/, disks/, stratum/, local-ai/
+  modules/         official modules: hello/, apps/, essentials/, riskwatch/, docker/, hosts/, speedtest/, pulse/, media/, ups/, disks/, stratum/, local-ai/, spotify/, unifi/
   agent/           Go module: cmd/colony-agent, internal/{conn,collectors,service,update}
   registry/        registry.json (+ JSON Schema for it)
   deploy/          install.sh, docker-compose.yml, .env.example, Dockerfile(s)
@@ -190,7 +190,23 @@ tags jsonb)`. Continuous aggregates `samples_5m` and `samples_1h` (avg/min/max/l
 - Argon2id, with parameters set in the OWASP-recommended range and stored with the hash.
 - Sessions: random 256-bit id. The DB stores the SHA-256 of the id. The cookie `colony_sid`
   is `HttpOnly; SameSite=Lax; Path=/`, plus `Secure` when the request is HTTPS
-  (`COLONY_TRUST_PROXY` controls whether `X-Forwarded-Proto` is honored). Sliding expiry.
+  (a trusted proxy's `X-Forwarded-Proto` is honored).
+- **Session timeouts** (`core/src/auth/sessions.ts`): settings `sessionIdleMinutes` and
+  `sessionMaxHours` (0 = none), 30 days each by default. They're applied when a session is
+  loaded, so a shorter limit counts for sessions that already exist. Requests don't keep a
+  session alive, because pages refresh themselves: only `POST /auth/active` does, which the web
+  sends at most once a minute when someone uses the keyboard, mouse or touch
+  (`web/src/app/session.tsx`, which also warns a minute before the end). Kiosk pages (`/k/…`)
+  have no session. One opened in a signed-in browser goes on as a guest when the session ends.
+- **Sign-in log**: every way to sign in goes through `core/src/auth/signIn.ts`, which starts the
+  session and writes `auth.login` to the activity log with the address, method and
+  `User-Agent`. `GET /auth/sign-ins` (admins) reads those entries plus `auth.2fa`,
+  `auth.logout` and `auth.session_end`. `GET /auth/sessions` lists signed-in browsers (your own,
+  `?all=1` everyone's for admins); `DELETE /auth/sessions/:id` ends one.
+- **Trusted proxies** (`core/src/server/trustProxy.ts`): `X-Forwarded-*` counts only from
+  `COLONY_TRUST_PROXY` and the setting `trustedProxies` (no restart needed). `req.ip` is the last
+  address in the chain that isn't a trusted proxy, so what a visitor puts in the header is not
+  believed.
 - CSRF: every non-GET route requires an `X-Colony-CSRF` header matching a per-session token,
   **and** an `Origin`/`Referer` that matches the host. API-key requests are exempt (no cookies).
 - Login rate limit: per IP and per username, exponential back-off, kept in memory (OK for a
@@ -315,7 +331,7 @@ kiosk): it may subscribe only to topics of boards that are public, checked on su
 (the answer is remembered per socket for 5 s) and again whenever the board changes (it gets
 `forbidden` on `board:<id>` and loses the topics when the board goes private). At most 50
 guests are served at once, 10 per address (`req.ip`, so set `COLONY_TRUST_PROXY` behind a
-reverse proxy). Any socket that sends more than 600 messages in
+reverse proxy, or trust it in the settings). Any socket that sends more than 600 messages in
 10 s is closed (1008).
 The upgrade must come from our own origin (browsers send cookies on cross-site sockets and
 there's no CSRF header), and the session is checked again every minute: signing out or
