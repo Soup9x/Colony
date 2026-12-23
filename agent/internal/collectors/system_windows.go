@@ -2,6 +2,8 @@ package collectors
 
 import (
 	"encoding/binary"
+	"os"
+	"sync"
 	"unsafe"
 
 	"golang.org/x/sys/windows"
@@ -11,6 +13,7 @@ var (
 	kernel32                 = windows.NewLazySystemDLL("kernel32.dll")
 	procGetSystemTimes       = kernel32.NewProc("GetSystemTimes")
 	procGlobalMemoryStatusEx = kernel32.NewProc("GlobalMemoryStatusEx")
+	procEnumPageFiles        = kernel32.NewProc("K32EnumPageFilesW")
 	procGetIfTable           = windows.NewLazySystemDLL("iphlpapi.dll").NewProc("GetIfTable")
 )
 
@@ -58,16 +61,55 @@ func readMem() (memInfo, bool) {
 	if r == 0 || m.TotalPhys == 0 {
 		return memInfo{}, false
 	}
+	// TotalPageFile and AvailPageFile are the commit limit and what's left of it, not page file
+	// use: they count memory programs reserved but never touched.
 	out := memInfo{total: m.TotalPhys, used: m.TotalPhys - min(m.AvailPhys, m.TotalPhys)}
-	// The page file total includes RAM: what's beyond it is the swap.
-	if m.TotalPageFile > m.TotalPhys {
-		out.swapTotal = m.TotalPageFile - m.TotalPhys
-		usedCommit := m.TotalPageFile - min(m.AvailPageFile, m.TotalPageFile)
-		if usedCommit > out.used {
-			out.swapUsed = min(usedCommit-out.used, out.swapTotal)
-		}
-	}
+	out.pageFile = readPageFiles()
 	return out, true
+}
+
+// enumPageFileInformation is ENUM_PAGE_FILE_INFORMATION; the sizes are in pages.
+type enumPageFileInformation struct {
+	Size       uint32
+	Reserved   uint32
+	TotalSize  uintptr
+	TotalInUse uintptr
+	PeakUsage  uintptr
+}
+
+// pageFiles is what the callback adds to. Go never frees a Windows callback, so there is one,
+// made on first use.
+var pageFiles struct {
+	sync.Mutex
+	total, used uint64 // pages
+}
+
+var pageFileCallback = sync.OnceValue(func() uintptr {
+	return windows.NewCallback(func(_ uintptr, info *enumPageFileInformation, _ *uint16) uintptr {
+		pageFiles.total += uint64(info.TotalSize)
+		pageFiles.used += uint64(info.TotalInUse)
+		return 1 // go on to the next page file
+	})
+})
+
+// readPageFiles adds up the page files (one per drive at most), or returns nil when Windows
+// runs without one. The size is the current one: Windows can grow a page file it manages.
+func readPageFiles() *SystemPageFile {
+	if procEnumPageFiles.Find() != nil {
+		return nil
+	}
+	pageFiles.Lock()
+	defer pageFiles.Unlock()
+	pageFiles.total, pageFiles.used = 0, 0
+	r, _, _ := procEnumPageFiles.Call(pageFileCallback(), 0)
+	if r == 0 || pageFiles.total == 0 {
+		return nil
+	}
+	page := uint64(os.Getpagesize())
+	return &SystemPageFile{
+		Total: pageFiles.total * page,
+		Used:  min(pageFiles.used, pageFiles.total) * page,
+	}
 }
 
 // Windows has no load average.

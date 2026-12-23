@@ -27,17 +27,24 @@ type System struct {
 
 // SystemSample is one reading. Sizes are bytes; rates are bytes per second.
 type SystemSample struct {
-	CPUPercent *float64     `json:"cpuPercent,omitempty"`
-	CPUs       int          `json:"cpus"`
-	Load       *[3]float64  `json:"load,omitempty"` // 1, 5 and 15 minutes (not on Windows)
-	MemTotal   uint64       `json:"memTotal,omitempty"`
-	MemUsed    uint64       `json:"memUsed,omitempty"`
-	SwapTotal  uint64       `json:"swapTotal,omitempty"`
-	SwapUsed   uint64       `json:"swapUsed,omitempty"`
-	Disks      []SystemDisk `json:"disks"`
-	NetRxBps   *float64     `json:"netRxBps,omitempty"`
-	NetTxBps   *float64     `json:"netTxBps,omitempty"`
-	UptimeSec  int64        `json:"uptimeSec,omitempty"`
+	CPUPercent *float64        `json:"cpuPercent,omitempty"`
+	CPUs       int             `json:"cpus"`
+	Load       *[3]float64     `json:"load,omitempty"` // 1, 5 and 15 minutes (not on Windows)
+	MemTotal   uint64          `json:"memTotal,omitempty"`
+	MemUsed    uint64          `json:"memUsed,omitempty"`
+	SwapTotal  uint64          `json:"swapTotal,omitempty"`
+	SwapUsed   uint64          `json:"swapUsed,omitempty"`
+	PageFile   *SystemPageFile `json:"pageFile,omitempty"` // Windows only, which has no swap
+	Disks      []SystemDisk    `json:"disks"`
+	NetRxBps   *float64        `json:"netRxBps,omitempty"`
+	NetTxBps   *float64        `json:"netTxBps,omitempty"`
+	UptimeSec  int64           `json:"uptimeSec,omitempty"`
+}
+
+// SystemPageFile is Windows' page files added up: their size now, and what's in them.
+type SystemPageFile struct {
+	Total uint64 `json:"total"`
+	Used  uint64 `json:"used"`
 }
 
 // SystemDisk is one mounted filesystem (a drive letter on Windows).
@@ -195,6 +202,7 @@ func (s *System) Collect(_ context.Context) (any, error) {
 
 	if m, ok := readMem(); ok {
 		out.MemTotal, out.MemUsed, out.SwapTotal, out.SwapUsed = m.total, m.used, m.swapTotal, m.swapUsed
+		out.PageFile = m.pageFile
 	}
 	out.Load = readLoad()
 	disks := readDisks(s.Container)
@@ -210,6 +218,7 @@ func (s *System) Collect(_ context.Context) (any, error) {
 
 type memInfo struct {
 	total, used, swapTotal, swapUsed uint64
+	pageFile                         *SystemPageFile
 }
 
 // counterDelta is b-a for counters that only grow, or 0 when one was reset (a reboot, an

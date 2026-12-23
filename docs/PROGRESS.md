@@ -16,6 +16,16 @@ created on 2026-12-22 (`agent/internal/update/keys/release-2026.pem`).
 
 ### After v1 (2026-12-19)
 
+- **Page file instead of "Swap" on Windows** (branch `claude/project-thread-sj7b88`, 2026-12-23):
+  the owner saw "Swap 100%" on a Windows device. The agent took the commit limit beyond RAM as
+  swap and reserved memory as its use. It now sends the page files' real size and use
+  (`EnumPageFiles`) as `pageFile`, and Host stats 1.2.2 shows that as "Page file". No API
+  revision, collector version or migration.
+  - **Decision: a new field, not corrected `swapTotal`/`swapUsed`**, so the module can tell an old
+    agent's reading from a right one. It shows neither on a Windows host until its agent is updated.
+  - Not built: a meter for reserved ("committed") memory itself, which matters when it nears its
+    limit because programs then fail to get memory.
+
 - **Cloudflare Access, LDAP and RADIUS sign-in** (branch `claude/project-thread-7v5p5l`,
   2026-12-23): asked for by the owner. Settings → Sign-in methods, with a test button; guide in
   `docs/SIGN_IN.md`. Migration 0023 (`sign_in_methods`, `user_identities`, two columns on

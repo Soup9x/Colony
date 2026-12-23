@@ -13,6 +13,8 @@ export interface Reading {
   memUsed?: number;
   swapTotal?: number;
   swapUsed?: number;
+  /** Windows' page files added up (agents before this reading sent a wrong `swap` instead). */
+  pageFile?: { total: number; used: number };
   disks: { mount: string; total: number; used: number }[];
   netRxBps?: number;
   netTxBps?: number;
@@ -47,7 +49,9 @@ export interface HostView {
   mem: number | null;
   memUsed: number | null;
   memTotal: number | null;
+  /** Not on Windows, which has a page file instead. */
   swap: number | null;
+  pageFile: { total: number; used: number; percent: number } | null;
   /** The fullest disk (what runs out first), and all of them. */
   disk: number | null;
   disks: { mount: string; total: number; used: number; percent: number }[];
@@ -82,6 +86,12 @@ export function parseReading(data: Json | undefined): Reading | null {
   }
   if (Array.isArray(d.load) && d.load.length === 3 && d.load.every((x) => num(x) !== undefined))
     r.load = d.load as [number, number, number];
+  const pf = d.pageFile;
+  if (pf && typeof pf === 'object' && !Array.isArray(pf)) {
+    const total = num(pf.total);
+    const used = num(pf.used);
+    if (total && used !== undefined) r.pageFile = { total, used: Math.min(used, total) };
+  }
   if (Array.isArray(d.disks)) {
     for (const x of d.disks.slice(0, 16)) {
       if (!x || typeof x !== 'object' || Array.isArray(x)) continue;
@@ -99,6 +109,7 @@ const pct = (used?: number, total?: number) =>
 
 export function hostView(a: AgentInfo, s: Snapshot | undefined, now: number): HostView {
   const r = s?.reading ?? null;
+  const pf = r?.pageFile;
   const disks = (r?.disks ?? []).map((d) => ({ ...d, percent: pct(d.used, d.total) ?? 0 }));
   return {
     agentId: a.id,
@@ -117,7 +128,10 @@ export function hostView(a: AgentInfo, s: Snapshot | undefined, now: number): Ho
     mem: pct(r?.memUsed, r?.memTotal),
     memUsed: r?.memUsed ?? null,
     memTotal: r?.memTotal ?? null,
-    swap: r?.swapTotal ? pct(r.swapUsed, r.swapTotal) : null,
+    // Older Windows agents send memory programs reserved as swap, which can read 100% with an
+    // almost empty page file: better nothing until the agent is updated.
+    swap: r?.swapTotal && a.os !== 'windows' ? pct(r.swapUsed, r.swapTotal) : null,
+    pageFile: pf ? { ...pf, percent: pct(pf.used, pf.total) ?? 0 } : null,
     disk: disks.length ? Math.max(...disks.map((d) => d.percent)) : null,
     disks,
     netRx: r?.netRxBps ?? null,

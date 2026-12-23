@@ -179,10 +179,16 @@ function hostTable(list: HostView[], ctx: ElementContext | null) {
   return wrap;
 }
 
-/** Full meters for one host: CPU, memory, swap, each disk; then network, load, uptime. */
+/** Full meters for one host: CPU, memory, swap or page file, each disk; then network, load, uptime. */
 function hostMeters(h: HostView, f: Format | undefined) {
   const box = el('div', 'meters');
-  const meter = (label: string, value: number | null, kind: keyof typeof WARN, hint = '') => {
+  const meter = (
+    label: string,
+    value: number | null,
+    kind: keyof typeof WARN,
+    hint = '',
+    title = '',
+  ) => {
     if (value === null) return;
     const m = make('colony-meter', {
       label: hint ? `${label} · ${hint}` : label,
@@ -192,6 +198,7 @@ function hostMeters(h: HostView, f: Format | undefined) {
       warn: String(WARN[kind]),
       crit: String(CRIT[kind]),
     });
+    if (title) m.title = title;
     if (h.stale || !h.online) m.setAttribute('stale', '');
     box.append(m);
   };
@@ -205,6 +212,14 @@ function hostMeters(h: HostView, f: Format | undefined) {
       : '',
   );
   if (h.swap !== null) meter('Swap', h.swap, 'mem');
+  if (h.pageFile)
+    meter(
+      'Page file',
+      h.pageFile.percent,
+      'mem',
+      f ? `${f.bytes(h.pageFile.used)} of ${f.bytes(h.pageFile.total)}` : '',
+      'Disk space Windows uses as extra memory',
+    );
   for (const d of h.disks)
     meter(
       `Disk ${d.mount}`,
