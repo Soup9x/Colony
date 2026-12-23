@@ -25,6 +25,24 @@ created on 2026-12-22 (`agent/internal/update/keys/release-2026.pem`).
   UniFi Network gives an error other than 404, the integration is degraded instead of down, and
   offline cameras stay in Needs attention. **Not known: what a real recorder answers there.**
 
+- **Cloudflare** (branch `claude/project-thread-qoew47`, 2026-12-23): asked for by the owner, whose
+  public links depend on it. New module `cloudflare` 1.0.0: tunnels, certificates and domains of an
+  account, in three widgets and in Needs attention. Read-only API token, one allowed host
+  (`api.cloudflare.com`). No API revision, no migration, no new dependency.
+  - **Decision: each tunnel, certificate and domain is a status of its own**, reported from the core's
+    five-minute check of the integration, so an alert rule on the module works with no board open. One
+    that isn't seen for 20 minutes becomes unknown.
+  - **Decision: warn when a renewal is late, not when a date is near.** Cloudflare renews 30 days
+    ahead; the warning comes at 15 days for certificates and 14 for domains. What nobody renews by
+    itself warns at 30.
+  - Spare certificates (`backup_issued`) are ignored: Cloudflare keeps expired ones around.
+  - A permission the token lacks leaves out that part and says so.
+  - Never sent to a board: the address a tunnel connects from, the services behind it, account ids.
+  - Tests: unit tests, and a real core in Chromium with a stand-in for Cloudflare over https, built
+    after the answers of a real account. **Not tried: the module with a real API token**; the
+    name of the Registrar permission comes from Cloudflare's API description.
+  - Not built: end dates of domains registered elsewhere (every registry has its own server).
+
 - **Live UniFi cameras** (branch `claude/project-thread-6mge49`, 2026-12-23): asked for by the owner.
   UniFi 1.2.0 has a camera widget with live video from UniFi Protect. Module API revision 14
   (`videos`, `context.playVideo`), no migration, no new dependency. ARCHITECTURE §5.8a.
