@@ -287,6 +287,7 @@ export class SdkHost {
       'http.fetch',
       request.extend({
         timeoutMs: z.number().int().positive().optional(),
+        encoding: z.literal('base64').optional(),
         /** Skipped the certificate check until API revision 2. Only read to explain that. */
         insecureTls: z.boolean().optional(),
       }),
