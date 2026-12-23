@@ -289,6 +289,7 @@ export class ContributionService {
       widgetId: string;
       actor?: { type: 'user'; id: string };
       integration?: WidgetIntegration | null;
+      integrations?: WidgetIntegration[];
     },
   ): Promise<unknown> {
     const w = this.widgets().find((x) => x.key === key);
@@ -303,6 +304,7 @@ export class ContributionService {
           options,
           widgetId: ctx.widgetId,
           ...(ctx.integration ? { integration: ctx.integration } : {}),
+          ...(ctx.integrations ? { integrations: ctx.integrations } : {}),
           ...(ctx.actor ? { actor: ctx.actor } : {}),
         },
         CONTRIBUTION_LIMITS.widgetTimeoutMs,

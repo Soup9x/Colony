@@ -450,8 +450,15 @@ export function createFakeCore(def: ModuleDefinition, opts: FakeCoreOptions = {}
     },
     hook: (name: 'onInstall' | 'onEnable' | 'onDisable' | 'onUninstall') => def[name]?.(sdk),
     upgrade: (from: string, to: string) => def.onUpgrade?.(sdk, { from, to }),
-    /** Run a data provider; pass `integration` to test a bound widget. */
-    widget(provider: string, options: Record<string, Json> = {}, integration?: WidgetIntegration) {
+    /**
+     * Run a data provider; pass `integration` to test a bound widget, or a list to test one
+     * that combines them (manifest widgets[].combinesIntegrations).
+     */
+    widget(
+      provider: string,
+      options: Record<string, Json> = {},
+      integration?: WidgetIntegration | WidgetIntegration[],
+    ) {
       optionHosts.push(...integrationHosts(options));
       const mockFn = sdk.mock ? def.mock?.widgets?.[provider] : undefined;
       if (mockFn) return Promise.resolve(mockFn(options));
@@ -460,7 +467,11 @@ export function createFakeCore(def: ModuleDefinition, opts: FakeCoreOptions = {}
         fn(options, {
           ...ctx({ type: 'user', id: 'test-user' }),
           widgetId: 'test-widget',
-          ...(integration ? { integration, integrationId: integration.id } : {}),
+          ...(Array.isArray(integration)
+            ? { integrations: integration }
+            : integration
+              ? { integration, integrationId: integration.id }
+              : {}),
         }),
       );
     },
@@ -499,13 +510,25 @@ export function createFakeCore(def: ModuleDefinition, opts: FakeCoreOptions = {}
       const fn = need(def.pages?.[provider], `page data provider "${provider}"`);
       return Promise.resolve(fn({ ...ctx({ type: 'user', id: 'test-user' }), params }));
     },
-    /** Run an action as a confirmed user would (ctx.agents works while it runs). */
-    action(actionId: string, target: string | null = null, params: Record<string, Json> = {}) {
+    /**
+     * Run an action as a confirmed user would (ctx.agents works while it runs); pass
+     * `integration` for an action on one, whose target is then filled in.
+     */
+    action(
+      actionId: string,
+      target: string | null = null,
+      params: Record<string, Json> = {},
+      integration?: WidgetIntegration,
+    ) {
       const fn = need(def.actions?.[actionId], `action "${actionId}"`);
       const agents = agentsFor();
       return Promise.resolve()
         .then(() =>
-          fn(target, params, { ...ctx({ type: 'user', id: 'test-user' }), agents: agents.api }),
+          fn(target ?? (integration ? `integration:${integration.id}` : null), params, {
+            ...ctx({ type: 'user', id: 'test-user' }),
+            ...(integration ? { integration } : {}),
+            agents: agents.api,
+          }),
         )
         .finally(agents.done);
     },

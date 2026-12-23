@@ -34,6 +34,11 @@ export interface ManifestWidget {
     sizes: string[];
     optionsSchema?: JsonSchemaObject;
     integrationTypes?: string[];
+    /**
+     * With no integration chosen, the widget gets every integration it accepts, as
+     * `ctx.integrations` (API revision 8).
+     */
+    combinesIntegrations?: boolean;
     data?: {
         provider: string;
         intervalSec?: number;
@@ -103,7 +108,7 @@ export interface ManifestAction {
  * Counts the additions within `colonyApi: 1`. Raise it with every change to the module API
  * (contract.test.ts insists). A build from a clone has no version, but it always has this.
  */
-export declare const API_REVISION = 6;
+export declare const API_REVISION = 8;
 export interface Manifest {
     id: string;
     name: string;
@@ -536,9 +541,19 @@ export interface WidgetContext extends HandlerContext {
     integrationId?: number;
     /** Set when the widget is bound to an integration (manifest widgets[].integrationTypes). */
     integration?: WidgetIntegration;
+    /**
+     * Widgets with `combinesIntegrations` and no integration chosen: every integration the
+     * widget accepts, by name (at most 20; API revision 8).
+     */
+    integrations?: WidgetIntegration[];
 }
 /** What an action handler gets: what every handler gets, plus agent actions. */
 export interface ActionContext extends HandlerContext {
+    /**
+     * The integration an action with `target: "integration"` runs on: always one of this
+     * module's own types, with its secrets (API revision 8).
+     */
+    integration?: WidgetIntegration;
     agents: {
         /**
          * Run a collector's action on an agent (e.g. `docker` `restart`). Only while this action
@@ -764,8 +779,11 @@ export declare function createFakeCore(def: ModuleDefinition, opts?: FakeCoreOpt
     stop(): Promise<void>;
     hook: (name: "onInstall" | "onEnable" | "onDisable" | "onUninstall") => unknown;
     upgrade: (from: string, to: string) => unknown;
-    /** Run a data provider; pass `integration` to test a bound widget. */
-    widget(provider: string, options?: Record<string, Json>, integration?: WidgetIntegration): Promise<unknown>;
+    /**
+     * Run a data provider; pass `integration` to test a bound widget, or a list to test one
+     * that combines them (manifest widgets[].combinesIntegrations).
+     */
+    widget(provider: string, options?: Record<string, Json>, integration?: WidgetIntegration | WidgetIntegration[]): Promise<unknown>;
     /**
      * Run a device section's data provider (manifest deviceSections[].provider); `params` is
      * what the element passes to `context.load`.
@@ -779,8 +797,11 @@ export declare function createFakeCore(def: ModuleDefinition, opts?: FakeCoreOpt
     })[]): Promise<DeviceColumnCells>;
     /** Run a page's data provider (manifest pages[].data.provider), as for deviceSection. */
     page(provider: string, params?: Record<string, string>): Promise<unknown>;
-    /** Run an action as a confirmed user would (ctx.agents works while it runs). */
-    action(actionId: string, target?: string | null, params?: Record<string, Json>): Promise<unknown>;
+    /**
+     * Run an action as a confirmed user would (ctx.agents works while it runs); pass
+     * `integration` for an action on one, whose target is then filled in.
+     */
+    action(actionId: string, target?: string | null, params?: Record<string, Json>, integration?: WidgetIntegration): Promise<unknown>;
     search: (query: string) => Promise<import("./module.ts").SearchResult[]>;
     /** Run a settings lookup (the name an options field gives in `x-colony-lookup`). */
     lookup(name: string, query: string): Promise<import("./module.ts").LookupResult[]>;
@@ -1387,6 +1408,10 @@ export declare class RpcPeer {
               }
             },
             "type": "object"
+          },
+          "combinesIntegrations": {
+            "description": "With no integration chosen, the widget gets every integration it accepts (ctx.integrations).",
+            "type": "boolean"
           },
           "data": {
             "additionalProperties": false,

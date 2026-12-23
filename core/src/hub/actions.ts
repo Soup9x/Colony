@@ -1,7 +1,7 @@
 import { createHash, randomBytes } from 'node:crypto';
 import { Ajv2020, type ValidateFunction } from 'ajv/dist/2020.js';
 import { and, desc, eq, lt, type SQL } from 'drizzle-orm';
-import type { Json, ManifestAction } from '@colony/sdk';
+import type { Json, ManifestAction, WidgetIntegration } from '@colony/sdk';
 import { recordActivity } from '../activity/activity.js';
 import type { Db } from '../db/client.js';
 import { actionsLog } from '../db/schema/index.js';
@@ -65,6 +65,9 @@ export class ActionService {
   private readonly validators = new Map<string, ValidateFunction>();
   /** How a target reads in the confirmation ("web on nas"); set by the hub. */
   describeTarget: (target: string) => Promise<string | null> = async () => null;
+  /** The integration an action targets, as its module may see it; set by the hub. */
+  integrationFor: (id: number, moduleId: string) => Promise<WidgetIntegration | null> = async () =>
+    null;
   /** One-time confirmation tokens: sha256(token) → what they confirm. */
   private readonly confirmations = new Map<string, { fingerprint: string; expires: number }>();
 
@@ -123,6 +126,7 @@ export class ActionService {
 
     const target = await this.checkTarget(action, input.target ?? null);
     const params = this.checkParams(action, input.params ?? {});
+    const integration = await this.targetIntegration(action, target);
 
     if (action.confirm) {
       const fingerprint = hash(JSON.stringify([actor.type, actor.id, key, target, params]));
@@ -185,6 +189,7 @@ export class ActionService {
             type: actor.type === 'apikey' ? 'apiKey' : actor.type,
             ...(actor.id ? { id: actor.id } : {}),
           },
+          ...(integration ? { integration } : {}),
           runId: grant.runId,
         },
         ACTION_LIMITS.timeoutMs,
@@ -254,6 +259,21 @@ export class ActionService {
         throw new ActionError('invalid', `Device ${m[2]} doesn't exist.`);
     }
     return target;
+  }
+
+  /** Never logged or returned: it holds the integration's secrets. */
+  private async targetIntegration(
+    action: ActionInfo,
+    target: string | null,
+  ): Promise<WidgetIntegration | null> {
+    if (action.target !== 'integration') return null;
+    const id = Number(target?.slice('integration:'.length));
+    const found =
+      Number.isSafeInteger(id) && id > 0 && id <= 0x7fffffff
+        ? await this.integrationFor(id, action.moduleId)
+        : null;
+    if (!found) throw new ActionError('invalid', "That integration doesn't exist.");
+    return found;
   }
 
   private checkParams(action: ActionInfo, params: Record<string, unknown>): Record<string, Json> {

@@ -15,7 +15,7 @@ import type { SecretBox } from '../secrets/secretBox.js';
 import type { SettingsStore } from '../settings/settings.js';
 import { CORE_VERSION } from '../version.js';
 import { LiveHub } from '../live/hub.js';
-import { BoardService } from './boards.js';
+import { BoardService, bindingTypes } from './boards.js';
 import { ActionService } from './actions.js';
 import { ContributionService } from './contributions.js';
 import { IconService } from '../icons/icons.js';
@@ -223,7 +223,14 @@ export class Hub {
       }
       const device = /^device:(\d+)$/.exec(target);
       if (device) return (await this.devices.get(Number(device[1])))?.name ?? null;
+      const integration = /^integration:(\d{1,9})$/.exec(target);
+      if (integration) return (await this.integrations.get(Number(integration[1]))).name;
       return null;
+    };
+    this.actions.integrationFor = async (id, moduleId) => {
+      const found = await this.integrations.forWidget(id, moduleId);
+      // Only a module's own types: it has no business with another module's settings.
+      return found?.type.startsWith(`${moduleId}.`) ? found : null;
     };
     this.updates = new UpdateService({
       db,
@@ -288,6 +295,7 @@ export class Hub {
           ),
           hasData: Boolean(type.data),
           integrationId: item.integrationId,
+          ...(type.combinesIntegrations && !item.integrationId ? { combines: true } : {}),
           ...(type.data?.intervalSec ? { intervalSec: type.data.intervalSec } : {}),
           ...(type.data?.staleAfterSec ? { staleAfterSec: type.data.staleAfterSec } : {}),
         };
@@ -297,9 +305,13 @@ export class Hub {
         const integration = integrationId
           ? await this.integrations.forWidget(integrationId, moduleId)
           : null;
+        const type = this.contributions.widgets().find((w) => w.key === key);
         return this.contributions.widgetData(key, options as Record<string, Json>, {
           widgetId,
           integration,
+          ...(type?.combinesIntegrations && !integrationId
+            ? { integrations: await this.integrations.allForWidget(bindingTypes(type), moduleId) }
+            : {}),
         });
       },
     });

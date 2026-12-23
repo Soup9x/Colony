@@ -62,6 +62,7 @@ export interface CoreToWorker {
       widgetId: string;
       integrationId?: number;
       integration?: WidgetIntegration;
+      integrations?: WidgetIntegration[];
       actor?: Actor;
     };
     result: unknown;
@@ -89,6 +90,8 @@ export interface CoreToWorker {
       target: string | null;
       params: Record<string, Json>;
       actor?: Actor;
+      /** The target of an action on an integration. */
+      integration?: WidgetIntegration;
       /** This run's grant for ctx.agents.act (absent from cores before agent actions). */
       runId?: string;
     };

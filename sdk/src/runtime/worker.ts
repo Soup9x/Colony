@@ -247,6 +247,7 @@ async function handle(method: string, params: unknown): Promise<unknown> {
         widgetId: p.widgetId,
         ...(p.integrationId !== undefined ? { integrationId: p.integrationId } : {}),
         ...(p.integration ? { integration: p.integration, integrationId: p.integration.id } : {}),
+        ...(p.integrations ? { integrations: p.integrations } : {}),
       });
     }
     case 'deviceSection': {
@@ -272,6 +273,7 @@ async function handle(method: string, params: unknown): Promise<unknown> {
       const runId = p.runId;
       return fn(p.target, p.params, {
         ...ctx(p.actor),
+        ...(p.integration ? { integration: p.integration } : {}),
         agents: {
           // The core accepts the run's grant only while this action runs.
           act: (agentId, collector, action, actParams) => {
