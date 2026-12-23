@@ -116,7 +116,7 @@ asks for more. Ask for as little as you can.
 
 - **network**: hosts the backend may reach with `sdk.http.fetch`, as `host`, `host:port` or
   `*.domain`. `"integration"` means "the hosts of this module's integrations": each http(s)
-  URL in their settings, as `host:port` (in tests, the fake core's `integrationHosts` option), except fields marked `"x-colony-link": true` (see **integrations** below). `"widgets"` means "the hosts of http(s) URLs in this module's widget options on boards"
+  URL in their settings, as `host:port` (in tests, the fake core's `integrationHosts` option), except fields marked `"x-colony-link": true` (see **integrations** below). A field marked `"x-colony-host": true` (API revision 15) holds a bare host name or IPv4 address instead of a URL and allows every port of it, for devices that don't speak HTTP. `"widgets"` means "the hosts of http(s) URLs in this module's widget options on boards"
   (top-level option values; an admin typed them in), for feeds and calendars (in tests, those
   of the options you pass to `core.widget()`, plus the `widgetHosts` option). Loopback (`localhost`, `127.0.0.1`) is allowed only when listed literally, and is
   flagged on the approval screen. A name that _resolves_ to a loopback or link-local address
@@ -241,6 +241,16 @@ service for a small version: what a widget returns goes to every open board on e
 These requests have a rate limit of their own (10 per second, 40 at once after a pause; the others
 5 and 20).
 
+`sdk.tls.connect({ host, port, serverName?, caCert?, maxVersion? }, { data, close })` (API revision
+15) opens an encrypted connection to a device that doesn't speak HTTP, such as MQTT over TLS. The
+core holds the socket and checks the host against `permissions.network`, like `fetch`; usually the
+host comes from an integration's `x-colony-host` field. The certificate is always checked:
+`serverName` is the name it has to be for when that isn't the host (devices often use their serial
+number). It resolves with `{ write, close }` once connected, `data` gets bytes cut anywhere, and
+`close` is called once with null or an error (`ERR_CERTIFICATE`, `ERR_CERTIFICATE_NAME`, `ERR_TLS`,
+`ERR_TIMEOUT` and so on). At most 16 at a time, 64 KB per write and 4 MB/s in; close them when
+nobody needs them. `modules/bambu` does this. In tests, pass `tls` to the fake core.
+
 `sdk.http.stream` (API revision 7) reads a long answer while it arrives: `onText` gets the text of
 a 2xx answer in pieces, cut anywhere (so not at line ends), and the call resolves when it's
 complete. `idleTimeoutMs` is the longest silence to accept (default 60 s, at most 5 minutes) and
@@ -303,7 +313,8 @@ than looking for a way around it.
   `ctx.params` and its answer is what `load` resolves with. `params` comes from the browser,
   so check it. Device sections have the same `load`. Needs `requires.apiRevision: 3`.
 - **videos**: live video for a widget with `"video": { "provider": "<name>" }` (needs
-  `requires.apiRevision: 14`): `(options, ctx)` → `{ url: 'rtsps://host:port/path', caCert? }`, asked each
+  `requires.apiRevision: 14`): `(options, ctx)` → `{ url: 'rtsps://host:port/path', caCert? }`
+  (since API revision 15 also `serverName`, `maxVersion`, `username` and `password`), asked each
   time someone starts watching. The core connects, once for everyone, and passes the video on; the
   browser never sees the address. H.264 and H.265, no sound. The host has to be in
   `permissions.network` (any port of an integration's host will do). `ctx.actor` is absent for a visitor

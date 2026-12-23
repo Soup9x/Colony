@@ -64,7 +64,7 @@ colony/
     src/app/             routes, board engine, wizard, admin pages, i18n
   sdk/             @colony/sdk — module types, worker runtime, test harness, CLI (`colony module ...`)
     templates/module/    scaffold used by `colony module create`
-  modules/         official modules: hello/, apps/, essentials/, attention/, riskwatch/, docker/, hosts/, speedtest/, pulse/, media/, ups/, disks/, stratum/, local-ai/, spotify/, unifi/, planner/, ford/, cloudflare/, home-assistant/, vms/
+  modules/         official modules: hello/, apps/, essentials/, attention/, riskwatch/, docker/, hosts/, speedtest/, pulse/, media/, ups/, disks/, stratum/, local-ai/, spotify/, unifi/, planner/, ford/, cloudflare/, home-assistant/, vms/, bambu/
   agent/           Go module: cmd/colony-agent, internal/{agent,collectors,config,dc,protocol,transport,update}
   registry/        registry.json (+ JSON Schema for it)
   deploy/          install.sh, docker-compose.yml, .env.example, Dockerfile(s)
@@ -395,7 +395,8 @@ A widget with `video` in its manifest can show a camera (module API revision 14)
 - **From where**: `rtsps://` only, to hosts in the module's approved `network` list; for
   `"integration"` any port of an integration's host. The address guard and certificate checks are
   those of `sdk.http.fetch` (`addressGuard`, `trustedWith`), with no off switch. The address, whose
-  path is a secret at UniFi, never leaves the core.
+  path is a secret at UniFi, never leaves the core. Since API revision 15 a module can also give the
+  certificate's name (`serverName`) and a user name and password (Digest or Basic, inside TLS).
 - **How**: `rtsp.ts` plays the video track over the one TLS connection, `depacketize.ts` makes
   pictures of the packets (H.264, H.265), `fmp4.ts` wraps each in a fragment of MP4, and
   `streams.ts` shares a camera among its viewers. Nothing is decoded or stored, there is no sound,
@@ -777,7 +778,10 @@ There's **no** `--allow-net`, `--allow-child-process`, `--allow-worker`, `--allo
 `--allow-addons`. So a module _physically cannot_ open sockets, spawn processes or write files.
 All outbound HTTP goes through `sdk.http.fetch()` and `sdk.http.stream()`, which the core runs after checking the
 `network` allowlist and a per-module token-bucket rate limit, with timeout and response-size
-caps. Verified in Phase 2: the IPC channel works under `--permission` without
+caps. Devices that don't speak HTTP are reached with `sdk.tls.connect()` (API revision 15,
+`core/src/modules/tls.ts`): the core holds the socket and passes the bytes over IPC, with the same
+allowlist, address guard, rate limit and certificate checks, and limits of its own (`TLS_LIMITS`).
+There is no way to open an unencrypted one. Verified in Phase 2: the IPC channel works under `--permission` without
 `--allow-child-process`.
 
 **Checks** (`sdk.checks`, permission `checks`, Phase 4) are the other way a module learns
@@ -873,7 +877,7 @@ export default defineModule({
   search:   async (query, ctx) => [{ title, subtitle, icon, href | actionId (+ params, target) }],
   integrations: { myType: { test: async (cfg, secrets, ctx) => Status } },
 });
-// sdk.*: log, settings, kv, db, secrets, http, devices, metrics, events, schedule,
+// sdk.*: log, settings, kv, db, secrets, http, tls, devices, metrics, events, schedule,
 //        checks, attention, jobs, status, notify, actions, services, agents (list; readings are agent.sample
 //        events; actions through ctx.agents.act in action handlers, §8.3), format, mock
 ```
