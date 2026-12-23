@@ -33,7 +33,7 @@ export async function createTestApp(
   const settings = new SettingsStore(db);
   const quiet = { info() {}, warn() {}, error() {} };
   const hub = new Hub({ config, db, pool, secretBox, settings, log: quiet });
-  const deps: AppDeps = {
+  const deps: Omit<AppDeps, 'trustProxy'> = {
     config,
     pool,
     db,
@@ -45,7 +45,12 @@ export async function createTestApp(
     hub,
     agentCert: opts.agentCert ?? null,
   };
+  await settings.get();
   const app = await buildApp(deps);
+  // An injected socket has no address by itself, and every real one does.
+  const injectWS = app.injectWS;
+  app.injectWS = (path, context, options) =>
+    injectWS(path, { socket: { remoteAddress: '127.0.0.1' }, ...context } as never, options);
   const setup = await ensureSetupCode(db, dataDir);
   if (setup.status !== 'pending') throw new Error('expected a pending setup code');
   return {

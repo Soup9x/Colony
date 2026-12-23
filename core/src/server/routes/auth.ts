@@ -9,14 +9,17 @@ import {
   passwordProblem,
   verifyPassword,
 } from '../../auth/passwords.js';
-import { clearSessionCookie, sessionState, setSessionCookie } from '../../auth/plugin.js';
+import { clearSessionCookie, sessionState } from '../../auth/plugin.js';
 import {
-  createSession,
   deleteSession,
   deleteUserSessions,
   markMfaPassed,
+  sessionEndsAt,
+  type Session,
+  type SessionPolicy,
   type User,
 } from '../../auth/sessions.js';
+import { completeSignIn, signInFailed, signInOrigin } from '../../auth/signIn.js';
 import {
   generateBackupCodes,
   hashBackupCode,
@@ -39,6 +42,19 @@ export function publicUser(u: User) {
     role: u.role,
     twoFactorEnabled: u.totpEnabledAt !== null,
     mustChangePassword: u.mustChangePassword,
+  };
+}
+
+/** What the page needs to warn before a session ends. Relative, as clocks differ. */
+export function timeoutView(session: Session, policy: SessionPolicy) {
+  const inSec = (d: Date) => Math.max(0, Math.round((d.getTime() - Date.now()) / 1000));
+  return {
+    idleSec: policy.sessionIdleMinutes * 60,
+    endsInSec: inSec(sessionEndsAt(session, policy)),
+    /** However much it's used; null = no limit. */
+    maxEndsInSec: policy.sessionMaxHours
+      ? inSec(new Date(session.createdAt.getTime() + policy.sessionMaxHours * 3_600_000))
+      : null,
   };
 }
 
@@ -118,34 +134,21 @@ export const authRoutes: FastifyPluginAsyncZod<AppDeps> = async (app, deps) => {
         if (!user || !ok) {
           deps.limiters.login.fail(userKey);
           deps.limiters.loginIp.fail(req.ip);
-          await recordActivity(db, {
-            actorType: 'anonymous',
-            action: 'auth.login',
-            subject: user ? `user:${user.id}` : null,
-            result: 'denied',
-            details: { username },
-            ip: req.ip,
+          await signInFailed(deps, req, {
+            username,
+            userId: user?.id,
+            method: 'password',
+            lockedForSec: Math.max(
+              deps.limiters.login.retryAfter(userKey),
+              deps.limiters.loginIp.retryAfter(req.ip),
+            ),
           });
           throw invalidCredentials();
         }
         deps.limiters.login.reset(userKey);
 
-        const { token, session } = await createSession(db, user.id, {
-          mfaPassed: user.totpEnabledAt === null,
-          ip: req.ip,
-          userAgent: req.headers['user-agent'],
-        });
-        await db.update(users).set({ lastLoginAt: new Date() }).where(eq(users.id, user.id));
-        setSessionCookie(req, reply, token);
-        const state = sessionState(user, session, await deps.settings.get());
-        await recordActivity(db, {
-          actorType: 'user',
-          actorId: user.id,
-          action: 'auth.login',
-          subject: `user:${user.id}`,
-          result: 'ok',
-          details: state === 'mfa_required' ? { secondFactor: 'pending' } : {},
-          ip: req.ip,
+        const { session, state } = await completeSignIn(deps, req, reply, user, {
+          method: 'password',
         });
         return { user: publicUser(user), state, csrfToken: session.csrfToken };
       } finally {
@@ -160,12 +163,23 @@ export const authRoutes: FastifyPluginAsyncZod<AppDeps> = async (app, deps) => {
       user: { ...publicUser(a.user), passkeys: await passkeySvc.count(a.user.id) },
       state: a.state,
       csrfToken: a.session.csrfToken,
+      timeout: timeoutView(a.session, await deps.settings.get()),
     };
   });
 
   app.post('/logout', { config: { access: 'session' } }, async (req, reply) => {
-    await deleteSession(db, req.auth!.session.idHash);
+    const { user, session } = req.auth!;
+    await deleteSession(db, session.idHash);
     clearSessionCookie(reply);
+    await recordActivity(db, {
+      actorType: 'user',
+      actorId: user.id,
+      action: 'auth.logout',
+      subject: `user:${user.id}`,
+      result: 'ok',
+      details: { username: user.username, ...signInOrigin(req) },
+      ip: req.ip,
+    });
     return { ok: true };
   });
 
@@ -215,6 +229,7 @@ export const authRoutes: FastifyPluginAsyncZod<AppDeps> = async (app, deps) => {
             action: 'auth.2fa',
             subject: `user:${user.id}`,
             result: 'denied',
+            details: { username: user.username, ...signInOrigin(req) },
             ip: req.ip,
           });
           throw new HttpError(401, 'invalid_code', 'That code is not valid.');
@@ -227,7 +242,7 @@ export const authRoutes: FastifyPluginAsyncZod<AppDeps> = async (app, deps) => {
           action: 'auth.2fa',
           subject: `user:${user.id}`,
           result: 'ok',
-          details: { method },
+          details: { username: user.username, method, ...signInOrigin(req) },
           ip: req.ip,
         });
         const fresh = { ...session, mfaPassed: true };
@@ -480,7 +495,7 @@ export const authRoutes: FastifyPluginAsyncZod<AppDeps> = async (app, deps) => {
             action: 'auth.2fa',
             subject: `user:${user.id}`,
             result: 'denied',
-            details: { method: 'passkey' },
+            details: { username: user.username, method: 'passkey', ...signInOrigin(req) },
             ip: req.ip,
           });
           passkeyError(err);
@@ -493,7 +508,12 @@ export const authRoutes: FastifyPluginAsyncZod<AppDeps> = async (app, deps) => {
           action: 'auth.2fa',
           subject: `user:${user.id}`,
           result: 'ok',
-          details: { method: 'passkey', passkey: name },
+          details: {
+            username: user.username,
+            method: 'passkey',
+            passkey: name,
+            ...signInOrigin(req),
+          },
           ip: req.ip,
         });
         const fresh = { ...session, mfaPassed: true };

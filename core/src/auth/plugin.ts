@@ -7,13 +7,7 @@ import { HttpError, forbidden, tooManyAttempts, unauthorized } from '../server/e
 import type { AllSettings } from '../settings/settings.js';
 import { recordActivity } from '../activity/activity.js';
 import { apiKeyRule, type Scope } from './apiKeys.js';
-import {
-  SESSION_COOKIE,
-  SESSION_TTL_MS,
-  type Session,
-  type User,
-  loadSession,
-} from './sessions.js';
+import { SESSION_COOKIE, type Session, type User, loadSession } from './sessions.js';
 
 /**
  * Who may call a route. Set per route with `config: { access }`; API routes default to
@@ -60,14 +54,20 @@ export function sessionState(user: User, session: Session, settings: AllSettings
   return 'ok';
 }
 
-export function setSessionCookie(req: FastifyRequest, reply: FastifyReply, token: string) {
+/** The browser keeps the cookie as long as the session could last; the server decides. */
+export function setSessionCookie(
+  req: FastifyRequest,
+  reply: FastifyReply,
+  token: string,
+  session: Pick<Session, 'expiresAt'>,
+) {
   reply.setCookie(SESSION_COOKIE, token, {
     httpOnly: true,
     sameSite: 'lax',
     path: '/',
     // Plain HTTP on the LAN is the default deployment; mark Secure whenever we're on HTTPS.
     secure: req.protocol === 'https',
-    maxAge: SESSION_TTL_MS / 1000,
+    maxAge: Math.max(0, Math.ceil((session.expiresAt.getTime() - Date.now()) / 1000)),
   });
 }
 
@@ -131,9 +131,10 @@ const plugin: FastifyPluginAsync<AppDeps> = async (app, deps) => {
     }
     const token = req.cookies[SESSION_COOKIE];
     if (!token) return;
-    const found = await loadSession(deps.db, token);
+    const settings = await deps.settings.get();
+    const found = await loadSession(deps.db, token, settings);
     if (!found) return;
-    const state = sessionState(found.user, found.session, await deps.settings.get());
+    const state = sessionState(found.user, found.session, settings);
     req.auth = { ...found, state };
   });
 

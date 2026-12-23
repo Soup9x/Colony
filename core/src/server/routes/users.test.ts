@@ -8,6 +8,9 @@ const PASSWORD = 'correct horse battery';
 const SELF_SERVICE = new Set([
   'POST /api/v1/auth/login',
   'POST /api/v1/auth/logout',
+  'POST /api/v1/auth/active',
+  'DELETE /api/v1/auth/sessions/:id',
+  'POST /api/v1/auth/sessions/end-others',
   'POST /api/v1/auth/2fa/verify',
   'POST /api/v1/auth/password',
   'POST /api/v1/auth/2fa/setup',
