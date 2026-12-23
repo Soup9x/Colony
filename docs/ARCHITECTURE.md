@@ -440,11 +440,26 @@ recovery?})`: a per-source rate limit (modules 20/min, the core's own sources 30
   in-process queue with retries after 10 s, 1 min and 5 min for network trouble, 429 and 5xx;
   each channel shows its last delivery and last error, and a final failure is logged as
   `notification.failed`. Results: `sent`, `deduplicated`, `rate_limited`, `suppressed`.
-- **Channels** (`core.notification_channels`): a Discord webhook (only
-  `https://discord.com/api/webhooks/…` and its sibling hosts; `allowed_mentions` is empty so
-  nothing pings) and SMTP via nodemailer (`tls`, `starttls` = required, or `none` for a local
-  relay without a login; certificates are always verified). The webhook URL and SMTP password
-  are sealed in `core.secrets` (owner `channel:<id>`) and never returned.
+- **Channels** (`core.notification_channels`): `discord`, `teams`, `slack`, `ntfy` and `email`.
+  - Discord, Teams and Slack take a webhook URL, checked against the service's own hosts and
+    path so the core never posts to an arbitrary address. Text can't ping anyone (Discord:
+    empty `allowed_mentions`; Slack: escaped). Teams means a Workflows webhook (Adaptive Card
+    to `*.api.powerplatform.com`, or an organization's own Logic App); Microsoft retired the
+    old connector URLs in 2026 and they are refused with that explanation. Teams answers 202
+    before its workflow runs, so "sent" there means accepted.
+  - ntfy takes a server (ntfy.sh or one's own; `http://` only without a token), a topic and an
+    optional access token, and publishes JSON to the server's root. Severity sets the priority.
+  - Email is SMTP via nodemailer (`tls`, `starttls` = required, or `none` for a local relay
+    without a login). Certificates are always verified, for every channel.
+  - Webhook URLs, the ntfy token and the SMTP password are sealed in `core.secrets` (owner
+    `channel:<id>`) and never returned.
+  - `alerts` (default on): it gets alerts and modules' notifications. `user_id`: it also gets
+    that person's reminders.
+- **Personal notifications**: `sdk.notify` with a `userId` goes only to that person's channels.
+  It ignores minimum severity, `alerts` and maintenance windows, and the activity log records
+  that one was sent, not its text. The result says how many channels it goes to.
+- **Links**: `sdk.notify`'s `link` is a path; the core puts the `linkAddress` setting in front
+  (else `COLONY_LAN_URL`, else the link is left out) and never lets it leave that origin.
 - **Maintenance windows** (`core.maintenance_windows`): a time range and devices (none =
   everything). A notification whose subject belongs to a covered device, or a device behind
   one, is held back and logged as `notification.suppressed`. Which device a subject belongs

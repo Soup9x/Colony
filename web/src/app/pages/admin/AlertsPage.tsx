@@ -309,6 +309,10 @@ function RuleDialog({
   const [enabled, setEnabled] = useState(rule?.enabled ?? true);
   const [severity, setSeverity] = useState<Severity>(rule?.severity ?? 'warning');
   const [channelIds, setChannelIds] = useState<number[]>(rule?.channelIds ?? []);
+  // One picked earlier stays visible even if it no longer gets alerts, so it can be unticked.
+  const alertChannels = (channels.data?.items ?? []).filter(
+    (c) => c.alerts || channelIds.includes(c.id),
+  );
   const [scope, setScope] = useState<Scope>(rule?.scope ?? { kind: 'all' });
   const m = rule?.kind === 'metric' ? rule.condition : null;
   const s = rule?.kind === 'status' ? rule.condition : null;
@@ -522,8 +526,8 @@ function RuleDialog({
         <fieldset className="schema-fieldset colony-stack">
           <legend>{t('alerts.channels')}</legend>
           <span className="colony-hint">{t('alerts.channelsHint')}</span>
-          {channels.data?.items.length ? (
-            channels.data.items.map((c) => (
+          {alertChannels.length ? (
+            alertChannels.map((c) => (
               <label key={c.id} className="check">
                 <input
                   type="checkbox"

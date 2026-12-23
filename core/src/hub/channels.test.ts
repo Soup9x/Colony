@@ -160,6 +160,16 @@ describe('notification channels', () => {
     expect(Buffer.byteLength(message)).toBeLessThanOrEqual(4000);
     expect(message).toMatch(/^€+…$/);
 
+    const refused = recorder(() =>
+      Response.json({ code: 40301, error: 'forbidden' }, { status: 403 }),
+    );
+    await expect(
+      sendNtfy(c, undefined, { title: 't', severity: 'info' }, refused.fake),
+    ).rejects.toMatchObject({
+      retryable: false,
+      message: expect.stringMatching(/said: forbidden$/),
+    });
+
     await sendNtfy(c, undefined, { title: 'Milk', severity: 'info' }, fake);
     expect(calls[1]!.headers).not.toHaveProperty('authorization');
     expect(calls[1]!.body).toEqual({ topic: 'colony-1', message: 'Milk', priority: 3 });

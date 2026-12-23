@@ -49,7 +49,7 @@ test('a Discord channel keeps its webhook URL to itself', async () => {
   await button('Save').click();
   const row = admin.locator('tr[data-channel="E2E Discord"]');
   await expect(row).toContainText('Discord webhook');
-  await expect(row).toContainText('Warning');
+  await expect(row).toContainText('Warning and critical alerts');
   await expect(admin.locator('body')).not.toContainText('e2e-not-a-real-token');
 
   await row.getByRole('button', { name: 'Edit', exact: true }).click();
@@ -58,6 +58,28 @@ test('a Discord channel keeps its webhook URL to itself', async () => {
   await expect(url).toHaveAttribute('placeholder', /.+/);
   await shot('notifications-edit');
   await button('Cancel').click();
+});
+
+test("an ntfy channel can carry one person's reminders only", async () => {
+  const button = buttonOf(admin);
+  await admin.goto('/admin/notifications');
+  await button('Add a channel').click();
+  const dialog = admin.locator('colony-modal[open]');
+  await dialog.getByLabel('Type').selectOption('ntfy');
+  await dialog.getByLabel('Name').fill('E2E Phone');
+  await expect(dialog.getByLabel('Topic')).toHaveValue(/^colony-\w{20}$/);
+  await dialog.getByLabel('Server').fill('http://127.0.0.1:9');
+  await dialog.getByLabel('Send alerts and module notifications here').uncheck();
+  await expect(dialog.getByLabel('Minimum severity')).toHaveCount(0);
+  await dialog.getByLabel('Reminders for').selectOption({ index: 1 });
+  await shot('notifications-ntfy');
+  await button('Save').click();
+  const row = admin.locator('tr[data-channel="E2E Phone"]');
+  await expect(row).toContainText('Reminders for');
+  await expect(row).not.toContainText('Alerts');
+  // Nothing listens there: the test says so instead of claiming success.
+  await row.getByRole('button', { name: 'Send a test' }).click();
+  await expect(row).toContainText("Couldn't reach ntfy");
 });
 
 test('maintenance covering everything is shown as active', async () => {

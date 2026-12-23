@@ -20,7 +20,7 @@ minutes of `docker compose up`.
   FreeBSD; amd64/arm64) sends metrics and runs only the built-in actions you allow, after you
   confirm them. It never runs arbitrary commands.
 - **Alerts and notifications:** rules on metrics, status and events, with maintenance windows
-  and dependency-aware suppression. Alerts go to Discord or email.
+  and dependency-aware suppression. Alerts go to Microsoft Teams, Slack, Discord, email or your phone (ntfy).
 - **Search everything** with Ctrl/Cmd+K: boards, devices, containers, and actions with
   parameters.
 - **Safe to run:** setup needs a one-time code and there's never a default password.
