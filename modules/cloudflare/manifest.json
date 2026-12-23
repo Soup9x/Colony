@@ -1,0 +1,116 @@
+{
+  "id": "cloudflare",
+  "name": "Cloudflare",
+  "version": "1.0.0",
+  "description": "Your Cloudflare account on the dashboard: whether your tunnels are up, and when certificates and domains expire.",
+  "author": "Colony",
+  "license": "MIT",
+  "colonyApi": 1,
+  "permissions": {
+    "network": ["api.cloudflare.com"]
+  },
+  "resources": {
+    "memoryMb": 96
+  },
+  "integrationTypes": [
+    {
+      "id": "account",
+      "name": "Cloudflare",
+      "icon": "di:cloudflare.svg",
+      "configSchema": {
+        "type": "object",
+        "description": "Colony only reads: tunnels, certificates and domains.",
+        "required": ["apiToken"],
+        "properties": {
+          "apiToken": {
+            "type": "string",
+            "title": "API token",
+            "description": "From dash.cloudflare.com: My Profile › API Tokens › Create Token › Custom token. Give it Read only, for Account › Cloudflare Tunnel, Account › Registrar Domains, Zone › Zone and Zone › SSL and Certificates. Without one of them, Colony leaves that part out.",
+            "format": "password",
+            "minLength": 20,
+            "maxLength": 500
+          },
+          "accountId": {
+            "type": "string",
+            "title": "Account ID",
+            "description": "Only needed when the token can read several accounts and you want one of them, or when Colony says it can't find the account.",
+            "pattern": "^([0-9a-f]{32})?$",
+            "maxLength": 32
+          }
+        }
+      }
+    }
+  ],
+  "widgets": [
+    {
+      "id": "overview",
+      "name": "Cloudflare",
+      "description": "Whether the tunnels are up, and which certificate and domain expire first.",
+      "element": "colony-cloudflare-overview",
+      "sizes": ["3x2", "2x2", "2x3", "3x3", "4x2", "4x3", "6x2", "6x3"],
+      "integrationTypes": ["account"],
+      "data": {
+        "provider": "overview",
+        "intervalSec": 60,
+        "staleAfterSec": 600
+      }
+    },
+    {
+      "id": "tunnels",
+      "name": "Cloudflare tunnels",
+      "description": "Every tunnel with its connections to Cloudflare and the public names behind it.",
+      "element": "colony-cloudflare-tunnels",
+      "sizes": ["4x3", "2x2", "3x2", "3x3", "3x4", "4x2", "4x4", "6x3", "6x4"],
+      "integrationTypes": ["account"],
+      "data": {
+        "provider": "tunnels",
+        "intervalSec": 60,
+        "staleAfterSec": 600
+      },
+      "optionsSchema": {
+        "type": "object",
+        "properties": {
+          "hostnames": {
+            "type": "boolean",
+            "title": "Show public names",
+            "description": "The addresses each tunnel serves. Anyone who can open the board sees them.",
+            "default": true
+          },
+          "unused": {
+            "type": "boolean",
+            "title": "Show tunnels that never ran",
+            "default": true
+          }
+        }
+      }
+    },
+    {
+      "id": "expiry",
+      "name": "Certificates and domains",
+      "description": "When each certificate and domain expires, soonest first.",
+      "element": "colony-cloudflare-expiry",
+      "sizes": ["4x3", "2x2", "2x3", "3x2", "3x3", "3x4", "4x4", "6x3", "6x4"],
+      "integrationTypes": ["account"],
+      "data": {
+        "provider": "expiry",
+        "intervalSec": 300,
+        "staleAfterSec": 3600
+      },
+      "optionsSchema": {
+        "type": "object",
+        "properties": {
+          "show": {
+            "type": "string",
+            "title": "Show",
+            "oneOf": [
+              { "const": "all", "title": "Certificates and domains" },
+              { "const": "certificate", "title": "Certificates" },
+              { "const": "domain", "title": "Domains" }
+            ],
+            "default": "all"
+          }
+        }
+      }
+    }
+  ]
+}
