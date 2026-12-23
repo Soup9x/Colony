@@ -1,6 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
+import { Link } from 'react-router';
 import {
   del,
   get,
@@ -9,6 +10,7 @@ import {
   type Integration,
   type IntegrationType,
   type TestResult,
+  type WidgetType,
 } from '../../api.js';
 import { ErrorNote } from '../../components/ErrorNote.js';
 import { Field, SelectField } from '../../components/Field.js';
@@ -20,6 +22,7 @@ import {
   type FormErrors,
 } from '../../components/SchemaForm.js';
 import { useFormat } from '../../useFormat.js';
+import { IntegrationLogo, IntegrationPicker } from './IntegrationPicker.js';
 
 interface DeviceLite {
   id: number;
@@ -46,7 +49,16 @@ export function IntegrationsPage() {
     queryKey: ['devices'],
     queryFn: () => get<{ items: DeviceLite[] }>('/devices'),
   });
-  const [editing, setEditing] = useState<Integration | 'new' | null>(null);
+  const widgets = useQuery({
+    queryKey: ['widget-types'],
+    queryFn: () => get<{ items: WidgetType[] }>('/widgets'),
+  });
+  const [picking, setPicking] = useState(false);
+  /** An integration to edit, or the type of a new one. */
+  const [editing, setEditing] = useState<{
+    integration: Integration | null;
+    type: IntegrationType | undefined;
+  } | null>(null);
   const [removing, setRemoving] = useState<Integration | null>(null);
   const refresh = () => void qc.invalidateQueries({ queryKey: ['integrations'] });
   const test = useMutation({
@@ -72,7 +84,7 @@ export function IntegrationsPage() {
           variant="primary"
           size="sm"
           disabled={!types.data?.items.length || undefined}
-          onClick={() => setEditing('new')}
+          onClick={() => setPicking(true)}
         >
           <colony-icon name="plus" size={14}></colony-icon>
           {t('integrations.add')}
@@ -81,7 +93,10 @@ export function IntegrationsPage() {
       <p className="colony-muted">{t('integrations.intro')}</p>
       <ErrorNote error={list.error ?? test.error} />
       {types.data && !types.data.items.length ? (
-        <p className="colony-muted">{t('integrations.noTypes')}</p>
+        <p className="colony-muted">
+          {t('integrations.noTypes')}{' '}
+          <Link to="/admin/marketplace">{t('integrations.openMarketplace')}</Link>
+        </p>
       ) : null}
       {items.length ? (
         <div className="table-wrap">
@@ -138,7 +153,16 @@ export function IntegrationsPage() {
                       >
                         {t('integrations.test')}
                       </colony-button>
-                      <colony-button size="sm" variant="ghost" onClick={() => setEditing(it)}>
+                      <colony-button
+                        size="sm"
+                        variant="ghost"
+                        onClick={() =>
+                          setEditing({
+                            integration: it,
+                            type: types.data?.items.find((x) => x.key === it.type),
+                          })
+                        }
+                      >
                         {t('integrations.edit')}
                       </colony-button>
                       <colony-button
@@ -160,11 +184,27 @@ export function IntegrationsPage() {
         <p className="colony-muted">{t('integrations.none')}</p>
       ) : null}
 
+      {picking ? (
+        <IntegrationPicker
+          types={types.data?.items ?? []}
+          widgets={widgets.data?.items ?? []}
+          integrations={items}
+          onPick={(type) => {
+            setPicking(false);
+            setEditing({ integration: null, type });
+          }}
+          onClose={() => setPicking(false)}
+        />
+      ) : null}
       {editing ? (
         <IntegrationDialog
-          integration={editing === 'new' ? null : editing}
-          types={types.data?.items ?? []}
+          integration={editing.integration}
+          type={editing.type}
           devices={devices.data?.items ?? []}
+          onChangeType={() => {
+            setEditing(null);
+            setPicking(true);
+          }}
           onClose={() => setEditing(null)}
           onSaved={() => {
             setEditing(null);
@@ -204,20 +244,22 @@ export function IntegrationsPage() {
 
 function IntegrationDialog({
   integration,
-  types,
+  type,
   devices,
+  onChangeType,
   onClose,
   onSaved,
 }: {
   integration: Integration | null;
-  types: IntegrationType[];
+  /** Undefined while editing one whose module is off. */
+  type: IntegrationType | undefined;
   devices: DeviceLite[];
+  onChangeType: () => void;
   onClose: () => void;
   onSaved: () => void;
 }) {
   const { t } = useTranslation();
-  const [typeKey, setTypeKey] = useState(integration?.type ?? types[0]?.key ?? '');
-  const type = types.find((x) => x.key === typeKey);
+  const typeKey = integration?.type ?? type?.key ?? '';
   const schema = useMemo(() => type?.configSchema ?? { type: 'object' as const }, [type]);
   const [name, setName] = useState(integration?.name ?? '');
   const [config, setConfig] = useState<Record<string, unknown>>(() =>
@@ -270,21 +312,15 @@ function IntegrationDialog({
           if (check()) save.mutate();
         }}
       >
-        {integration ? (
-          <p className="colony-muted">{integration.typeName}</p>
-        ) : (
-          <SelectField
-            label={t('integrations.type')}
-            value={typeKey}
-            onChange={(v) => {
-              setTypeKey(v);
-              const next = types.find((x) => x.key === v);
-              setConfig(next ? withDefaults(next.configSchema, {}) : {});
-              tryIt.reset();
-            }}
-            options={types.map((x) => ({ value: x.key, label: `${x.name} (${x.moduleId})` }))}
-          />
-        )}
+        <div className="colony-row">
+          {type ? <IntegrationLogo type={type} size={26} /> : null}
+          <strong>{integration?.typeName ?? type?.name}</strong>
+          {integration ? null : (
+            <button type="button" className="link-button" onClick={onChangeType}>
+              {t('integrations.changeType')}
+            </button>
+          )}
+        </div>
         <Field
           label={t('integrations.name')}
           value={name}

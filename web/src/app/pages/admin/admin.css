@@ -245,6 +245,98 @@ textarea.colony-input.mono {
   max-width: 32ch;
   overflow-wrap: anywhere;
 }
+/* Add integration: a card per service */
+.integration-grid {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 210px), 1fr));
+  gap: var(--colony-space-3);
+}
+.integration-grid > li {
+  display: grid;
+}
+.integration-card {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  padding: 0;
+  border: 1px solid var(--colony-color-border);
+  border-radius: var(--colony-radius);
+  background: var(--colony-color-bg);
+  color: var(--colony-color-text);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.integration-card:hover {
+  border-color: var(--colony-color-accent);
+  background: var(--colony-color-surface-raised);
+}
+.integration-card:focus-visible {
+  outline: 2px solid var(--colony-color-focus);
+  outline-offset: 1px;
+}
+.integration-card-head {
+  display: flex;
+  align-items: center;
+  gap: var(--colony-space-2);
+  padding: var(--colony-space-3);
+  border-bottom: 1px solid var(--colony-color-border);
+}
+.integration-card-head strong {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.integration-logo {
+  display: grid;
+  place-content: center;
+  flex: none;
+  width: 28px;
+  height: 28px;
+  color: var(--colony-color-accent-text);
+}
+.integration-card-body {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  gap: var(--colony-space-2);
+  padding: var(--colony-space-3);
+}
+.integration-card-body > small {
+  font-size: var(--colony-text-xs);
+}
+.integration-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--colony-space-1);
+}
+.integration-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--colony-space-1);
+  max-width: 100%;
+  box-sizing: border-box;
+  padding: 1px var(--colony-space-2);
+  border: 1px solid var(--colony-color-border);
+  border-radius: var(--colony-radius-sm);
+  background: var(--colony-color-surface);
+  font-size: var(--colony-text-xs);
+}
+.integration-chip > span {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.integration-card-foot {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--colony-space-1);
+  padding: var(--colony-space-2) var(--colony-space-3);
+  border-top: 1px dashed var(--colony-color-border);
+}
 .integration-result {
   display: flex;
   align-items: center;

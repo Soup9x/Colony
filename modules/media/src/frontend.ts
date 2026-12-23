@@ -73,7 +73,7 @@ const CSS = `
 
   .request .back { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; opacity: 0.22; }
   .request > :not(.back) { position: relative; }
-  .request .meta { display: flex; align-items: center; gap: var(--colony-space-2); font-size: var(--colony-text-xs); }
+  .request .meta { display: flex; flex-wrap: wrap; align-items: center; gap: 2px var(--colony-space-2); font-size: var(--colony-text-xs); }
   .request .right { flex: none; max-width: 45%; display: flex; flex-direction: column; align-items: flex-end; gap: 2px; }
   .who { display: flex; align-items: center; gap: var(--colony-space-1); min-width: 0; max-width: 100%; font-size: var(--colony-text-xs); }
   .who span:last-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

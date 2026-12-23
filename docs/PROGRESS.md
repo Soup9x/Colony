@@ -32,6 +32,26 @@ created on 2026-12-22 (`agent/internal/update/keys/release-2026.pem`).
     posters from TMDB (no access there), torrents that really download, qBittorrent before 5.2.
   - Not done: approving requests and pausing downloads from the board.
 
+- **Adding an integration starts from cards** (branch `claude/project-thread-h5nody`,
+  2026-12-23): asked for by the owner, after Homarr's "New integration". A searchable card per
+  service with its logo, the widgets that can use it and how many are connected, down or not
+  checked; picking one opens its form. The list of existing integrations is unchanged. Logos of
+  the official modules' services are mapped in `IntegrationPicker.tsx` and come through the icon
+  library (cached by Colony); a module's own integration type can name one in its manifest's
+  `icon` (`di:<name>.svg`), and a glyph shows when there is none or the library can't be reached.
+
+- **A Boards page with a miniature of each board** (branch `claude/project-thread-e3w3e4`,
+  2026-12-23): asked for by the owner, after Homarr's "Your boards". `/boards`, in the top bar
+  and the search: a card per board with its tiles in place and their icons, who can see it
+  (signed-in people, or anyone for a public kiosk board), the default badge, and for admins a
+  menu (settings, make default, duplicate, delete) and New board.
+  - Web only: no API change, no migration. A preview loads the board itself, from the same
+    query cache as the board page. It shows the desktop layout; boards over 14 rows are cut off.
+  - Not taken over from Homarr: board owners and a separate mobile board, which Colony doesn't
+    have (each board has its own phone layout instead).
+  - Tests: the layout function, and the page driven in Chromium against a mocked API; an e2e
+    step for CI.
+
 - **Hovering an app shows its address** (branch `claude/project-thread-9jmi5c`, 2026-12-23):
   asked for by the owner. Apps 1.2.0, the browser's own tooltip like the rest of Colony. It is
   the address the tile opens, not "Check this address instead", and leaves out a user name or

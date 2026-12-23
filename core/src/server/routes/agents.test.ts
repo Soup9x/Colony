@@ -330,7 +330,11 @@ describe.runIf(TEST_DB_URL)('agent self-updates (integration)', () => {
       () => admin.get(`/api/v1/agents/${a.id}`),
       (r) => r.body.update?.state === 'rejected',
     );
-    const log = await admin.get('/api/v1/activity?action=agent.update.rejected');
+    // The activity entry is written after the agent's state, so it can be a moment behind.
+    const log = await until(
+      () => admin.get('/api/v1/activity?action=agent.update.rejected'),
+      (r) => r.body.items.length > 0,
+    );
     expect(log.body.items[0]).toMatchObject({
       subject: `agent:${a.id}`,
       result: 'error',
