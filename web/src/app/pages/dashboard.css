@@ -347,6 +347,12 @@
 .board-item .item-body:has(.widget-host) {
   padding: 0;
 }
+/* A widget with a background of its own fills the card to its edges, and keeps its content
+   (and any scrollbar) clear of the corners itself. */
+.board-item .item-body:has(.widget-element[data-bleed]) {
+  margin: 0;
+  overflow: hidden;
+}
 .widget-host {
   position: relative;
   height: 100%;
