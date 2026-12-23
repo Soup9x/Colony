@@ -5,6 +5,7 @@
 const MODULES: Record<string, string> = {
   apps: 'grid',
   attention: 'shield',
+  brief: 'sun',
   bambu: 'printer',
   cloudflare: 'cloud',
   disks: 'hard-drive',
