@@ -372,6 +372,11 @@ export interface WidgetContext extends HandlerContext {
   integrationId?: number;
   /** Set when the widget is bound to an integration (manifest widgets[].integrationTypes). */
   integration?: WidgetIntegration;
+  /**
+   * Widgets with `combinesIntegrations` and no integration chosen: every integration the
+   * widget accepts, by name (at most 20; API revision 8).
+   */
+  integrations?: WidgetIntegration[];
 }
 
 /** What an action handler gets: what every handler gets, plus agent actions. */

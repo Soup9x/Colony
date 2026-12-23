@@ -1,4 +1,4 @@
-import type { Json, Sdk, WidgetIntegration } from '@colony/sdk';
+import type { HttpRequest, HttpResponse, Json, Sdk, WidgetIntegration } from '@colony/sdk';
 
 /**
  * One small client per service. Each turns the service's own answer into the few fields a
@@ -7,7 +7,7 @@ import type { Json, Sdk, WidgetIntegration } from '@colony/sdk';
  */
 
 export type Service =
-  'plex' | 'jellyfin' | 'tautulli' | 'sonarr' | 'radarr' | 'prowlarr' | 'overseerr';
+  'plex' | 'jellyfin' | 'tautulli' | 'sonarr' | 'radarr' | 'prowlarr' | 'overseerr' | 'qbittorrent';
 
 export const SERVICE_NAMES: Record<Service, string> = {
   plex: 'Plex',
@@ -16,7 +16,8 @@ export const SERVICE_NAMES: Record<Service, string> = {
   sonarr: 'Sonarr',
   radarr: 'Radarr',
   prowlarr: 'Prowlarr',
-  overseerr: 'Overseerr',
+  overseerr: 'Seerr',
+  qbittorrent: 'qBittorrent',
 };
 
 export interface Conn {
@@ -24,6 +25,8 @@ export interface Conn {
   /** Without a trailing slash; may have a path (a URL base behind a reverse proxy). */
   base: string;
   key: string;
+  /** qBittorrent only; without one, `key` is an API key. */
+  user?: string;
   /** PEM: a CA or self-signed certificate to trust besides the public ones. */
   caCert?: string;
 }
@@ -40,18 +43,29 @@ export function connOf(
   if (!/^https?:\/\//i.test(url)) throw new MediaError('The address must start with http(s)://.');
   const key = secrets.apiKey ?? '';
   if (!key) throw new MediaError('The API key is missing.');
+  const user = typeof config.username === 'string' ? config.username.trim() : '';
   const caCert = typeof config.caCert === 'string' ? config.caCert.trim() : '';
-  return { service, base: url.replace(/\/+$/, ''), key, ...(caCert ? { caCert } : {}) };
+  return {
+    service,
+    base: url.replace(/\/+$/, ''),
+    key,
+    ...(user ? { user } : {}),
+    ...(caCert ? { caCert } : {}),
+  };
 }
 
 /** The connection of the integration a widget is bound to, if it is one of `allowed`. */
 export function connFor(integration: WidgetIntegration | undefined, allowed: Service[]): Conn {
-  const names = allowed.map((s) => SERVICE_NAMES[s]);
-  const list = names.length > 1 ? `${names.slice(0, -1).join(', ')} or ${names.at(-1)}` : names[0];
+  const list = serviceList(allowed);
   if (!integration) throw new MediaError(`Choose a ${list} integration in the widget settings.`);
   const service = integration.type.split('.').pop() as Service;
   if (!allowed.includes(service)) throw new MediaError(`This widget needs ${list}.`);
   return connOf(service, integration.config, integration.secrets);
+}
+
+export function serviceList(services: Service[]): string {
+  const names = services.map((s) => SERVICE_NAMES[s]);
+  return names.length > 1 ? `${names.slice(0, -1).join(', ')} or ${names.at(-1)}` : names[0]!;
 }
 
 type Obj = Record<string, unknown>;
@@ -75,7 +89,9 @@ function headers(c: Conn): Record<string, string> {
   const h: Record<string, string> = { accept: 'application/json' };
   if (c.service === 'plex') h['x-plex-token'] = c.key;
   else if (c.service === 'jellyfin') h.authorization = `MediaBrowser Token="${c.key}"`;
-  else if (c.service !== 'tautulli') h['x-api-key'] = c.key;
+  else if (c.service === 'qbittorrent') {
+    if (usesApiKey(c)) h.authorization = `Bearer ${c.key}`;
+  } else if (c.service !== 'tautulli') h['x-api-key'] = c.key;
   return h;
 }
 
@@ -96,21 +112,60 @@ function certificateProblem(c: Conn, message: string): string | null {
   return null;
 }
 
-/** GET a JSON answer. `path` starts with a slash and never carries the key (errors name it). */
-export async function get(sdk: Sdk, c: Conn, path: string, timeoutMs = 10_000): Promise<unknown> {
+/**
+ * Colony lets a module make 5 requests per second (20 at once after a pause) with 10 under
+ * way, and refuses more. A board of these widgets asks for more than that when it opens, so
+ * requests take turns, a little below those limits.
+ */
+const PACE = { burst: 15, everyMs: 220, concurrent: 8 };
+interface Turns {
+  /** When the next request may start, if the burst were used up. */
+  next: number;
+  busy: number;
+  waiting: (() => void)[];
+}
+const turnsOf = new WeakMap<Sdk, Turns>();
+
+async function inTurn<T>(sdk: Sdk, run: () => Promise<T>): Promise<T> {
+  let t = turnsOf.get(sdk);
+  if (!t) turnsOf.set(sdk, (t = { next: 0, busy: 0, waiting: [] }));
+  // Whoever finishes hands its place on, so `busy` stays as it is then.
+  if (t.busy >= PACE.concurrent) await new Promise<void>((go) => t.waiting.push(go));
+  else t.busy++;
+  try {
+    const now = Date.now();
+    t.next = Math.max(t.next, now - PACE.burst * PACE.everyMs) + PACE.everyMs;
+    if (t.next > now) await new Promise((r) => setTimeout(r, t.next - now));
+    return await run();
+  } finally {
+    const next = t.waiting.shift();
+    if (next) next();
+    else t.busy--;
+  }
+}
+
+/** One request. `path` starts with a slash and never carries the key (errors name it). */
+async function send(
+  sdk: Sdk,
+  c: Conn,
+  path: string,
+  init: HttpRequest = {},
+): Promise<HttpResponse> {
   const name = SERVICE_NAMES[c.service];
   // Tautulli takes its key as a parameter on every version; the header only on newer ones.
   const url =
     c.service === 'tautulli'
       ? `${c.base}${path}${path.includes('?') ? '&' : '?'}apikey=${encodeURIComponent(c.key)}`
       : `${c.base}${path}`;
-  let res;
   try {
-    res = await sdk.http.fetch(url, {
-      headers: headers(c),
-      timeoutMs,
-      ...(c.caCert ? { caCert: c.caCert } : {}),
-    });
+    return await inTurn(sdk, () =>
+      sdk.http.fetch(url, {
+        timeoutMs: 10_000,
+        ...init,
+        headers: { ...headers(c), ...init.headers },
+        ...(c.caCert ? { caCert: c.caCert } : {}),
+      }),
+    );
   } catch (err) {
     const e = err as Error & { code?: string };
     if (e.code === 'ERR_PERMISSION') throw err;
@@ -118,6 +173,15 @@ export async function get(sdk: Sdk, c: Conn, path: string, timeoutMs = 10_000): 
     if (certificate) throw new MediaError(certificate);
     throw new MediaError(`${name} did not answer: ${clip(e.message.replace(c.key, '…'), 160)}`);
   }
+}
+
+/** GET a JSON answer. */
+export async function get(sdk: Sdk, c: Conn, path: string, timeoutMs = 10_000): Promise<unknown> {
+  return parse(c, path, await send(sdk, c, path, { timeoutMs }));
+}
+
+function parse(c: Conn, path: string, res: HttpResponse): unknown {
+  const name = SERVICE_NAMES[c.service];
   if (res.status === 401 || res.status === 403)
     throw new MediaError(`${name} refused the ${c.service === 'plex' ? 'token' : 'API key'}.`);
   if (!res.ok)
@@ -128,6 +192,22 @@ export async function get(sdk: Sdk, c: Conn, path: string, timeoutMs = 10_000): 
     throw new MediaError(`${name} did not answer with JSON. Is the address right?`);
   }
 }
+
+/** A picture's address, only when any browser can load it: https and on the internet. */
+const picture = (v: unknown): string | null => {
+  const s = str(v);
+  return /^https:\/\/[^\s"'<>\\]{4,500}$/i.test(s) ? s : null;
+};
+
+/** Sonarr's and Radarr's poster of a series or movie, from the site they got it from. */
+function poster(images: unknown): string | null {
+  const url = picture(arr(images).find((i) => str(i.coverType) === 'poster')?.remoteUrl);
+  // TMDB serves any size; the original is megabytes.
+  return url?.replace(/^(https:\/\/image\.tmdb\.org\/t\/p\/)original\//, '$1w185/') ?? null;
+}
+
+const tmdbPicture = (path: unknown, size: string): string | null =>
+  /^\/[\w.-]{3,100}$/.test(str(path)) ? `https://image.tmdb.org/t/p/${size}${str(path)}` : null;
 
 // ── Health ─────────────────────────────────────────────────────────────────────────────────
 
@@ -155,7 +235,12 @@ export async function identify(sdk: Sdk, c: Conn): Promise<string> {
     case 'overseerr': {
       const m = obj(await get(sdk, c, '/api/v1/status'));
       await get(sdk, c, '/api/v1/request/count'); // the status is public: this checks the key
-      return `Overseerr ${str(m.version)}`.trim();
+      return `Seerr ${str(m.version)}`.trim();
+    }
+    case 'qbittorrent': {
+      const version = (await qbGet(sdk, c, '/api/v2/app/version')).body.trim();
+      if (!/^v?\d[\w.+-]{0,30}$/.test(version)) throw new MediaError('That is not qBittorrent.');
+      return `qBittorrent ${version}`;
     }
     default: {
       const api = c.service === 'prowlarr' ? 'v1' : 'v3';
@@ -331,6 +416,12 @@ export interface Upcoming {
   have: boolean;
 }
 
+const MOVIE_DATES: [string, string][] = [
+  ['digitalRelease', 'Digital'],
+  ['physicalRelease', 'Physical'],
+  ['inCinemas', 'In cinemas'],
+];
+
 export async function upcoming(
   sdk: Sdk,
   c: Conn,
@@ -355,15 +446,9 @@ export async function upcoming(
       });
     }
   } else {
-    const kinds: [string, string][] = [
-      ['digitalRelease', 'Digital'],
-      ['physicalRelease', 'Physical'],
-      ['inCinemas', 'In cinemas'],
-    ];
     for (const m of arr(await get(sdk, c, `/api/v3/calendar?${range}`))) {
       // A movie has up to three dates; show the one that put it in this period.
-      const hit = kinds
-        .map(([field, label]) => ({ at: str(m[field]), label }))
+      const hit = MOVIE_DATES.map(([field, label]) => ({ at: str(m[field]), label }))
         .filter(
           (k) => k.at && Date.parse(k.at) >= start.getTime() && Date.parse(k.at) < end.getTime(),
         )
@@ -392,6 +477,7 @@ export interface Download {
   status: string;
   /** Needs a look: the service flagged a warning or an error. */
   problem: string | null;
+  poster: string | null;
 }
 
 export async function queue(sdk: Sdk, c: Conn): Promise<{ total: number; items: Download[] }> {
@@ -421,9 +507,97 @@ export async function queue(sdk: Sdk, c: Conn): Promise<{ total: number; items: 
       timeLeft: str(r.timeleft),
       status: str(r.status) || 'unknown',
       problem: flagged ? clip(str(r.errorMessage) || messages[0] || 'Needs attention', 200) : null,
+      poster: poster(obj(c.service === 'sonarr' ? r.series : r.movie).images),
     };
   });
   return { total: num(page.totalRecords) ?? items.length, items };
+}
+
+// ── Missing ────────────────────────────────────────────────────────────────────────────────
+
+export interface Missing {
+  title: string;
+  /** "S02E05 · The episode", or a movie's year. */
+  subtitle: string;
+  kind: 'movie' | 'episode';
+  poster: string | null;
+}
+
+/** What is monitored but not there: movies by title, episodes with the latest first. */
+export async function missing(
+  sdk: Sdk,
+  c: Conn,
+  take: number,
+): Promise<{ total: number; items: Missing[] }> {
+  const tv = c.service === 'sonarr';
+  const sort = tv
+    ? 'sortKey=episodes.airDateUtc&sortDirection=descending&includeSeries=true'
+    : 'sortKey=movieMetadata.sortTitle&sortDirection=ascending';
+  const page = obj(
+    await get(sdk, c, `/api/v3/wanted/missing?page=1&pageSize=${take}&monitored=true&${sort}`),
+  );
+  const items = arr(page.records).map((r): Missing => {
+    const series = obj(r.series);
+    return tv
+      ? {
+          title: str(series.title) || 'Unknown series',
+          subtitle: `${episodeCode(r.seasonNumber, r.episodeNumber)} · ${str(r.title)}`,
+          kind: 'episode',
+          poster: poster(series.images),
+        }
+      : {
+          title: str(r.title) || 'Unknown movie',
+          subtitle: num(r.year) ? str(r.year) : '',
+          kind: 'movie',
+          poster: poster(r.images),
+        };
+  });
+  return { total: num(page.totalRecords) ?? items.length, items };
+}
+
+// ── Release calendar ───────────────────────────────────────────────────────────────────────
+
+export interface Release {
+  title: string;
+  subtitle: string;
+  kind: 'movie' | 'episode';
+  /** ISO time. A movie's is a date: midnight UTC. */
+  at: string;
+  have: boolean;
+  poster: string | null;
+}
+
+/** Everything that comes out between two times. A movie is there once for each of its dates. */
+export async function releases(sdk: Sdk, c: Conn, from: number, to: number): Promise<Release[]> {
+  const range = `start=${new Date(from).toISOString()}&end=${new Date(to).toISOString()}`;
+  if (c.service === 'sonarr') {
+    return arr(await get(sdk, c, `/api/v3/calendar?${range}&includeSeries=true`))
+      .filter((e) => !Number.isNaN(Date.parse(str(e.airDateUtc))))
+      .map((e) => ({
+        title: str(obj(e.series).title) || 'Unknown series',
+        subtitle: `${episodeCode(e.seasonNumber, e.episodeNumber)} · ${str(e.title)}`,
+        kind: 'episode',
+        at: str(e.airDateUtc),
+        have: e.hasFile === true,
+        poster: poster(obj(e.series).images),
+      }));
+  }
+  return arr(await get(sdk, c, `/api/v3/calendar?${range}`)).flatMap((m) =>
+    MOVIE_DATES.flatMap(([field, label]): Release[] => {
+      const at = Date.parse(str(m[field]));
+      if (!(at >= from && at < to)) return [];
+      return [
+        {
+          title: str(m.title) || 'Unknown movie',
+          subtitle: label,
+          kind: 'movie',
+          at: str(m[field]),
+          have: m.hasFile === true,
+          poster: poster(m.images),
+        },
+      ];
+    }),
+  );
 }
 
 // ── Requests ───────────────────────────────────────────────────────────────────────────────
@@ -434,55 +608,103 @@ export interface Request {
   by: string;
   /** ISO time. */
   at: string;
+  year: string;
+  poster: string | null;
+  /** A wide picture for behind the text. */
+  backdrop: string | null;
+  /** The requester's picture. */
+  avatar: string | null;
+  /** What was decided about the request. */
+  status: 'pending' | 'approved' | 'declined' | 'failed' | 'completed';
+  /** Whether it can be watched. */
+  media: 'requested' | 'partial' | 'available' | 'deleted';
 }
 export interface Requests {
   pending: number;
   processing: number;
   available: number;
   total: number;
-  /** The pending ones, newest first. */
+  /** The waiting ones first, then the latest. */
   items: Request[];
 }
 
-/** Overseerr's requests name a TMDB id, not a title; titles don't change, so remember them. */
-const titleCache = new Map<string, string>();
+type Details = Pick<Request, 'title' | 'year' | 'poster' | 'backdrop'>;
 
-async function requestTitle(sdk: Sdk, c: Conn, kind: 'movie' | 'tv', tmdbId: number | null) {
-  if (tmdbId === null) return kind === 'movie' ? 'A movie' : 'A series';
+/** Requests name a TMDB id, not a title; titles hardly change, so remember them. */
+const detailsCache = new Map<string, Details>();
+
+async function requestDetails(
+  sdk: Sdk,
+  c: Conn,
+  kind: 'movie' | 'tv',
+  tmdbId: number | null,
+): Promise<Details> {
+  const unknown = (title: string) => ({ title, year: '', poster: null, backdrop: null });
+  if (tmdbId === null) return unknown(kind === 'movie' ? 'A movie' : 'A series');
   const id = `${c.base}|${kind}|${tmdbId}`;
-  const known = titleCache.get(id);
+  const known = detailsCache.get(id);
   if (known) return known;
   try {
     const m = obj(await get(sdk, c, `/api/v1/${kind}/${tmdbId}`, 6000));
-    const title = str(kind === 'movie' ? m.title : m.name) || `#${tmdbId}`;
-    if (titleCache.size > 2000) titleCache.clear();
-    titleCache.set(id, title);
-    return title;
+    const details: Details = {
+      title: str(kind === 'movie' ? m.title : m.name) || `#${tmdbId}`,
+      year: /^\d{4}/.exec(str(kind === 'movie' ? m.releaseDate : m.firstAirDate))?.[0] ?? '',
+      poster: tmdbPicture(m.posterPath, 'w185'),
+      backdrop: tmdbPicture(m.backdropPath, 'w780'),
+    };
+    if (detailsCache.size > 2000) detailsCache.clear();
+    detailsCache.set(id, details);
+    return details;
   } catch {
-    return kind === 'movie' ? `Movie #${tmdbId}` : `Series #${tmdbId}`;
+    return unknown(kind === 'movie' ? `Movie #${tmdbId}` : `Series #${tmdbId}`);
   }
 }
 
-export async function requests(sdk: Sdk, c: Conn): Promise<Requests> {
-  const [count, page] = await Promise.all([
+// Seerr's numbers (server/constants/media.ts), the same in Overseerr and Jellyseerr.
+const REQUEST_STATUS: Record<number, Request['status']> = {
+  1: 'pending',
+  2: 'approved',
+  3: 'declined',
+  4: 'failed',
+  5: 'completed',
+};
+const MEDIA_STATUS: Record<number, Request['media']> = {
+  4: 'partial',
+  5: 'available',
+  7: 'deleted',
+};
+
+export async function requests(sdk: Sdk, c: Conn, waitingOnly = false): Promise<Requests> {
+  const list = (filter: string, take: number) =>
+    get(sdk, c, `/api/v1/request?take=${take}&skip=0&filter=${filter}&sort=added`).then((p) =>
+      arr(obj(p).results),
+    );
+  const [count, waiting, latest] = await Promise.all([
     get(sdk, c, '/api/v1/request/count').then(obj),
-    get(sdk, c, '/api/v1/request?take=10&skip=0&filter=pending&sort=added').then(obj),
+    list('pending', waitingOnly ? 20 : 10),
+    waitingOnly ? [] : list('all', 20),
   ]);
+  const seen = new Set(waiting.map((r) => num(r.id)));
+  const shown = [...waiting, ...latest.filter((r) => !seen.has(num(r.id)))].slice(0, 20);
   const items = await Promise.all(
-    arr(page.results).map(async (r): Promise<Request> => {
+    shown.map(async (r): Promise<Request> => {
       const media = obj(r.media);
       const kind = str(r.type) === 'tv' || str(media.mediaType) === 'tv' ? 'tv' : 'movie';
       const by = obj(r.requestedBy);
       return {
-        title: await requestTitle(sdk, c, kind, num(media.tmdbId)),
+        ...(await requestDetails(sdk, c, kind, num(media.tmdbId))),
         kind,
         by: str(by.displayName) || str(by.username) || str(by.plexUsername) || str(by.email),
+        avatar: picture(by.avatar),
         at: str(r.createdAt),
+        status: REQUEST_STATUS[num(r.status) ?? 0] ?? 'pending',
+        media:
+          MEDIA_STATUS[num(r.is4k === true ? media.status4k : media.status) ?? 0] ?? 'requested',
       };
     }),
   );
   return {
-    pending: num(count.pending) ?? items.length,
+    pending: num(count.pending) ?? waiting.length,
     processing: num(count.processing) ?? 0,
     available: num(count.available) ?? 0,
     total: num(count.total) ?? 0,
@@ -493,6 +715,7 @@ export async function requests(sdk: Sdk, c: Conn): Promise<Requests> {
 // ── Indexers ───────────────────────────────────────────────────────────────────────────────
 
 export interface Indexer {
+  id: number;
   name: string;
   /** ok, failing (Prowlarr stopped using it for now) or off (disabled by you). */
   state: 'ok' | 'failing' | 'off';
@@ -524,6 +747,7 @@ export async function indexers(sdk: Sdk, c: Conn, now = Date.now()): Promise<Ind
       const s = obj(stat.get(id));
       const ms = num(s.averageResponseTime);
       return {
+        id: id ?? 0,
         name: str(i.name) || `#${id}`,
         state: i.enable === false ? 'off' : failing ? 'failing' : 'ok',
         until: failing ? until : null,
@@ -533,4 +757,200 @@ export async function indexers(sdk: Sdk, c: Conn, now = Date.now()): Promise<Ind
       };
     })
     .sort((a, b) => rank[a.state] - rank[b.state] || a.name.localeCompare(b.name));
+}
+
+export interface IndexerTest {
+  id: number;
+  ok: boolean;
+  /** Why it failed, in Prowlarr's words. */
+  message: string;
+}
+
+/** Have Prowlarr try every indexer that is switched on, as its own "Test All" does. */
+export async function testIndexers(sdk: Sdk, c: Conn): Promise<IndexerTest[]> {
+  const path = '/api/v1/indexer/testall';
+  const res = await send(sdk, c, path, { method: 'POST', timeoutMs: 55_000 });
+  // HTTP 400 with the same list means that some failed.
+  const answer = parse(c, path, res.status === 400 ? { ...res, ok: true } : res);
+  if (!Array.isArray(answer)) throw new MediaError('Prowlarr could not run the test.');
+  return arr(answer).map((r) => ({
+    id: num(r.id) ?? 0,
+    ok: r.isValid === true,
+    message: clip(
+      arr(r.validationFailures)
+        .map((f) => str(f.errorMessage))
+        .filter(Boolean)
+        .join(' '),
+    ),
+  }));
+}
+
+// ── qBittorrent ────────────────────────────────────────────────────────────────────────────
+
+/** An API key (qBittorrent 5.2 and newer) instead of a user name and password. */
+const usesApiKey = (c: Conn) => !c.user || c.key.startsWith('qbt_');
+
+/** What we keep per connection, in memory only. */
+interface QbSession {
+  cookie: string;
+  signIn: Promise<void> | null;
+  refused: { until: number; message: string } | null;
+  /** sync/maindata sends only what changed since `rid`. */
+  rid: number;
+  server: Obj;
+  noMaindata: boolean;
+}
+const qbSessions = new Map<string, QbSession>();
+
+/** qBittorrent blocks an address after a few failed sign-ins, so don't keep trying. */
+const QB_REFUSED_MS = 15 * 60_000;
+
+function qbSession(c: Conn): QbSession {
+  const id = JSON.stringify([c.base, c.user ?? '', c.key]);
+  let s = qbSessions.get(id);
+  if (!s) {
+    if (qbSessions.size > 50) qbSessions.clear();
+    s = { cookie: '', signIn: null, refused: null, rid: 0, server: {}, noMaindata: false };
+    qbSessions.set(id, s);
+  }
+  return s;
+}
+
+async function qbSignIn(sdk: Sdk, c: Conn, s: QbSession): Promise<void> {
+  if (s.refused && s.refused.until > Date.now()) throw new MediaError(s.refused.message);
+  const res = await send(sdk, c, '/api/v2/auth/login', {
+    method: 'POST',
+    headers: { 'content-type': 'application/x-www-form-urlencoded' },
+    body: new URLSearchParams({ username: c.user ?? '', password: c.key }).toString(),
+  });
+  const refuse = (message: string) => {
+    s.refused = { until: Date.now() + QB_REFUSED_MS, message };
+    return new MediaError(message);
+  };
+  if (res.status === 403)
+    throw refuse(
+      'qBittorrent is blocking Colony after too many failed sign-ins. It lifts that by itself after a while (an hour, usually).',
+    );
+  // 401 since 5.2; "Fails." before.
+  if (res.status === 401 || /^Fails/.test(res.body))
+    throw refuse(
+      'qBittorrent refused the user name or password. Colony tries again in 15 minutes, or as soon as you change them here.',
+    );
+  if (!res.ok) throw new MediaError(`qBittorrent answered HTTP ${res.status} to the sign-in.`);
+  s.refused = null;
+  s.rid = 0;
+  s.server = {};
+  // "SID=…" before 5.2, then "QBT_SID_<port>=…". None when qBittorrent lets Colony's address
+  // in without signing in.
+  s.cookie =
+    /(?:^|[\s,])((?:QBT_)?SID\w*=[^;,\s]+)/.exec(res.headers['set-cookie'] ?? '')?.[1] ?? '';
+}
+
+async function qbGet(sdk: Sdk, c: Conn, path: string): Promise<HttpResponse> {
+  const s = qbSession(c);
+  const ask = () => send(sdk, c, path, s.cookie ? { headers: { cookie: s.cookie } } : {});
+  const signIn = () => (s.signIn ??= qbSignIn(sdk, c, s).finally(() => (s.signIn = null)));
+  if (!usesApiKey(c) && !s.cookie) await signIn();
+  const used = s.cookie;
+  let res = await ask();
+  if (res.status === 403 && !usesApiKey(c)) {
+    // The session ran out. Another request may have signed in again already.
+    if (s.cookie === used) await signIn();
+    res = await ask();
+  }
+  if (res.status === 401 || res.status === 403)
+    throw new MediaError(
+      usesApiKey(c)
+        ? 'qBittorrent refused the API key. To use a password instead, fill in the user name too.'
+        : 'qBittorrent refused the request. If you use a host name, add it under Options → WebUI → Server domains.',
+    );
+  if (!res.ok)
+    throw new MediaError(`qBittorrent answered HTTP ${res.status} for ${path.split('?')[0]}.`);
+  return res;
+}
+
+export interface Torrent {
+  name: string;
+  state: 'downloading' | 'stalled' | 'seeding' | 'paused' | 'queued' | 'checking' | 'error';
+  /** 0..1 */
+  progress: number;
+  /** Seconds until it is done, or until it stops seeding; null when there is no telling. */
+  eta: number | null;
+  ratio: number | null;
+  size: number | null;
+  /** Bytes per second. */
+  down: number;
+  up: number;
+}
+export interface Torrents {
+  total: number;
+  down: number;
+  up: number;
+  /** All-time upload over download; null when nothing was downloaded yet. */
+  ratio: number | null;
+  items: Torrent[];
+}
+
+const TORRENT_LIMIT = 200;
+
+function torrentState(s: string): Torrent['state'] {
+  if (s === 'error' || s === 'missingFiles') return 'error';
+  if (s.startsWith('checking') || s === 'moving' || s === 'allocating') return 'checking';
+  // "stopped" since 5.0, "paused" before.
+  if (s.startsWith('stopped') || s.startsWith('paused')) return 'paused';
+  if (s.startsWith('queued')) return 'queued';
+  if (s === 'stalledDL') return 'stalled';
+  if (s === 'uploading' || s.endsWith('UP')) return 'seeding';
+  return 'downloading';
+}
+
+export async function torrents(sdk: Sdk, c: Conn): Promise<Torrents> {
+  const infoPath = `/api/v2/torrents/info?sort=added_on&reverse=true&limit=${TORRENT_LIMIT}`;
+  const items = arr(parse(c, infoPath, await qbGet(sdk, c, infoPath))).map((t): Torrent => {
+    const eta = num(t.eta);
+    const ratio = num(t.ratio);
+    const size = num(t.size);
+    return {
+      name: clip(str(t.name) || 'Unnamed', 300),
+      state: torrentState(str(t.state)),
+      progress: fraction(num(t.progress), 1) ?? 0,
+      // 8640000 (100 days) is qBittorrent's "never".
+      eta: eta !== null && eta >= 0 && eta < 8_640_000 ? eta : null,
+      ratio: ratio !== null && ratio >= 0 ? ratio : null,
+      size: size !== null && size > 0 ? size : null,
+      down: num(t.dlspeed) ?? 0,
+      up: num(t.upspeed) ?? 0,
+    };
+  });
+  let total = items.length;
+  if (total === TORRENT_LIMIT) {
+    const count = await qbGet(sdk, c, '/api/v2/torrents/count').catch(() => null);
+    total = Math.max(total, num(count?.body) ?? 0);
+  }
+
+  // The totals are a bonus: with thousands of torrents this answer can be too large.
+  const s = qbSession(c);
+  if (!s.noMaindata) {
+    try {
+      const path = `/api/v2/sync/maindata?rid=${s.rid}`;
+      const main = obj(parse(c, path, await qbGet(sdk, c, path)));
+      s.server =
+        main.full_update === true
+          ? obj(main.server_state)
+          : { ...s.server, ...obj(main.server_state) };
+      s.rid = num(main.rid) ?? 0;
+    } catch (err) {
+      s.noMaindata = /larger than/.test((err as Error).message);
+      s.rid = 0;
+      s.server = {};
+    }
+  }
+  const sum = (k: 'down' | 'up') => items.reduce((n, t) => n + t[k], 0);
+  return {
+    total,
+    down: num(s.server.dl_info_speed) ?? sum('down'),
+    up: num(s.server.up_info_speed) ?? sum('up'),
+    ratio: num(s.server.global_ratio), // "-" until something was downloaded
+    items,
+  };
 }

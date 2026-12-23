@@ -3,12 +3,15 @@ import type { Json, Manifest, WidgetIntegration } from '@colony/sdk';
 import { createFakeCore, type FakeHttpRequest } from '@colony/sdk/testing';
 import { describe, expect, it } from 'vitest';
 import module, {
+  type CalendarData,
   type IndexersData,
   type LibraryData,
   type QueueData,
   type RequestsData,
   type StreamsData,
+  type TorrentsData,
   type UpcomingData,
+  type WantedData,
 } from './backend.ts';
 import type { Service } from './clients.ts';
 
@@ -24,6 +27,7 @@ const HOSTS: Record<Service, string> = {
   radarr: 'radarr.lan:7878',
   prowlarr: 'prowlarr.lan:9696',
   overseerr: 'seerr.lan:5055',
+  qbittorrent: 'qb.lan:8080',
 };
 const KEY = 'k3y-s3cret';
 
@@ -36,12 +40,23 @@ const integration = (
   type: `media.${service}`,
   name: `My ${service}`,
   // A trailing slash and a URL base, as people type them.
-  config: { url: `http://${HOSTS[service]}/base/` },
+  config: {
+    url: `http://${HOSTS[service]}/base/`,
+    ...(service === 'qbittorrent' ? { username: 'admin' } : {}),
+  },
   secrets: { apiKey: KEY },
   ...over,
 });
 
 const soon = (hours: number) => new Date(Date.now() + hours * 3600_000).toISOString();
+const images = (name: string) => [
+  { coverType: 'fanart', remoteUrl: `https://image.tmdb.org/t/p/original/${name}-wide.jpg` },
+  {
+    coverType: 'poster',
+    url: `/MediaCover/1/${name}.jpg`,
+    remoteUrl: `https://image.tmdb.org/t/p/original/${name}.jpg`,
+  },
+];
 
 /** What each service answers, by path (after the URL base, without the query). */
 const ANSWERS: Record<string, unknown> = {
@@ -180,7 +195,25 @@ const ANSWERS: Record<string, unknown> = {
       },
     ],
   },
+  'sonarr /api/v3/wanted/missing': {
+    totalRecords: 40,
+    records: [
+      {
+        series: { title: 'Harbour', images: images('harbour') },
+        seasonNumber: 1,
+        episodeNumber: 2,
+        title: 'Spring Tide',
+      },
+    ],
+  },
   // Radarr
+  'radarr /api/v3/wanted/missing': {
+    totalRecords: 2,
+    records: [
+      { title: 'Night Train', year: 2019, images: images('train') },
+      { title: 'Zero', year: 0, images: [{ coverType: 'poster', remoteUrl: 'http://x/y.jpg' }] },
+    ],
+  },
   'radarr /api/v3/system/status': { appName: 'Radarr', version: '5.14.0' },
   'radarr /api/v3/calendar': [
     {
@@ -209,34 +242,84 @@ const ANSWERS: Record<string, unknown> = {
       { indexerId: 1, numberOfQueries: 980, numberOfGrabs: 41, averageResponseTime: 310.4 },
     ],
   },
-  // Overseerr
+  'prowlarr /api/v1/indexer/testall': [
+    { id: 1, isValid: true, validationFailures: [] },
+    { id: 2, isValid: false, validationFailures: [{ errorMessage: 'Unable to connect.' }] },
+  ],
+  // qBittorrent
+  'qbittorrent /api/v2/app/version': 'v5.3.1',
+  'qbittorrent /api/v2/torrents/info': [
+    {
+      name: 'done.iso',
+      state: 'stalledUP',
+      progress: 1,
+      eta: 8640000,
+      ratio: 2.5,
+      size: 100,
+      dlspeed: 0,
+      upspeed: 7,
+    },
+    {
+      name: 'half.iso',
+      state: 'downloading',
+      progress: 0.5,
+      eta: 60,
+      ratio: 0,
+      size: 100,
+      dlspeed: 5,
+      upspeed: 0,
+    },
+    { name: 'stuck.iso', state: 'stalledDL', progress: 0.1, eta: 8640000, ratio: -1 },
+    { name: 'old.iso', state: 'pausedUP', progress: 1, eta: 0 },
+  ],
+  'qbittorrent /api/v2/sync/maindata': {
+    rid: 1,
+    full_update: true,
+    server_state: { dl_info_speed: 11, up_info_speed: 12, global_ratio: '1.26' },
+  },
+  // Seerr
   'overseerr /api/v1/status': { version: '1.33.2' },
   'overseerr /api/v1/request/count': { total: 43, pending: 2, processing: 1, available: 40 },
   'overseerr /api/v1/request': {
     results: [
       {
+        id: 2,
         type: 'tv',
+        status: 1,
         createdAt: soon(-1),
-        media: { tmdbId: 7, mediaType: 'tv' },
-        requestedBy: { displayName: 'sam' },
+        media: { tmdbId: 7, mediaType: 'tv', status: 2 },
+        requestedBy: { displayName: 'sam', avatar: '/avatarproxy/1' },
       },
       {
+        id: 1,
         type: 'movie',
+        status: 5,
         createdAt: soon(-20),
-        media: { tmdbId: 9 },
-        requestedBy: { email: 'a@example.com' },
+        media: { tmdbId: 9, status: 5 },
+        requestedBy: { email: 'a@example.com', avatar: 'https://plex.tv/users/1/avatar' },
       },
     ],
   },
-  'overseerr /api/v1/tv/7': { name: 'Harbour' },
-  'overseerr /api/v1/movie/9': { title: 'Paper Boats' },
+  'overseerr /api/v1/tv/7': { name: 'Harbour', posterPath: '/../evil' },
+  'overseerr /api/v1/movie/9': {
+    title: 'Paper Boats',
+    releaseDate: '2021-03-01',
+    posterPath: '/boats.jpg',
+    backdropPath: '/sea.jpg',
+  },
 };
 
+interface Answer {
+  status?: number;
+  body?: string;
+  headers?: Record<string, string>;
+}
+
+/** qBittorrent signs in with a form and a cookie; `sid` changes when a session ends. */
+const qb = { sid: 'one' };
+
 function setup(
-  over: (
-    req: FakeHttpRequest,
-    service: Service,
-  ) => { status?: number; body?: string } | undefined = () => undefined,
+  over: (req: FakeHttpRequest, service: Service) => Answer | undefined = () => undefined,
 ) {
   const core = createFakeCore(module, {
     manifest,
@@ -248,14 +331,31 @@ function setup(
       if (custom) return custom;
       // Every service must get its key the way it wants it.
       const h = req.headers ?? {};
+      if (service === 'qbittorrent' && u.pathname.endsWith('/auth/login')) {
+        const form = new URLSearchParams(req.body);
+        if (req.method !== 'POST' || form.get('username') !== 'admin') return { status: 404 };
+        return form.get('password') === KEY
+          ? {
+              status: 204,
+              headers: { 'set-cookie': `QBT_SID_8080=${qb.sid}+/=; HttpOnly; path=/` },
+            }
+          : { status: 401, body: 'Unauthorized' };
+      }
+      if (service === 'qbittorrent') {
+        const ok =
+          h.cookie === `QBT_SID_8080=${qb.sid}+/=` || h.authorization === 'Bearer qbt_goodkey';
+        if (!ok) return { status: h.authorization ? 401 : 403, body: 'Forbidden' };
+      }
       const authed =
-        service === 'plex'
-          ? h['x-plex-token'] === KEY
-          : service === 'jellyfin'
-            ? h.authorization === `MediaBrowser Token="${KEY}"`
-            : service === 'tautulli'
-              ? u.searchParams.get('apikey') === KEY
-              : h['x-api-key'] === KEY;
+        service === 'qbittorrent' // checked above
+          ? true
+          : service === 'plex'
+            ? h['x-plex-token'] === KEY
+            : service === 'jellyfin'
+              ? h.authorization === `MediaBrowser Token="${KEY}"`
+              : service === 'tautulli'
+                ? u.searchParams.get('apikey') === KEY
+                : h['x-api-key'] === KEY;
       if (!authed) return { status: 401 };
       if (!u.pathname.startsWith('/base')) return { status: 404 };
       const path = u.pathname.slice('/base'.length) || '/';
@@ -263,7 +363,8 @@ function setup(
         u.searchParams.get('cmd') ??
         (u.searchParams.get('type') ? `type=${u.searchParams.get('type')}` : '');
       const answer = ANSWERS[`${service} ${path}${extra ? ` ${extra}` : ''}`];
-      return answer === undefined ? { status: 404 } : { body: JSON.stringify(answer) };
+      if (answer === undefined) return { status: 404 };
+      return { body: typeof answer === 'string' ? answer : JSON.stringify(answer) };
     },
   });
   return core;
@@ -381,6 +482,7 @@ describe('media', () => {
         timeLeft: '00:05:00',
         status: 'downloading',
         problem: null,
+        poster: null,
       },
       {
         title: 'Harbour.S01E02.1080p',
@@ -389,6 +491,7 @@ describe('media', () => {
         timeLeft: '',
         status: 'completed',
         problem: 'No files found are eligible for import',
+        poster: null,
       },
     ]);
     expect(await core.widget('queue', {}, integration('radarr'))).toMatchObject({
@@ -397,7 +500,7 @@ describe('media', () => {
     });
   });
 
-  it('shows waiting requests with their titles, looked up once', async () => {
+  it('shows requests with what became of them, looked up once', async () => {
     const core = setup();
     const seerr = integration('overseerr');
     const r = (await core.widget('requests', {}, seerr)) as RequestsData;
@@ -406,9 +509,197 @@ describe('media', () => {
       ['Harbour', 'tv', 'sam'],
       ['Paper Boats', 'movie', 'a@example.com'],
     ]);
+    // A path that isn't a picture's, and a picture only Seerr itself can serve, are left out.
+    expect(r.items[0]).toMatchObject({
+      status: 'pending',
+      media: 'requested',
+      year: '',
+      poster: null,
+      avatar: null,
+    });
+    expect(r.items[1]).toMatchObject({
+      status: 'completed',
+      media: 'available',
+      year: '2021',
+      poster: 'https://image.tmdb.org/t/p/w185/boats.jpg',
+      backdrop: 'https://image.tmdb.org/t/p/w780/sea.jpg',
+      avatar: 'https://plex.tv/users/1/avatar',
+    });
     const before = core.httpCalls.length;
     await core.widget('requests', {}, seerr);
-    expect(core.httpCalls.length - before).toBe(2); // the count and the list; titles are remembered
+    expect(core.httpCalls.length - before).toBe(3); // the count and two lists; titles are remembered
+  });
+
+  it('leaves names and pictures out of requests when asked to', async () => {
+    const core = setup();
+    const seerr = integration('overseerr');
+    const r = (await core.widget(
+      'requests',
+      { showUsers: false, showPosters: false },
+      seerr,
+    )) as RequestsData;
+    expect(JSON.stringify(r)).not.toMatch(/sam|example\.com|https:/);
+    await core.widget('requests', { show: 'pending' }, seerr);
+    expect(core.httpCalls.at(-1)!.url).toContain('filter=pending');
+  });
+
+  it('combines what Sonarr and Radarr miss and download', async () => {
+    const core = setup();
+    const both = [integration('radarr'), integration('sonarr')];
+    const d = (await core.widget('wanted', {}, both)) as WantedData;
+    expect(d.failures).toEqual([]);
+    expect(d.missing.total).toBe(42);
+    expect(d.missing.items).toEqual([
+      {
+        title: 'Night Train',
+        subtitle: '2019',
+        kind: 'movie',
+        poster: 'https://image.tmdb.org/t/p/w185/train.jpg',
+      },
+      {
+        title: 'Harbour',
+        subtitle: 'S01E02 · Spring Tide',
+        kind: 'episode',
+        poster: 'https://image.tmdb.org/t/p/w185/harbour.jpg',
+      },
+      { title: 'Zero', subtitle: '', kind: 'movie', poster: null }, // not https
+    ]);
+    expect(d.queued.total).toBe(2);
+    expect(d.queued.items[0]).toMatchObject({
+      title: 'Signal',
+      kind: 'episode',
+      download: { progress: 0.75, problem: null },
+    });
+
+    const bare = (await core.widget('wanted', { showPosters: false }, both[1])) as WantedData;
+    expect(bare.missing).toMatchObject({ total: 40, items: [{ poster: null }] });
+  });
+
+  it('shows the others when one service is down, and fails when all are', async () => {
+    const core = setup((_req, s) => (s === 'radarr' ? { status: 502 } : undefined));
+    const radarr = integration('radarr');
+    const d = (await core.widget('wanted', {}, [radarr, integration('sonarr')])) as WantedData;
+    expect(d.missing.items).toHaveLength(1);
+    expect(d.failures).toEqual([
+      { server: 'My radarr', message: expect.stringContaining('Radarr answered HTTP 502') },
+    ]);
+    await expect(core.widget('wanted', {}, [radarr])).rejects.toThrow('Radarr answered HTTP 502');
+    await expect(core.widget('wanted', {}, [])).rejects.toThrow(
+      'Add a Sonarr or Radarr integration under Admin → Integrations.',
+    );
+  });
+
+  it('puts releases of the months around today on one calendar', async () => {
+    const core = setup();
+    const d = (await core.widget('calendar', {}, [
+      integration('sonarr'),
+      integration('radarr'),
+    ])) as CalendarData;
+    // In order of time; the movie's cinema date is years outside the period.
+    expect(d.items.map((i) => [i.title, i.subtitle, i.kind, i.have])).toEqual([
+      ['Harbour', 'S01E03 · Low Tide', 'episode', true],
+      ['Signal', 'S04E10 · Static', 'episode', false],
+      ['Paper Boats', 'Digital', 'movie', false],
+    ]);
+    const thisMonth = new Date().toISOString().slice(0, 7);
+    expect(d.from < thisMonth && thisMonth < d.to).toBe(true);
+    const asked = new URL(core.httpCalls[0]!.url).searchParams;
+    expect(asked.get('start')! < `${d.from}-01`).toBe(true);
+    expect(asked.get('end')!.slice(0, 7) > d.to).toBe(true);
+  });
+
+  it('has Prowlarr test its indexers, and shows the result with them', async () => {
+    // Prowlarr answers 400 when one fails, with the results all the same.
+    const core = setup((req) =>
+      req.url.endsWith('/testall')
+        ? { status: 400, body: JSON.stringify(ANSWERS['prowlarr /api/v1/indexer/testall']) }
+        : undefined,
+    );
+    const prowlarr = integration('prowlarr');
+    const before = (await core.widget('indexers', {}, prowlarr)) as IndexersData;
+    expect(before).toMatchObject({ integrationId: prowlarr.id, test: null });
+    expect(await core.action('test-indexers', null, {}, prowlarr)).toEqual({
+      ok: true,
+      message: '1 of 2 failed the test.',
+    });
+    expect(core.httpCalls.at(-1)).toMatchObject({ method: 'POST' });
+    const after = (await core.widget('indexers', {}, prowlarr)) as IndexersData;
+    expect(after.test!.results).toEqual([
+      { id: 1, ok: true, message: '' },
+      { id: 2, ok: false, message: 'Unable to connect.' },
+    ]);
+    await expect(
+      setup(() => ({ status: 401 })).action('test-indexers', null, {}, prowlarr),
+    ).rejects.toThrow('Prowlarr refused the API key.');
+  });
+
+  describe('qBittorrent', () => {
+    const signIns = (core: ReturnType<typeof setup>) =>
+      core.httpCalls.filter((c) => c.url.endsWith('/auth/login')).length;
+
+    it('lists downloads, unfinished first, with the totals', async () => {
+      const core = setup();
+      const client = integration('qbittorrent');
+      const d = (await core.widget('torrents', {}, client)) as TorrentsData;
+      expect(d).toMatchObject({ total: 4, down: 11, up: 12, ratio: 1.26, failures: [] });
+      expect(d.items.map((t) => [t.name, t.state, t.eta, t.ratio])).toEqual([
+        ['half.iso', 'downloading', 60, 0],
+        ['stuck.iso', 'stalled', null, null],
+        ['done.iso', 'seeding', null, 2.5],
+        ['old.iso', 'paused', 0, null],
+      ]);
+      // Later it asks only for what changed, on the same session.
+      await core.widget('torrents', {}, client);
+      expect(core.httpCalls.at(-1)!.url).toMatch(/maindata\?rid=1$/);
+      expect(signIns(core)).toBe(1);
+      // Several clients: no global ratio to speak of.
+      const two = (await core.widget('torrents', {}, [
+        client,
+        integration('qbittorrent', { name: 'Other' }),
+      ])) as TorrentsData;
+      expect(two).toMatchObject({
+        total: 8,
+        down: 22,
+        ratio: null,
+        servers: ['My qbittorrent', 'Other'],
+      });
+    });
+
+    it('still lists downloads when the totals are too much to ask for', async () => {
+      const core = setup((req) => {
+        if (req.url.includes('maindata')) throw new Error('Response is larger than 5120 KB.');
+        return undefined;
+      });
+      const client = integration('qbittorrent', {
+        config: { url: `http://${HOSTS.qbittorrent}/base`, username: 'admin ' },
+        secrets: { apiKey: 'qbt_goodkey' },
+      });
+      const d = (await core.widget('torrents', {}, client)) as TorrentsData;
+      expect(d).toMatchObject({ total: 4, down: 5, up: 7, ratio: null });
+      await core.widget('torrents', {}, client);
+      expect(core.httpCalls.filter((c) => c.url.includes('maindata'))).toHaveLength(1);
+      expect(signIns(core)).toBe(0); // an API key needs no session
+    });
+
+    it('signs in again when the session ran out', async () => {
+      const core = setup();
+      const client = integration('qbittorrent');
+      await core.widget('torrents', {}, client);
+      qb.sid = 'two';
+      const n = signIns(core);
+      expect(await core.widget('torrents', {}, client)).toMatchObject({ total: 4 });
+      expect(signIns(core)).toBe(n + 1);
+    });
+
+    it('does not repeat a refused sign-in, which would get Colony blocked', async () => {
+      const core = setup();
+      const client = integration('qbittorrent', { secrets: { apiKey: 'wrong' } });
+      for (let i = 0; i < 5; i++)
+        await expect(core.widget('torrents', {}, client)).rejects.toThrow(
+          /refused the user name or password/,
+        );
+      expect(signIns(core)).toBe(1);
+    });
   });
 
   it('sorts indexers: failing first, switched off last', async () => {
@@ -441,7 +732,11 @@ describe('media', () => {
     expect(await test('sonarr')).toEqual({ state: 'up', reason: 'Sonarr 4.0.11' });
     expect(await test('radarr')).toEqual({ state: 'up', reason: 'Radarr 5.14.0' });
     expect(await test('prowlarr')).toEqual({ state: 'up', reason: 'Prowlarr 1.28.2' });
-    expect(await test('overseerr')).toEqual({ state: 'up', reason: 'Overseerr 1.33.2' });
+    expect(await test('overseerr')).toEqual({ state: 'up', reason: 'Seerr 1.33.2' });
+    expect(await test('qbittorrent', { username: 'admin' })).toEqual({
+      state: 'up',
+      reason: 'qBittorrent v5.3.1',
+    });
 
     expect(await test('sonarr', {}, 'wrong')).toEqual({
       state: 'down',
@@ -491,6 +786,36 @@ describe('media', () => {
     expect(core.httpCalls.every((c) => !c.url.includes('elsewhere'))).toBe(true);
   });
 
+  it('stays below the number of requests Colony allows a module', async () => {
+    const many = Array.from({ length: 20 }, (_, i) => ({
+      id: 100 + i,
+      type: 'movie',
+      status: 2,
+      media: { tmdbId: 5000 + i, status: 3 },
+    }));
+    const at: number[] = [];
+    let busy = 0;
+    let most = 0;
+    const core = setup((req, s) => {
+      at.push(Date.now());
+      most = Math.max(most, ++busy);
+      queueMicrotask(() => busy--);
+      if (s === 'overseerr' && req.url.includes('filter=all'))
+        return { body: JSON.stringify({ results: many }) };
+      return undefined;
+    });
+    await core.widget('requests', {}, integration('overseerr'));
+    expect(at).toHaveLength(3 + 18); // two titles were looked up by a test before
+    // The core's own count: 20 at once, then 5 per second.
+    let tokens = 20;
+    at.forEach((t, i) => {
+      tokens = Math.min(20, tokens + ((t - (at[i - 1] ?? t)) / 1000) * 5) - 1;
+      expect(tokens).toBeGreaterThanOrEqual(0);
+    });
+    expect(at.at(-1)! - at[0]!).toBeGreaterThan(1000);
+    expect(most).toBeLessThanOrEqual(8);
+  });
+
   it('has a fixture for every widget in mock mode', async () => {
     const core = createFakeCore(module, { manifest, mock: true });
     for (const w of manifest.widgets ?? []) {
@@ -511,7 +836,12 @@ describe('media', () => {
         const saved: Record<string, Json>[] = [{ caCert: PEM }, { insecureTls: true }];
         for (const extra of saved) {
           seen.length = 0;
-          const r = await core.integrationTest(s, { url: url(s), ...extra }, { apiKey: KEY });
+          const user: Record<string, Json> = s === 'qbittorrent' ? { username: 'admin' } : {};
+          const r = await core.integrationTest(
+            s,
+            { url: url(s), ...user, ...extra },
+            { apiKey: KEY },
+          );
           expect(r.state, s).toBe('up');
           expect(seen.length).toBeGreaterThan(0);
           for (const req of seen) {
@@ -525,7 +855,10 @@ describe('media', () => {
     it('offers no setting that skips the check', () => {
       for (const t of manifest.integrationTypes!) {
         const keys = Object.keys(t.configSchema.properties ?? {});
-        expect(keys, t.id).toEqual(['url', 'apiKey', 'caCert']);
+        expect(
+          keys.filter((k) => k !== 'username'),
+          t.id,
+        ).toEqual(['url', 'apiKey', 'caCert']);
       }
     });
 
