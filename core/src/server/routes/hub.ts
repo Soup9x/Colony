@@ -62,6 +62,9 @@ export const hubRoutes: FastifyPluginAsyncZod<AppDeps> = async (app, { hub }) =>
     name: req.auth!.user.username,
   });
 
+  /** Home status, what's next and the drive, for the caller's phone widget. */
+  app.get('/glance', { config: { access: 'user' } }, (req) => hub.glance.forUser(user(req)));
+
   app.get('/actions', { config: { access: 'user' } }, async () => ({ items: hub.actions.list() }));
 
   app.post(
