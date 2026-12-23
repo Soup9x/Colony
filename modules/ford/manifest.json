@@ -1,0 +1,135 @@
+{
+  "id": "ford",
+  "name": "Ford car",
+  "version": "1.0.0",
+  "description": "Your Ford on a board: gas, range, mileage, tires, oil life, battery and locks. Reads only, through Ford's own service for car owners.",
+  "author": "Colony",
+  "license": "MIT",
+  "colonyApi": 1,
+  "requires": {
+    "apiRevision": 7
+  },
+  "permissions": {
+    "network": ["api.vehicle.ford.com"],
+    "secrets": true,
+    "actions": true
+  },
+  "resources": {
+    "memoryMb": 64
+  },
+  "settingsSchema": {
+    "type": "object",
+    "properties": {
+      "lowFuel": {
+        "type": "integer",
+        "title": "Gas is low at (%)",
+        "description": "From here on, the widget turns yellow and Needs attention lists it.",
+        "default": 15,
+        "minimum": 1,
+        "maximum": 50
+      }
+    }
+  },
+  "widgets": [
+    {
+      "id": "car",
+      "name": "Ford car",
+      "description": "The gas gauge and range, with mileage, tires, oil life, battery and locks. Tall sizes add a drawing with the pressure of each tire.",
+      "element": "colony-ford-car",
+      "sizes": ["4x2", "2x2", "3x2", "6x2", "4x3", "3x4", "4x4", "4x5"],
+      "appearance": {
+        "showTitle": false
+      },
+      "optionsSchema": {
+        "type": "object",
+        "properties": {
+          "units": {
+            "type": "string",
+            "title": "Units",
+            "oneOf": [
+              { "const": "auto", "title": "As the car shows them" },
+              { "const": "us", "title": "Miles and psi" },
+              { "const": "metric", "title": "Kilometers and bar" }
+            ],
+            "default": "auto"
+          },
+          "doors": {
+            "type": "boolean",
+            "title": "Show locks and doors",
+            "description": "Everyone who can see the board sees whether the car is locked.",
+            "default": true
+          }
+        }
+      },
+      "data": {
+        "provider": "car",
+        "intervalSec": 60,
+        "staleAfterSec": 600
+      }
+    }
+  ],
+  "pages": [
+    {
+      "id": "connect",
+      "title": "Ford account",
+      "element": "colony-ford-connect",
+      "icon": "link",
+      "nav": true,
+      "admin": true,
+      "data": {
+        "provider": "account",
+        "intervalSec": 30
+      }
+    }
+  ],
+  "actions": [
+    {
+      "id": "connect",
+      "name": "Start signing in to Ford",
+      "description": "Used by the account page.",
+      "target": "none",
+      "hidden": true,
+      "logParams": false,
+      "paramsSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["clientId", "redirectUri"],
+        "properties": {
+          "clientId": { "type": "string", "maxLength": 200 },
+          "clientSecret": { "type": "string", "maxLength": 500 },
+          "redirectUri": { "type": "string", "minLength": 1, "maxLength": 500 }
+        }
+      }
+    },
+    {
+      "id": "finish",
+      "name": "Finish signing in to Ford",
+      "description": "Used by the account page.",
+      "target": "none",
+      "hidden": true,
+      "logParams": false,
+      "paramsSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["code", "state"],
+        "properties": {
+          "code": { "type": "string", "minLength": 1, "maxLength": 6000 },
+          "state": { "type": "string", "minLength": 1, "maxLength": 200 }
+        }
+      }
+    },
+    {
+      "id": "disconnect",
+      "name": "Disconnect Ford",
+      "description": "Forget the Ford sign-in and the car's readings.",
+      "target": "none",
+      "hidden": true,
+      "confirm": true,
+      "paramsSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {}
+      }
+    }
+  ]
+}

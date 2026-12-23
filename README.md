@@ -121,6 +121,7 @@ Apps, Essentials and Needs attention are installed for you. The rest are one cli
 | [Media](modules/media)                    | Plex, Jellyfin, Tautulli, Tracearr, Sonarr, Radarr, Seerr, Prowlarr and qBittorrent |
 | [Riskwatch](modules/riskwatch)            | Live games and server health from a Riskwatch server                                |
 | [Player for Spotify](modules/spotify)     | What is playing, with playback buttons                                              |
+| [Ford car](modules/ford)                  | Gas, range, mileage, tires and status of your Ford                                  |
 | [Calendar and reminders](modules/planner) | Calendar, to-dos and notes per person, with Google Calendar both ways               |
 | [Local AI](modules/local-ai)              | Ask your own model: Ollama or any OpenAI-compatible server                          |
 

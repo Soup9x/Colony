@@ -20,6 +20,24 @@ created on 2026-12-22 (`agent/internal/update/keys/release-2026.pem`).
 
 ### After v1 (2026-12-19)
 
+- **Ford car** (branch `claude/project-thread-vkqi3z`, 2026-12-23): asked for by the owner, who has a
+  2019 Fusion SE. New module `ford` 1.0.0: gas, range, mileage, tires, oil life, battery, locks and
+  warning lights on a board, and low gas and the like in Needs attention. No API revision, no
+  migration, no new dependency.
+  - **Decision: FordConnect Query**, Ford's own read-only service for owners, not the FordPass app's
+    private one, which gets accounts locked. So there is no remote start.
+  - **Decision: the car's position and VIN are dropped** as an answer comes in, before anything is
+    stored.
+  - Ford is asked every ten minutes, also with no board open, so that Needs attention knows. Boards
+    read what is kept. Ford refuses calls that follow each other closely, so there is one a minute at
+    most.
+  - Ford's outages answer like a refused sign-in: Colony asks for a new one only after six hours.
+  - Ford's documentation needs an account there. Addresses and fields come from two open-source
+    Home Assistant integrations; the names of warning lights and low-tire states are partly guesses.
+  - Tests: unit tests, and a real core in Chromium with a stand-in for Ford over https, signing in by
+    pasting the address. **Not tried: Ford itself, a 2019 Fusion, coming back over https.** An
+    older car may report less; what's missing is left out.
+
 - **Docker host widget readings** (branch `claude/project-thread-pe84yo`, 2026-12-23): the widget
   showed "[object HTMLDivElement]" for each container's CPU and memory, because it joined the
   Containers page's bars as if they were text. The texts now come from `modules/docker/src/usage.ts`,
