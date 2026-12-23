@@ -112,6 +112,7 @@ Apps, Essentials and Needs attention are installed for you. The rest are one cli
 | [Needs attention](modules/attention)      | One list of everything that is wrong right now                                      |
 | [Host stats](modules/hosts)               | CPU, memory, disk and network of every host, with history                           |
 | [Docker](modules/docker)                  | Containers on every host; start, stop and restart them                              |
+| [Virtual machines](modules/vms)           | Virtual machines on Proxmox and VMware ESXi: load, problems, start and shut down    |
 | [Disks](modules/disks)                    | Drive health (SMART), ZFS pools and Linux RAID                                      |
 | [Pulse](modules/pulse)                    | Uptime of your services: web, ping, port and DNS                                    |
 | [Speed test](modules/speedtest)           | Your internet connection, measured on a schedule                                    |
@@ -123,6 +124,7 @@ Apps, Essentials and Needs attention are installed for you. The rest are one cli
 | [Riskwatch](modules/riskwatch)            | Live games and server health from a Riskwatch server                                |
 | [Player for Spotify](modules/spotify)     | What is playing, with playback buttons                                              |
 | [Ford car](modules/ford)                  | Gas, range, mileage, tires and status of your Ford                                  |
+| [Home Assistant](modules/home-assistant)  | Lights you can switch and dim, room temperatures, doors, batteries and more         |
 | [Calendar and reminders](modules/planner) | Calendar, to-dos and notes per person, with Google Calendar both ways               |
 | [Local AI](modules/local-ai)              | Ask your own model: Ollama or any OpenAI-compatible server                          |
 

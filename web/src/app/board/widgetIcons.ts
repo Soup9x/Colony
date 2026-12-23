@@ -10,6 +10,7 @@ const MODULES: Record<string, string> = {
   docker: 'box',
   essentials: 'layout',
   ford: 'car',
+  'home-assistant': 'home',
   hosts: 'server',
   'local-ai': 'chat',
   media: 'film',
@@ -21,6 +22,7 @@ const MODULES: Record<string, string> = {
   stratum: 'network',
   unifi: 'wifi',
   ups: 'battery',
+  vms: 'monitor',
 };
 
 const WIDGETS: Record<string, string> = {
@@ -40,6 +42,10 @@ const WIDGETS: Record<string, string> = {
   'essentials.search': 'search',
   'essentials.spacer': 'spacer',
   'essentials.weather': 'cloud',
+  'home-assistant.climate': 'thermometer',
+  'home-assistant.lights': 'bulb',
+  'home-assistant.sensor': 'chart',
+  'home-assistant.sensors': 'activity',
   'hosts.host': 'cpu',
   'media.alerts': 'shield',
   'media.history': 'history',

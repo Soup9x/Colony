@@ -25,6 +25,54 @@ created on 2026-12-22 (`agent/internal/update/keys/release-2026.pem`).
   The owner's 2019 Fusion now works with 1.0.0 and reports every reading the widget shows. When Ford
   only says "driver", the left door is drawn, which is wrong for right-hand-drive cars. Checked in
   Chromium with made-up readings, light and dark.
+- **Virtual machines** (branch `claude/project-thread-7deg7s`, 2026-12-23): asked for by the owner.
+  New module `vms` 1.0.0: virtual machines on VMware ESXi and Proxmox VE, with Proxmox's
+  containers (LXC). Three widgets, a details dialog with history, start, shut down and restart, and
+  lines in Needs attention. No new API revision (it needs 8), no migration, no new dependency.
+  - Proxmox's own API with an API token, over https with its certificate checked: its CA
+    (`/etc/pve/pve-root-ca.pem`) goes in the integration. One request lists a whole cluster.
+  - ESXi (and vCenter) through the vSphere Web Services API, SOAP: a standalone host has no other.
+    `xml.ts` reads the answers instead of a dependency. A login is kept, and a refused one is tried
+    again hourly at most, because ESXi locks an account after a few wrong tries. With the free ESXi
+    license this API only reads, so start, shut down and restart say so.
+  - **Core: a certificate given as `caCert` is now trusted itself, also when another one issued it**
+    (`allowPartialTrustChain`). ESXi's own certificates are like that, and there is no CA to paste.
+    Its name and dates are still checked, so the integration's address must be the certificate's name.
+  - **Decision: widgets, no page.** A page's provider doesn't get integrations; that would be a new
+    API revision, and three other modules are being built at the same time.
+  - **Decision: the details dialog asks for confirmation itself**, naming the machine: the core's
+    question can only name the integration. The name goes along with the action and the backend
+    refuses when it doesn't match. There is no hard stop, only a shutdown.
+  - A stopped one needs attention only when it is set to start with its server.
+  - `modules/vms/src/vms.ts` has the shapes the widgets use; `connect.ts` is what a
+    platform has to offer, with `proxmox.ts` and `esxi.ts` as the two sources.
+    **Hyper-V isn't built**: it has no web API, so it would need an agent collector.
+  - Tests: unit tests, and a real core in Chromium with a stand-in for Proxmox and VMware's
+    own simulator (vcsim, as a standalone host) over https. **Not tried: a real Proxmox, ESXi or
+    vCenter.** The simulator has no autostart list, questions or load; those are unit-tested only.
+
+- **Home Assistant** (branch `claude/project-thread-z9vxyv`, 2026-12-23): asked for by the owner. New
+  module `home-assistant` 1.0.0: lights by room (admins switch and dim them on the board), room
+  temperatures, lists of doors, motion, alarms, batteries, power and air, and one sensor with a
+  graph. Alarms and low batteries go to Needs attention. No API revision, no migration, no new
+  dependency.
+  - **Decision: REST, polled**, not Home Assistant's WebSocket, which modules have no way to open.
+    One request answers all widgets that refresh together. Rooms come from a rendered template,
+    which only an administrator's token may ask for; without it everything works, minus rooms.
+  - **Decision: only lights and switches can be changed**, and by admins only. No locks, covers or
+    thermostats. Switches show only when named, so nobody turns off the NAS's plug by accident.
+  - Home Assistant counts every refused token as a failed sign-in and may block the address, so a
+    refused one is tried again after ten minutes, and the rooms after a day.
+  - Which people are home is left out on purpose.
+  - Tests: unit tests, and a real core in Chromium against a real Home Assistant 2026.12.3 with its
+    demo devices: reading, switching, dimming, the settings' search, a public board. **Not tried: a
+    real home** with real lamps (they may answer slower), https with an own certificate.
+
+- **UniFi recorders without UniFi Network** (branch `claude/project-thread-6mge49`, 2026-12-23): UniFi
+  1.2.1. The README says where the key is made on a recorder. When the cameras can be read but
+  UniFi Network gives an error other than 404, the integration is degraded instead of down, and
+  offline cameras stay in Needs attention. **Not known: what a real recorder answers there.**
+
 - **Cloudflare** (branch `claude/project-thread-qoew47`, 2026-12-23): asked for by the owner, whose
   public links depend on it. New module `cloudflare` 1.0.0: tunnels, certificates and domains of an
   account, in three widgets and in Needs attention. Read-only API token, one allowed host
