@@ -63,6 +63,7 @@ COPY modules/steam/package.json modules/steam/
 COPY modules/severe-weather/package.json modules/severe-weather/
 COPY modules/brief/package.json modules/brief/
 COPY modules/bambu/package.json modules/bambu/
+COPY modules/commute/package.json modules/commute/
 RUN pnpm install --frozen-lockfile --filter @colony/core... --filter @colony/web... \
       --filter @colony/updater... \
       --filter colony-module-apps... --filter colony-module-essentials... \
@@ -77,7 +78,8 @@ RUN pnpm install --frozen-lockfile --filter @colony/core... --filter @colony/web
       --filter colony-module-ford... --filter colony-module-cloudflare... --filter colony-module-home-assistant... --filter colony-module-vms... \
       --filter colony-module-github... --filter colony-module-steam... \
       --filter colony-module-severe-weather... \
-      --filter colony-module-brief... --filter colony-module-bambu...
+      --filter colony-module-brief... --filter colony-module-bambu... \
+      --filter colony-module-commute...
 COPY tsconfig.base.json ./
 COPY sdk sdk
 COPY core core
@@ -109,6 +111,7 @@ COPY modules/steam modules/steam
 COPY modules/severe-weather modules/severe-weather
 COPY modules/brief modules/brief
 COPY modules/bambu modules/bambu
+COPY modules/commute modules/commute
 COPY deploy/bundle-modules.mjs deploy/
 # "@colony/core..." builds core's workspace dependencies (the SDK) first. The official
 # modules are packed into the bundled registry and installed on first boot.

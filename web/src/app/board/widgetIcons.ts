@@ -8,6 +8,7 @@ const MODULES: Record<string, string> = {
   brief: 'sun',
   bambu: 'printer',
   cloudflare: 'cloud',
+  commute: 'route',
   disks: 'hard-drive',
   docker: 'box',
   essentials: 'layout',
