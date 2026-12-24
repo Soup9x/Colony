@@ -123,10 +123,15 @@ Apps, Essentials and Needs attention are installed for you. The rest are one cli
 | [Media](modules/media)                    | Plex, Jellyfin, Tautulli, Tracearr, Sonarr, Radarr, Seerr, Prowlarr and qBittorrent |
 | [Riskwatch](modules/riskwatch)            | Live games and server health from a Riskwatch server                                |
 | [Player for Spotify](modules/spotify)     | What is playing, with playback buttons                                              |
+| [Steam](modules/steam)                    | What your friends are playing, and which wishlist games are on sale                 |
 | [Ford car](modules/ford)                  | Gas, range, mileage, tires and status of your Ford                                  |
 | [Commute](modules/commute)                | The drive to work with traffic right now, next to your car's gas level              |
 | [Home Assistant](modules/home-assistant)  | Lights you can switch and dim, room temperatures, doors, batteries and more         |
+| [Morning brief](modules/brief)            | Weather, your day, the car and what broke overnight, on one card                    |
+| [Severe weather](modules/severe-weather)  | Official US weather warnings for your area, on the board and as notifications       |
+| [Bambu Lab](modules/bambu)                | 3D printers: progress, time left, filament and the camera                           |
 | [Calendar and reminders](modules/planner) | Calendar, to-dos and notes per person, with Google Calendar both ways               |
+| [GitHub](modules/github)                  | Open pull requests, failed checks and new releases of your projects                 |
 | [Local AI](modules/local-ai)              | Ask your own model: Ollama or any OpenAI-compatible server                          |
 
 ## Write a module
@@ -163,7 +168,7 @@ Everything runs in containers, so Docker is the only thing you need on your mach
 | [Reverse proxy, HTTPS and Cloudflare Tunnel](docs/REVERSE_PROXY.md) | [Progress and decisions](docs/PROGRESS.md)             |
 | [Ways to sign in](docs/SIGN_IN.md)                                  | [Specification](docs/SPEC.md) and [plan](docs/PLAN.md) |
 | [Themes and custom CSS](docs/THEMING.md)                            | [v1 checklist and releasing](docs/V1_CHECKLIST.md)     |
-| [API and webhooks](docs/API.md)                                     |                                                        |
+| [API and webhooks](docs/API.md)                                     | [iPhone and CarPlay widget](docs/PHONE_WIDGET.md)      |
 
 ## License
 

@@ -1,12 +1,14 @@
 import { and, count, eq, gt, isNull, like, or, sql } from 'drizzle-orm';
 import { z } from 'zod';
 import type { Manifest, ManifestPermissions } from '@colony/sdk';
+import { tlsProblem } from '@colony/sdk';
 import { RpcError } from '@colony/sdk/ipc';
 import type { Db } from '../db/client.js';
 import { moduleKv, secrets } from '../db/schema/index.js';
 import type { Scheduler } from '../scheduler/scheduler.js';
 import type { SecretBox } from '../secrets/secretBox.js';
 import { moduleFetch, type ModuleHttpRequest, type Resolver, type StreamSink } from './http.js';
+import { openTls, TLS_LIMITS, type OpenTls } from './tls.js';
 import type { ModuleWorker } from './worker.js';
 
 /**
@@ -98,6 +100,8 @@ export class SdkHost {
   private readonly inFlight = new Map<string, number>();
   /** moduleId → worker stream id → how to stop it */
   private readonly streams = new Map<string, Map<string, AbortController>>();
+  /** moduleId → worker connection id → the connection, or null while it is being made */
+  private readonly tls = new Map<string, Map<string, OpenTls | null>>();
   /** moduleId → worker schedule id → scheduler id */
   private readonly schedules = new Map<string, Map<string, string>>();
 
@@ -137,6 +141,8 @@ export class SdkHost {
     this.inFlight.delete(moduleId);
     for (const s of this.streams.get(moduleId)?.values() ?? []) s.abort();
     this.streams.delete(moduleId);
+    for (const c of this.tls.get(moduleId)?.values() ?? []) c?.close();
+    this.tls.delete(moduleId);
   }
 
   private registerCore() {
@@ -346,6 +352,79 @@ export class SdkHost {
       return null;
     });
 
+    // ---- tls: the same hosts, for devices that don't speak HTTP ----
+    const tlsId = z.string().min(1).max(50);
+    this.register(
+      'tls.connect',
+      z.object({
+        id: tlsId,
+        host: z.string().min(1).max(253),
+        port: z.number().int().min(1).max(65535),
+        serverName: z.string().min(1).max(253).optional(),
+        caCert: z.string().max(65_536).optional(),
+        maxVersion: z.literal('TLSv1.2').optional(),
+        timeoutMs: z.number().int().positive().optional(),
+      }),
+      async (ctx, { id, ...to }) => {
+        const allow = this.allowed(ctx);
+        const problem = tlsProblem(to.host, to.port, allow);
+        if (problem) throw new RpcError(problem, 'ERR_PERMISSION');
+        this.spend(ctx, 'http', SDK_LIMITS.httpRate, SDK_LIMITS.httpBurst);
+        let mine = this.tls.get(ctx.id);
+        if (!mine) this.tls.set(ctx.id, (mine = new Map()));
+        if (mine.has(id)) throw new RpcError('That connection is open.', 'ERR_INVALID');
+        if (mine.size >= TLS_LIMITS.perModule) {
+          throw new RpcError(
+            `Too many connections at a time (max ${TLS_LIMITS.perModule}).`,
+            'ERR_LIMIT',
+          );
+        }
+        mine.set(id, null);
+        const worker = this.deps.getWorker(ctx.id);
+        const all = mine;
+        try {
+          const made = await openTls(to, allow, this.deps.resolver, {
+            data: (d) => worker?.notify('tlsData', { id, data: d.toString('base64') }),
+            close: (err) => {
+              all.delete(id);
+              worker?.notify('tlsClosed', {
+                id,
+                error: err?.message ?? null,
+                ...(err ? { code: err.code } : {}),
+              });
+            },
+          });
+          // The worker stopped meanwhile.
+          if (this.tls.get(ctx.id) !== all) {
+            made.close();
+            throw new RpcError('The module stopped.', 'ERR_ABORTED');
+          }
+          all.set(id, made);
+          // After the reply, so that the module has its connection when something arrives.
+          setImmediate(() => made.start());
+        } catch (err) {
+          all.delete(id);
+          throw err;
+        }
+        return null;
+      },
+    );
+    this.register(
+      'tls.write',
+      z.object({ id: tlsId, data: z.string().max(TLS_LIMITS.writeBytes * 1.4) }),
+      (ctx, p) => {
+        const c = this.tls.get(ctx.id)?.get(p.id);
+        // Over already: the worker hears of that by itself.
+        c?.write(Buffer.from(p.data, 'base64'));
+        return null;
+      },
+    );
+    this.register('tls.close', z.object({ id: tlsId }), (ctx, p) => {
+      this.tls.get(ctx.id)?.get(p.id)?.close();
+      this.tls.get(ctx.id)?.delete(p.id);
+      return null;
+    });
+
     // ---- schedule: callbacks fire inside the worker ----
     this.register(
       'schedule.add',
@@ -394,15 +473,17 @@ export class SdkHost {
       return null;
     });
   }
-  /** One outbound request for a module: approved hosts and rate limits, then the fetch. */
-  private async request(ctx: ModuleContext, p: ModuleHttpRequest, stream?: StreamSink) {
+
+  /** The hosts the admin approved for a module, as they are right now. */
+  private allowed(ctx: ModuleContext): string[] {
     const allow = (ctx.permissions.network ?? []).flatMap((h) =>
       h === 'integration' ? ctx.integrationHosts : h === 'widgets' ? ctx.widgetHosts : [h],
     );
     if (!allow.length) throw permissionError('network', 'no hosts approved');
-    const [kind, rate, burst] = p.encoding
-      ? ['file', SDK_LIMITS.fileRate, SDK_LIMITS.fileBurst]
-      : ['http', SDK_LIMITS.httpRate, SDK_LIMITS.httpBurst];
+    return allow;
+  }
+
+  private spend(ctx: ModuleContext, kind: string, rate: number, burst: number) {
     const key = `${ctx.id}:${kind}`;
     let bucket = this.buckets.get(key);
     if (!bucket) this.buckets.set(key, (bucket = new TokenBucket(rate, burst)));
@@ -412,6 +493,13 @@ export class SdkHost {
         'ERR_RATE_LIMIT',
       );
     }
+  }
+
+  /** One outbound request for a module: approved hosts and rate limits, then the fetch. */
+  private async request(ctx: ModuleContext, p: ModuleHttpRequest, stream?: StreamSink) {
+    const allow = this.allowed(ctx);
+    if (p.encoding) this.spend(ctx, 'file', SDK_LIMITS.fileRate, SDK_LIMITS.fileBurst);
+    else this.spend(ctx, 'http', SDK_LIMITS.httpRate, SDK_LIMITS.httpBurst);
     const n = this.inFlight.get(ctx.id) ?? 0;
     if (n >= SDK_LIMITS.httpConcurrency) {
       throw new RpcError(

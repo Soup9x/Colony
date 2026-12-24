@@ -22,7 +22,7 @@ import { SESSION_COOKIE, type Session, type User, loadSession } from './sessions
  *
  * API keys (`Authorization: Bearer colony_…`) act as the admin who made them, on 'user' and
  * 'admin' routes only, limited to their scopes: GET needs `read`, other methods `write`,
- * action runs need `actions`. Some routes refuse keys whatever their scopes (accounts, keys,
+ * action runs need `actions`; `glance` opens only the phone widget's summary. Some routes refuse keys whatever their scopes (accounts, keys,
  * settings, installing code, restores): see `API_KEY_DENIED` in apiKeys.ts.
  */
 export type Access = 'public' | 'session' | 'user' | 'admin' | 'agent' | 'token';
@@ -168,7 +168,8 @@ const plugin: FastifyPluginAsync<AppDeps> = async (app, deps) => {
         throw new HttpError(403, 'api_key_not_allowed', "API keys can't be used here.");
       }
       const need: Scope = rule;
-      if (!key.scopes.includes(need)) {
+      const covered = need === 'glance' && key.scopes.includes('read');
+      if (!covered && !key.scopes.includes(need)) {
         throw new HttpError(403, 'api_key_scope', `This API key lacks the "${need}" scope.`);
       }
       if (access === 'admin' && req.auth!.user.role !== 'admin') throw forbidden();

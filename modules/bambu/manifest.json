@@ -1,0 +1,155 @@
+{
+  "id": "bambu",
+  "name": "Bambu Lab",
+  "version": "1.0.0",
+  "description": "Your Bambu Lab 3D printers on the dashboard: progress, time left, temperatures, filament and the camera, straight from the printer on your own network.",
+  "author": "Colony",
+  "license": "MIT",
+  "colonyApi": 1,
+  "permissions": {
+    "network": ["integration"]
+  },
+  "requires": {
+    "apiRevision": 15
+  },
+  "resources": {
+    "memoryMb": 128
+  },
+  "integrationTypes": [
+    {
+      "id": "printer",
+      "name": "Bambu Lab printer",
+      "icon": "di:bambu-lab.svg",
+      "configSchema": {
+        "type": "object",
+        "description": "One Bambu Lab printer on your network: A1, P1, P2S, X1, X2D or H2 series. Colony only reads from it, so LAN Only mode and Developer Mode can stay off.",
+        "required": ["host", "serial", "accessCode"],
+        "properties": {
+          "host": {
+            "type": "string",
+            "title": "IP address",
+            "description": "From the printer's network settings, such as 192.168.1.60. Give it a fixed address in your router, so that it stays the same.",
+            "pattern": "^[A-Za-z0-9]([A-Za-z0-9._-]{0,251}[A-Za-z0-9])?$",
+            "x-colony-host": true
+          },
+          "serial": {
+            "type": "string",
+            "title": "Serial number",
+            "description": "15 letters and digits, such as 01P00A000000000. It's in the printer's settings, in Bambu Studio and on the printer's label.",
+            "pattern": "^\\s*[0-9A-Za-z]{10,20}\\s*$"
+          },
+          "accessCode": {
+            "type": "string",
+            "title": "Access code",
+            "description": "From the printer's screen, in the network or LAN Only settings. LAN Only mode doesn't have to be on.",
+            "format": "password",
+            "minLength": 4,
+            "maxLength": 32
+          },
+          "caCert": {
+            "type": "string",
+            "title": "Certificate to trust",
+            "description": "Leave this empty. Only when Colony says it doesn't know who signed the printer's certificate: paste that certificate here (PEM). The module's README says how to get it.",
+            "maxLength": 20000
+          }
+        }
+      }
+    }
+  ],
+  "events": [
+    {
+      "type": "print.finished",
+      "description": "A 3D print finished",
+      "schema": {
+        "type": "object",
+        "required": ["printer"],
+        "properties": {
+          "printer": { "type": "string" },
+          "print": { "type": ["string", "null"] }
+        }
+      }
+    },
+    {
+      "type": "print.failed",
+      "description": "A 3D print failed",
+      "schema": {
+        "type": "object",
+        "required": ["printer"],
+        "properties": {
+          "printer": { "type": "string" },
+          "print": { "type": ["string", "null"] }
+        }
+      }
+    },
+    {
+      "type": "print.paused",
+      "description": "A 3D printer stopped and waits for someone (filament ran out, a problem)",
+      "schema": {
+        "type": "object",
+        "required": ["printer"],
+        "properties": {
+          "printer": { "type": "string" },
+          "print": { "type": ["string", "null"] },
+          "reason": { "type": ["string", "null"] }
+        }
+      }
+    }
+  ],
+  "widgets": [
+    {
+      "id": "printer",
+      "name": "3D printer",
+      "description": "Progress, time left, temperatures and filament of a Bambu Lab printer, or of all of them.",
+      "element": "colony-bambu-printer",
+      "sizes": ["4x3", "2x2", "3x2", "3x3", "4x2", "4x4", "6x2", "6x3", "6x4", "8x4"],
+      "integrationTypes": ["printer"],
+      "combinesIntegrations": true,
+      "data": {
+        "provider": "printers",
+        "intervalSec": 10,
+        "staleAfterSec": 120
+      },
+      "optionsSchema": {
+        "type": "object",
+        "properties": {
+          "filament": {
+            "type": "boolean",
+            "title": "Show filament",
+            "description": "The spools in the AMS and on the holder, with what is left of them.",
+            "default": true
+          }
+        }
+      }
+    },
+    {
+      "id": "camera",
+      "name": "3D printer camera",
+      "description": "The camera in a Bambu Lab printer: live video, or a new picture every few seconds on the A1 and P1 series.",
+      "element": "colony-bambu-camera",
+      "sizes": ["4x3", "2x2", "3x2", "3x3", "4x2", "4x4", "6x3", "6x4", "6x6", "8x4", "8x6"],
+      "integrationTypes": ["printer"],
+      "data": {
+        "provider": "camera",
+        "intervalSec": 10,
+        "staleAfterSec": 120
+      },
+      "video": {
+        "provider": "camera"
+      },
+      "appearance": {
+        "showTitle": false
+      },
+      "optionsSchema": {
+        "type": "object",
+        "properties": {
+          "signedOut": {
+            "type": "boolean",
+            "title": "Also on public boards, without signing in",
+            "description": "Anyone who can open a public board with this widget then sees the camera.",
+            "default": false
+          }
+        }
+      }
+    }
+  ]
+}

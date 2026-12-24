@@ -5,8 +5,9 @@ import type { JsonSchemaObject } from './manifest.ts';
 /**
  * What `"integration"` in permissions.network allows for one integration: `hostname:port` of
  * each top-level config value that is an http(s) URL. Shared by the core and the fake core.
- * With the type's configSchema, fields marked `"x-colony-link": true` are left out: only the
- * browser opens those addresses.
+ * With the type's configSchema, fields marked `"x-colony-link": true` are left out (only the
+ * browser opens those addresses), and one marked `"x-colony-host": true` holds a bare host name
+ * or IPv4 address, which allows every port of it: a device that isn't reached over http.
  */
 export function integrationHosts(
   config: Record<string, unknown>,
@@ -16,7 +17,12 @@ export function integrationHosts(
   const out = new Set<string>();
   for (const [k, v] of Object.entries(config)) {
     if (Object.hasOwn(props, k) && props[k]?.['x-colony-link'] === true) continue;
-    if (typeof v !== 'string' || !/^https?:\/\//i.test(v)) continue;
+    if (typeof v !== 'string') continue;
+    if (Object.hasOwn(props, k) && props[k]?.['x-colony-host'] === true) {
+      if (/^[a-z0-9](?:[a-z0-9._-]{0,251}[a-z0-9])?$/i.test(v)) out.add(v.toLowerCase());
+      continue;
+    }
+    if (!/^https?:\/\//i.test(v)) continue;
     try {
       const u = new URL(v);
       const port = u.port || (u.protocol === 'https:' ? '443' : '80');
@@ -57,6 +63,23 @@ export function videoProblem(raw: unknown, fixed: string[], integrations: string
   return hostAllowed(url, fixed) || integrations.some((h) => h.replace(/:\d+$/, '') === host)
     ? null
     : `This module may not connect to ${url.host}.`;
+}
+
+/**
+ * May a module open `sdk.tls.connect` to this host and port? Null, or what is wrong. Shared by
+ * the core and the fake core.
+ */
+export function tlsProblem(host: string, port: number, allow: string[]): string | null {
+  let url: URL;
+  try {
+    url = new URL(`https://${host.includes(':') ? `[${host}]` : host}:${port}`);
+  } catch {
+    return `"${host}" isn't a host name or address.`;
+  }
+  // "user@host" and "host/path" would be read as something else than they say.
+  if (url.hostname.replace(/^\[|\]$/g, '') !== host.toLowerCase())
+    return `"${host}" isn't a host name or address.`;
+  return hostAllowed(url, allow) ? null : `This module may not connect to ${host}:${port}.`;
 }
 
 /** Collectors that read what a module chooses (`sdk.agents.setTargets`). */

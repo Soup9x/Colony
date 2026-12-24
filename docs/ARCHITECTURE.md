@@ -64,7 +64,7 @@ colony/
     src/app/             routes, board engine, wizard, admin pages, i18n
   sdk/             @colony/sdk — module types, worker runtime, test harness, CLI (`colony module ...`)
     templates/module/    scaffold used by `colony module create`
-  modules/         official modules: hello/, apps/, essentials/, attention/, riskwatch/, docker/, hosts/, speedtest/, pulse/, media/, ups/, disks/, stratum/, local-ai/, spotify/, unifi/, planner/, ford/, cloudflare/, home-assistant/, vms/, commute/
+  modules/         official modules: hello/, apps/, essentials/, attention/, riskwatch/, docker/, hosts/, speedtest/, pulse/, media/, ups/, disks/, stratum/, local-ai/, spotify/, unifi/, planner/, ford/, cloudflare/, home-assistant/, vms/, github/, steam/, severe-weather/, brief/, bambu/, commute/
   agent/           Go module: cmd/colony-agent, internal/{agent,collectors,config,dc,protocol,transport,update}
   registry/        registry.json (+ JSON Schema for it)
   deploy/          install.sh, docker-compose.yml, .env.example, Dockerfile(s)
@@ -395,7 +395,8 @@ A widget with `video` in its manifest can show a camera (module API revision 14)
 - **From where**: `rtsps://` only, to hosts in the module's approved `network` list; for
   `"integration"` any port of an integration's host. The address guard and certificate checks are
   those of `sdk.http.fetch` (`addressGuard`, `trustedWith`), with no off switch. The address, whose
-  path is a secret at UniFi, never leaves the core.
+  path is a secret at UniFi, never leaves the core. Since API revision 15 a module can also give the
+  certificate's name (`serverName`) and a user name and password (Digest or Basic, inside TLS).
 - **How**: `rtsp.ts` plays the video track over the one TLS connection, `depacketize.ts` makes
   pictures of the packets (H.264, H.265), `fmp4.ts` wraps each in a fragment of MP4, and
   `streams.ts` shares a camera among its viewers. Nothing is decoded or stored, there is no sound,
@@ -564,11 +565,19 @@ base64url secret>`; only the SHA-256 of the secret is stored (it's 192 random bi
   `Authorization: Bearer colony_…` is checked in the auth plugin's `onRequest`: a bad key is a
   401 even if a session cookie comes along (and counts against a per-IP limiter). Key requests
   skip the Origin/CSRF checks (no cookies are involved) and are limited instead by scope: GET
-  needs `read`, other methods `write`, `POST /actions/:key/run` needs `actions`. Some routes
+  needs `read`, other methods `write`, `POST /actions/:key/run` needs `actions`. The scope
+  `glance` opens only `GET /glance` (`read` does too), for a key that lives on a phone. Some routes
   refuse keys whatever their scopes (`API_KEY_DENIED`): auth, setup, users, keys, webhooks,
   settings, module install/upload/upgrade, update install and token, restores, agent
   enrollment tokens and settings, config import/export. Session-level routes and WebSockets
   refuse them too. Every non-GET key request is in the activity log (`api.request`).
+- `GET /glance` (`core/src/hub/glance.ts`): one person's summary for a phone widget, in three
+  parts: the worst line of Needs attention (less the hidden ones, asked of the `attention` module),
+  the next calendar item (service `planner-day@1`) and the drive (service `commute@1`: `current`
+  → null or `{to, minutes, usualMinutes, at}`). The core calls those services itself
+  (`ModuleManager.callService`) with the person as actor. A part that fails, takes over 10 s or
+  has no provider is null. The widget is `web/public/phone/colony-widget.js`, run by Scriptable
+  (docs/PHONE_WIDGET.md); its tests run it with stand-ins for Scriptable's objects.
 - Incoming webhooks (table `core.webhooks`): `POST /api/v1/hooks/<12 hex id>` with the token in
   `X-Colony-Token` or `Authorization: Bearer` (never the URL, which ends up in logs) → event
   `webhook.received` {hookId, name, contentType, body}. Bodies up to 64 KB, JSON parsed,
@@ -777,7 +786,10 @@ There's **no** `--allow-net`, `--allow-child-process`, `--allow-worker`, `--allo
 `--allow-addons`. So a module _physically cannot_ open sockets, spawn processes or write files.
 All outbound HTTP goes through `sdk.http.fetch()` and `sdk.http.stream()`, which the core runs after checking the
 `network` allowlist and a per-module token-bucket rate limit, with timeout and response-size
-caps. Verified in Phase 2: the IPC channel works under `--permission` without
+caps. Devices that don't speak HTTP are reached with `sdk.tls.connect()` (API revision 15,
+`core/src/modules/tls.ts`): the core holds the socket and passes the bytes over IPC, with the same
+allowlist, address guard, rate limit and certificate checks, and limits of its own (`TLS_LIMITS`).
+There is no way to open an unencrypted one. Verified in Phase 2: the IPC channel works under `--permission` without
 `--allow-child-process`.
 
 **Checks** (`sdk.checks`, permission `checks`, Phase 4) are the other way a module learns
@@ -873,7 +885,7 @@ export default defineModule({
   search:   async (query, ctx) => [{ title, subtitle, icon, href | actionId (+ params, target) }],
   integrations: { myType: { test: async (cfg, secrets, ctx) => Status } },
 });
-// sdk.*: log, settings, kv, db, secrets, http, devices, metrics, events, schedule,
+// sdk.*: log, settings, kv, db, secrets, http, tls, devices, metrics, events, schedule,
 //        checks, attention, jobs, status, notify, actions, services, agents (list; readings are agent.sample
 //        events; actions through ctx.agents.act in action handlers, §8.3), format, mock
 ```

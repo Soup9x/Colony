@@ -1,11 +1,11 @@
 import { randomBytes } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { createFakeCore, type FakeCore } from '@colony/sdk/testing';
-import type { Json, Manifest, Notification } from '@colony/sdk';
+import type { Actor, Json, Manifest, Notification } from '@colony/sdk';
 import pg from 'pg';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import rawManifest from '../manifest.json' with { type: 'json' };
-import mod, { type FullItem, type Home, type Range, type Settings } from './backend.ts';
+import mod, { type Day, type FullItem, type Home, type Range, type Settings } from './backend.ts';
 import { SCOPES } from './google.ts';
 import { StandIn } from './standin.ts';
 import { TIMING } from './sync.ts';
@@ -657,6 +657,60 @@ describe.runIf(URL_)('planner', () => {
       await settle();
       expect(google.events()).toHaveLength(1);
       expect((await home()).tasks).toHaveLength(1);
+    });
+
+    describe('the day, for the Morning brief', () => {
+      const ask = (actor: Actor | undefined, args: Json = null) =>
+        mod.services!['planner-day']!.today!(args, {
+          sdk: core.sdk,
+          ...(actor ? { actor } : {}),
+        }) as Promise<Day>;
+      const brief: Actor = { type: 'system', id: 'module:brief' };
+
+      it("gives one person's events and what is left to do", async () => {
+        await run('save', {
+          kind: 'event',
+          title: 'Standup',
+          day: '2026-12-23',
+          time: '09:30',
+          minutes: 30,
+        });
+        await run('save', {
+          kind: 'event',
+          title: 'Dentist',
+          day: '2026-12-24',
+          time: '10:00',
+          minutes: 60,
+        });
+        await run('save', { kind: 'task', title: 'Trash', day: '2026-12-23' });
+        await run('save', { kind: 'task', title: 'Late', day: '2026-12-21' });
+        await run('save', { kind: 'task', title: 'Someday' });
+        await run('save', { kind: 'task', title: 'Later', day: '2026-12-29' });
+        const { data } = await run('save', {
+          kind: 'task',
+          title: 'Plants',
+          day: '2026-12-23',
+          rrule: 'FREQ=DAILY',
+        });
+        await run('done', { id: data!.id, key: '2026-12-23', done: true });
+        const d = await ask(brief, { user: SAM.id });
+        expect(d).toMatchObject({ today: '2026-12-23', doneToday: 1, problem: null });
+        expect(d.events.map((e) => e.title)).toEqual(['Standup']);
+        expect(d.tomorrow.map((e) => e.title)).toEqual(['Dentist']);
+        expect(d.tasks.map((t) => t.title).sort()).toEqual(['Late', 'Trash']);
+        expect(await ask(brief, { user: KIM.id })).toMatchObject({ events: [], tasks: [] });
+        // Colony itself, for whoever is signed in: what the arguments say doesn't count.
+        expect((await ask({ type: 'user', ...KIM }, { user: SAM.id })).tasks).toEqual([]);
+        expect((await ask({ type: 'user', ...SAM })).tasks).toHaveLength(2);
+      });
+
+      it('tells no other module', async () => {
+        await expect(ask({ type: 'system', id: 'module:other' }, { user: SAM.id })).rejects.toThrow(
+          /can't ask/,
+        );
+        await expect(ask(undefined, { user: SAM.id })).rejects.toThrow(/can't ask/);
+        await expect(ask(brief)).rejects.toThrow(/Whose/);
+      });
     });
 
     it('stops at once when disconnected, and keeps the items', async () => {

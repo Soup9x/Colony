@@ -30,13 +30,109 @@ created on 2026-12-22 (`agent/internal/update/keys/release-2026.pem`).
     boards: about 6,700 a month for a display that is always on.
   - The addresses are widget options, because only those have a search box. They are left out for
     visitors of a public board; signed-in people who may open the board can read them.
-  - The gas level comes through the service `ford-car@1`, which `ford` 1.2.0 brings in a pull request of
-    its own; without it the widget leaves the gauge out.
+  - The gas level comes through the service `ford-car@1`, which `ford` 1.2.0 brought;
+    without it the widget leaves the gauge out.
   - It provides `commute@1` (`current`) for other parts of Colony: the drive of the first widget shown.
   - Tests: unit tests, and a real core in Chromium with stand-ins for TomTom (over https) and for the
-    car. **Not tried: TomTom itself** (blocked in the cloud container, and it needs a key) and the real
-    `ford-car@1`. TomTom's terms on keeping a found address weren't readable here.
+    car. **Not tried: TomTom itself** (blocked in the cloud container, and it needs a key). TomTom's terms on keeping a found address weren't readable here.
 
+- **Bambu Lab 3D printers** (branch `claude/project-thread-yomd7d`, 2026-12-23): asked for by the
+  owner, for "a good handful of models". New module `bambu` 1.0.0: progress, time left, temperatures,
+  filament and camera for 16 models, told apart by serial number. Module API revision 15, no
+  migration, no new dependency.
+  - **Core: `sdk.tls.connect`**, because printers speak MQTT and send camera pictures over plain TLS
+    connections, not HTTP. Certificates are always checked, and there is no unencrypted variant.
+    `x-colony-host` marks an integration field with a bare address, and live video can sign in and
+    name the certificate it expects.
+  - **Decision: the printer on the local network, not Bambu's cloud.** It needs no Bambu account and
+    works with LAN Only mode off. It only reads: printing commands would need Developer Mode on.
+  - Printers' certificates name the serial number and are signed by Bambu Lab's own CA. Its
+    certificates are in `src/certs.ts`, taken from a copy of the file that Bambu Studio ships
+    (not compared with Bambu Studio's repository itself). Another one can be pasted.
+  - `src/mqtt.ts` is the small part of MQTT 3.1.1 that is needed, instead of a dependency.
+  - A printer that is off is `unknown`, never `down`: people switch printers off.
+  - A canceled print first looks failed, so a failure is reported after 5 seconds.
+  - Tests: unit tests, and a real core in Chromium with two pretend printers (Mosquitto over TLS,
+    port 6000 pictures, MediaMTX for video with a password). **Not tried: a real printer.** Field
+    meanings come from open-source tools; Bambu Lab documents none of it.
+- **Morning brief** (branch `claude/project-thread-j746jw`, 2026-12-23): asked for by the owner. New
+  module `brief` 1.0.0, one widget: a sentence that sums up the day, the weather with the next hours,
+  today's calendar and to-dos (to tick off), the car's gas, and what broke or was fixed overnight. No
+  new API revision (it needs 13), no migration, no new dependency.
+  - **The first official modules that use each other's services** (`provides`/`consumes`): essentials
+    1.2.0 `weather@1`, planner 1.1.0 `planner-day@1`, ford 1.2.0 `ford-car@1`, attention 1.1.0
+    `attention-hidden@1`. Any of them may be missing; the card then leaves that part out, and the
+    brief's page under Admin says the service has no provider.
+  - **Decision: planner answers only `module:brief`, or Colony itself for the signed-in user.** The core
+    tells a service which module calls, not for whom, and the admin isn't asked to approve `consumes`:
+    any module could otherwise read anyone's calendar.
+  - **Decision: what a board shares has no calendar in it.** The element asks again as the signed-in
+    person (`context.load`). The place of someone's weather widget is only used then too.
+  - Colony only knows what is wrong now, so the brief keeps a log (kv, 36 hours) of when problems came
+    and went, looking every five minutes and on every status change. Under three minutes isn't news.
+  - Commute and severe weather were being built at the same time. Severe weather's lines in Needs
+    attention show up here by themselves; a commute part would need a service from that module.
+  - Tests: unit tests, planner's against a real database, and a real core in Chromium with stand-ins for
+    Open-Meteo and Ford over https. **Not tried: Open-Meteo itself, a real night, a real car.**
+- **Severe weather** (branch `claude/project-thread-q58iq7`, 2026-12-23): asked for by the owner. New
+  module `severe-weather` 1.0.0: the US National Weather Service's warnings, watches and advisories
+  for one place, on a widget and a page, in Needs attention, and as notifications. No API revision,
+  no migration, no new dependency.
+  - **Decision: a module of its own**, not part of Essentials' weather widget: it has to watch while
+    no board is open, and it covers the United States only.
+  - **Decision: advisories stay off Needs attention** and only warnings notify, unless the settings
+    say otherwise; in winter there's an advisory every other day.
+  - A warning is told once, by its event number (VTEC), which stays the same over its updates, and
+    again only when it gets worse. After ten minutes without an answer the widget and Needs
+    attention say that nothing can be checked, instead of "No warnings".
+  - Core: a module's settings can have a search box (`x-colony-lookup`), as widget settings do.
+  - Tests: unit tests, a real core in Chromium with made-up answers in the Weather Service's
+    format, and the module's reading of the real service's 970 alerts of 2026-12-23. **Not tried:**
+    a warning from start to end, and a notification on a phone.
+- **GitHub** (branch `claude/project-thread-4zwf36`, 2026-12-23): asked for by the owner. New module
+  `github` 1.0.0: open pull requests with their checks, GitHub Actions on each main branch, and new
+  releases, also of projects of others, in four widgets. A failed main branch goes to Needs attention.
+  Read-only token, two allowed hosts. No API revision, no migration, no new dependency.
+  - **Decision: checks come from GitHub Actions, not GitHub's Checks API**, which refuses fine-grained
+    tokens. The alternative is a classic token, and one that reads private repositories may also
+    write to them. The price: results from other services aren't shown.
+  - **Decision: REST with ETags, polled.** An unchanged answer doesn't count towards GitHub's limit.
+    Quiet repositories are asked about every ten minutes, those with a push in the last day every
+    minute.
+  - Each repository's checks are a status and each new release an event (`release.published`), both from
+    the core's five-minute check, so alert rules work with no board open.
+  - **The core refuses more than 10 requests of a module at the same time, and the fake core doesn't**:
+    unit tests alone don't show it. This module keeps to 8.
+  - Tests: unit tests, GitHub's real answers for this repository, and a real core in Chromium with a
+    stand-in for GitHub over https. **Not tried: the module with a real token, or private repositories.**
+- **iPhone and CarPlay widget** (branch `claude/project-thread-fjiuw5`, 2026-12-23): asked for by
+  the owner, who chose Scriptable over an app of our own and these three lines: home status, next
+  up, drive time (no gas). `GET /api/v1/glance`, the API key scope `glance`, and the script at
+  `/phone/colony-widget.js`. Guide: `docs/PHONE_WIDGET.md`. No migration, no module API revision, no
+  new dependency.
+  - A key on a phone gets a scope of its own because `read` shows everything in Colony.
+  - "Next" appears with `planner` 1.1.0 (service `planner-day@1`) and the drive with `commute`
+    (`commute@1`); until those are installed the lines are left out.
+  - Untried: Scriptable itself. It's unknown whether its widget shows, refreshes and can read the
+    keychain in CarPlay with the phone locked; the owner has a test script for that.
+
+- **Steam** (branch `claude/project-thread-6m3t39`, 2026-12-23): asked for by the owner. New module
+  `steam` 1.0.0: which games friends are playing, and which wishlist games are on sale. One allowed
+  host (`api.steampowered.com`), read-only. No API revision, no migration, no new dependency. The
+  design system gets a `gamepad` icon.
+  - Friends come from the documented `ISteamUser`. The wishlist (`IWishlistService`) and prices
+    (`IStoreBrowseService`) aren't documented by Valve; their fields come from SteamDatabase's
+    Protobufs. If Valve changes them, only the wishlist widget and game art are affected.
+  - Steam answers 401 for a private friends list as for a wrong key: asking for the owner's own
+    profile tells them apart. An empty wishlist can't be told from a private one, so it says both.
+  - **Decision: Steam is asked only while a board shows a widget** (and by the core's check of the
+    integration): friends once a minute, prices every half hour.
+  - Names and pictures of friends can be left out for public boards; then they aren't sent at all.
+  - Game art and avatars load in the browser from Steam's image servers, as Spotify's covers do.
+  - Tests: unit tests, a real core in Chromium with a stand-in for Steam over https (dark, light and
+    phone), and the price lookup against the real Steam store: discounts, prices, end dates and art
+    were the store's own. **Not tried: friends and a filled wishlist of a real account**, which
+    need a key.
 - **Ford car drawing** (branch `claude/project-thread-vkqi3z`, 2026-12-23): asked for by the owner.
   `ford` 1.1.0 draws the car from above in detail and shows open doors, trunk and hood; frontend only.
   The owner's 2019 Fusion now works with 1.0.0 and reports every reading the widget shows. When Ford

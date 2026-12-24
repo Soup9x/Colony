@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import tls from 'node:tls';
 import type { ParameterSets, VideoCodec } from './depacketize.js';
 
@@ -11,6 +12,12 @@ export interface RtspOptions {
   url: URL;
   ca?: string[];
   lookup: tls.ConnectionOptions['lookup'];
+  /** The name the certificate has to be for, when it isn't the host's. */
+  serverName?: string;
+  maxVersion?: 'TLSv1.2';
+  /** Given only to a server that asks, never logged or in an error. */
+  username?: string;
+  password?: string;
   /** Give up when nothing arrives for this long. */
   idleMs?: number;
 }
@@ -44,8 +51,14 @@ export function playRtsp(opts: RtspOptions, on: RtspHandlers): { stop(): void } 
     port: Number(url.port),
     // Always checked, name included: no caller, and so no module, can turn this off.
     rejectUnauthorized: true,
-    ...(/^[\d.]+$|:/.test(host) ? {} : { servername: host }),
-    ...(opts.ca ? { ca: opts.ca } : {}),
+    ...(opts.serverName
+      ? { servername: opts.serverName }
+      : /^[\d.]+$|:/.test(host)
+        ? {}
+        : { servername: host }),
+    // As for sdk.http.fetch: a certificate that was given is trusted itself.
+    ...(opts.ca ? { ca: opts.ca, allowPartialTrustChain: true } : {}),
+    ...(opts.maxVersion ? { maxVersion: opts.maxVersion } : {}),
     ...(opts.lookup ? { lookup: opts.lookup } : {}),
   } as tls.ConnectionOptions);
 
@@ -91,9 +104,13 @@ export function playRtsp(opts: RtspOptions, on: RtspHandlers): { stop(): void } 
       }
       const lines = buffered.toString('utf8', at, stop).split('\r\n');
       const headers = new Map<string, string>();
+      const challenges: string[] = [];
       for (const l of lines.slice(1)) {
         const colon = l.indexOf(':');
-        if (colon > 0) headers.set(l.slice(0, colon).toLowerCase(), l.slice(colon + 1).trim());
+        if (colon <= 0) continue;
+        const name = l.slice(0, colon).toLowerCase();
+        headers.set(name, l.slice(colon + 1).trim());
+        if (name === 'www-authenticate') challenges.push(l.slice(colon + 1).trim());
       }
       const length = Number(headers.get('content-length') ?? 0);
       if (!(length >= 0 && length <= MAX_HEAD)) throw new VideoError(`${where} sent too much.`);
@@ -107,19 +124,37 @@ export function playRtsp(opts: RtspOptions, on: RtspHandlers): { stop(): void } 
         continue;
       }
       const id = Number(headers.get('cseq'));
-      waiting.get(id)?.({ status: Number(status[1]), headers, body });
+      waiting.get(id)?.({ status: Number(status[1]), headers, challenges, body });
       waiting.delete(id);
     }
     buffered = at ? buffered.subarray(at) : buffered;
   }
 
-  function request(method: string, target: string, headers: Record<string, string> = {}) {
+  /** Set once the server has asked for a name and password. */
+  let authorize: ((method: string, target: string) => string) | null = null;
+
+  async function request(
+    method: string,
+    target: string,
+    headers: Record<string, string> = {},
+  ): Promise<Reply> {
+    const reply = await send(method, target, headers);
+    if (reply.status !== 401 || opts.password === undefined) return reply;
+    // It asks for the first time, or its nonce has run out.
+    const next = authorization(reply.challenges, opts.username ?? '', opts.password);
+    if (!next) return reply;
+    authorize = next;
+    return send(method, target, headers);
+  }
+
+  function send(method: string, target: string, headers: Record<string, string>) {
     const id = ++cseq;
     const lines = [
       `${method} ${target} RTSP/1.0`,
       `CSeq: ${id}`,
       'User-Agent: Colony',
       ...(session ? [`Session: ${session}`] : []),
+      ...(authorize ? [`Authorization: ${authorize(method, target)}`] : []),
       ...Object.entries(headers).map(([k, v]) => `${k}: ${v}`),
     ];
     const reply = new Promise<Reply>((resolve) => waiting.set(id, resolve));
@@ -132,6 +167,8 @@ export function playRtsp(opts: RtspOptions, on: RtspHandlers): { stop(): void } 
     const described = await request('DESCRIBE', base, { Accept: 'application/sdp' });
     if (described.status === 404)
       throw new VideoError(`${where} has no such video stream. It may have been turned off.`);
+    if (described.status === 401)
+      throw new VideoError(`${where} refused the camera's name and password.`);
     if (described.status !== 200)
       throw new VideoError(`${where} refused the video stream (RTSP ${described.status}).`);
     const track = videoTrack(described.body);
@@ -178,7 +215,43 @@ export function playRtsp(opts: RtspOptions, on: RtspHandlers): { stop(): void } 
 interface Reply {
   status: number;
   headers: Map<string, string>;
+  challenges: string[];
   body: string;
+}
+
+/**
+ * How to answer a server's `WWW-Authenticate` (RFC 2069 and 2617 without qop, which is what
+ * cameras use): Digest where it is offered, else Basic.
+ */
+export function authorization(
+  challenges: string[],
+  username: string,
+  password: string,
+): ((method: string, target: string) => string) | null {
+  const digest = challenges.find((c) => /^digest /i.test(c));
+  if (digest) {
+    const param = (name: string) => new RegExp(`[ ,]${name}="([^"]*)"`, 'i').exec(digest)?.[1];
+    const algorithm = /[ ,]algorithm="?([\w-]+)/i.exec(digest)?.[1]?.toLowerCase() ?? 'md5';
+    const realm = param('realm');
+    const nonce = param('nonce');
+    if (algorithm === 'md5' && realm !== undefined && nonce !== undefined) {
+      const md5 = (s: string) => createHash('md5').update(s).digest('hex');
+      const opaque = param('opaque');
+      return (method, target) => {
+        const response = md5(
+          `${md5(`${username}:${realm}:${password}`)}:${nonce}:${md5(`${method}:${target}`)}`,
+        );
+        return (
+          `Digest username="${username}", realm="${realm}", nonce="${nonce}", ` +
+          `uri="${target}", response="${response}"` +
+          (opaque === undefined ? '' : `, opaque="${opaque}"`)
+        );
+      };
+    }
+  }
+  if (!challenges.some((c) => /^basic\b/i.test(c))) return null;
+  const basic = `Basic ${Buffer.from(`${username}:${password}`).toString('base64')}`;
+  return () => basic;
 }
 
 /** The first H.264 or H.265 track of a session description (SDP). */

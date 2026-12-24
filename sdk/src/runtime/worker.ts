@@ -27,6 +27,7 @@ import type {
   Json,
   ModuleDefinition,
   Sdk,
+  TlsHandlers,
   WidgetContext,
 } from '../module.ts';
 
@@ -74,6 +75,8 @@ const settingsListeners: ((s: Record<string, Json>) => void)[] = [];
 const scheduled = new Map<string, () => unknown>();
 /** Running sdk.http.stream calls: where their text goes. */
 const streams = new Map<string, (text: string) => void>();
+/** Open sdk.tls connections. */
+const tlsOpen = new Map<string, TlsHandlers>();
 const subscriptions = new Map<string, (e: ColonyEvent) => unknown>();
 let seq = 0;
 
@@ -161,6 +164,50 @@ function makeSdk(i: WorkerInit): Sdk {
           streams.delete(streamId);
           signal?.removeEventListener('abort', abort);
         }
+      },
+    },
+    tls: {
+      async connect(to, on) {
+        const id = `t${++seq}`;
+        // The answer to connect() and what follows can arrive in one go: the module gets its
+        // connection first.
+        let early: (() => void)[] | null = [];
+        let left = false;
+        const inOrder = (fn: () => void) => (early ? void early.push(fn) : fn());
+        tlsOpen.set(id, {
+          data: (d) => inOrder(() => left || on.data(d)),
+          close: (e) => inOrder(() => left || on.close(e)),
+        });
+        const timeoutMs = Math.min(to.timeoutMs ?? 10_000, 60_000);
+        try {
+          await call('tls.connect', { ...to, timeoutMs, id }, timeoutMs + 5_000);
+        } catch (err) {
+          tlsOpen.delete(id);
+          throw err;
+        }
+        setImmediate(() => {
+          const waiting = early ?? [];
+          early = null;
+          // One that throws is logged (unhandledRejection), as it doesn't end the worker otherwise.
+          for (const fn of waiting) void Promise.resolve().then(fn);
+        });
+        const end = () => void call('tls.close', { id }).catch(() => {});
+        return {
+          write(data) {
+            if (!tlsOpen.has(id)) return;
+            call('tls.write', { id, data: Buffer.from(data as string).toString('base64') }).catch(
+              (e: Error) => {
+                if (!tlsOpen.delete(id)) return;
+                end();
+                on.close(e);
+              },
+            );
+          },
+          close() {
+            left = true;
+            if (tlsOpen.delete(id)) end();
+          },
+        };
       },
     },
     schedule: {
@@ -390,6 +437,18 @@ async function handle(method: string, params: unknown): Promise<unknown> {
     case 'httpText': {
       const p = params as CoreToWorkerNotify['httpText'];
       streams.get(p.streamId)?.(p.text);
+      return null;
+    }
+    case 'tlsData': {
+      const p = params as CoreToWorkerNotify['tlsData'];
+      tlsOpen.get(p.id)?.data(Buffer.from(p.data, 'base64'));
+      return null;
+    }
+    case 'tlsClosed': {
+      const p = params as CoreToWorkerNotify['tlsClosed'];
+      const on = tlsOpen.get(p.id);
+      tlsOpen.delete(p.id);
+      on?.close(p.error === null ? null : new RpcError(p.error, p.code));
       return null;
     }
     case 'prefsChanged':

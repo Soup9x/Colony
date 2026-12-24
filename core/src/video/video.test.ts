@@ -216,6 +216,24 @@ describe('a recorder', () => {
     expect(other.requests).toEqual([]);
   });
 
+  it('signs in where a camera asks for it, whose certificate names a serial number', async () => {
+    for (const auth of ['digest', 'basic'] as const) {
+      const r = await recorder({ auth, name: '01P00A000000001' });
+      const as = { username: 'bblp', password: 'pass-word', serverName: '01P00A000000001' };
+      const { got, to } = viewer();
+      const stop = streamsOf().watch({ ...address(r), ...as }, to);
+      await until(() => got.data.length > 2);
+      stop();
+      const wrong = await failure({ ...address(r), ...as, password: 'other-word' });
+      expect(wrong).toMatch(/refused the camera's name and password/);
+      expect(wrong).not.toContain('other-word');
+      expect(await failure({ ...address(r), serverName: as.serverName })).toMatch(/refused/);
+      expect(await failure({ ...address(r), ...as, serverName: '01P00A000000002' })).toMatch(
+        /for another name/,
+      );
+    }
+  });
+
   it('never says the path, which is a secret', async () => {
     const r = await recorder();
     const message = await failure(address(r, { path: 'old-hidden-path' }));

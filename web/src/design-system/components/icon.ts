@@ -67,6 +67,8 @@ export const ICONS: Record<string, string> = {
   section:
     '<rect x="3" y="4" width="18" height="16" rx="2"/><path d="M3 9h18"/><path d="M7 6.5h4"/>',
   film: '<rect x="3" y="4" width="18" height="16" rx="2"/><path d="M8 4v16M16 4v16M3 9h5M3 15h5M16 9h5M16 15h5"/>',
+  gamepad:
+    '<path d="M7.5 7h9a5 5 0 014.9 4.1l.8 4.6a2.6 2.6 0 01-4.6 2L15.5 15h-7l-2.1 2.7a2.6 2.6 0 01-4.6-2l.8-4.6A5 5 0 017.5 7zM8 9.8v3M6.5 11.3h3M15 10.2h.01M17 12.4h.01"/>',
   play: '<circle cx="12" cy="12" r="9"/><path d="M10 8.5l5.5 3.5-5.5 3.5z"/>',
   gauge: '<path d="M5 18.5a9 9 0 1114 0"/><path d="M12 14l4-5"/><circle cx="12" cy="14" r="1.25"/>',
   battery:
@@ -77,10 +79,14 @@ export const ICONS: Record<string, string> = {
   hash: '<path d="M9.5 4L7.5 20M16.5 4l-2 16M4.5 9h16M3.5 15h16"/>',
   bookmark: '<path d="M6 4h12v16l-6-4.5L6 20z"/>',
   camera: '<rect x="3" y="7" width="12" height="10" rx="2"/><path d="M15 11l6-3.5v9L15 13z"/>',
+  printer:
+    '<rect x="3.5" y="3.5" width="17" height="17" rx="2"/><path d="M3.5 8h17M12 8v3M10 11h4l-2 2.2zM7.5 17h9"/>',
   expand: '<path d="M4 9V4h5M15 4h5v5M20 15v5h-5M9 20H4v-5"/>',
   route:
     '<circle cx="6" cy="19" r="2.5"/><path d="M8.5 19H16a3.5 3.5 0 000-7H8a3.5 3.5 0 010-7h7.5"/><circle cx="18" cy="5" r="2.5"/>',
   car: '<path d="M4 16.5H3v-4.2l2.4-1L7.6 7h7.8l3 4.3 2.6 1v4.2h-1.5M9.5 16.5h5"/><circle cx="6.8" cy="16.8" r="2"/><circle cx="17.2" cy="16.8" r="2"/>',
+  branch:
+    '<circle cx="6" cy="5.5" r="2.5"/><circle cx="6" cy="18.5" r="2.5"/><circle cx="18" cy="18.5" r="2.5"/><path d="M6 8v8M18 16v-6a4 4 0 00-4-4h-3M13.5 3L10.5 6l3 3"/>',
   bulb: '<path d="M9.2 16.5c0-.8-.3-1.3-.9-1.8a6 6 0 117.4 0c-.6.5-.9 1-.9 1.8zM9.8 19.5h4.4M10.8 22h2.4"/>',
   calendar:
     '<rect x="4" y="5" width="16" height="15" rx="2"/><path d="M4 10h16M8.5 3v4M15.5 3v4"/>',

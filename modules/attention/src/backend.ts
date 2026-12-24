@@ -79,6 +79,15 @@ export default defineModule({
     },
   },
 
+  services: {
+    'attention-hidden': {
+      /** The keys of the lines that are hidden now, so that they stay hidden elsewhere too. */
+      async keys(_args, { sdk }) {
+        return Object.keys(await change(sdk, (h) => prune(h, null, Date.now())));
+      },
+    },
+  },
+
   mock: { widgets: { list: () => sample() } },
 });
 

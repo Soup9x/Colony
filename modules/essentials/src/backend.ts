@@ -1,7 +1,15 @@
 import { defineModule, type Json } from '@colony/sdk';
 import { parseCalendar, type CalEvent } from './ical.ts';
 import { parseFeed, type Feed } from './feed.ts';
-import { searchPlaces, weather, type WeatherData, type WeatherOptions } from './weather.ts';
+import {
+  rememberedPlace,
+  rememberPlace,
+  searchPlaces,
+  today,
+  weather,
+  type WeatherData,
+  type WeatherOptions,
+} from './weather.ts';
 
 /**
  * Essentials: the everyday widgets. Most live entirely in the browser (clock, search,
@@ -53,7 +61,11 @@ export default defineModule({
   },
 
   widgets: {
-    weather: (o, { sdk }) => weather(sdk, o as WeatherOptions),
+    async weather(o, { sdk }) {
+      const data = await weather(sdk, o as WeatherOptions);
+      await rememberPlace(sdk, o as WeatherOptions);
+      return data;
+    },
 
     async rss(o, { sdk }) {
       const url = httpUrl(o.url, 'feed');
@@ -98,6 +110,24 @@ export default defineModule({
         text: typeof o.text === 'string' ? o.text : '',
         updatedAt: null,
       }) as unknown as Json;
+    },
+  },
+
+  services: {
+    weather: {
+      /**
+       * `{ place, latitude, longitude }` → TodayWeather. Without a place: null, or with
+       * `anyPlace: true` that of a weather widget in use. Ask for that only for someone who is
+       * signed in: it can be from a board that visitors don't see.
+       */
+      async today(args, { sdk }) {
+        const o = (args ?? {}) as WeatherOptions & { anyPlace?: boolean };
+        const given = o.place?.trim() || typeof o.latitude === 'number';
+        const where = given ? o : o.anyPlace ? await rememberedPlace(sdk) : null;
+        return where ? today(sdk, where) : null;
+      },
+      /** The place search, for another module's settings. */
+      places: (args, { sdk }) => searchPlaces(sdk, String((args as { query?: Json })?.query ?? '')),
     },
   },
 

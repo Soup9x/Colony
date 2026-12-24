@@ -1,7 +1,7 @@
 {
   "id": "attention",
   "name": "Needs attention",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "description": "One list of everything that is wrong right now, over all your devices, services and modules. When nothing is, it says so.",
   "author": "Colony",
   "license": "MIT",
@@ -13,6 +13,7 @@
   "requires": {
     "apiRevision": 13
   },
+  "provides": ["attention-hidden@1"],
   "resources": {
     "memoryMb": 64
   },

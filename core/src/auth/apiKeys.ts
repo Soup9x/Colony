@@ -11,7 +11,8 @@ import type { User } from './sessions.js';
  * only their SHA-256 is stored (they're 192-bit random, so a fast hash is enough).
  */
 
-export const SCOPES = ['read', 'write', 'actions'] as const;
+/** `glance` is the narrowest: only `GET /glance`, for a key that lives on a phone. */
+export const SCOPES = ['read', 'write', 'actions', 'glance'] as const;
 export type Scope = (typeof SCOPES)[number];
 export const API_LIMITS = {
   maxKeys: 50,
@@ -52,8 +53,12 @@ export const API_KEY_DENIED: RegExp[] = [
 /** Routes that need the `actions` scope (they run actions on hosts, containers and modules). */
 export const API_KEY_ACTIONS: RegExp[] = [/^\/api\/v1\/actions\/:key\/run$/];
 
-export function apiKeyRule(method: string, url: string): 'denied' | 'actions' | 'read' | 'write' {
+/** Routes a key with only the `glance` scope can call; `read` covers them too. */
+export const API_KEY_GLANCE: RegExp[] = [/^\/api\/v1\/glance$/];
+
+export function apiKeyRule(method: string, url: string): 'denied' | Scope {
   if (API_KEY_DENIED.some((r) => r.test(url))) return 'denied';
+  if (API_KEY_GLANCE.some((r) => r.test(url))) return 'glance';
   if (API_KEY_ACTIONS.some((r) => r.test(url))) return 'actions';
   return method === 'GET' || method === 'HEAD' ? 'read' : 'write';
 }
@@ -69,7 +74,7 @@ export class ApiKeyError extends Error {
 
 export const KeyCreate = z.object({
   name: z.string().trim().min(1).max(100),
-  scopes: z.array(z.enum(SCOPES)).min(1).max(3),
+  scopes: z.array(z.enum(SCOPES)).min(1).max(SCOPES.length),
   /** Days until it stops working; none = until revoked. */
   expiresInDays: z.number().int().min(1).max(3650).nullable().default(null),
 });

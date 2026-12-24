@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.1.0
+
+- Lines you hide here stay out of the Morning brief too.
+
 ## 1.0.0
 
 - First version: the **Needs attention** widget. Everything that is wrong right now on one list,
