@@ -64,7 +64,7 @@ colony/
     src/app/             routes, board engine, wizard, admin pages, i18n
   sdk/             @colony/sdk — module types, worker runtime, test harness, CLI (`colony module ...`)
     templates/module/    scaffold used by `colony module create`
-  modules/         official modules: hello/, apps/, essentials/, attention/, riskwatch/, docker/, hosts/, speedtest/, pulse/, media/, ups/, disks/, stratum/, local-ai/, spotify/, unifi/, planner/, ford/, cloudflare/, home-assistant/, vms/, github/, steam/, severe-weather/, brief/, bambu/, commute/
+  modules/         official modules: hello/, apps/, essentials/, attention/, riskwatch/, docker/, hosts/, speedtest/, pulse/, media/, ups/, disks/, stratum/, local-ai/, spotify/, unifi/, planner/, ford/, cloudflare/, home-assistant/, vms/, github/, steam/, severe-weather/, brief/, bambu/, claude-code/, commute/
   agent/           Go module: cmd/colony-agent, internal/{agent,collectors,config,dc,protocol,transport,update}
   registry/        registry.json (+ JSON Schema for it)
   deploy/          install.sh, docker-compose.yml, .env.example, Dockerfile(s)
@@ -791,6 +791,12 @@ caps. Devices that don't speak HTTP are reached with `sdk.tls.connect()` (API re
 allowlist, address guard, rate limit and certificate checks, and limits of its own (`TLS_LIMITS`).
 There is no way to open an unencrypted one. Verified in Phase 2: the IPC channel works under `--permission` without
 `--allow-child-process`.
+
+The other way round, a machine can report to a module: `sdk.inbox` (permission `inbox`, API
+revision 16, `core/src/modules/inbox.ts`) makes addresses `/api/v1/inbox/<id>`, each with a token of
+its own that is stored only as a hash and checked before the body is read. The address decides
+which module's `receive` runs, and that is all a token can do. Limits are in `INBOX_LIMITS`.
+Creating and removing one is in the activity log; what arrives is not logged anywhere.
 
 **Checks** (`sdk.checks`, permission `checks`, Phase 4) are the other way a module learns
 about an address: the core checks it on an interval (30 s to 1 h; up to 500 per module) and

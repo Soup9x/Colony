@@ -134,6 +134,7 @@ asks for more. Ask for as little as you can.
 - **devices**: `read` the device inventory.
 - **checks**: have the core check addresses with `sdk.checks`. You get up or down and timings,
   never the answer's content.
+- **inbox**: addresses of your own that other machines send reports to (`sdk.inbox`, `receive`).
 - **attention**: read the list of everything that is wrong now (`sdk.attention.list()`), from the
   core and every module. Offering your own lines (the `attention` hook) needs no permission.
 - **agentCollectors**: read these agent collectors (`["docker"]`): their readings arrive as
@@ -218,6 +219,7 @@ its migrations.
 | `sdk.metrics`            | `write([{key, value, deviceId?, tags?}])`, `query({key, from, ...})`                                             |
 | `sdk.devices`            | `list({tag?, typeId?})`, `get(id)`                                                                               |
 | `sdk.checks`             | `http` or `watch(key, {url, intervalSec?})`, `get(key)`, `list()`, `remove(key)`: see below                      |
+| `sdk.inbox`              | `create(name)`, `list()`, `remove(id)`: addresses other machines send to (permission `inbox`): see below         |
 | `sdk.jobs`               | `enqueue(type, data)` for durable work; handlers in `jobs:` get `progress`                                       |
 | `sdk.notify`             | `notify({title, body, severity, subject?, dedupKey?, userId?, link?})`: to the admin's channels, or one person's |
 | `sdk.attention`          | `list()`: everything that is wrong now, from the core and all modules (permission `attention`)                   |
@@ -225,6 +227,16 @@ its migrations.
 | `sdk.agents`             | `list()`: agents with `online`, `allowActions`, `deviceId` and the collectors you may read; `setTargets()`       |
 | `sdk.format`             | dates, times, relative time, bytes, temperatures in the user's settings                                          |
 | `sdk.mock`, `sdk.module` | whether mock mode is on; your id and version                                                                     |
+
+`sdk.inbox` (API revision 16) is for machines that report by themselves. `create('Office PC')`
+resolves with `{ id, path, token }`; the token is given this once, so show it to the admin and
+don't return it from an action (results are logged). The machine POSTs to Colony's address plus
+`path`, or anything below it, with the token in `X-Colony-Token`. Each message goes to your
+`receive({ address, path, contentType, body }, ctx)`, with JSON parsed and anything else as text. What it
+returns is the answer: a string as plain text, anything else as JSON, nothing as `{}`. At most
+50 addresses, 1 MB per message, 600 a minute per address and 10 seconds to answer. Whoever has the
+token can send anything, so check what you read. In tests,
+`core.receive(id, body, path)`. `modules/claude-code` uses it.
 
 `sdk.notify` with a `userId` (API revision 11; `ctx.actor.id` is one) is for something that person
 asked for, such as a reminder. It goes only to the channels an admin set for that person's

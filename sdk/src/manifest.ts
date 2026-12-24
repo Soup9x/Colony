@@ -13,6 +13,8 @@ export interface ManifestPermissions {
   checks?: boolean;
   /** `sdk.attention`: everything that is wrong now, from the core and every module. */
   attention?: boolean;
+  /** `sdk.inbox`: addresses of its own that other machines can send to (API revision 16). */
+  inbox?: boolean;
 }
 
 export interface ManifestWidget {
@@ -106,7 +108,7 @@ export interface ManifestAction {
  * Counts the additions within `colonyApi: 1`. Raise it with every change to the module API
  * (contract.test.ts insists). A build from a clone has no version, but it always has this.
  */
-export const API_REVISION = 15;
+export const API_REVISION = 16;
 
 export interface Manifest {
   id: string;

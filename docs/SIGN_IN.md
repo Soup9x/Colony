@@ -33,7 +33,7 @@ Colony. The sign-in page then shows **Continue as you@example.com**.
 2. If agents connect through that hostname, edit the application, and under **Destinations →
    Manage public paths** add `/agent/*`, then **Apply** and **Save**. Otherwise they are cut off:
    they can't sign in to Access, and authenticate with their own credential. The same goes for
-   scripts and webhooks that call Colony from outside.
+   scripts and webhooks that call Colony from outside, and for Claude Code (`/api/v1/inbox/*`).
 3. Public kiosk boards need a login at Cloudflare too, unless you open them on the LAN address.
 4. Copy the **Application Audience (AUD) tag** from the application's **Additional settings**, and
    your **team domain** (`yourteam.cloudflareaccess.com`) from the Zero Trust settings.

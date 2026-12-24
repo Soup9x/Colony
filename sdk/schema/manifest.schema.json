@@ -86,6 +86,10 @@
         "attention": {
           "description": "sdk.attention: everything that is wrong now, from the core and every module.",
           "type": "boolean"
+        },
+        "inbox": {
+          "description": "sdk.inbox: addresses of the module's own that other machines can send to, each with a token.",
+          "type": "boolean"
         }
       }
     },

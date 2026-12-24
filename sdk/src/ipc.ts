@@ -3,7 +3,14 @@
  * Only types and plain JS: the sandboxed worker runtime loads this file.
  */
 import type { FormatPrefs } from './format.ts';
-import type { Actor, ColonyEvent, DeviceSectionTarget, Json, WidgetIntegration } from './module.ts';
+import type {
+  Actor,
+  ColonyEvent,
+  DeviceSectionTarget,
+  InboxMessage,
+  Json,
+  WidgetIntegration,
+} from './module.ts';
 
 export * from './rpc.ts';
 
@@ -37,6 +44,8 @@ export interface WorkerCapabilities {
   search: boolean;
   /** Absent from workers built with an SDK before it. */
   attention?: boolean;
+  /** Absent from workers built with an SDK before `sdk.inbox`. */
+  receive?: boolean;
   /** Absent from workers built with an SDK before settings lookups. */
   lookups?: string[];
   migrateSettings: boolean;
@@ -100,6 +109,7 @@ export interface CoreToWorker {
   };
   search: { params: { query: string; actor?: Actor }; result: unknown };
   attention: { params: { integrations: WidgetIntegration[] }; result: unknown };
+  receive: { params: InboxMessage; result: unknown };
   lookup: { params: { name: string; query: string; actor?: Actor }; result: unknown };
   integrationTest: {
     params: { type: string; config: Record<string, Json>; secrets: Record<string, string> };

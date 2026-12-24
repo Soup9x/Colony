@@ -345,6 +345,17 @@ export interface Sdk {
    * revision 13).
    */
   attention: { list(): Promise<AttentionList> };
+  /**
+   * Addresses other machines can send to, each with a token of its own (permission `inbox`, API
+   * revision 16). What arrives goes to `ModuleDefinition.receive` and nowhere else.
+   */
+  inbox: {
+    /** The token is returned only here: Colony keeps no copy. At most 50 addresses. */
+    create(name: string): Promise<InboxAddress & { token: string }>;
+    list(): Promise<InboxAddress[]>;
+    /** Nothing can be sent there anymore. */
+    remove(id: string): Promise<void>;
+  };
   /** Call a service another module provides ("host-metrics@^1"). */
   services: { call<T = Json>(ref: string, method: string, args?: Json): Promise<T> };
   /**
@@ -361,6 +372,29 @@ export interface Sdk {
      */
     setTargets(collector: string, targets: Record<string, AgentTarget[]>): Promise<void>;
   };
+}
+
+/** An address of `sdk.inbox`. */
+export interface InboxAddress {
+  id: string;
+  name: string;
+  /**
+   * Where to POST to, after Colony's own address: `/api/v1/inbox/<id>`, or anything below it. The
+   * token goes in the header `X-Colony-Token`, or `Authorization: Bearer`.
+   */
+  path: string;
+  createdAt: string;
+  lastReceivedAt: string | null;
+}
+
+/** What someone sent to one of the module's addresses. */
+export interface InboxMessage {
+  address: Pick<InboxAddress, 'id' | 'name'>;
+  /** What came after the address: `v1/logs`, say, or an empty string. */
+  path: string;
+  contentType: string;
+  /** Parsed when it is JSON, else the text. At most 1 MB. */
+  body: Json;
 }
 
 export interface ColonyEvent {
@@ -631,6 +665,13 @@ export interface ModuleDefinition {
    * An older Colony ignores it.
    */
   attention?(ctx: AttentionContext): AttentionItem[] | Promise<AttentionItem[]>;
+  /**
+   * Something arrived at one of the module's `sdk.inbox` addresses, with the right token (API
+   * revision 16). What it returns is the answer: a string as plain text, anything else as JSON,
+   * nothing as `{}`. The sender waits, for at most 10 seconds. Throw, and it gets a 502 without
+   * the reason. The sender is only as trustworthy as whoever has the token: check what it sent.
+   */
+  receive?(message: InboxMessage, ctx: HandlerContext): unknown;
   /**
    * Settings lookups, keyed by the name an options field gives in `x-colony-lookup`: the
    * field becomes a search box (a place by name or postal code, say), and the chosen result

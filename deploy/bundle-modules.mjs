@@ -36,6 +36,7 @@ const OPTIONAL_MODULES = [
   'severe-weather',
   'brief',
   'bambu',
+  'claude-code',
   'commute',
 ];
 

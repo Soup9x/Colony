@@ -27,6 +27,7 @@ import type {
   HandlerContext,
   HttpRequest,
   HttpResponse,
+  InboxAddress,
   Json,
   CheckResult,
   MetricQuery,
@@ -161,6 +162,8 @@ export function createFakeCore(def: ModuleDefinition, opts: FakeCoreOptions = {}
     agentActs: [] as { agentId: string; collector: string; action: string; params: Json }[],
     /** The last sdk.agents.setTargets per collector. */
     agentTargets: new Map<string, Record<string, AgentTarget[]>>(),
+    /** The addresses of sdk.inbox, with their tokens. */
+    inboxes: new Map<string, InboxAddress & { token: string }>(),
   };
   const collectorsAllowed = perms.agentCollectors ?? [];
 
@@ -487,6 +490,31 @@ export function createFakeCore(def: ModuleDefinition, opts: FakeCoreOptions = {}
         return { items: [], more: 0, unchecked: [], watching: 0, ...opts.attention?.() };
       },
     },
+    inbox: {
+      async create(name) {
+        if (!perms.inbox) throw denied('inbox');
+        if (!name.trim() || name.length > 100) throw invalid('Give the address a name.');
+        const boxId = (++seq).toString(16).padStart(12, '0');
+        const box = {
+          id: boxId,
+          name: name.trim(),
+          path: `/api/v1/inbox/${boxId}`,
+          createdAt: new Date(now()).toISOString(),
+          lastReceivedAt: null,
+          token: `token-${boxId}`,
+        };
+        state.inboxes.set(boxId, box);
+        return { ...box };
+      },
+      async list() {
+        if (!perms.inbox) throw denied('inbox');
+        return [...state.inboxes.values()].map(({ token: _, ...box }) => ({ ...box }));
+      },
+      async remove(boxId) {
+        if (!perms.inbox) throw denied('inbox');
+        state.inboxes.delete(boxId);
+      },
+    },
     services: {
       async call<T>(ref: string, method: string, args?: Json) {
         const name = ref.split('@')[0];
@@ -691,6 +719,19 @@ export function createFakeCore(def: ModuleDefinition, opts: FakeCoreOptions = {}
     /** What the module says needs attention, given its integrations. */
     attention: (integrations: WidgetIntegration[] = []): Promise<AttentionItem[]> =>
       Promise.resolve(def.attention ? def.attention({ ...ctx(), integrations }) : []),
+    /**
+     * Send something to one of the module's `sdk.inbox` addresses, as a machine with its token;
+     * resolves with what the sender gets.
+     */
+    async receive(boxId: string, body: Json, path = '') {
+      const box = state.inboxes.get(boxId);
+      if (!box) throw denied('no such inbox address');
+      const fn = need(def.receive, 'receive handler');
+      box.lastReceivedAt = new Date(now()).toISOString();
+      const contentType = typeof body === 'string' ? 'text/plain' : 'application/json';
+      const message = { address: { id: box.id, name: box.name }, path, contentType, body };
+      return (await fn(structuredClone(message), ctx())) ?? {};
+    },
     /** Run a settings lookup (the name an options field gives in `x-colony-lookup`). */
     lookup(name: string, query: string) {
       const fn = need(def.lookups?.[name], `settings lookup "${name}"`);

@@ -268,6 +268,11 @@ function makeSdk(i: WorkerInit): Sdk {
     },
     notify: (n) => call('notify', n),
     attention: { list: () => call('attention.list', {}, 15_000) },
+    inbox: {
+      create: (name) => call('inbox.create', { name }),
+      list: () => call('inbox.list', {}),
+      remove: async (id) => void (await call('inbox.remove', { id })),
+    },
     services: {
       call: (ref, method, args) =>
         call('services.call', { ref, method, args: args ?? null }, 30_000),
@@ -387,6 +392,10 @@ async function handle(method: string, params: unknown): Promise<unknown> {
       const p = params as P<'attention'>;
       return def.attention ? def.attention({ ...ctx(), integrations: p.integrations ?? [] }) : [];
     }
+    case 'receive': {
+      const fn = def.receive ?? notFound('receive handler');
+      return (await fn.call(def, params as P<'receive'>, ctx())) ?? null;
+    }
     case 'lookup': {
       const p = params as P<'lookup'>;
       const fn = def.lookups?.[p.name] ?? notFound(`settings lookup "${p.name}"`);
@@ -487,6 +496,7 @@ async function start(i: WorkerInit): Promise<WorkerCapabilities> {
     ),
     search: typeof def.search === 'function',
     attention: typeof def.attention === 'function',
+    receive: typeof def.receive === 'function',
     lookups: keys(def.lookups),
     migrateSettings: typeof def.migrateSettings === 'function',
   };

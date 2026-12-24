@@ -20,6 +20,23 @@ created on 2026-12-22 (`agent/internal/update/keys/release-2026.pem`).
 
 ### After v1 (2026-12-19)
 
+- **Claude Code** (branch `claude/project-thread-g2afw2`, 2026-12-23): asked for by the owner, to see
+  which agents are working, token usage and maybe billing. New module `claude-code` 1.0.0 with three
+  widgets, a setup page, Needs attention and a notification when an agent waits. Module API revision
+  16, migration 0025 (`core.module_inbox`), no new dependency.
+  - **Core: `sdk.inbox`**, addresses that machines send to with a token of their own. Agent status
+    can't be asked for: there is no API for it, so Claude Code has to report it.
+  - Three sources, all documented by Anthropic: HTTP hooks (needs you, finished), OpenTelemetry events
+    (tokens, tools) and the status line (the plan's limits, which are given nowhere else).
+  - **Only named fields are read.** Hooks carry prompts, answers and paths, and events an email
+    address; none of it is stored or logged.
+  - Cloud sessions send only events, so "finished" and "has a question" can't be told apart there.
+  - **Decision: watching only.** Colony can't answer or steer an agent.
+  - Billing isn't in it: Anthropic offers no way to read a Pro or Max bill, and for the API only an
+    organization's admin key can. Costs are Claude Code's own estimate at API prices.
+  - Tests: unit tests against Postgres, and Claude Code 2.1.357 itself reporting to a real core
+    (prompt, permission, done, tokens) with a pretend Claude API. **Not tried: a real account's plan
+    limits, a cloud session, Windows, and going through Cloudflare.**
 - **Commute** (branch `claude/project-thread-m7q9a3`, 2026-12-23): asked for by the owner. New module
   `commute` 1.0.0: the drive to work with traffic right now, compared with a usual day, with slow
   spots along the way and the car's gas level. No API revision, no migration, no new dependency.

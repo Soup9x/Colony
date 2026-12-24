@@ -27,6 +27,8 @@ export interface ManifestPermissions {
     checks?: boolean;
     /** `sdk.attention`: everything that is wrong now, from the core and every module. */
     attention?: boolean;
+    /** `sdk.inbox`: addresses of its own that other machines can send to (API revision 16). */
+    inbox?: boolean;
 }
 export interface ManifestWidget {
     id: string;
@@ -127,7 +129,7 @@ export interface ManifestAction {
  * Counts the additions within `colonyApi: 1`. Raise it with every change to the module API
  * (contract.test.ts insists). A build from a clone has no version, but it always has this.
  */
-export declare const API_REVISION = 15;
+export declare const API_REVISION = 16;
 export interface Manifest {
     id: string;
     name: string;
@@ -550,6 +552,19 @@ export interface Sdk {
     attention: {
         list(): Promise<AttentionList>;
     };
+    /**
+     * Addresses other machines can send to, each with a token of its own (permission `inbox`, API
+     * revision 16). What arrives goes to `ModuleDefinition.receive` and nowhere else.
+     */
+    inbox: {
+        /** The token is returned only here: Colony keeps no copy. At most 50 addresses. */
+        create(name: string): Promise<InboxAddress & {
+            token: string;
+        }>;
+        list(): Promise<InboxAddress[]>;
+        /** Nothing can be sent there anymore. */
+        remove(id: string): Promise<void>;
+    };
     /** Call a service another module provides ("host-metrics@^1"). */
     services: {
         call<T = Json>(ref: string, method: string, args?: Json): Promise<T>;
@@ -568,6 +583,27 @@ export interface Sdk {
          */
         setTargets(collector: string, targets: Record<string, AgentTarget[]>): Promise<void>;
     };
+}
+/** An address of `sdk.inbox`. */
+export interface InboxAddress {
+    id: string;
+    name: string;
+    /**
+     * Where to POST to, after Colony's own address: `/api/v1/inbox/<id>`, or anything below it. The
+     * token goes in the header `X-Colony-Token`, or `Authorization: Bearer`.
+     */
+    path: string;
+    createdAt: string;
+    lastReceivedAt: string | null;
+}
+/** What someone sent to one of the module's addresses. */
+export interface InboxMessage {
+    address: Pick<InboxAddress, 'id' | 'name'>;
+    /** What came after the address: `v1/logs`, say, or an empty string. */
+    path: string;
+    contentType: string;
+    /** Parsed when it is JSON, else the text. At most 1 MB. */
+    body: Json;
 }
 export interface ColonyEvent {
     id: string;
@@ -817,6 +853,13 @@ export interface ModuleDefinition {
      */
     attention?(ctx: AttentionContext): AttentionItem[] | Promise<AttentionItem[]>;
     /**
+     * Something arrived at one of the module's `sdk.inbox` addresses, with the right token (API
+     * revision 16). What it returns is the answer: a string as plain text, anything else as JSON,
+     * nothing as `{}`. The sender waits, for at most 10 seconds. Throw, and it gets a 502 without
+     * the reason. The sender is only as trustworthy as whoever has the token: check what it sent.
+     */
+    receive?(message: InboxMessage, ctx: HandlerContext): unknown;
+    /**
      * Settings lookups, keyed by the name an options field gives in `x-colony-lookup`: the
      * field becomes a search box (a place by name or postal code, say), and the chosen result
      * fills in that field and others (`x-colony-lookup-fills`).
@@ -928,7 +971,7 @@ export declare function targetsProblem(collector: string, targets: unknown): str
 // ==== testing.ts ====
 import { type FormatPrefs } from './format.ts';
 import type { Manifest } from './manifest.ts';
-import type { Actor, AgentInfo, AgentTarget, AttentionItem, AttentionList, ColonyEvent, Device, DeviceColumnCells, DeviceSectionTarget, HttpRequest, HttpResponse, Json, CheckResult, MetricSample, ModuleDefinition, Notification, Sdk, Status, TlsTarget, VideoSource, WidgetIntegration } from './module.ts';
+import type { Actor, AgentInfo, AgentTarget, AttentionItem, AttentionList, ColonyEvent, Device, DeviceColumnCells, DeviceSectionTarget, HttpRequest, HttpResponse, InboxAddress, Json, CheckResult, MetricSample, ModuleDefinition, Notification, Sdk, Status, TlsTarget, VideoSource, WidgetIntegration } from './module.ts';
 export interface FakeHttpRequest extends HttpRequest {
     url: string;
 }
@@ -1051,6 +1094,11 @@ export declare function createFakeCore(def: ModuleDefinition, opts?: FakeCoreOpt
     search: (query: string) => Promise<import("./module.ts").SearchResult[]>;
     /** What the module says needs attention, given its integrations. */
     attention: (integrations?: WidgetIntegration[]) => Promise<AttentionItem[]>;
+    /**
+     * Send something to one of the module's `sdk.inbox` addresses, as a machine with its token;
+     * resolves with what the sender gets.
+     */
+    receive(boxId: string, body: Json, path?: string): Promise<{}>;
     /** Run a settings lookup (the name an options field gives in `x-colony-lookup`). */
     lookup(name: string, query: string): Promise<import("./module.ts").LookupResult[]>;
     job(jobId: string, data?: Json): Promise<{
@@ -1106,6 +1154,10 @@ export declare function createFakeCore(def: ModuleDefinition, opts?: FakeCoreOpt
     }[];
     /** The last sdk.agents.setTargets per collector. */
     agentTargets: Map<string, Record<string, AgentTarget[]>>;
+    /** The addresses of sdk.inbox, with their tokens. */
+    inboxes: Map<string, InboxAddress & {
+        token: string;
+    }>;
     sdk: Sdk;
 };
 export type FakeCore = ReturnType<typeof createFakeCore>;
@@ -1583,6 +1635,10 @@ export declare class RpcPeer {
             "read",
             "write"
           ]
+        },
+        "inbox": {
+          "description": "sdk.inbox: addresses of the module's own that other machines can send to, each with a token.",
+          "type": "boolean"
         },
         "network": {
           "description": "Hosts the backend may call through sdk.http.fetch. Exact hostnames, *.wildcards, optional :port, \"integration\" for the hosts of bound integrations, or \"widgets\" for the hosts of URLs in this module's widget options on boards.",
