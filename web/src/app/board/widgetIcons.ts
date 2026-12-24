@@ -9,6 +9,7 @@ const MODULES: Record<string, string> = {
   bambu: 'printer',
   'claude-code': 'terminal',
   cloudflare: 'cloud',
+  commute: 'route',
   disks: 'hard-drive',
   docker: 'box',
   essentials: 'layout',

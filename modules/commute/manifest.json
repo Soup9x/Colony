@@ -1,0 +1,149 @@
+{
+  "id": "commute",
+  "name": "Commute",
+  "version": "1.0.0",
+  "description": "How long the drive to work takes right now, what slows it down, and whether there is enough gas for it. Traffic from TomTom, with a free key of your own.",
+  "author": "Colony",
+  "license": "MIT",
+  "colonyApi": 1,
+  "permissions": {
+    "network": ["api.tomtom.com"]
+  },
+  "provides": ["commute@1"],
+  "consumes": ["ford-car@1"],
+  "resources": {
+    "memoryMb": 64
+  },
+  "settingsSchema": {
+    "type": "object",
+    "properties": {
+      "apiKey": {
+        "type": "string",
+        "title": "TomTom API key",
+        "description": "Free, no credit card: make an account at my.tomtom.com, open API & SDK Keys and copy the key that is there.",
+        "format": "password",
+        "maxLength": 200
+      }
+    }
+  },
+  "widgets": [
+    {
+      "id": "drive",
+      "name": "Commute",
+      "description": "The drive to work in the morning and back home later: time with traffic, slow spots, arrival, and your car's gas level.",
+      "element": "colony-commute-drive",
+      "sizes": ["4x2", "2x2", "3x2", "6x2", "3x3", "4x3", "4x4"],
+      "appearance": {
+        "showTitle": false
+      },
+      "optionsSchema": {
+        "type": "object",
+        "properties": {
+          "home": {
+            "type": "string",
+            "title": "Home address",
+            "description": "Type it with the city, then pick it from the list. Not shown on the board.",
+            "maxLength": 300,
+            "x-colony-lookup": "home",
+            "x-colony-lookup-fills": ["homeLat", "homeLon"],
+            "x-colony-private": true
+          },
+          "homeLat": {
+            "type": "number",
+            "format": "colony-latitude",
+            "title": "Home latitude",
+            "description": "Filled in by the address; or type exact coordinates.",
+            "minimum": -90,
+            "maximum": 90,
+            "x-colony-private": true
+          },
+          "homeLon": {
+            "type": "number",
+            "format": "colony-longitude",
+            "title": "Home longitude",
+            "description": "West is negative.",
+            "minimum": -180,
+            "maximum": 180,
+            "x-colony-private": true
+          },
+          "work": {
+            "type": "string",
+            "title": "Work address",
+            "description": "Type it with the city, then pick it from the list. Not shown on the board.",
+            "maxLength": 300,
+            "x-colony-lookup": "work",
+            "x-colony-lookup-fills": ["workLat", "workLon"],
+            "x-colony-private": true
+          },
+          "workLat": {
+            "type": "number",
+            "format": "colony-latitude",
+            "title": "Work latitude",
+            "minimum": -90,
+            "maximum": 90,
+            "x-colony-private": true
+          },
+          "workLon": {
+            "type": "number",
+            "format": "colony-longitude",
+            "title": "Work longitude",
+            "minimum": -180,
+            "maximum": 180,
+            "x-colony-private": true
+          },
+          "workName": {
+            "type": "string",
+            "title": "Name for work",
+            "description": "The name on the board, such as Office or School.",
+            "default": "Work",
+            "maxLength": 40
+          },
+          "direction": {
+            "type": "string",
+            "title": "Which way",
+            "oneOf": [
+              { "const": "auto", "title": "There first, home later in the day" },
+              { "const": "there", "title": "Always there" },
+              { "const": "back", "title": "Always home" }
+            ],
+            "default": "auto"
+          },
+          "switchHour": {
+            "type": "integer",
+            "title": "Show the way home from (hour)",
+            "description": "0 to 23, so 12 is noon. For the first choice above.",
+            "minimum": 0,
+            "maximum": 23,
+            "default": 12
+          },
+          "avoidTolls": {
+            "type": "boolean",
+            "title": "Avoid toll roads",
+            "default": false
+          },
+          "units": {
+            "type": "string",
+            "title": "Distance",
+            "oneOf": [
+              { "const": "auto", "title": "As in my settings (miles with °F)" },
+              { "const": "us", "title": "Miles" },
+              { "const": "metric", "title": "Kilometers" }
+            ],
+            "default": "auto"
+          },
+          "gas": {
+            "type": "boolean",
+            "title": "Show the gas level",
+            "description": "From the Ford car module, when it is installed and connected.",
+            "default": true
+          }
+        }
+      },
+      "data": {
+        "provider": "drive",
+        "intervalSec": 60,
+        "staleAfterSec": 900
+      }
+    }
+  ]
+}

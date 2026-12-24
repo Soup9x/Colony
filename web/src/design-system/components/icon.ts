@@ -82,6 +82,8 @@ export const ICONS: Record<string, string> = {
   printer:
     '<rect x="3.5" y="3.5" width="17" height="17" rx="2"/><path d="M3.5 8h17M12 8v3M10 11h4l-2 2.2zM7.5 17h9"/>',
   expand: '<path d="M4 9V4h5M15 4h5v5M20 15v5h-5M9 20H4v-5"/>',
+  route:
+    '<circle cx="6" cy="19" r="2.5"/><path d="M8.5 19H16a3.5 3.5 0 000-7H8a3.5 3.5 0 010-7h7.5"/><circle cx="18" cy="5" r="2.5"/>',
   car: '<path d="M4 16.5H3v-4.2l2.4-1L7.6 7h7.8l3 4.3 2.6 1v4.2h-1.5M9.5 16.5h5"/><circle cx="6.8" cy="16.8" r="2"/><circle cx="17.2" cy="16.8" r="2"/>',
   branch:
     '<circle cx="6" cy="5.5" r="2.5"/><circle cx="6" cy="18.5" r="2.5"/><circle cx="18" cy="18.5" r="2.5"/><path d="M6 8v8M18 16v-6a4 4 0 00-4-4h-3M13.5 3L10.5 6l3 3"/>',
