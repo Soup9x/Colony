@@ -892,6 +892,13 @@
     "removeAdminBody": "They're signed out at once and can't sign in again. API keys they made stop working.",
     "selfHint": "Change your own password and 2FA in Settings → Security."
   },
+  "fullScreen": {
+    "enter": "Full screen",
+    "enterHint": "Show only this board, without Colony's and the browser's bars",
+    "fill": "Hide the browser's bars",
+    "leave": "Leave full screen",
+    "leaveHint": "Or press Esc"
+  },
   "kiosk": {
     "loading": "Loading…",
     "notFoundTitle": "This board isn't available",
