@@ -20,6 +20,16 @@ created on 2026-12-22 (`agent/internal/update/keys/release-2026.pem`).
 
 ### After v1 (2026-12-19)
 
+- **Full screen boards** (branch `claude/project-thread-e6ujrq`, 2026-12-25): asked for by the owner,
+  for a second monitor. A "Full screen" button on every board hides Colony's bars and the browser's,
+  and the board uses the whole width. Esc, or the bar that shows while the mouse moves, leaves it.
+  Web only (`web/src/app/fullScreen.tsx`): no API revision, no migration, no new dependency.
+  - `?full` in the address hides Colony's bars, so it outlasts a reload and can be bookmarked. The
+    browser's own full screen doesn't: browsers only start it from a click, so after a reload (a
+    module update does one) its bars are back until "Hide the browser's bars" is chosen.
+  - iPhones have no full screen for web pages: only Colony's bars go there.
+  - Tests: unit tests and `e2e/tests/full-screen.spec.ts`, run against a real core in Chromium.
+    **Not tried: a real second monitor, Firefox and Safari.**
 - **Claude Code** (branch `claude/project-thread-g2afw2`, 2026-12-23): asked for by the owner, to see
   which agents are working, token usage and maybe billing. New module `claude-code` 1.0.0 with three
   widgets, a setup page, Needs attention and a notification when an agent waits. Module API revision

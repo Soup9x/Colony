@@ -3,6 +3,7 @@ import { NavLink, Outlet } from 'react-router';
 import { useLogout, useMe } from './auth.js';
 import { LiveBridge } from './components/LiveBridge.js';
 import { CommandPalette, useCommandPalette } from './search/CommandPalette.js';
+import { FullScreenBar, useFullScreen } from './fullScreen.js';
 import { usePages } from './pages/ModuleRoutePage.js';
 import { getTheme, setTheme, useThemeTokens } from './theme.js';
 import { useFormat } from './useFormat.js';
@@ -24,9 +25,10 @@ export function Shell() {
   const updates = useUpdates(); // admins only
   const version = useVersion();
   const fmt = useFormat();
+  const { full } = useFullScreen();
 
   return (
-    <div className="shell">
+    <div className={full ? 'shell is-full-screen' : 'shell'}>
       <header className="topbar colony-topbar">
         <NavLink to="/" className="brand">
           <img src={logo} alt="" width={26} height={26} />
@@ -119,6 +121,7 @@ export function Shell() {
           ) : null}
         </footer>
       ) : null}
+      <FullScreenBar />
       <LiveBridge />
       {palette ? <CommandPalette onClose={() => setPalette(false)} /> : null}
     </div>

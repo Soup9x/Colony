@@ -16,6 +16,7 @@ import { useMe } from '../auth.js';
 import { BoardGrid } from '../board/BoardGrid.js';
 import type { Breakpoint } from '@colony/sdk/board';
 import { useFormat } from '../useFormat.js';
+import { useFullScreen } from '../fullScreen.js';
 import { ItemSettingsDialog } from '../board/dialogs.js';
 import { WidgetPicker } from '../board/WidgetPicker.js';
 import { holdReload } from '../board/modules.js';
@@ -133,6 +134,7 @@ function BoardView({ board, queryKey }: { board: BoardDoc; queryKey: unknown[] }
   // Board options: header (the title row) and clock. The editing tools stay regardless.
   const showTitle = board.options.header !== false || editing;
   const showClock = Boolean(board.options.clock);
+  const { full, enter: enterFullScreen } = useFullScreen();
 
   // The board's theme override and custom CSS apply while it's shown.
   useEffect(() => {
@@ -190,7 +192,7 @@ function BoardView({ board, queryKey }: { board: BoardDoc; queryKey: unknown[] }
   return (
     <main className={`board colony-board ${editing ? 'is-editing' : ''}`} data-board={board.slug}>
       <BoardBackground background={board.background} />
-      {list.length > 1 || (isAdmin && editing) ? (
+      {!full && (list.length > 1 || (isAdmin && editing)) ? (
         <nav className="board-tabs" aria-label={t('board.switch')} ref={tabs}>
           <span className="board-tabs-label" aria-hidden="true">
             {t('board.boards')}
@@ -222,7 +224,7 @@ function BoardView({ board, queryKey }: { board: BoardDoc; queryKey: unknown[] }
         </nav>
       ) : null}
 
-      {showTitle || showClock || canEdit ? (
+      {showTitle || showClock || !full ? (
         <div className="board-header">
           {showTitle ? (
             <h1 className="colony-board-title">{board.name}</h1>
@@ -296,7 +298,18 @@ function BoardView({ board, queryKey }: { board: BoardDoc; queryKey: unknown[] }
               </colony-button>
             </div>
           ) : null}
-          {canEdit ? (
+          {full || editing ? null : (
+            <colony-button
+              variant="ghost"
+              size="sm"
+              title={t('fullScreen.enterHint')}
+              onClick={enterFullScreen}
+            >
+              <colony-icon name="expand" size={14}></colony-icon>
+              {t('fullScreen.enter')}
+            </colony-button>
+          )}
+          {canEdit && !full ? (
             <colony-button
               variant={editing ? 'primary' : 'ghost'}
               size="sm"

@@ -349,6 +349,38 @@
   }
 }
 
+/* Full screen (fullScreen.tsx): only the board, on the whole width. */
+.is-full-screen > :is(.topbar, .app-footer) {
+  display: none;
+}
+.is-full-screen > .board {
+  max-width: none;
+}
+.full-screen-bar {
+  position: fixed;
+  top: var(--colony-space-3);
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 50;
+  display: flex;
+  gap: var(--colony-space-1);
+  padding: var(--colony-space-1);
+  border: 1px solid var(--colony-color-border);
+  border-radius: var(--colony-radius-lg);
+  background: var(--colony-color-surface-raised);
+  box-shadow: var(--colony-shadow);
+  transition: opacity var(--colony-motion-normal) var(--colony-ease);
+}
+/* Out of the way, but the keyboard still reaches it. */
+.full-screen-bar:not(.is-awake, :focus-within) {
+  opacity: 0;
+  pointer-events: none;
+}
+:root[data-pointer-idle],
+:root[data-pointer-idle] * {
+  cursor: none;
+}
+
 .page {
   width: 100%;
   max-width: 1100px;
