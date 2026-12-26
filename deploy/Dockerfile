@@ -65,6 +65,7 @@ COPY modules/brief/package.json modules/brief/
 COPY modules/bambu/package.json modules/bambu/
 COPY modules/claude-code/package.json modules/claude-code/
 COPY modules/commute/package.json modules/commute/
+COPY modules/xbox/package.json modules/xbox/
 RUN pnpm install --frozen-lockfile --filter @colony/core... --filter @colony/web... \
       --filter @colony/updater... \
       --filter colony-module-apps... --filter colony-module-essentials... \
@@ -81,7 +82,7 @@ RUN pnpm install --frozen-lockfile --filter @colony/core... --filter @colony/web
       --filter colony-module-severe-weather... \
       --filter colony-module-brief... --filter colony-module-bambu... \
       --filter colony-module-claude-code... \
-      --filter colony-module-commute...
+      --filter colony-module-commute... --filter colony-module-xbox...
 COPY tsconfig.base.json ./
 COPY sdk sdk
 COPY core core
@@ -115,6 +116,7 @@ COPY modules/brief modules/brief
 COPY modules/bambu modules/bambu
 COPY modules/claude-code modules/claude-code
 COPY modules/commute modules/commute
+COPY modules/xbox modules/xbox
 COPY deploy/bundle-modules.mjs deploy/
 # "@colony/core..." builds core's workspace dependencies (the SDK) first. The official
 # modules are packed into the bundled registry and installed on first boot.

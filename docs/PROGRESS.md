@@ -27,6 +27,23 @@ created on 2026-12-22 (`agent/internal/update/keys/release-2026.pem`).
   - Below 900 px the search button is only its icon, so more tabs fit.
   - Web only: no API revision, no migration, no new dependency.
   - Tests: `fitCount.test.ts` and `e2e/tests/top-nav.spec.ts`. e2e specs open tabs with `openTab`.
+- **Xbox** (branch `claude/project-thread-a1r34w`, 2026-12-26): asked for by the owner. New module
+  `xbox` 1.0.0: which Xbox friends are online and what they play, in one widget, with a page to sign
+  in. No API revision, no migration, no new dependency.
+  - **Decision: the owner's own app registration at Microsoft, and Xbox asked directly.** The
+    alternative, OpenXBL, needs only an API key, but puts a third party between Colony and the
+    owner's Xbox account.
+  - Signing in uses a code (OAuth device flow): no client secret, and no address to come back to, so
+    it works without https.
+  - Xbox documents its people service for game studios only. Addresses, headers and fields follow
+    `python-xbox` 0.4.0, which Home Assistant's integration uses. If Microsoft changes them, the
+    widget says so.
+  - Friends are asked for once a minute while a board shows them. A daily renewal keeps the sign-in
+    from ending after 90 days without use.
+  - Names can be left out for public boards; then they aren't sent at all. Real names never are.
+  - Tests: unit tests, and a real core in Chromium with a stand-in for Microsoft and Xbox over https
+    (sign-in, dark, light, phone). **Not tried: a real app registration, sign-in or friends list**,
+    which need the owner's account.
 - **Watch Riskwatch on a board** (branch `claude/project-thread-mcd5ra`, 2026-12-26): asked for by
   the owner. `riskwatch` 1.4.0 adds a player widget: pick a live game, a feed or a channel, and it
   plays with sound. No API revision, no migration, no new dependency.
@@ -35,7 +52,6 @@ created on 2026-12-22 (`agent/internal/update/keys/release-2026.pem`).
     sign-in and limits. It needs a change to Riskwatch (`/embed/` pages and
     `RISKWATCH_EMBED_ORIGINS`), and the widget says so until that is set.
   - Both addresses have to share a domain (or an IP address), or the browser keeps the sign-in back.
-
 - **Address search that says what is wrong** (branch `claude/project-thread-m7q9a3`, 2026-12-26): the
   owner's TomTom key was refused, but the address field only ever said "Searching…". The page asked
   a failing module twice more, over 3 seconds, and every pause in typing started that again.

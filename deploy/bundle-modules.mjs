@@ -38,6 +38,7 @@ const OPTIONAL_MODULES = [
   'bambu',
   'claude-code',
   'commute',
+  'xbox',
 ];
 
 const [outArg, ...ids] = process.argv.slice(2);
