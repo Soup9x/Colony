@@ -4,12 +4,16 @@ import { describe, expect, it } from 'vitest';
 import manifestJson from '../manifest.json' with { type: 'json' };
 import mod from './backend.ts';
 import {
+  frameOrigins,
   teamLogo,
+  type PlayerChannels,
+  type PlayerData,
   type GamesData,
   type RedZoneData,
   type ScoreboardData,
   type ServerData,
   type SportsEvent,
+  waysOf,
   type WatchingData,
 } from './riskwatch.ts';
 
@@ -118,6 +122,8 @@ interface Fake {
   spoilerFree?: boolean;
   calls?: FakeHttpRequest[];
   streams?: unknown[];
+  /** The player page's Content-Security-Policy; without it, a Riskwatch that allows nobody. */
+  csp?: string;
 }
 
 function riskwatch(o: Fake = {}) {
@@ -125,6 +131,12 @@ function riskwatch(o: Fake = {}) {
     o.calls?.push(req);
     const u = new URL(req.url);
     const auth = req.headers?.authorization;
+    if (u.pathname === '/embed/watch/1')
+      return {
+        status: auth ? 500 : 200,
+        body: '<!doctype html>',
+        ...(o.csp ? { headers: { 'content-security-policy': o.csp } } : {}),
+      };
     if (auth !== `Bearer ${KEY}` && auth !== 'Bearer rwk_viewer_key')
       return { status: 401, body: '{"error":{"code":"unauthorized","message":"no"}}' };
     const admin = auth === `Bearer ${KEY}` && o.admin !== false;
@@ -171,6 +183,14 @@ function riskwatch(o: Fake = {}) {
               },
             ],
           },
+        ],
+      });
+    if (p === '/channels')
+      return json({
+        items: [
+          { id: 12, name: 'ESPN', number: 206, enabled: true, active_stream_count: 2 },
+          { id: 13, name: 'ESPN off', number: 207, enabled: false, active_stream_count: 2 },
+          { id: 14, name: 'ESPN empty', number: null, enabled: true, active_stream_count: 0 },
         ],
       });
     if (!admin) return forbidden;
@@ -449,6 +469,69 @@ describe('riskwatch now watching widget', () => {
       admin: false,
       channels: [],
     });
+  });
+});
+
+describe('riskwatch player widget', () => {
+  const CSP = "frame-ancestors 'self' https://colony.example.com http://192.168.1.9:8080";
+
+  it('offers live games with every way to watch, and the sites the player may be shown on', async () => {
+    const calls: FakeHttpRequest[] = [];
+    const c = core({ calls, csp: CSP, admin: false });
+    const bound = integration('rwk_viewer_key');
+    bound.config = { url: URL_, linkUrl: 'https://tv.example.com' };
+    const d = (await c.widget('player', {}, bound)) as unknown as PlayerData;
+    expect(d.url).toBe('https://tv.example.com');
+    expect(d.allowed).toEqual(['https://colony.example.com', 'http://192.168.1.9:8080']);
+    // 2 starts in two hours: too early to watch.
+    expect(d.games.map((g) => g.id)).toEqual([1]);
+    expect(d.games[0]).toMatchObject({
+      title: 'Hawks @ Lakers',
+      live: true,
+      ways: [{ kind: 'channel', id: 9001, label: 'Main', title: 'Hawks @ Lakers' }],
+    });
+    // Neither the key nor the score reaches the board.
+    expect(JSON.stringify(d)).not.toMatch(/rwk_|"91"|"88"/);
+  });
+
+  it('orders the ways to watch: own channel, its feeds, guide channels, provider feeds', () => {
+    const e = event(9, {
+      channels: [
+        { channel_id: 1, name: 'ESPN', kind: 'guide', feed: '', waiting: false },
+        { channel_id: 2, name: 'x', kind: 'event', feed: 'Away', waiting: false },
+        { channel_id: 3, name: 'x', kind: 'event', feed: '', waiting: false },
+      ],
+      streams: [
+        { stream_id: 4, feed: '', alternate: true },
+        { stream_id: 5, feed: 'Home' },
+      ],
+    });
+    expect(waysOf(e).map((w) => [w.kind, w.id, w.label])).toEqual([
+      ['channel', 3, 'Main'],
+      ['channel', 2, 'Away'],
+      ['channel', 1, 'ESPN'],
+      ['stream', 5, 'Home'],
+      ['stream', 4, 'Alternate view'],
+    ]);
+  });
+
+  it('says when Riskwatch lets nobody show its player', async () => {
+    const d = (await core().widget('player', {}, integration())) as unknown as PlayerData;
+    expect(d.allowed).toBeNull();
+    expect(frameOrigins("default-src 'self'; frame-ancestors 'self'")).toBeNull();
+    expect(frameOrigins("default-src 'self'; frame-ancestors https://a.example")).toEqual([
+      'https://a.example',
+    ]);
+  });
+
+  it('finds channels that can play', async () => {
+    const calls: FakeHttpRequest[] = [];
+    const c = core({ calls });
+    const find = (q: string) =>
+      c.widget('player', {}, integration(), { q }) as unknown as Promise<PlayerChannels>;
+    expect(await find('espn & co')).toEqual({ channels: [{ id: 12, name: 'ESPN', number: 206 }] });
+    expect(new URL(calls.at(-1)!.url).searchParams.get('q')).toBe('espn & co');
+    expect(await find('  ')).toEqual({ channels: [] });
   });
 });
 

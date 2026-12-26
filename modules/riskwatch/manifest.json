@@ -1,7 +1,7 @@
 {
   "id": "riskwatch",
   "name": "Riskwatch",
-  "version": "1.3.0",
+  "version": "1.4.0",
   "description": "Live games, RedZone and server health from your Riskwatch IPTV server, with Watch links that open its player.",
   "author": "Colony",
   "license": "MIT",
@@ -207,6 +207,22 @@
       },
       "appearance": {
         "showTitle": true
+      }
+    },
+    {
+      "id": "player",
+      "name": "Riskwatch player",
+      "description": "Pick a live game or channel and watch it on the board, in Riskwatch's own player.",
+      "element": "colony-riskwatch-player",
+      "sizes": ["4x3", "3x2", "4x2", "3x3", "4x4", "6x4", "6x6"],
+      "integrationTypes": ["server"],
+      "data": {
+        "provider": "player",
+        "intervalSec": 60,
+        "staleAfterSec": 300
+      },
+      "appearance": {
+        "showTitle": false
       }
     },
     {
