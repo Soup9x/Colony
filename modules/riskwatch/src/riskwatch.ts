@@ -120,7 +120,12 @@ export interface SportsEvent {
   home_score: string;
   away_score: string;
   estimated_end: string;
-  streams: { stream_id: number; feed: string; alternate?: boolean }[];
+  streams: {
+    stream_id: number;
+    feed: string;
+    alternate?: boolean;
+    provider_name?: string;
+  }[];
   channels: WatchChannel[];
 }
 
@@ -609,4 +614,104 @@ export function watching(
     viewers: channels.reduce((n, c) => n + c.viewers.length, 0),
     channels,
   };
+}
+
+// ---- Player ----------------------------------------------------------------------------
+
+/** Something Riskwatch's player can play: a channel, or one provider feed of a game. */
+export interface Playable {
+  kind: 'channel' | 'stream';
+  id: number;
+  /** "Main", "Away", "ESPN": which one of a game's it is. */
+  label: string;
+  /** What it is on its own, for the bar above the picture. */
+  title: string;
+}
+
+export interface PlayerGame {
+  id: number;
+  title: string;
+  league: string;
+  live: boolean;
+  detail: string;
+  start: string;
+  waiting: boolean;
+  /** The best one first; never empty. */
+  ways: Playable[];
+}
+
+export interface PlayerData {
+  server: string;
+  /** Where the browser opens Riskwatch. */
+  url: string;
+  /**
+   * The sites Riskwatch lets show its player (its RISKWATCH_EMBED_ORIGINS). Null when it lets
+   * none: not set, or a Riskwatch from before the player page.
+   */
+  allowed: string[] | null;
+  games: PlayerGame[];
+}
+
+/** What the picker's search finds (`context.load`). */
+export interface PlayerChannels {
+  channels: { id: number; name: string; number: number | null }[];
+}
+
+/** The origins in a `frame-ancestors` policy, which only Riskwatch's player pages have. */
+export function frameOrigins(csp: string | undefined): string[] | null {
+  const rule = /(?:^|;)\s*frame-ancestors\s+([^;]*)/i.exec(csp ?? '');
+  const list = (rule?.[1] ?? '').split(/\s+/).filter((s) => /^https?:\/\//i.test(s));
+  return list.length ? list : null;
+}
+
+/** Everything that carries a game: its own channels, guide channels, then provider feeds. */
+export function waysOf(e: SportsEvent): Playable[] {
+  const name = title(e);
+  const rank = (c: WatchChannel) => (c.kind === 'event' ? (c.feed ? 1 : 0) : 2);
+  const channels = [...e.channels].sort((a, b) => rank(a) - rank(b));
+  const feeds = [...e.streams].sort((a, b) => Number(!!a.alternate) - Number(!!b.alternate));
+  return [
+    ...channels.map((c): Playable => {
+      const label = c.kind === 'event' ? c.feed || 'Main' : c.name;
+      const id = c.channel_id;
+      return { kind: 'channel', id, label, title: label === 'Main' ? name : `${name} · ${label}` };
+    }),
+    ...feeds.map((s): Playable => {
+      const label = s.feed || (s.alternate ? 'Alternate view' : s.provider_name || 'Provider feed');
+      return { kind: 'stream', id: s.stream_id, label, title: `${name} · ${label}` };
+    }),
+  ];
+}
+
+/** Channels are often on air with the pregame show about this early. */
+const SOON_MS = 30 * 60_000;
+
+/** The games to pick from: live, then starting within half an hour. */
+export function playerGames(events: SportsEvent[], now: number): PlayerGame[] {
+  const out: PlayerGame[] = [];
+  for (const e of events) {
+    if (e.removed) continue;
+    const live = isLive(e, now);
+    const start = Date.parse(e.start_at);
+    const soon = e.status === 'scheduled' && !e.time_tbd && start > now && start <= now + SOON_MS;
+    const ways = live || soon ? waysOf(e) : [];
+    if (!ways.length) continue;
+    const own = e.channels.filter((c) => c.kind === 'event');
+    out.push({
+      id: e.id,
+      title: title(e),
+      league: e.league_abbreviation || e.league_name,
+      live,
+      detail: live ? e.status_detail : '',
+      start: e.start_at,
+      waiting: own.length > 0 && own.every((c) => c.waiting),
+      ways,
+    });
+  }
+  return out.sort(
+    (a, b) =>
+      Number(b.live) - Number(a.live) ||
+      a.start.localeCompare(b.start) ||
+      a.title.localeCompare(b.title),
+  );
 }

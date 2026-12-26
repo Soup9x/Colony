@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.4.0
+
+- New widget "Riskwatch player": pick a live game, one of its feeds or any channel, and watch it
+  on the board with sound. It shows Riskwatch's own player, so the video goes straight from
+  Riskwatch to your browser. Riskwatch has to allow it first (`RISKWATCH_EMBED_ORIGINS`); the
+  widget says what to set.
+
 ## 1.3.0
 
 - "Riskwatch games" shows each game as a strip in its teams' colors, with logos and the score or

@@ -32,6 +32,9 @@ player.
   the picture's quality when Riskwatch has measured it, and per viewer the device and how long.
   Everyone who can open the board sees the names; an option hides them. IP addresses are never
   passed to Colony's pages.
+- **Widget "Riskwatch player"**: pick a live game (or one of its feeds, or one starting within
+  half an hour) or find any channel, and watch it on the board with sound. See
+  [Watching on a board](#watching-on-a-board).
 - **Widget "Riskwatch server"** (admin key): people watching, event channels on air, Fix
   issues, provider connections in use against each limit, and an update badge.
 - **Widget "Riskwatch RedZone"**: each RedZone channel's game on screen and the closest games
@@ -48,8 +51,26 @@ player.
 - **Search**: a team, league or race name finds its live or next games (from a schedule cached
   every 10 minutes); a live game links straight to the player.
 
-Video never goes through Colony, and Riskwatch can't be shown in a window inside Colony
-(it refuses to be framed). Channel logos aren't shown: Riskwatch serves them only to signed-in
+## Watching on a board
+
+The player widget shows Riskwatch's own player page in a frame. The video goes straight from
+Riskwatch to your browser, never through Colony.
+
+1. Use a Riskwatch that has `RISKWATCH_EMBED_ORIGINS`, and set it to the address you open Colony
+   at, e.g. `RISKWATCH_EMBED_ORIGINS=https://colony.example.com` in the `.env` in Riskwatch's
+   folder. Separate several addresses with commas. Then run `docker compose up -d` there.
+2. Sign in to Riskwatch in the same browser. Everyone watches as themselves, within their own
+   stream limit: seeing the board is not enough to watch.
+
+Browsers pass that sign-in on only when both addresses belong together: `colony.example.com`
+with `tv.example.com`, or one IP address with two ports. If Colony is on `https`, Riskwatch has
+to be too (**Public address (for links)**). Behind Cloudflare Access, sign in to Riskwatch there
+first: its sign-in page can't be shown in a frame.
+
+The widget never starts by itself, as a stream takes one of your provider's connections; it offers
+what you watched last. Moving or resizing it can start the stream over.
+
+Channel logos aren't shown: Riskwatch serves them only to signed-in
 browsers or through output-token URLs, which shouldn't end up in Colony's pages.
 
 Permissions it asks for: reach the addresses of your Riskwatch integrations, and keep their
