@@ -22,6 +22,7 @@ import {
   totals,
   withoutDocker,
   type Change,
+  type Container,
   type ContainerDetail,
   type HostView,
   type Reading,
@@ -39,6 +40,13 @@ import {
 const snaps = new Map<string, Snapshot>();
 const saved = new Map<string, number>();
 const written = new Map<string, number>();
+/**
+ * Per host, what actions just did to its containers, by name. An agent takes one reading at a
+ * time, so only the first one after an action can have begun before it finished.
+ */
+const acted = new Map<string, Map<string, { at: number; container: Container }>>();
+/** A reading takes at most one interval (15 s); one that comes later is newer than the action. */
+const ACTED_MS = 20_000;
 let agentCache: { at: number; list: AgentInfo[] } | null = null;
 
 const SAVE_EVERY_MS = 5 * 60_000;
@@ -90,6 +98,8 @@ export async function onSample(sdk: Sdk, event: ColonyEvent) {
   const s = event.payload as unknown as AgentSample;
   if (s?.collector !== 'docker' || typeof s.agentId !== 'string') return;
   const prev = snaps.get(s.agentId);
+  const done = acted.get(s.agentId);
+  acted.delete(s.agentId);
   // Colony's clock, not the host's: a host whose clock is off still looks live.
   const at = Number.isNaN(Date.parse(event.time)) ? new Date().toISOString() : event.time;
   if (s.error) {
@@ -107,6 +117,17 @@ export async function onSample(sdk: Sdk, event: ColonyEvent) {
     sdk.log.warn('ignored a malformed docker reading', { agent: s.agentId });
     return;
   }
+  // Begun before an action finished: it still has the state from before.
+  if (done)
+    reading.containers = reading.containers.map((c) => {
+      const a = done.get(c.name);
+      const outdated =
+        a &&
+        a.container.id === c.id &&
+        Date.now() - a.at < ACTED_MS &&
+        isRunning(a.container.state) !== isRunning(c.state);
+      return outdated ? a.container : c;
+    });
   const next: Snapshot = { agentId: s.agentId, at, reading };
   snaps.set(s.agentId, next);
   const found = changes(prev?.reading ?? null, reading);
@@ -234,6 +255,8 @@ function action(kind: keyof typeof VERB) {
       if (container.health) container.health = 'starting';
       container.status = 'Up';
     }
+    if (!acted.has(agent.id)) acted.set(agent.id, new Map());
+    acted.get(agent.id)!.set(ref.name, { at: Date.now(), container });
     const change: Change | null =
       kind === 'restart'
         ? { type: 'container.restarted', container }
@@ -262,6 +285,7 @@ export default defineModule({
     snaps.clear();
     saved.clear();
     written.clear();
+    acted.clear();
     agentCache = null;
     for (const { value } of await sdk.kv.list(KV)) {
       const s = value as unknown as Snapshot;

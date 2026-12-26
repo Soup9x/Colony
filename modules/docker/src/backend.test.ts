@@ -264,6 +264,24 @@ describe('docker module', () => {
     expect(core.published.map((e) => e.type)).toEqual(['container.stopped']);
   });
 
+  it('shows the result of an action when a reading from before it comes in late', async () => {
+    const { core, sample } = setup({
+      agentAct: async () => ({ id: 'web000000000', state: 'exited' }),
+    });
+    await core.start();
+    await sample('nas', reading(c('web')));
+    expect(await core.action('stop', 'container:nas/web')).toMatchObject({ ok: true });
+    const state = async () => ((await core.page('all')) as Page).hosts[0]!.containers[0]!.state;
+
+    await sample('nas', reading(c('web')));
+    expect(await state()).toBe('exited');
+    expect(core.published.map((e) => e.type)).toEqual(['container.stopped']);
+
+    // The next one began after the action: somebody started it again.
+    await sample('nas', reading(c('web')));
+    expect(await state()).toBe('running');
+  });
+
   it('starts, stops and restarts through the agent, after the checks', async () => {
     const { core, sample } = setup({
       agentAct: (_agent, _col, action) => ({

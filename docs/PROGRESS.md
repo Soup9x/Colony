@@ -20,6 +20,10 @@ created on 2026-12-22 (`agent/internal/update/keys/release-2026.pem`).
 
 ### After v1 (2026-12-19)
 
+- **A stopped container no longer shows as running again** (branch `claude/project-thread-0jhvd2`,
+  2026-12-26): `docker` 1.4.2. A reading the agent began before an action finished could arrive after
+  it and bring the old state back for up to 15 seconds. The first reading after an action no longer
+  overrules it. This also failed `docker.spec.ts` now and then, on main too.
 - **Top bar tabs that don't fit** (branch `claude/project-thread-0jhvd2`, 2026-12-26): reported by the
   owner on a 1067 px wide window. The tabs scrolled sideways, but without a scrollbar, so a mouse
   couldn't reach the last ones. Now they are under a "More" button (`web/src/app/TopNav.tsx`), which
