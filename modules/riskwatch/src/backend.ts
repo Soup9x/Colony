@@ -1,12 +1,14 @@
 import { defineModule, type Json, type Sdk } from '@colony/sdk';
 import {
   api,
+  frameOrigins,
   gameOn,
   gamesOptions,
   hostOf,
   isLive,
   onAir,
   pickGames,
+  playerGames,
   redzone,
   RiskwatchError,
   serverOf,
@@ -22,6 +24,8 @@ import {
   type GamesData,
   type OnAir,
   type PickedGames,
+  type PlayerChannels,
+  type PlayerData,
   type RedZoneData,
   type RedZoneStatus,
   type ScoreboardData,
@@ -347,6 +351,55 @@ async function serverData(sdk: Sdk, server: Server): Promise<ServerData> {
   return summarize(server, dash, update, info.version, Date.now());
 }
 
+// ---- Player ----------------------------------------------------------------------------
+
+/** Which sites Riskwatch lets show its player, asked again after a minute. */
+async function allowedOrigins(sdk: Sdk, server: Server): Promise<string[] | null> {
+  const key = `embed:${await secretName(server.url)}`;
+  const cached = await sdk.kv.get<{ origins: string[] | null }>(key);
+  if (cached) return cached.origins;
+  // The page itself is the same for every channel and needs no key.
+  const res = await sdk.http.fetch(`${server.url}/embed/watch/1`, { timeoutMs: 10_000 });
+  const origins = res.ok ? frameOrigins(res.headers['content-security-policy']) : null;
+  await sdk.kv.set(key, { origins }, { ttlSec: 60 });
+  return origins;
+}
+
+async function playerData(sdk: Sdk, server: Server): Promise<PlayerData> {
+  const now = Date.now();
+  const path = eventsPath(now - 12 * HOUR, now + HOUR, { watch: 'true' });
+  const [page, allowed] = await Promise.all([
+    api<{ items: SportsEvent[] }>(sdk, server, path),
+    allowedOrigins(sdk, server),
+  ]);
+  return {
+    server: hostOf(server.url),
+    url: server.links,
+    allowed,
+    games: playerGames(page.items, now),
+  };
+}
+
+/** Channels by name or number, for the picker's search box. */
+async function findChannels(sdk: Sdk, server: Server, q: string): Promise<PlayerChannels> {
+  const text = q.trim();
+  if (!text) return { channels: [] };
+  const page = await api<{
+    items: {
+      id: number;
+      name: string;
+      number: number | null;
+      enabled: boolean;
+      active_stream_count: number;
+    }[];
+  }>(sdk, server, `/channels?${new URLSearchParams({ q: text, limit: '30' })}`);
+  return {
+    channels: page.items
+      .filter((c) => c.enabled && c.active_stream_count > 0)
+      .map(({ id, name, number }) => ({ id, name, number })),
+  };
+}
+
 // ---- Search cache ----------------------------------------------------------------------
 
 /** Just enough of an event to search and link it. */
@@ -565,6 +618,28 @@ function mockWatching(): WatchingData {
   };
 }
 
+function mockPlayer(): PlayerData {
+  const { server, live } = mockGames();
+  return {
+    server,
+    url: MOCK_URL,
+    allowed: null,
+    games: live.map((g) => ({
+      id: g.id,
+      title: g.title,
+      league: g.league,
+      live: g.live,
+      detail: g.detail,
+      start: g.start,
+      waiting: false,
+      ways: [
+        { kind: 'channel', id: 9000 + g.id, label: 'Main', title: g.title },
+        { kind: 'stream', id: 100 + g.id, label: 'Away', title: `${g.title} · Away` },
+      ],
+    })),
+  };
+}
+
 function mockServer(): ServerData {
   return {
     server: 'riskwatch.example:9191',
@@ -638,6 +713,14 @@ export default defineModule({
       await remember(sdk, server);
       return (await watchingData(sdk, server, options)) as unknown as Json;
     },
+    async player(_options, { sdk, integration, params }) {
+      if (!integration) throw new Error('Choose a Riskwatch server in the widget settings.');
+      const server = serverOf(integration.config, integration.secrets);
+      if (params?.q !== undefined)
+        return (await findChannels(sdk, server, params.q)) as unknown as Json;
+      await remember(sdk, server);
+      return (await playerData(sdk, server)) as unknown as Json;
+    },
     async server(_options, { sdk, integration }) {
       if (!integration) throw new Error('Choose a Riskwatch server in the widget settings.');
       const server = serverOf(integration.config, integration.secrets);
@@ -662,6 +745,7 @@ export default defineModule({
       games: mockGames,
       scoreboard: mockScoreboard,
       watching: mockWatching,
+      player: mockPlayer,
       server: mockServer,
       redzone: mockRedZone,
     },

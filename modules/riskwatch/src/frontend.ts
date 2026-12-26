@@ -2,6 +2,10 @@ import type { Format, WidgetElementContext } from '@colony/sdk';
 import type {
   Card,
   GamesData,
+  Playable,
+  PlayerChannels,
+  PlayerData,
+  PlayerGame,
   RedZoneData,
   ScoreboardData,
   ServerData,
@@ -12,7 +16,8 @@ import type {
 /**
  * Riskwatch in the browser: widget elements built from design-system elements and
  * tokens. Text goes in through textContent. Watch links open Riskwatch's own player in a new
- * tab (Riskwatch refuses to be framed, and video never passes through Colony).
+ * tab; the player widget shows that player in a frame, once Riskwatch allows it. Video never
+ * passes through Colony.
  */
 
 type Opts = Record<string, unknown>;
@@ -587,6 +592,303 @@ class Watching extends Widget<WatchingData> {
   }
 }
 
+// ---- Player ----------------------------------------------------------------------------
+
+const PLAYER_CSS = `
+  .box { position: relative; height: 100%; display: flex; flex-direction: column; overflow: hidden; border-radius: inherit; }
+  .bar { flex: none; display: flex; align-items: center; gap: var(--colony-space-2); min-width: 0;
+    padding: var(--colony-space-1) var(--colony-space-2) var(--colony-space-1) var(--colony-space-3); }
+  .bar .now { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: var(--colony-weight-medium); }
+  .screen { position: relative; flex: 1; min-height: 0; }
+  iframe { position: absolute; inset: 0; width: 100%; height: 100%; border: 0; background: black; }
+  /* Over the picture, so choosing something else doesn't stop what plays. */
+  .pick { position: absolute; inset: 0; overflow: auto; box-sizing: border-box; padding: var(--colony-space-2) var(--colony-space-3) var(--colony-space-3);
+    background: var(--colony-color-surface); }
+  [hidden] { display: none !important; }
+  input { width: 100%; box-sizing: border-box; padding: var(--colony-space-2) var(--colony-space-3); font: inherit; color: inherit;
+    background: var(--colony-color-surface-raised); border: 1px solid var(--colony-color-border); border-radius: var(--colony-radius); }
+  input:focus-visible, button:focus-visible { outline: 2px solid var(--colony-color-focus); outline-offset: 1px; }
+  ul { list-style: none; margin: 0; padding: 0; display: grid; gap: var(--colony-space-1); }
+  .game { padding: var(--colony-space-1); border: 1px solid var(--colony-color-border); border-radius: var(--colony-radius); background: var(--colony-color-surface-raised); }
+  button { font: inherit; color: inherit; background: none; border: 0; border-radius: var(--colony-radius-sm); cursor: pointer; }
+  .row { width: 100%; display: flex; align-items: center; gap: var(--colony-space-2); min-width: 0; padding: var(--colony-space-1) var(--colony-space-2); text-align: start; }
+  .row .t { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .row .m { flex: none; font-size: var(--colony-text-xs); color: var(--colony-color-text-muted); font-variant-numeric: tabular-nums; }
+  .row colony-icon { flex: none; color: var(--colony-color-accent); }
+  .row:hover, .way:hover { background: color-mix(in srgb, var(--colony-color-accent) 14%, transparent); }
+  .ways { display: flex; flex-wrap: wrap; gap: var(--colony-space-1); padding: 0 var(--colony-space-2) var(--colony-space-1); }
+  .way { font-size: var(--colony-text-xs); padding: 2px var(--colony-space-2); border: 1px solid var(--colony-color-border); border-radius: var(--colony-radius-pill); }
+  [aria-current='true'] { color: var(--colony-color-accent); }
+  .pick h4 { margin-top: var(--colony-space-3); }
+  .help { display: grid; gap: var(--colony-space-2); justify-items: start; }
+  .help p { margin: 0; }
+  code { font-size: var(--colony-text-xs); overflow-wrap: anywhere; user-select: all; }
+`;
+
+/** Riskwatch's page with only the player. */
+const embedUrl = (base: string, p: Playable) =>
+  `${base}/embed/watch/${p.kind === 'stream' ? 'stream/' : ''}${p.id}`;
+
+/** What stops a page at `here` from showing the player, or null. */
+export function playerProblem(
+  d: Pick<PlayerData, 'url' | 'allowed'>,
+  here: string,
+): 'insecure' | 'not-allowed' | null {
+  if (here.startsWith('https:') && !d.url.startsWith('https:')) return 'insecure';
+  return d.allowed?.includes(here) ? null : 'not-allowed';
+}
+
+/** Built once and then changed: drawing it anew would start the video over. */
+class Player extends HTMLElement {
+  #data: PlayerData | null = null;
+  #context: WidgetElementContext | null = null;
+  #playing: Playable | null = null;
+  #open = true;
+  #found: PlayerChannels['channels'] = [];
+  #query = '';
+  #searchNote = '';
+  #timer: ReturnType<typeof setTimeout> | undefined;
+  #drawn = '';
+  #now = el('span', 'now');
+  #switch = document.createElement('colony-button');
+  #stop = document.createElement('colony-button');
+  #bar = el('div', 'bar');
+  #screen = el('div', 'screen');
+  #pick = el('div', 'pick');
+  #search = el('input');
+  #results = el('div');
+  #list = el('div');
+  #frame: HTMLIFrameElement | null = null;
+
+  constructor() {
+    super();
+    const style = el('style');
+    style.textContent = BASE_CSS + PLAYER_CSS;
+    for (const b of [this.#switch, this.#stop]) {
+      b.setAttribute('size', 'sm');
+      b.setAttribute('variant', 'ghost');
+    }
+    this.#stop.textContent = 'Stop';
+    this.#switch.addEventListener('click', () => {
+      this.#open = !this.#open;
+      this.#draw();
+    });
+    this.#stop.addEventListener('click', () => this.#play(null));
+    this.#bar.append(this.#now, this.#switch, this.#stop);
+    this.#search.type = 'search';
+    this.#search.maxLength = 100;
+    this.#search.placeholder = 'Find a channel';
+    this.#search.setAttribute('aria-label', 'Find a channel');
+    this.#search.addEventListener('input', () => {
+      clearTimeout(this.#timer);
+      this.#timer = setTimeout(() => void this.#find(this.#search.value.trim()), 300);
+    });
+    this.#results.setAttribute('role', 'status');
+    this.#pick.append(this.#search, this.#results, this.#list);
+    this.#screen.append(this.#pick);
+    const box = el('div', 'box');
+    box.append(this.#bar, this.#screen);
+    this.attachShadow({ mode: 'open' }).append(style, box);
+  }
+
+  get data() {
+    return this.#data;
+  }
+  set data(v: PlayerData | null) {
+    this.#data = v;
+    this.#draw();
+  }
+  get context() {
+    return this.#context;
+  }
+  set context(v: WidgetElementContext | null) {
+    this.#context = v;
+    this.#draw();
+  }
+  connectedCallback() {
+    this.dataset.bleed = '';
+    this.#draw();
+  }
+  disconnectedCallback() {
+    clearTimeout(this.#timer);
+  }
+
+  /** What this browser watched here last: offered again, never started by itself. */
+  get #lastKey() {
+    return `colony-riskwatch-player-${this.#context?.widgetId ?? ''}`;
+  }
+  #last(): Playable | null {
+    try {
+      const v = JSON.parse(localStorage.getItem(this.#lastKey) ?? 'null') as Playable | null;
+      return v && Number.isInteger(v.id) && typeof v.title === 'string' ? v : null;
+    } catch {
+      return null;
+    }
+  }
+
+  #play(p: Playable | null) {
+    this.#playing = p;
+    this.#open = !p;
+    // Taking the frame away ends the stream at once.
+    this.#frame?.remove();
+    this.#frame = null;
+    if (p && this.#data) {
+      const f = el('iframe');
+      f.title = `Riskwatch player: ${p.title}`;
+      f.allow = 'autoplay; fullscreen; picture-in-picture';
+      f.referrerPolicy = 'no-referrer';
+      // Signing in opens Riskwatch in a tab of its own, which must work like any other.
+      f.setAttribute(
+        'sandbox',
+        'allow-scripts allow-same-origin allow-popups allow-popups-to-escape-sandbox',
+      );
+      f.src = embedUrl(this.#data.url, p);
+      this.#frame = f;
+      this.#screen.prepend(f);
+      try {
+        localStorage.setItem(this.#lastKey, JSON.stringify(p));
+      } catch {
+        // Not remembered.
+      }
+    }
+    this.#draw();
+    // The button that was pressed may be gone.
+    if (this.#open) this.#search.focus();
+    else this.#switch.focus();
+  }
+
+  async #find(q: string) {
+    this.#query = q;
+    this.#found = [];
+    this.#searchNote = q ? 'Searching…' : '';
+    this.#drawResults();
+    if (!q) return;
+    try {
+      const r = await this.#context?.load?.<PlayerChannels>({ q });
+      if (q !== this.#query) return;
+      this.#found = r?.channels ?? [];
+      this.#searchNote = this.#found.length ? '' : 'No channel found.';
+    } catch (e) {
+      if (q !== this.#query) return;
+      this.#searchNote = e instanceof Error ? e.message : 'The search failed.';
+    }
+    this.#drawResults();
+  }
+
+  #isPlaying = (p: Playable) => this.#playing?.kind === p.kind && this.#playing.id === p.id;
+
+  #row(p: Playable, text: string, before: string, after = '') {
+    const b = el('button', 'row');
+    b.type = 'button';
+    b.setAttribute('aria-current', String(this.#isPlaying(p)));
+    if (before) b.append(el('span', 'm', before));
+    b.append(el('span', 't', text));
+    if (after) b.append(el('span', 'm', after));
+    b.append(icon('play', 14));
+    b.addEventListener('click', () => this.#play(p));
+    return b;
+  }
+
+  #drawResults() {
+    const list = el('ul');
+    for (const c of this.#found) {
+      const li = el('li');
+      const p: Playable = { kind: 'channel', id: c.id, label: c.name, title: c.name };
+      li.append(this.#row(p, c.name, c.number === null ? '' : String(c.number)));
+      list.append(li);
+    }
+    const nodes: Node[] = [];
+    if (this.#searchNote) nodes.push(el('p', 'muted', this.#searchNote));
+    if (this.#found.length) nodes.push(el('h4', '', 'Channels'), list);
+    this.#results.replaceChildren(...nodes);
+  }
+
+  #game(g: PlayerGame) {
+    const f = this.#context?.format;
+    const li = el('li', 'game');
+    const main = g.ways[0]!;
+    const when = g.live ? (g.waiting ? 'Waiting for signal' : g.detail) : f ? f.time(g.start) : '';
+    li.append(this.#row(main, g.title, g.league, when));
+    if (g.ways.length > 1) {
+      const ways = el('div', 'ways');
+      for (const w of g.ways) {
+        const b = el('button', 'way', w.label);
+        b.type = 'button';
+        b.setAttribute('aria-current', String(this.#isPlaying(w)));
+        b.setAttribute('aria-label', `Watch ${g.title}: ${w.label}`);
+        b.addEventListener('click', () => this.#play(w));
+        ways.append(b);
+      }
+      li.append(ways);
+    }
+    return li;
+  }
+
+  #games(d: PlayerData): Node[] {
+    const nodes: Node[] = [];
+    const last = this.#playing ? null : this.#last();
+    if (last) nodes.push(el('h4', '', 'Watched last'), this.#row(last, last.title, ''));
+    for (const [name, games] of [
+      ['Live now', d.games.filter((g) => g.live)],
+      ['Starting soon', d.games.filter((g) => !g.live)],
+    ] as const) {
+      if (!games.length) continue;
+      const ul = el('ul');
+      ul.append(...games.map((g) => this.#game(g)));
+      nodes.push(el('h4', '', name), ul);
+    }
+    if (!d.games.length)
+      nodes.push(el('h4', '', 'Live now'), el('p', 'muted', 'No game with a channel is on.'));
+    return nodes;
+  }
+
+  #help(d: PlayerData, problem: 'insecure' | 'not-allowed'): Node[] {
+    const box = el('div', 'help');
+    if (problem === 'insecure') {
+      box.append(
+        el('b', '', 'Riskwatch needs an https address'),
+        el(
+          'p',
+          'muted',
+          `Colony is open over https, and browsers don't show ${d.url} inside it. Give Riskwatch an https address and put it in Public address (for links), under Admin → Integrations.`,
+        ),
+      );
+    } else {
+      box.append(
+        el('b', '', 'Let Colony show the player'),
+        el(
+          'p',
+          'muted',
+          'Update Riskwatch, add this line to the .env file in its folder, and run “docker compose up -d” there. It can take a minute to show here. If the line is there already, add this address after a comma.',
+        ),
+        el('code', '', `RISKWATCH_EMBED_ORIGINS=${location.origin}`),
+      );
+    }
+    box.append(link(d.url, 'Open Riskwatch', 'watch'));
+    return [box];
+  }
+
+  #draw() {
+    const d = this.#data;
+    if (!this.isConnected || !d || !this.#context) return;
+    const problem = playerProblem(d, location.origin);
+    const playing = this.#playing;
+    this.#bar.hidden = !playing;
+    this.#now.textContent = playing?.title ?? '';
+    this.#now.title = playing?.title ?? '';
+    this.#switch.textContent = this.#open ? 'Back' : 'Switch';
+    this.#pick.hidden = !this.#open;
+    this.#search.hidden = problem !== null || !this.#context.load;
+    this.#results.hidden = this.#search.hidden;
+    // The same list again would take the focus from whoever is choosing.
+    const key = JSON.stringify([d, playing, this.#open]);
+    if (key === this.#drawn) return;
+    this.#drawn = key;
+    this.#list.replaceChildren(...(problem ? this.#help(d, problem) : this.#games(d)));
+    if (!problem) this.#drawResults();
+  }
+}
+
 // ---- Server ----------------------------------------------------------------------------
 
 class Server extends Widget<ServerData> {
@@ -705,6 +1007,7 @@ export function register() {
     ['games', Games],
     ['scoreboard', Scoreboard],
     ['watching', Watching],
+    ['player', Player],
     ['server', Server],
     ['redzone', RedZone],
   ];

@@ -20,6 +20,15 @@ created on 2026-12-22 (`agent/internal/update/keys/release-2026.pem`).
 
 ### After v1 (2026-12-19)
 
+- **Watch Riskwatch on a board** (branch `claude/project-thread-mcd5ra`, 2026-12-26): asked for by
+  the owner. `riskwatch` 1.4.0 adds a player widget: pick a live game, a feed or a channel, and it
+  plays with sound. No API revision, no migration, no new dependency.
+  - **Decision: Riskwatch's own player in a frame**, not Colony's live video (§5.8a), which has no
+    sound and doesn't run through Cloudflare. Each person watches with their own Riskwatch
+    sign-in and limits. It needs a change to Riskwatch (`/embed/` pages and
+    `RISKWATCH_EMBED_ORIGINS`), and the widget says so until that is set.
+  - Both addresses have to share a domain (or an IP address), or the browser keeps the sign-in back.
+
 - **Address search that says what is wrong** (branch `claude/project-thread-m7q9a3`, 2026-12-26): the
   owner's TomTom key was refused, but the address field only ever said "Searching…". The page asked
   a failing module twice more, over 3 seconds, and every pause in typing started that again.
