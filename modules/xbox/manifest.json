@@ -1,0 +1,110 @@
+{
+  "id": "xbox",
+  "name": "Xbox",
+  "version": "1.0.0",
+  "description": "Which of your Xbox friends are online, and what they are playing right now.",
+  "author": "Colony",
+  "license": "MIT",
+  "colonyApi": 1,
+  "requires": {
+    "apiRevision": 7
+  },
+  "permissions": {
+    "network": [
+      "login.microsoftonline.com",
+      "user.auth.xboxlive.com",
+      "xsts.auth.xboxlive.com",
+      "peoplehub.xboxlive.com",
+      "titlehub.xboxlive.com"
+    ],
+    "secrets": true,
+    "actions": true
+  },
+  "resources": {
+    "memoryMb": 96
+  },
+  "widgets": [
+    {
+      "id": "friends",
+      "name": "Xbox friends",
+      "description": "Which games your friends are playing right now, who else is online, and who was on recently.",
+      "element": "colony-xbox-friends",
+      "sizes": ["4x3", "2x2", "2x3", "3x2", "3x3", "3x4", "4x2", "4x4", "6x2", "6x3", "6x4"],
+      "data": {
+        "provider": "friends",
+        "intervalSec": 60,
+        "staleAfterSec": 600
+      },
+      "optionsSchema": {
+        "type": "object",
+        "properties": {
+          "names": {
+            "type": "boolean",
+            "title": "Show who it is",
+            "description": "Gamertags and pictures of your friends. Anyone who can open the board sees them; when off, only the games and how many play them.",
+            "default": true
+          },
+          "online": {
+            "type": "boolean",
+            "title": "Show friends who are online but not playing",
+            "default": true
+          },
+          "recent": {
+            "type": "boolean",
+            "title": "Show who was online in the last day",
+            "default": true
+          }
+        }
+      }
+    }
+  ],
+  "pages": [
+    {
+      "id": "connect",
+      "title": "Xbox account",
+      "element": "colony-xbox-connect",
+      "icon": "link",
+      "nav": true,
+      "admin": true,
+      "data": {
+        "provider": "account",
+        "intervalSec": 30
+      }
+    }
+  ],
+  "actions": [
+    {
+      "id": "connect",
+      "name": "Start signing in to Xbox",
+      "description": "Used by the account page.",
+      "target": "none",
+      "hidden": true,
+      "logParams": false,
+      "paramsSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["clientId"],
+        "properties": {
+          "clientId": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 100
+          }
+        }
+      }
+    },
+    {
+      "id": "disconnect",
+      "name": "Disconnect Xbox",
+      "description": "Forget the Xbox account.",
+      "target": "none",
+      "hidden": true,
+      "confirm": true,
+      "paramsSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {}
+      }
+    }
+  ]
+}

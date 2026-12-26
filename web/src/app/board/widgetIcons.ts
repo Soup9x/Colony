@@ -30,6 +30,7 @@ const MODULES: Record<string, string> = {
   unifi: 'wifi',
   ups: 'battery',
   vms: 'monitor',
+  xbox: 'gamepad',
 };
 
 const WIDGETS: Record<string, string> = {
@@ -90,6 +91,7 @@ const WIDGETS: Record<string, string> = {
   'unifi.clients': 'user',
   'unifi.devices': 'router',
   'ups.history': 'chart',
+  'xbox.friends': 'users',
 };
 
 export const moduleIcon = (moduleId: string) => MODULES[moduleId] ?? 'box';
