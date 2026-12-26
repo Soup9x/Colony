@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.4.2
+
+- A container you stop or start no longer goes back to its old state for up to 15 seconds when the
+  host's report from just before arrives late.
+
 ## 1.4.1
 
 - The Docker host widget shows each container's CPU and memory again, and how long ago a stopped one
