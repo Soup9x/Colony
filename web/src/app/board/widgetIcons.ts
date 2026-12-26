@@ -73,6 +73,7 @@ const WIDGETS: Record<string, string> = {
   'planner.todos': 'check',
   'pulse.monitor': 'chart',
   'riskwatch.games': 'play',
+  'riskwatch.player': 'tv',
   'riskwatch.redzone': 'monitor',
   'riskwatch.scoreboard': 'layout',
   'riskwatch.server': 'server',
