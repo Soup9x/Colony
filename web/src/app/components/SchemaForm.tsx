@@ -4,6 +4,7 @@ import { useTranslation } from 'react-i18next';
 import type { TFunction } from 'i18next';
 import { ApiError, get, issuesOf, type JsonSchema, type LookupHit } from '../api.js';
 import { IconField } from '../icons/IconPicker.js';
+import { retryQuery } from '../queryClient.js';
 import { coordinateOf, parseNumberInput, type Coordinate } from './numberInput.js';
 
 /**
@@ -256,6 +257,7 @@ function SchemaField({
           name={name}
           lookupName={lookupName}
           fills={schema['x-colony-lookup-fills'] ?? []}
+          filled={(schema['x-colony-lookup-fills'] ?? []).some((f) => siblings[f] !== undefined)}
           value={value}
           lookup={lookup}
           onMerge={onMerge}
@@ -459,6 +461,7 @@ function LookupField({
   name,
   lookupName,
   fills,
+  filled,
   value,
   lookup,
   onMerge,
@@ -467,6 +470,8 @@ function LookupField({
   name: string;
   lookupName: string;
   fills: string[];
+  /** A pick filled in other fields, or someone typed them. */
+  filled: boolean;
   value: unknown;
   lookup: NonNullable<Props['lookup']>;
   onMerge: (patch: Record<string, unknown>) => void;
@@ -484,9 +489,14 @@ function LookupField({
     queryFn: () => lookup(lookupName, debounced),
     enabled: searching,
     staleTime: 60_000,
+    // The module says what is wrong ("add a key first"): show that now, not after more tries.
+    retry: (failures, err) =>
+      !(err instanceof ApiError && err.code === 'module_failed') && retryQuery(failures, err),
   });
   const listId = `${common.id}-results`;
   const items = searching ? (results.data ?? []) : [];
+  // Saved as typed, without a pick: the fields it should have filled in are empty.
+  const typed = query === null && typeof value === 'string' && value !== '';
   return (
     <div className="lookup">
       <input
@@ -541,6 +551,10 @@ function LookupField({
               ))}
             </ul>
           ) : null}
+        </div>
+      ) : typed && fills.length > 0 && !filled ? (
+        <div className="lookup-results">
+          <span className="colony-muted">{t('schemaForm.lookupPick')}</span>
         </div>
       ) : null}
     </div>

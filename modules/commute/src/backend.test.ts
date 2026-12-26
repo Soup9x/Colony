@@ -73,13 +73,14 @@ const car = {
 function setup({
   settings = { apiKey: KEY } as Record<string, string>,
   service = (() => car) as () => unknown,
+  http = null as ((url: string) => FakeHttpResponse) | null,
 } = {}) {
   const t = { answer: json(answer()), service };
   const core = createFakeCore(mod, {
     manifest: manifest as never,
     settings,
     prefs: { timezone: 'America/New_York', temperatureUnit: 'F' },
-    http: () => t.answer,
+    http: (req) => http?.(req.url) ?? t.answer,
     services: (ref, method) => {
       expect([ref, method]).toEqual(['ford-car@1', 'summary']);
       return t.service();
@@ -307,7 +308,7 @@ describe('gas', () => {
   });
 });
 
-it('finds an address and fills in where it is', async () => {
+it('finds an address or a business and fills in where it is', async () => {
   const t = setup();
   t.answer = json({
     results: [
@@ -320,6 +321,12 @@ it('finds an address and fills in where it is', async () => {
         },
         position: { lat: 42.1, lon: -85.1 },
       },
+      {
+        type: 'POI',
+        poi: { name: 'Example Works' },
+        address: { freeformAddress: '2 Sample Avenue, Shelbyville, MI 49001' },
+        position: { lat: 42.3, lon: -85.5 },
+      },
       { type: 'Street', address: {} },
     ],
   });
@@ -330,8 +337,44 @@ it('finds an address and fills in where it is', async () => {
       detail: 'MI, United States',
       value: { work: '1 Example Street, Springfield, MI 49000', workLat: 42.1, workLon: -85.1 },
     },
+    {
+      label: 'Example Works, 2 Sample Avenue, Shelbyville, MI 49001',
+      value: {
+        work: 'Example Works, 2 Sample Avenue, Shelbyville, MI 49001',
+        workLat: 42.3,
+        workLon: -85.5,
+      },
+    },
   ]);
-  expect(t.path().pathname).toBe('/search/2/geocode/1%20Example%20St%2F2%2C%20Springfield.json');
+  expect(t.path().pathname).toBe('/search/2/search/1%20Example%20St%2F2%2C%20Springfield.json');
+  expect(t.path().searchParams.get('typeahead')).toBe('true');
+});
+
+it('looks for addresses only when the key or its limit has no room for the full search', async () => {
+  const t = setup({
+    http: (url) =>
+      url.includes('/search/2/geocode/')
+        ? json({
+            results: [
+              { address: { freeformAddress: '1 Example Street' }, position: { lat: 1, lon: 2 } },
+            ],
+          })
+        : json({}, 429),
+  });
+  await t.core.start();
+  expect(await t.core.lookup('home', 'example')).toMatchObject([{ label: '1 Example Street' }]);
+});
+
+it('says why a search fails, on the page of the module too when it is the key', async () => {
+  const t = setup();
+  await t.core.start();
+  t.answer = json({}, 400);
+  await expect(t.core.lookup('home', 'example')).rejects.toThrow(/can't search/);
+  expect(t.core.statuses.at(-1)).toMatchObject({ state: 'unknown' });
+  t.answer = json({ detailedError: { code: 'Unauthorized' } }, 401);
+  await expect(t.core.lookup('home', 'example')).rejects.toThrow(/doesn't accept the API key/);
+  expect(t.core.statuses.at(-1)).toMatchObject({ state: 'degraded' });
+  expect(JSON.stringify(t.core.logs)).not.toMatch(/example|secret-key/);
 });
 
 describe('the service other parts of Colony use', () => {

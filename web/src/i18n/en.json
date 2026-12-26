@@ -519,6 +519,7 @@
     "lookupPlaceholder": "Type to search",
     "lookupSearching": "Searching…",
     "lookupNone": "Nothing found.",
+    "lookupPick": "Nothing was picked for this yet. Type it again and pick a result from the list.",
     "lookupResults": "Results"
   },
   "admin": {

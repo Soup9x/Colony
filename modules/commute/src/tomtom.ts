@@ -1,8 +1,9 @@
 import type { HttpResponse, LookupResult, Sdk } from '@colony/sdk';
 
 /**
- * TomTom's Routing and Geocoding APIs (version 1 and 2, "TomTom Maps").
+ * TomTom's Routing, Search and Geocoding APIs (version 1 and 2, "TomTom Maps").
  * https://docs.tomtom.com/routing-api/documentation/routing/calculate-route
+ * https://docs.tomtom.com/search-api/documentation/search-service/fuzzy-search
  * https://docs.tomtom.com/geocoding-api/documentation/geocode
  *
  * The key can only be sent in the address, so an address never goes into an error or a log.
@@ -10,6 +11,8 @@ import type { HttpResponse, LookupResult, Sdk } from '@colony/sdk';
 
 const HOST = 'https://api.tomtom.com';
 const TIMEOUT_MS = 9_000;
+/** Two of these fit in the time the core gives a search. */
+const SEARCH_TIMEOUT_MS = 4_500;
 
 /** An error whose message is meant for the person looking at the widget. */
 export class TomTomError extends Error {
@@ -68,11 +71,17 @@ function bodyOf(r: HttpResponse): Obj {
   }
 }
 
-async function call(sdk: Sdk, path: string, params: Record<string, string>, key: string) {
+async function call(
+  sdk: Sdk,
+  path: string,
+  params: Record<string, string>,
+  key: string,
+  { timeoutMs, badRequest }: { timeoutMs: number; badRequest: string },
+) {
   let r: HttpResponse;
   try {
     r = await sdk.http.fetch(`${HOST}${path}?${new URLSearchParams({ ...params, key })}`, {
-      timeoutMs: TIMEOUT_MS,
+      timeoutMs,
     });
   } catch (err) {
     sdk.log.warn('TomTom could not be reached', { code: (err as { code?: string }).code ?? '' });
@@ -85,11 +94,10 @@ async function call(sdk: Sdk, path: string, params: Record<string, string>, key:
     throw new TomTomError("TomTom's free limit is used up for now. Colony tries again.", 'limit');
   if (r.status === 401 || r.status === 403)
     throw new TomTomError(
-      "TomTom doesn't accept the API key. Check it in the Commute module's settings.",
+      "TomTom doesn't accept the API key. At my.tomtom.com, turn off the key's domain whitelist, then copy the key again into the Commute module's settings.",
       'key',
     );
-  if (r.status === 400)
-    throw new TomTomError('TomTom finds no way to drive between these two places.');
+  if (r.status === 400) throw new TomTomError(badRequest);
   throw new TomTomError(`TomTom has a problem (HTTP ${r.status}).`);
 }
 
@@ -117,6 +125,10 @@ export async function drive(
       ...(avoidTolls ? { avoid: 'tollRoads' } : {}),
     },
     key,
+    {
+      timeoutMs: TIMEOUT_MS,
+      badRequest: 'TomTom finds no way to drive between these two places.',
+    },
   );
   const route = routeOf(body);
   if (!route) throw new TomTomError('TomTom sent an answer Colony does not understand.');
@@ -195,25 +207,33 @@ export function routeOf(body: unknown): Route | null {
   };
 }
 
-/** Search an address; choosing an answer fills in `home`, `homeLat` and `homeLon`, or `work`… */
+/** Search an address or a business by its name; choosing an answer fills in `home`, `homeLat` and `homeLon`, or `work`… */
 export async function findAddress(
   sdk: Sdk,
   key: string,
   query: string,
   field: 'home' | 'work',
 ): Promise<LookupResult[]> {
-  const body = await call(
-    sdk,
-    `/search/2/geocode/${encodeURIComponent(query)}.json`,
-    { limit: '8' },
-    key,
-  );
+  const ask = (service: 'search' | 'geocode', params: Record<string, string>) =>
+    call(sdk, `/search/2/${service}/${encodeURIComponent(query)}.json`, params, key, {
+      timeoutMs: SEARCH_TIMEOUT_MS,
+      badRequest: "TomTom can't search for this. Try the street, the number and the city.",
+    });
+  let body: Obj;
+  try {
+    body = await ask('search', { limit: '8', typeahead: 'true' });
+  } catch (err) {
+    if (!(err instanceof TomTomError) || err.kind === 'other') throw err;
+    // Geocoding knows addresses only, but it is a product of its own with a larger free limit.
+    body = await ask('geocode', { limit: '8' });
+  }
   return list(body.results).flatMap((r) => {
     const address = obj(r.address);
-    const label = str(address.freeformAddress).slice(0, 300);
+    const where = str(address.freeformAddress);
+    const label = [str(obj(r.poi).name), where].filter(Boolean).join(', ').slice(0, 300);
     const lat = num(obj(r.position).lat);
     const lon = num(obj(r.position).lon);
-    if (!label || lat === null || lon === null) return [];
+    if (!where || lat === null || lon === null) return [];
     const detail = [str(address.countrySubdivision), str(address.country)]
       .filter(Boolean)
       .join(', ');
