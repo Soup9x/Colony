@@ -125,6 +125,7 @@ Apps, Essentials and Needs attention are installed for you. The rest are one cli
 | [Riskwatch](modules/riskwatch)            | Live games and server health from a Riskwatch server                                |
 | [Player for Spotify](modules/spotify)     | What is playing, with playback buttons                                              |
 | [Steam](modules/steam)                    | What your friends are playing, and which wishlist games are on sale                 |
+| [Xbox](modules/xbox)                      | Which friends are online, and what they are playing                                 |
 | [Ford car](modules/ford)                  | Gas, range, mileage, tires and status of your Ford                                  |
 | [Commute](modules/commute)                | The drive to work with traffic right now, next to your car's gas level              |
 | [Home Assistant](modules/home-assistant)  | Lights you can switch and dim, room temperatures, doors, batteries and more         |

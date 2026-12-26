@@ -1,0 +1,20 @@
+{
+  "name": "colony-module-xbox",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "build": "colony module build",
+    "dev": "colony module dev",
+    "pack": "colony module pack",
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run"
+  },
+  "devDependencies": {
+    "@colony/sdk": "workspace:*",
+    "@types/node": "26.6.12",
+    "esbuild": "0.28.2",
+    "typescript": "6.0.3",
+    "vitest": "5.1.2"
+  }
+}
