@@ -5,6 +5,7 @@ import { LiveBridge } from './components/LiveBridge.js';
 import { CommandPalette, useCommandPalette } from './search/CommandPalette.js';
 import { FullScreenBar, useFullScreen } from './fullScreen.js';
 import { usePages } from './pages/ModuleRoutePage.js';
+import { TopNav, type NavItem } from './TopNav.js';
 import { getTheme, setTheme, useThemeTokens } from './theme.js';
 import { useFormat } from './useFormat.js';
 import { useUpdates, useVersion, versionLabel, type UpdateView } from './updates.js';
@@ -26,6 +27,18 @@ export function Shell() {
   const version = useVersion();
   const fmt = useFormat();
   const { full } = useFullScreen();
+  const tabs: NavItem[] = [
+    { to: '/', label: t('nav.dashboard'), icon: 'grid', end: true },
+    { to: '/boards', label: t('nav.boards'), icon: 'layout' },
+    { to: '/devices', label: t('nav.devices'), icon: 'server' },
+    ...(pages.data?.items ?? [])
+      .filter((p) => p.nav && !p.admin)
+      .map((p) => ({ to: `/m/${p.moduleId}/${p.id}`, label: p.title, icon: p.icon ?? 'box' })),
+    ...(me.data?.user.role === 'admin'
+      ? [{ to: '/admin', label: t('nav.admin'), icon: 'box' }]
+      : []),
+    { to: '/settings', label: t('nav.settings'), icon: 'settings' },
+  ];
 
   return (
     <div className={full ? 'shell is-full-screen' : 'shell'}>
@@ -34,38 +47,7 @@ export function Shell() {
           <img src={logo} alt="" width={26} height={26} />
           <span>Colony</span>
         </NavLink>
-        <nav className="topnav" aria-label={t('nav.main')}>
-          <NavLink to="/" end>
-            <colony-icon name="grid" size={16}></colony-icon>
-            <span>{t('nav.dashboard')}</span>
-          </NavLink>
-          <NavLink to="/boards">
-            <colony-icon name="layout" size={16}></colony-icon>
-            <span>{t('nav.boards')}</span>
-          </NavLink>
-          <NavLink to="/devices">
-            <colony-icon name="server" size={16}></colony-icon>
-            <span>{t('nav.devices')}</span>
-          </NavLink>
-          {(pages.data?.items ?? [])
-            .filter((p) => p.nav && !p.admin)
-            .map((p) => (
-              <NavLink key={p.key} to={`/m/${p.moduleId}/${p.id}`}>
-                <colony-icon name={p.icon ?? 'box'} size={16}></colony-icon>
-                <span>{p.title}</span>
-              </NavLink>
-            ))}
-          {me.data?.user.role === 'admin' ? (
-            <NavLink to="/admin">
-              <colony-icon name="box" size={16}></colony-icon>
-              <span>{t('nav.admin')}</span>
-            </NavLink>
-          ) : null}
-          <NavLink to="/settings">
-            <colony-icon name="settings" size={16}></colony-icon>
-            <span>{t('nav.settings')}</span>
-          </NavLink>
-        </nav>
+        <TopNav items={tabs} />
         <div className="topbar-end">
           <UpdateBadge v={updates.data} />
           <button

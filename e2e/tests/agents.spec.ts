@@ -1,5 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
-import { apiOf, AUTH_FILE, buttonOf, ensureHello } from './helpers.js';
+import { apiOf, AUTH_FILE, buttonOf, ensureHello, openTab } from './helpers.js';
 
 /**
  * Phase 5: agents. The admin gets an install command from the UI; this test then plays the
@@ -126,10 +126,7 @@ test('the install command enrolls an agent, which shows up live with its device'
 
 test('devices are listed and found with Ctrl+K', async () => {
   await admin.goto('/');
-  await admin
-    .getByRole('navigation', { name: 'Main' })
-    .getByRole('link', { name: 'Devices' })
-    .click();
+  await openTab(admin, 'Devices');
   await expect(admin.getByRole('heading', { name: 'Devices', level: 1 })).toBeVisible();
   const row = admin.locator(`tr[data-device="${HOST}"]`);
   await expect(row).toContainText('Server');

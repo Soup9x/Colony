@@ -7,6 +7,16 @@ export const AUTH_FILE = '.auth/admin.json';
 export const buttonOf = (page: Page) => (name: string | RegExp) =>
   page.getByRole('button', { name, exact: typeof name === 'string' });
 
+/** Go to a tab of the top bar; the ones that don't fit the window are under "More". */
+export async function openTab(page: Page, name: string) {
+  const nav = page.getByRole('navigation', { name: 'Main' });
+  const tab = nav.getByRole('link', { name });
+  const more = nav.getByRole('button', { name: 'More' });
+  await tab.or(more).first().waitFor();
+  if (!(await tab.isVisible())) await more.click();
+  await tab.click();
+}
+
 /** Same-origin API calls with the session's CSRF token, as the web app makes them. */
 export async function apiOf(page: Page) {
   const { expect } = await import('@playwright/test');

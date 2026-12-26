@@ -1,5 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
-import { apiOf, AUTH_FILE, ensureModule } from './helpers.js';
+import { apiOf, AUTH_FILE, ensureModule, openTab } from './helpers.js';
 
 /**
  * Phase 4.1: the Apps module. Bulk add puts tiles on a board, the status dot comes from the
@@ -38,10 +38,7 @@ test('bulk add puts tiles on a board with a live status dot', async () => {
   await expect(
     admin.getByRole('navigation', { name: 'Main' }).getByRole('link', { name: 'Add apps' }),
   ).toHaveCount(0);
-  await admin
-    .getByRole('navigation', { name: 'Main' })
-    .getByRole('link', { name: 'Admin' })
-    .click();
+  await openTab(admin, 'Admin');
   await admin
     .getByRole('navigation', { name: 'Admin' })
     .getByRole('link', { name: 'Add apps' })

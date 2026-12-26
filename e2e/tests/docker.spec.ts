@@ -1,5 +1,5 @@
 import { expect, test, type Locator, type Page } from '@playwright/test';
-import { AUTH_FILE, buttonOf } from './helpers.js';
+import { AUTH_FILE, buttonOf, openTab } from './helpers.js';
 
 /**
  * Phase 7: the Docker module with two real agents (e2e/docker-hosts.sh starts them on the
@@ -33,10 +33,7 @@ async function confirmed(card: Locator, action: 'Restart' | 'Stop' | 'Start', wh
 
 test('containers from two agent hosts, grouped by host', async () => {
   await page.goto('/');
-  await page
-    .getByRole('navigation', { name: 'Main' })
-    .getByRole('link', { name: 'Containers' })
-    .click();
+  await openTab(page, 'Containers');
   await expect(page).toHaveURL(/\/m\/docker\/containers$/);
   await page.getByLabel('Filter containers').fill('colony-e2e');
 

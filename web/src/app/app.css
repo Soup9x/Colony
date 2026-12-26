@@ -282,16 +282,16 @@
 .brand:hover {
   text-decoration: none;
 }
+/* TopNav.tsx: tabs that don't fit are under "More". */
 .topnav {
+  position: relative;
   display: flex;
   gap: var(--colony-space-1);
   flex: 1;
-  /* Scrolls sideways when the links (core pages + modules' pages) don't fit. */
   min-width: 0;
-  overflow-x: auto;
-  scrollbar-width: none;
 }
 .topnav a,
+.topnav-more,
 .settings-nav a {
   display: inline-flex;
   align-items: center;
@@ -302,19 +302,63 @@
   font-size: var(--colony-text-sm);
   font-weight: var(--colony-weight-medium);
 }
+.topnav a,
+.topnav-more {
+  flex: none;
+  white-space: nowrap;
+}
+.topnav-more {
+  border: 0;
+  background: none;
+  font-family: inherit;
+  line-height: inherit;
+  cursor: pointer;
+}
+.topnav-more:focus-visible {
+  outline: 2px solid var(--colony-color-focus);
+  outline-offset: -2px;
+}
+/* Doesn't fit: out of the row, but still there to be measured. */
+.topnav > .is-out {
+  position: absolute;
+  top: 0;
+  left: 0;
+  visibility: hidden;
+}
+.topnav-list {
+  position: absolute;
+  top: calc(100% + var(--colony-space-2));
+  right: 0;
+  min-width: min(180px, 100%);
+  max-height: calc(100vh - 80px);
+  overflow-y: auto;
+  display: grid;
+  gap: var(--colony-space-1);
+  padding: var(--colony-space-1);
+  border: 1px solid var(--colony-color-border);
+  border-radius: var(--colony-radius);
+  background: var(--colony-color-surface);
+  box-shadow: var(--colony-shadow);
+}
+.topnav-list a {
+  padding: var(--colony-space-2) var(--colony-space-3);
+}
 .topnav a:hover,
+.topnav-more:hover,
+.topnav-more[aria-expanded='true'],
 .settings-nav a:hover {
   text-decoration: none;
   color: var(--colony-color-text);
   background: var(--colony-color-surface-raised);
 }
 .topnav a.active,
+.topnav-more.active,
 .settings-nav a.active {
   color: var(--colony-color-text);
   background: var(--colony-color-surface-raised);
 }
 /* The current page: a Signal Orange underline. */
-.topnav a.active {
+.topnav > .active {
   box-shadow: inset 0 -2px 0 var(--colony-color-accent);
 }
 .topbar-end {
@@ -338,10 +382,10 @@
     gap: var(--colony-space-2);
     padding-inline: var(--colony-space-2);
   }
-  .topnav a {
+  .topnav > :is(a, button) {
     padding-inline: var(--colony-space-2);
   }
-  .topnav span,
+  .topnav > :is(a, button) > span,
   .hide-sm,
   .user-chip,
   .brand span {
@@ -637,7 +681,7 @@
   font-size: var(--colony-text-xs);
   color: var(--colony-color-text-faint);
 }
-@media (max-width: 640px) {
+@media (max-width: 900px) {
   .search-trigger span,
   .search-trigger kbd {
     display: none;
