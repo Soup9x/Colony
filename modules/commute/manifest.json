@@ -1,7 +1,7 @@
 {
   "id": "commute",
   "name": "Commute",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "description": "How long the drive to work takes right now, what slows it down, and whether there is enough gas for it. Traffic from TomTom, with a free key of your own.",
   "author": "Colony",
   "license": "MIT",
@@ -20,7 +20,7 @@
       "apiKey": {
         "type": "string",
         "title": "TomTom API key",
-        "description": "Free, no credit card: make an account at my.tomtom.com, open API & SDK Keys and copy the key that is there.",
+        "description": "Free, no credit card: make an account at my.tomtom.com, open API & SDK Keys and click the key to copy all of it (its ID is not the key). The key's domain whitelist must be off.",
         "format": "password",
         "maxLength": 200
       }
@@ -69,7 +69,7 @@
           "work": {
             "type": "string",
             "title": "Work address",
-            "description": "Type it with the city, then pick it from the list. Not shown on the board.",
+            "description": "Type the address or the name of the business, with the city, then pick it from the list. Not shown on the board.",
             "maxLength": 300,
             "x-colony-lookup": "work",
             "x-colony-lookup-fills": ["workLat", "workLon"],

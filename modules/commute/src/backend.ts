@@ -307,7 +307,15 @@ async function settings(sdk: Sdk) {
 const lookup = (field: 'home' | 'work') => async (query: string, ctx: { sdk: Sdk }) => {
   if (!key)
     throw new TomTomError("First add a TomTom API key in the Commute module's settings.", 'key');
-  return findAddress(ctx.sdk, key, query, field);
+  const used = key;
+  try {
+    return await findAddress(ctx.sdk, used, query, field);
+  } catch (err) {
+    // The module's page should say so too, also before any widget has both addresses.
+    if (err instanceof TomTomError && err.kind === 'key' && used === key)
+      await ctx.sdk.status.set({ state: 'degraded', reason: err.message });
+    throw err;
+  }
 };
 
 const clear = () => {

@@ -20,6 +20,15 @@ created on 2026-12-22 (`agent/internal/update/keys/release-2026.pem`).
 
 ### After v1 (2026-12-19)
 
+- **Address search that says what is wrong** (branch `claude/project-thread-m7q9a3`, 2026-12-26): the
+  owner's TomTom key was refused, but the address field only ever said "Searching…". The page asked
+  a failing module twice more, over 3 seconds, and every pause in typing started that again.
+  - Web: a search box shows a module's refusal at once (all modules with a search box). It also says
+    so when an address was typed and saved without picking a result.
+  - `commute` 1.0.1: searches with TomTom's Fuzzy Search instead of Geocoding, so businesses and half
+    typed addresses are found (2,500 free a month); Geocoding steps in when that is refused. A refused
+    key shows on the module's page after a search too.
+  - No API revision, no migration, no new dependency. **Not tried: TomTom with a key it accepts.**
 - **Full screen boards** (branch `claude/project-thread-e6ujrq`, 2026-12-25): asked for by the owner,
   for a second monitor. A "Full screen" button on every board hides Colony's bars and the browser's,
   and the board uses the whole width. Esc, or the bar that shows while the mouse moves, leaves it.

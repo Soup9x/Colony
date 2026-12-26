@@ -12,6 +12,7 @@ import {
   withDefaults,
   type FormErrors,
 } from './SchemaForm.js';
+import { makeQueryClient } from '../queryClient.js';
 
 // React's act() environment flag for jsdom.
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
@@ -227,6 +228,41 @@ describe('SchemaForm', () => {
     });
     expect(byLabel('Longitude').value).toBe('-86.2676');
     expect(container().querySelector('[role=listbox]')).toBeNull();
+    client.clear();
+  });
+
+  it('shows what a module says about a failed search at once, and asks for a pick', async () => {
+    const geo: JsonSchema = {
+      type: 'object',
+      properties: {
+        place: {
+          type: 'string',
+          'x-colony-lookup': 'place',
+          'x-colony-lookup-fills': ['latitude'],
+        },
+        latitude: { type: 'number' },
+      },
+    };
+    let asked = 0;
+    const lookup = () => {
+      asked++;
+      return Promise.reject(new ApiError(502, 'module_failed', 'Add a key first.'));
+    };
+    const client = makeQueryClient();
+    render(
+      <QueryClientProvider client={client}>
+        <Harness form={geo} lookup={lookup} initial={{ place: 'Springfield' }} />
+      </QueryClientProvider>,
+    );
+    // Saved as typed earlier, without a pick.
+    expect(container().textContent).toContain('Nothing was picked');
+    type(byLabel('Latitude'), '1');
+    expect(container().textContent).not.toContain('Nothing was picked');
+    type(byLabel('Place'), 'Shelbyville');
+    await act(() => new Promise((r) => setTimeout(r, 400)));
+    await act(() => new Promise((r) => setTimeout(r, 20))); // the query settles
+    expect(container().textContent).toContain('Add a key first.');
+    expect(asked).toBe(1);
     client.clear();
   });
 
