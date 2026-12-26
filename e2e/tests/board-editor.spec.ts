@@ -1,5 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
-import { buttonOf } from './helpers.js';
+import { buttonOf, openTab } from './helpers.js';
 
 /**
  * The board editor (Phase 3.2): add and rename a section, resize it, undo, and the result
@@ -91,10 +91,7 @@ test('items can be copied to another board', async () => {
 });
 
 test('the Boards page shows every board in miniature', async () => {
-  await page
-    .getByRole('navigation', { name: 'Main' })
-    .getByRole('link', { name: 'Boards' })
-    .click();
+  await openTab(page, 'Boards');
   await expect(page.getByRole('heading', { name: 'Your boards' })).toBeVisible();
   const lab = page.locator('.board-card[data-board="lab"]');
   await expect(lab.locator('.board-preview-tile').first()).toBeVisible();

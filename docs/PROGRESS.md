@@ -20,6 +20,13 @@ created on 2026-12-22 (`agent/internal/update/keys/release-2026.pem`).
 
 ### After v1 (2026-12-19)
 
+- **Top bar tabs that don't fit** (branch `claude/project-thread-0jhvd2`, 2026-12-26): reported by the
+  owner on a 1067 px wide window. The tabs scrolled sideways, but without a scrollbar, so a mouse
+  couldn't reach the last ones. Now they are under a "More" button (`web/src/app/TopNav.tsx`), which
+  is marked when the current page is in it. On phones too, where the menu also names the icons.
+  - Below 900 px the search button is only its icon, so more tabs fit.
+  - Web only: no API revision, no migration, no new dependency.
+  - Tests: `fitCount.test.ts` and `e2e/tests/top-nav.spec.ts`. e2e specs open tabs with `openTab`.
 - **Xbox** (branch `claude/project-thread-a1r34w`, 2026-12-26): asked for by the owner. New module
   `xbox` 1.0.0: which Xbox friends are online and what they play, in one widget, with a page to sign
   in. No API revision, no migration, no new dependency.
