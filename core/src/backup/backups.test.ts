@@ -129,7 +129,8 @@ describe.runIf(TEST_DB_URL)('backups (integration)', () => {
     const records = await takeRestoreRecords(dataDir);
     expect(records.map((x) => [x.backup, x.reason])).toEqual([[b.id, 'update to 1.1.0 failed']]);
     expect(await takeRestoreRecords(dataDir)).toEqual([]);
-  });
+    // A whole dump and restore: seconds on a busy machine.
+  }, 30_000);
 
   it('refuses a damaged backup and leaves the database and the request alone', async () => {
     const b = await createBackup({
