@@ -19,6 +19,7 @@ import { HttpError, forbidden, unauthorized } from './errors.js';
 import { activityRoutes } from './routes/activity.js';
 import { authRoutes } from './routes/auth.js';
 import { boardRoutes } from './routes/boards.js';
+import { playlistRoutes } from './routes/playlists.js';
 import { deviceRoutes } from './routes/devices.js';
 import { healthRoutes } from './routes/health.js';
 import fastifyWebsocket from '@fastify/websocket';
@@ -267,6 +268,7 @@ export async function buildApp(given: Omit<AppDeps, 'trustProxy'>): Promise<Fast
   await app.register(activityRoutes, { ...deps, prefix: '/api/v1/activity' });
   await app.register(deviceRoutes, { ...deps, prefix: '/api/v1' });
   await app.register(boardRoutes, { ...deps, prefix: '/api/v1' });
+  await app.register(playlistRoutes, { ...deps, prefix: '/api/v1' });
   await app.register(hubRoutes, { ...deps, prefix: '/api/v1' });
   await app.register(moduleRoutes, { ...deps, prefix: '/api/v1' });
   await app.register(integrationRoutes, { ...deps, prefix: '/api/v1' });

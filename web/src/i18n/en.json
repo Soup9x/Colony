@@ -102,7 +102,9 @@
     "user_self": "You can't do this to your own account. Another admin can.",
     "last_admin": "Colony needs at least one admin who can sign in with a password.",
     "board_none": "No board has been shared with you yet. Ask an admin for access.",
-    "board_admin_only": "Only an admin can change that on a board."
+    "board_admin_only": "Only an admin can change that on a board.",
+    "playlist_not_found": "That playlist doesn't exist anymore.",
+    "playlist_invalid": "The playlist couldn't be saved: {{message}}"
   },
   "nav": {
     "main": "Main",
@@ -849,7 +851,8 @@
       "action": "Actions",
       "integration": "Integrations",
       "module": "From modules",
-      "device": "Devices"
+      "device": "Devices",
+      "playlist": "Playlists"
     },
     "pages": {
       "general": "Settings: general",
@@ -927,6 +930,43 @@
     "rename": "Name this screen",
     "renameHint": "That browser remembers the name for this monitor.",
     "silent": "The screen didn't answer. It may be asleep or offline."
+  },
+  "playlist": {
+    "title": "Playlists",
+    "new": "New playlist",
+    "none": "A playlist shows boards one after the other in full screen, each for as long as you choose. Handy for a second monitor.",
+    "play": "Play",
+    "playName": "Play {{name}}",
+    "edit": "Edit playlist",
+    "editTitle": "Edit {{name}}",
+    "delete": "Delete playlist",
+    "deleteConfirm": "Delete the playlist {{name}}? Its boards stay.",
+    "entry": "{{board}} ({{time}})",
+    "noBoards": "None of its boards are left.",
+    "order": "Boards, in order",
+    "boardN": "Board {{n}}",
+    "timeN": "Time for board {{n}}",
+    "up": "Move board {{n}} up",
+    "down": "Move board {{n}} down",
+    "remove": "Remove board {{n}}",
+    "add": "Add a board",
+    "hint": "After the last board it starts again. While someone moves the mouse or types, the board stays.",
+    "seconds_one": "{{count}} second",
+    "seconds_other": "{{count}} seconds",
+    "minutes_one": "{{count}} minute",
+    "minutes_other": "{{count}} minutes",
+    "hours_one": "{{count}} hour",
+    "hours_other": "{{count}} hours",
+    "controls": "Playlist",
+    "previous": "Previous board (←)",
+    "next": "Next board (→)",
+    "pause": "Pause (space)",
+    "resume": "Play (space)",
+    "paused": "Paused",
+    "place": "{{name}}, {{n}} of {{count}}",
+    "left": "{{count}} s left",
+    "goneTitle": "Nothing to play",
+    "gone": "This playlist was deleted, or none of its boards are left for you to see."
   },
   "kiosk": {
     "loading": "Loading…",
@@ -1623,10 +1663,10 @@
   },
   "config": {
     "title": "Configuration",
-    "intro": "Download your setup as a YAML file (boards, devices, integrations, module settings, appearance) to keep a readable copy or move it to another Colony. Passwords, tokens and keys are never in it.",
+    "intro": "Download your setup as a YAML file (boards, playlists, devices, integrations, module settings, appearance) to keep a readable copy or move it to another Colony. Passwords, tokens and keys are never in it.",
     "export": "Export configuration",
     "importFile": "Import a configuration file…",
-    "importHint": "You see what would change before anything does. Importing adds and updates; it never deletes. Devices, integrations and themes are matched by name, boards by their address. Secrets already stored here are kept.",
+    "importHint": "You see what would change before anything does. Importing adds and updates; it never deletes. Devices, integrations, themes and playlists are matched by name, boards by their address. Secrets already stored here are kept.",
     "apply": "Import {{name}}",
     "previewTitle": "What the import would do",
     "applied": "Imported",
@@ -1639,7 +1679,8 @@
       "device": "Device",
       "integration": "Integration",
       "module": "Module settings",
-      "board": "Board"
+      "board": "Board",
+      "playlist": "Playlist"
     },
     "actions": {
       "create": "Add",

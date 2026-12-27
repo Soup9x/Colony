@@ -68,8 +68,8 @@ Everything else (settings, updates, backups, uninstalling, troubleshooting) is i
 
 - **Boards** you arrange in the browser: drag, resize, sections, per-board themes and
   backgrounds, undo and revision history, a phone layout, full screen for a second
-  monitor, and public kiosk links for wall displays. Choose who sees and who edits each board. A
-  Homarr configuration can be imported.
+  monitor, playlists that show boards in turn, a phone remote for them, and public kiosk links for wall displays. Choose
+  who sees and who edits each board. A Homarr configuration can be imported.
 - **Devices and agents:** one inventory of hosts and devices, with a page for each. The Go agent
   (Linux, Windows, FreeBSD, or a container) connects outward only, and runs nothing but the
   built-in actions a host allows, after you confirm them. It never runs arbitrary commands.

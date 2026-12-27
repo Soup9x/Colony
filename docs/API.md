@@ -100,7 +100,7 @@ Answers: what the module says (`200`), `401` unknown address or wrong token, `41
 
 ## Configuration as YAML
 
-**Admin → Backups → Configuration** exports your setup (boards, devices, integrations, module
+**Admin → Backups → Configuration** exports your setup (boards, playlists, devices, integrations, module
 settings, appearance) as YAML, without passwords, tokens or keys. Importing shows what would
 change first, then adds and updates; it never deletes. This is for keeping a readable copy and
 moving a setup to another Colony. Full backups are still the way to restore everything.

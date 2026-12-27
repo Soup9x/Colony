@@ -13,6 +13,7 @@ import {
 } from '../api.js';
 import { useMe } from '../auth.js';
 import { BoardSettingsDialog, NewBoardDialog } from '../board/boardDialogs.js';
+import { Playlists } from '../board/Playlists.js';
 import { BoardPreview } from '../board/BoardPreview.js';
 import { boardPath, boardQuery, boardRef } from '../board/boardQuery.js';
 import { ErrorNote } from '../components/ErrorNote.js';
@@ -92,6 +93,7 @@ export function BoardsPage() {
           />
         ))}
       </ul>
+      <Playlists boards={list} isAdmin={isAdmin} />
       {dialog?.kind === 'new' ? <NewBoardDialog onClose={() => setDialog(null)} /> : null}
       {dialog?.kind === 'settings' || dialog?.kind === 'access' ? (
         <SettingsDialog

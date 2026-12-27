@@ -1,15 +1,9 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useEffect, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import {
-  get,
-  post,
-  type BoardSummary,
-  type PlaylistSummary,
-  type Screen,
-  type WidgetType,
-} from '../api.js';
+import { get, post, type BoardSummary, type Screen, type WidgetType } from '../api.js';
 import { BoardPreview } from '../board/BoardPreview.js';
+import { playlistsQuery } from '../board/playlist.js';
 import { ErrorNote } from '../components/ErrorNote.js';
 import { Field } from '../components/Field.js';
 import { FullPageMessage } from '../components/FullPageMessage.js';
@@ -115,10 +109,7 @@ function Remote({ screen }: { screen: Screen }) {
     queryKey: ['boards'],
     queryFn: () => get<{ items: BoardSummary[] }>('/boards'),
   });
-  const playlists = useQuery({
-    queryKey: ['playlists'],
-    queryFn: () => get<{ items: PlaylistSummary[] }>('/playlists'),
-  });
+  const playlists = useQuery(playlistsQuery);
   const widgetTypes = useQuery({
     queryKey: ['widget-types'],
     queryFn: () => get<{ items: WidgetType[] }>('/widgets'),

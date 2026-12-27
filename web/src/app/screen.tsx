@@ -3,6 +3,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { useNavigate } from 'react-router';
 import { get, type BoardSummary, type Screen } from './api.js';
 import { boardPath } from './board/boardQuery.js';
+import { playlistsQuery } from './board/playlist.js';
 import { browserName } from './browserName.js';
 import { useFullScreen } from './fullScreen.js';
 import { live } from './live.js';
@@ -148,7 +149,14 @@ function ThisScreen() {
             break;
           case 'play':
             if (getPlayer()?.playlistId === told.playlistId) getPlayer()?.resume();
-            else go(`/play/${told.playlistId}`);
+            // Fetched first: one made a moment ago isn't in the list this tab has.
+            else
+              void qc
+                .fetchQuery(playlistsQuery)
+                .then(({ items }) => {
+                  if (items.some((p) => p.id === told.playlistId)) go(`/play/${told.playlistId}`);
+                })
+                .catch(() => {});
             break;
           case 'rename':
             rename(told.name);

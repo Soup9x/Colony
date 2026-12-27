@@ -1,19 +1,35 @@
+import { useSyncExternalStore } from 'react';
+
 /**
- * Stand-in for the playlist player, which is being built on claude/project-thread-juh64l and
- * replaces this file when that branch is merged in: nothing ever plays.
+ * The playlist this tab is playing, for whatever isn't inside the player: PlaylistPage writes
+ * it, anything else may read it and press its buttons.
  */
 export interface Player {
   playlistId: number;
   name: string;
   boardId: number;
-  /** Counts from 0. */
+  /** From 0, over the boards this person may see. */
   position: number;
   count: number;
   paused: boolean;
-  pause(): void;
-  resume(): void;
-  next(): void;
-  previous(): void;
+  pause: () => void;
+  resume: () => void;
+  /** Both change the board at once, also while someone is using it. */
+  next: () => void;
+  previous: () => void;
 }
-export const getPlayer = (): Player | null => null;
-export const usePlayer = (): Player | null => null;
+
+let player: Player | null = null;
+const listeners = new Set<() => void>();
+
+export const getPlayer = () => player;
+export function setPlayer(p: Player | null): void {
+  if (p === player) return;
+  player = p;
+  for (const l of listeners) l();
+}
+export function onPlayer(listener: () => void): () => void {
+  listeners.add(listener);
+  return () => void listeners.delete(listener);
+}
+export const usePlayer = () => useSyncExternalStore(onPlayer, getPlayer);

@@ -30,6 +30,21 @@ created on 2026-12-22 (`agent/internal/update/keys/release-2026.pem`).
     (a sleeping computer).
   - Tests: `screens.test.ts`, `remote.test.ts`, `live.test.ts`, and `e2e/tests/remote.spec.ts` with a
     phone-sized browser. **Not tried: a real iPhone and a real second monitor.**
+- **Playlists of boards** (branch `claude/project-thread-juh64l`, 2026-12-27): asked for by the owner,
+  "rotating boards, like a playlist", for a second monitor. The Boards page has a Playlists section:
+  boards in order, each with its own time. Play shows them one after the other in full screen
+  (`/play/<id>`, which can be bookmarked). Migration 0026 (`playlists`), no API revision, no new
+  dependency.
+  - A board doesn't change while someone uses it: 10 seconds of quiet, no open window, no full screen
+    video. Moving the mouse shows previous, pause and next; the arrow keys and space do the same.
+  - Admins make playlists; everyone signed in can play them, with only the boards they may see.
+  - **Decision: the server keeps only the list, the page plays it** (`web/src/app/pages/PlaylistPage.tsx`),
+    so two screens can play one playlist, each at its own place. `web/src/app/player.ts` is how the
+    rest of the page reads and controls it (made for the phone remote).
+  - Playlists are in the YAML export and in search. Not for signed-out kiosk links, and no switching
+    by time of day.
+  - Tests: unit and database tests, and `e2e/tests/playlists.spec.ts`, run against a real core in
+    Chromium. **Not tried: Firefox, Safari, or a screen left playing for days.**
 - **A stopped container no longer shows as running again** (branch `claude/project-thread-0jhvd2`,
   2026-12-26): `docker` 1.4.2. A reading the agent began before an action finished could arrive after
   it and bring the old state back for up to 15 seconds. The first reading after an action no longer

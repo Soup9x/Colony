@@ -420,6 +420,43 @@
   opacity: 0;
   pointer-events: none;
 }
+/* A playlist's controls (PlaylistPage.tsx) come and go with that bar. */
+.playlist-bar {
+  position: fixed;
+  bottom: var(--colony-space-3);
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 50;
+  width: max-content;
+  max-width: calc(100vw - 2 * var(--colony-space-3));
+  display: flex;
+  align-items: center;
+  gap: var(--colony-space-1);
+  padding: var(--colony-space-1);
+  border: 1px solid var(--colony-color-border);
+  border-radius: var(--colony-radius-lg);
+  background: var(--colony-color-surface-raised);
+  box-shadow: var(--colony-shadow);
+  transition: opacity var(--colony-motion-normal) var(--colony-ease);
+}
+:root[data-pointer-idle] .playlist-bar:not(:focus-within) {
+  opacity: 0;
+  pointer-events: none;
+}
+.playlist-bar-name {
+  padding-inline: var(--colony-space-2);
+  font-size: var(--colony-text-sm);
+  font-variant-numeric: tabular-nums;
+}
+/* Each board of a playlist fades in. */
+.playlist-bar ~ .board {
+  animation: playlist-board var(--colony-motion-slow) var(--colony-ease);
+}
+@keyframes playlist-board {
+  from {
+    opacity: 0;
+  }
+}
 :root[data-pointer-idle],
 :root[data-pointer-idle] * {
   cursor: none;
