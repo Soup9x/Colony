@@ -192,7 +192,7 @@ export interface Bang {
 
 /** One Ctrl/Cmd+K result from GET /search. */
 export interface SearchItem {
-  kind: 'board' | 'action' | 'device' | 'integration' | 'module';
+  kind: 'board' | 'playlist' | 'action' | 'device' | 'integration' | 'module';
   title: string;
   subtitle?: string;
   icon?: string;
@@ -367,6 +367,13 @@ export interface BoardSummary {
   canEdit?: boolean;
   revision: number;
   updatedAt: string;
+}
+
+/** Boards shown one after the other; only those the signed-in user may see. */
+export interface Playlist {
+  id: number;
+  name: string;
+  items: { boardId: number; seconds: number }[];
 }
 
 export type BoardLevel = 'view' | 'edit';

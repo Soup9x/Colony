@@ -20,6 +20,21 @@ created on 2026-12-22 (`agent/internal/update/keys/release-2026.pem`).
 
 ### After v1 (2026-12-19)
 
+- **Playlists of boards** (branch `claude/project-thread-juh64l`, 2026-12-27): asked for by the owner,
+  "rotating boards, like a playlist", for a second monitor. The Boards page has a Playlists section:
+  boards in order, each with its own time. Play shows them one after the other in full screen
+  (`/play/<id>`, which can be bookmarked). Migration 0026 (`playlists`), no API revision, no new
+  dependency.
+  - A board doesn't change while someone uses it: 10 seconds of quiet, no open window, no full screen
+    video. Moving the mouse shows previous, pause and next; the arrow keys and space do the same.
+  - Admins make playlists; everyone signed in can play them, with only the boards they may see.
+  - **Decision: the server keeps only the list, the page plays it** (`web/src/app/pages/PlaylistPage.tsx`),
+    so two screens can play one playlist, each at its own place. `web/src/app/player.ts` is how the
+    rest of the page reads and controls it (made for the phone remote).
+  - Playlists are in the YAML export and in search. Not for signed-out kiosk links, and no switching
+    by time of day.
+  - Tests: unit and database tests, and `e2e/tests/playlists.spec.ts`, run against a real core in
+    Chromium. **Not tried: Firefox, Safari, or a screen left playing for days.**
 - **Modules by category** (branch `claude/project-thread-6jmh0a`, 2026-12-27): asked for by the owner,
   who first asked whether modules should be merged. They shouldn't: they barely overlap, and widgets,
   integrations, secrets and history belong to a module id with no way to move them. Instead the
@@ -36,7 +51,6 @@ created on 2026-12-22 (`agent/internal/update/keys/release-2026.pem`).
   - Fixed on the way: right after "Back up now", Admin → Backups could keep showing the status from
     before the backup until a reload (and `backups.spec.ts` failed now and then). The page stops
     asking once the result is in, and the status was stored after it. Now it's stored before.
-
 - **A stopped container no longer shows as running again** (branch `claude/project-thread-0jhvd2`,
   2026-12-26): `docker` 1.4.2. A reading the agent began before an action finished could arrive after
   it and bring the old state back for up to 15 seconds. The first reading after an action no longer

@@ -339,7 +339,7 @@ function RestoreDialog({ backup, onClose }: { backup: Backup; onClose: () => voi
 }
 
 interface ImportStep {
-  kind: 'appearance' | 'theme' | 'device' | 'integration' | 'module' | 'board';
+  kind: 'appearance' | 'theme' | 'device' | 'integration' | 'module' | 'board' | 'playlist';
   name: string;
   action: 'create' | 'update' | 'skip' | 'error';
   note?: string;

@@ -196,3 +196,64 @@
   width: auto;
   flex: none;
 }
+
+/* Playlists.tsx */
+.playlists {
+  display: grid;
+  gap: var(--colony-space-3);
+}
+.playlists h2 {
+  margin: 0;
+  font-size: var(--colony-text-lg);
+}
+.playlist-list,
+.playlist-rows {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: var(--colony-space-2);
+}
+.playlist-list > li {
+  display: flex;
+  align-items: center;
+  gap: var(--colony-space-3);
+  padding: var(--colony-space-3);
+  border: var(--colony-card-border);
+  border-radius: var(--colony-radius-lg);
+  background: var(--colony-card-bg);
+  box-shadow: var(--colony-shadow);
+}
+.playlist-what {
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.playlist-what > * {
+  margin: 0;
+}
+.playlist-what h3 {
+  font-size: var(--colony-text-md);
+}
+.playlist-what p {
+  font-size: var(--colony-text-sm);
+}
+.playlist-list .menu-button {
+  height: 36px;
+  border-radius: var(--colony-radius);
+}
+.playlist-rows > li {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--colony-space-2);
+}
+.playlist-rows select {
+  flex: 1 1 130px;
+  width: auto;
+  min-width: 0;
+}
+.playlist-row-tools {
+  display: flex;
+  margin-left: auto;
+}

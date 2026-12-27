@@ -991,6 +991,12 @@ devices, http, db, services, mock, now })` gives an in-memory `sdk` that enforce
 - **Editor**: an edit-mode toggle. react-grid-layout gives drag/resize/snap with mouse + touch.
   A client-side command stack gives undo/redo, plus duplicate and copy to another board.
   Saves are debounced, with optimistic concurrency (`board.revision`).
+- **Playlists** (`core.playlists`, `core/src/hub/playlists.ts`): boards in order, each with its seconds.
+  Reading one leaves out boards that are gone or that the user may not see (§5.2); a viewer
+  isn't told about a playlist with none left. Admins write them. The page `/play/:id`
+  (`PlaylistPage.tsx`) does the playing, in full screen and without changing the address; it
+  loads the next board ahead, waits while someone uses the current one, stands still in a hidden
+  tab, and publishes what it plays in `web/src/app/player.ts`.
 - **Previews**: `/boards` draws each board's `lg` layout as flat rectangles
   (`web/src/app/board/preview.ts`), with the grid's own compaction and this browser's folded
   sections, so it matches what opening the board shows. No widget code runs.
