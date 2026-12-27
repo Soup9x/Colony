@@ -3,6 +3,7 @@
  * the widget picker. Anything not listed gets its module's glyph, or a generic one.
  */
 const MODULES: Record<string, string> = {
+  amp: 'gamepad',
   apps: 'grid',
   attention: 'shield',
   brief: 'sun',
@@ -37,6 +38,7 @@ const MODULES: Record<string, string> = {
 };
 
 const WIDGETS: Record<string, string> = {
+  'amp.server': 'server',
   'apps.tile': 'external',
   'bambu.camera': 'camera',
   'claude-code.limits': 'gauge',
