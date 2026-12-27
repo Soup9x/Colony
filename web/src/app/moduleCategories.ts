@@ -12,6 +12,7 @@ export type Category = (typeof CATEGORIES)[number];
 
 /** Where each official module belongs. Any other module goes under "Other". */
 const MODULES: Record<string, Category> = {
+  amp: 'media',
   apps: 'daily',
   attention: 'daily',
   bambu: 'home',
@@ -27,8 +28,11 @@ const MODULES: Record<string, Category> = {
   'home-assistant': 'home',
   hosts: 'servers',
   'local-ai': 'code',
+  markets: 'daily',
   media: 'media',
+  news: 'daily',
   planner: 'daily',
+  playtime: 'media',
   pulse: 'servers',
   riskwatch: 'media',
   'severe-weather': 'daily',

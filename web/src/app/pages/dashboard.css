@@ -463,7 +463,7 @@
 /* Stays in reach on a board longer than the window. */
 .board-group-bar {
   position: sticky;
-  bottom: var(--colony-space-4);
+  bottom: calc(var(--colony-space-4) + var(--app-tabbar-height, 0px));
   z-index: 5;
   display: flex;
   flex-wrap: wrap;
