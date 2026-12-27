@@ -749,9 +749,15 @@ export function createFakeCore(def: ModuleDefinition, opts: FakeCoreOptions = {}
         }),
       ).then((result) => ({ result, progress }));
     },
-    service(name: string, method: string, args: Json = null) {
+    /** Call one of the module's services, given its integrations. */
+    service(
+      name: string,
+      method: string,
+      args: Json = null,
+      integrations: WidgetIntegration[] = [],
+    ) {
       const fn = need(def.services?.[name]?.[method], `service method ${name}.${method}`);
-      return Promise.resolve(fn(args, ctx()));
+      return Promise.resolve(fn(args, { ...ctx(), integrations }));
     },
     integrationTest(
       type: string,

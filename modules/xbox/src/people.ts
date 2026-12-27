@@ -50,7 +50,7 @@ function deviceOf(v: unknown): string | null {
   return /^(ios|android)/i.test(d) ? 'Phone' : null;
 }
 
-const time = (v: unknown) => {
+export const time = (v: unknown) => {
   const t = Date.parse(str(v));
   // "Never" is the year 1.
   return t > 0 ? new Date(t).toISOString() : null;
@@ -92,7 +92,10 @@ export function personOf(p: Obj): Person {
 const ART = ['SuperHeroArt', 'TitledHeroArt', 'BrandedKeyArt'];
 
 export function titleOf(answer: Obj): Title | null {
-  const t = arr(answer.titles)[0];
+  return titleFrom(arr(answer.titles)[0]);
+}
+
+export function titleFrom(t: Obj | undefined): Title | null {
   const name = str(t?.name);
   if (!t || !name) return null;
   const images = arr(t.images);

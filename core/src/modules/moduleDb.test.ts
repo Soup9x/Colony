@@ -69,6 +69,12 @@ describe.runIf(TEST_DB_URL)('module database isolation (integration)', () => {
     );
   });
 
+  it('shares one pool between first queries that arrive together', async () => {
+    await mdb.closePool('alpha');
+    const all = Array.from({ length: 12 }, () => mdb.query('alpha', 'SELECT 1 AS n', []));
+    expect((await Promise.all(all)).map((r) => r.rows)).toEqual(all.map(() => [{ n: 1 }]));
+  });
+
   it('keeps modules out of core tables and each other', async () => {
     await mdb.migrate('beta-mod', [
       mig(

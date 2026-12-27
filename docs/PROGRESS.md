@@ -20,6 +20,21 @@ created on 2026-12-22 (`agent/internal/update/keys/release-2026.pem`).
 
 ### After v1 (2026-12-19)
 
+- **Playtime across Steam and Xbox** (branch `claude/project-thread-e0bmgu`, 2026-12-27): asked for by
+  the owner. New module `playtime` 1.0.0 with two widgets: hours by game for a week, a month or all
+  time, and hours by week. Module API revision 17, no core migration.
+  - **Decision: a module of its own** that asks `steam` 1.1.0 and `xbox` 1.1.0 through services
+    (`steam-playtime@1`, `xbox-playtime@1`); those two stay separate and keep their sign-ins.
+  - Both only tell how long a game was played in all. Playtime looks every 15 minutes and keeps the
+    difference per day in its own tables, so days and weeks start when it's installed. A jump longer
+    than the time that passed counts as a correction, not as play.
+  - Revision 17: a service gets the integrations of its own module (`ctx.integrations`). Steam's
+    account is an integration, which until now only widgets, actions and `attention` got.
+  - Fixed on the way: a module whose first queries came at the same moment got several connection
+    pools and then "too many connections for role" for a while (`core/src/modules/moduleDb.ts`).
+  - Valve doesn't document the hours fields, nor Xbox the way several games are asked for at once.
+  - Tests: unit tests with a real Postgres, and a real core in Chromium with stand-ins for Steam and
+    Xbox over https (first look, added minutes, dark, light, phone). **Not tried: real accounts.**
 - **Account menu and phone tab bar** (branch `claude/project-thread-4moww9`, 2026-12-27; contains the
   remote and playlists branches): asked for by the owner. Web only: no API revision, no migration, no
   new dependency.

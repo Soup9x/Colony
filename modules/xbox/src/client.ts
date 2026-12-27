@@ -352,12 +352,25 @@ export class Xbox {
 
   // ── Requests ───────────────────────────────────────────────────────────────────────────
 
-  /** One GET. `url` may need the account's own ID. */
-  async get(sdk: Sdk, url: string | ((xuid: string) => string), version: string): Promise<Obj> {
+  /** Whose account it is. */
+  async who(sdk: Sdk): Promise<{ xuid: string; gamertag: string }> {
+    const { xuid, gamertag } = await this.#access(sdk);
+    return { xuid, gamertag };
+  }
+
+  /** One GET, or a POST of `body`. `url` may need the account's own ID. */
+  async get(
+    sdk: Sdk,
+    url: string | ((xuid: string) => string),
+    version: string,
+    body?: Json,
+  ): Promise<Obj> {
     if (this.pausedUntil > Date.now()) throw this.#pause();
     const send = (s: Session) =>
       sdk.http.fetch(typeof url === 'string' ? url : url(s.xuid), {
+        ...(body === undefined ? {} : { method: 'POST', body: JSON.stringify(body) }),
         headers: {
+          ...(body === undefined ? {} : { 'content-type': 'application/json' }),
           authorization: s.authorization,
           accept: 'application/json',
           'accept-language': 'en-US',

@@ -240,6 +240,7 @@ export class Hub {
       this.bus,
     );
     this.modules.attention = () => this.attention.list();
+    this.modules.integrationsOf = (id, types) => this.integrations.allForWidget(types, id);
     this.glance = new GlanceService({
       modules: this.modules,
       attention: this.attention,

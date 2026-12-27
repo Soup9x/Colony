@@ -1,6 +1,7 @@
 import { defineModule, type Sdk, type Status } from '@colony/sdk';
 import { arr, str, Xbox, XboxError } from './client.ts';
 import { personOf, titleOf, type Person, type Title } from './people.ts';
+import { Playtime } from './playtime.ts';
 
 /**
  * Xbox: which friends are online and what they play, from one account that is signed in once on
@@ -71,8 +72,11 @@ let turn = 0;
 /** Null: Xbox knows no such title. */
 const titles = new Map<string, Title | null>();
 
+const playtime = new Playtime();
+
 function clear() {
   turn++;
+  playtime.clear();
   answer = null;
   asking = null;
 }
@@ -235,6 +239,22 @@ export default defineModule({
 
   widgets: {
     friends: (options, ctx) => friends(ctx.sdk, options),
+  },
+
+  services: {
+    'xbox-playtime': {
+      /** Hours per game so far. No accounts when nobody is signed in. */
+      async read(_args, { sdk }) {
+        const account = await xbox.account(sdk);
+        if (!account) return { accounts: [] };
+        try {
+          return { accounts: [{ ...(await playtime.read(sdk, xbox)), problem: null }] };
+        } catch (err) {
+          const problem = err instanceof Error ? err.message : String(err);
+          return { accounts: [{ id: null, name: account.gamertag, games: [], problem }] };
+        }
+      },
+    },
   },
 
   pages: {

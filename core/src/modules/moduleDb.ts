@@ -144,7 +144,7 @@ export class CappedQuery extends pg.Query {
 }
 
 export class ModuleDb {
-  private readonly pools = new Map<string, pg.Pool>();
+  private readonly pools = new Map<string, Promise<pg.Pool>>();
 
   constructor(
     private readonly adminUrl: string,
@@ -206,16 +206,25 @@ export class ModuleDb {
     return url.toString();
   }
 
-  private async pool(id: string): Promise<pg.Pool> {
+  /** One per module, also for calls at the same time: more would use up its connections. */
+  private pool(id: string): Promise<pg.Pool> {
     const existing = this.pools.get(id);
     if (existing) return existing;
+    const opening = this.openPool(id);
+    this.pools.set(id, opening);
+    opening.catch(() => {
+      if (this.pools.get(id) === opening) this.pools.delete(id);
+    });
+    return opening;
+  }
+
+  private async openPool(id: string): Promise<pg.Pool> {
     const pool = new pg.Pool({
       connectionString: await this.moduleUrl(id),
       max: MODULE_DB_LIMITS.connectionsPerModule,
       idleTimeoutMillis: 30_000,
     });
     pool.on('error', () => {});
-    this.pools.set(id, pool);
     return pool;
   }
 
@@ -435,7 +444,7 @@ export class ModuleDb {
   async closePool(id: string): Promise<void> {
     const p = this.pools.get(id);
     this.pools.delete(id);
-    await p?.end().catch(() => {});
+    await p?.then((pool) => pool.end()).catch(() => {});
   }
 
   async closeAll(): Promise<void> {

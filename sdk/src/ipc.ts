@@ -116,7 +116,16 @@ export interface CoreToWorker {
     result: unknown;
   };
   job: { params: { id: string; jobId: string; data: Json }; result: unknown };
-  service: { params: { name: string; method: string; args: Json; actor?: Actor }; result: unknown };
+  service: {
+    params: {
+      name: string;
+      method: string;
+      args: Json;
+      actor?: Actor;
+      integrations: WidgetIntegration[];
+    };
+    result: unknown;
+  };
   scheduleRun: { params: { id: string }; result: unknown };
   shutdown: { params: undefined; result: null };
 }

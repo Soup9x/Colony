@@ -6,6 +6,7 @@ import {
   MAX_WISHES,
   ownerName,
   readFriends,
+  readPlaytime,
   readWishlist,
   SteamError,
   type Person,
@@ -182,6 +183,25 @@ export default defineModule({
     },
     wishlist: async (options, ctx) =>
       wishlistOf(await readWishlist(ctx.sdk, boundTo(ctx)), options),
+  },
+
+  services: {
+    'steam-playtime': {
+      /** Hours per game so far, of every account. One that can't be read says why. */
+      read: async (_args, { sdk, integrations }) => ({
+        accounts: await Promise.all(
+          integrations.map(async (i) => {
+            try {
+              const got = await readPlaytime(sdk, connOf(i.config, i.secrets));
+              return { ...got, problem: null };
+            } catch (err) {
+              const problem = err instanceof Error ? err.message : String(err);
+              return { id: null, name: i.name, games: [], problem };
+            }
+          }),
+        ),
+      }),
+    },
   },
 
   mock: {
