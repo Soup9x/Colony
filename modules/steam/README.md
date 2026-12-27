@@ -30,6 +30,8 @@ Keep the key to yourself. It can be revoked on the page where you made it.
 - A friend whose profile or game details are private shows as offline, or as online without a game.
 - On a public board, visitors see your friends' names and pictures. Turn off **Show who it is** in
   the widget to show only the games.
+- With the **Playtime** module installed, Colony also reads your own hours per game, every 15
+  minutes. It needs _Game details_ to be public, with "Always keep my total playtime private" off.
 - Friends are read once a minute and prices every half hour, only while a board shows them.
   Steam allows 100,000 requests a day; this uses a few thousand at most.
 - Game art and profile pictures load in your browser straight from Steam's image servers.

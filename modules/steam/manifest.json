@@ -1,11 +1,15 @@
 {
   "id": "steam",
   "name": "Steam",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "description": "What your Steam friends are playing right now, and which games on your wishlist are on sale.",
   "author": "Colony",
   "license": "MIT",
   "colonyApi": 1,
+  "requires": {
+    "apiRevision": 17
+  },
+  "provides": ["steam-playtime@1"],
   "permissions": {
     "network": ["api.steampowered.com"]
   },
@@ -19,7 +23,7 @@
       "icon": "di:steam.svg",
       "configSchema": {
         "type": "object",
-        "description": "Colony only reads: friends, what they play, and the wishlist with its prices.",
+        "description": "Colony only reads: friends, what they play, your own hours, and the wishlist with its prices.",
         "required": ["apiKey", "profile"],
         "properties": {
           "apiKey": {

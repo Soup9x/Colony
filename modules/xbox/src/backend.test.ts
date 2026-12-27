@@ -91,6 +91,8 @@ function setup() {
   const kind = (url: string) => {
     const u = new URL(url);
     if (u.hostname.startsWith('peoplehub')) return 'people';
+    if (u.pathname.includes('/titlehistory/')) return 'history';
+    if (u.hostname.startsWith('userstats')) return 'stats';
     if (u.hostname.startsWith('titlehub')) return 'titles';
     return u.pathname.split('/').at(-1)!;
   };
@@ -341,6 +343,63 @@ describe('friends', () => {
     t.answers.people = json({}, 503);
     await vi.advanceTimersByTimeAsync(60_000);
     await expect(t.friends()).rejects.toThrow('HTTP 503');
+  });
+});
+
+describe('hours', () => {
+  const played = (id: string, name: string, hoursAgo: number, over: Obj = {}): Obj => ({
+    ...title(id, name).titles[0],
+    type: 'Game',
+    devices: ['PC', 'XboxSeries'],
+    titleHistory: { lastTimePlayed: new Date(Date.now() - hoursAgo * 3_600_000).toISOString() },
+    ...over,
+  });
+  const read = async (t: ReturnType<typeof setup>) =>
+    ((await t.core.service('xbox-playtime', 'read')) as { accounts: Obj[] }).accounts;
+
+  it('gives them per game, and asks again only for games played lately', async () => {
+    const t = setup();
+    const titles = [
+      played('1', 'Now', 1),
+      played('2', 'Before', 500),
+      played('3', 'Uncounted', 500),
+      played('4', 'An app', 1, { type: 'Application' }),
+      played('5', 'From another store', 1, { devices: ['Win32'] }),
+    ];
+    const minutes: Record<string, string> = { 1: '60', 2: '900' };
+    const asked: string[][] = [];
+    t.answers.history = () => json({ xuid: '42', titles });
+    t.answers.stats = (req) => {
+      const body = JSON.parse(req.body!) as { xuids: string[]; stats: { titleId: string }[] };
+      expect(req.method).toBe('POST');
+      expect(body.xuids).toEqual(['42']);
+      const ids = body.stats.map((s) => s.titleId);
+      asked.push(ids);
+      const stats = ids
+        .filter((id) => minutes[id])
+        .map((id) => ({ name: 'MinutesPlayed', titleid: id, value: minutes[id] }));
+      return json({ statlistscollection: [{ arrangebyfieldid: '42', stats }] });
+    };
+    await t.core.start();
+    expect(await read(t)).toEqual([]);
+    await t.signIn();
+    expect(await read(t)).toMatchObject([
+      {
+        id: '42',
+        name: 'SamPlays',
+        problem: null,
+        games: [
+          { id: '1', name: 'Now', minutes: 60, lastPlayed: START - 3_600_000 },
+          { id: '2', name: 'Before', minutes: 900 },
+        ],
+      },
+    ]);
+    minutes['1'] = '75';
+    expect((await read(t))[0]).toMatchObject({ games: [{ minutes: 75 }, { minutes: 900 }] });
+    expect(asked).toEqual([['1', '2', '3'], ['1']]);
+
+    t.answers.stats = json({}, 503);
+    expect(await read(t)).toMatchObject([{ id: null, name: 'SamPlays', games: [] }]);
   });
 });
 

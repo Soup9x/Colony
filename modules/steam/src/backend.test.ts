@@ -58,6 +58,9 @@ function steam() {
     status: 200,
     privateFriends: false,
     noArt: false,
+    hidden: false,
+    owned: [] as Obj[],
+    recent: [] as Obj[],
     players: [player(1, 'Me'), player(2, 'Robin'), player(3, 'Sasha')] as Obj[],
     wishes: [] as Obj[],
     store: [] as Obj[],
@@ -88,6 +91,10 @@ function steam() {
           return this.privateFriends
             ? { status: 401, body: '{}' }
             : ok({ friendslist: { friends: this.players.slice(1) } });
+        case '/IPlayerService/GetOwnedGames/v1/':
+          return ok({ response: this.hidden ? {} : { game_count: 3, games: this.owned } });
+        case '/IPlayerService/GetRecentlyPlayedGames/v1/':
+          return ok({ response: { total_count: this.recent.length, games: this.recent } });
         case '/IWishlistService/GetWishlist/v1/':
           return ok({ response: this.wishes.length ? { items: this.wishes } : {} });
         case '/IStoreBrowseService/GetItems/v1/': {
@@ -330,6 +337,48 @@ describe('integration', () => {
       state: 'down',
       reason: 'Steam has a problem at the moment (HTTP 503).',
     });
+  });
+});
+
+describe('hours', () => {
+  const read = async (...integrations: WidgetIntegration[]) =>
+    ((await (await start()).service('steam-playtime', 'read', null, integrations)) as Obj)
+      .accounts as Obj[];
+
+  it('gives the hours of owned and borrowed games', async () => {
+    fake.owned = [
+      { appid: 1, name: 'Mine', playtime_forever: 90, rtime_last_played: unix(-1) },
+      { appid: 2, name: 'Long ago', playtime_forever: 500, rtime_last_played: unix(-900) },
+      { appid: 3, name: 'Never', playtime_forever: 0, rtime_last_played: 0 },
+    ];
+    fake.recent = [
+      { appid: 1, name: 'Mine', playtime_forever: 95, playtime_2weeks: 95 },
+      { appid: 4, name: 'Borrowed', playtime_forever: 30, playtime_2weeks: 30 },
+    ];
+    fake.store = [storeItem(1, 'Mine'), storeItem(4, 'Borrowed')];
+    const art = expect.stringContaining('header.jpg');
+    expect(await read(integration())).toEqual([
+      {
+        id: ME,
+        name: 'Me',
+        problem: null,
+        games: [
+          { id: '1', name: 'Mine', art, minutes: 95, lastPlayed: unix(-1) * 1000 },
+          { id: '2', name: 'Long ago', art: null, minutes: 500, lastPlayed: unix(-900) * 1000 },
+          { id: '4', name: 'Borrowed', art, minutes: 30, lastPlayed: null },
+        ],
+      },
+    ]);
+  });
+
+  it('says why an account has none, and still reads the others', async () => {
+    const wrong = integration({ id: 2, name: 'Other', secrets: { apiKey: 'F'.repeat(32) } });
+    const [a, b] = await read(integration(), wrong);
+    expect(a).toMatchObject({ id: ME, games: [], problem: null });
+    expect(b).toMatchObject({ id: null, name: 'Other', problem: 'Steam refused the Web API key.' });
+    fake.hidden = true;
+    expect((await read(integration()))[0]!.problem).toMatch('Game details');
+    expect(await read()).toEqual([]);
   });
 });
 

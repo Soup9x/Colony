@@ -1,7 +1,7 @@
 {
   "id": "xbox",
   "name": "Xbox",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "description": "Which of your Xbox friends are online, and what they are playing right now.",
   "author": "Colony",
   "license": "MIT",
@@ -9,13 +9,15 @@
   "requires": {
     "apiRevision": 7
   },
+  "provides": ["xbox-playtime@1"],
   "permissions": {
     "network": [
       "login.microsoftonline.com",
       "user.auth.xboxlive.com",
       "xsts.auth.xboxlive.com",
       "peoplehub.xboxlive.com",
-      "titlehub.xboxlive.com"
+      "titlehub.xboxlive.com",
+      "userstats.xboxlive.com"
     ],
     "secrets": true,
     "actions": true
