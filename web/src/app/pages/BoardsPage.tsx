@@ -125,7 +125,10 @@ export function BoardsPage() {
 }
 
 /** The whole board behind a summary, or undefined while it (or another in its place) loads. */
-function useBoardDoc(b: BoardSummary | undefined): { doc: BoardDoc | undefined; error: unknown } {
+export function useBoardDoc(b: BoardSummary | undefined): {
+  doc: BoardDoc | undefined;
+  error: unknown;
+} {
   const q = useQuery({ ...boardQuery(b ? boardRef(b) : ''), enabled: b !== undefined });
   // "default" may still hold the board that was the default a moment ago.
   return { doc: q.data?.id === b?.id ? q.data : undefined, error: q.error };

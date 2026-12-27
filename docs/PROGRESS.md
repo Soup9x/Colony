@@ -20,6 +20,16 @@ created on 2026-12-22 (`agent/internal/update/keys/release-2026.pem`).
 
 ### After v1 (2026-12-19)
 
+- **Phone remote** (branch `claude/project-thread-s89j6d`, 2026-12-27): asked for by the owner, for a
+  second monitor. The new page **Remote** (`/remote`) lists every board in full screen and changes
+  what it shows from a phone; while a playlist plays, it pauses, resumes and moves on. No API
+  revision, no migration, no new dependency. How it works: ARCHITECTURE.md §5.8b.
+  - Any signed-in tab in full screen is a screen, without setting anything up. Public kiosk boards
+    (`/k/:slug`) aren't: nobody is signed in there, so anyone could pretend to be one.
+  - The remote shows what the screen reports, and says so when a screen doesn't answer in 5 seconds
+    (a sleeping computer).
+  - Tests: `screens.test.ts`, `remote.test.ts`, `live.test.ts`, and `e2e/tests/remote.spec.ts` with a
+    phone-sized browser. **Not tried: a real iPhone and a real second monitor.**
 - **Playlists of boards** (branch `claude/project-thread-juh64l`, 2026-12-27): asked for by the owner,
   "rotating boards, like a playlist", for a second monitor. The Boards page has a Playlists section:
   boards in order, each with its own time. Play shows them one after the other in full screen

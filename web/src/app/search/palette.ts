@@ -25,6 +25,7 @@ export interface PageLink {
 export const PAGES: PageLink[] = [
   { id: 'dashboard', title: 'nav.dashboard', href: '/', icon: 'grid' },
   { id: 'boards', title: 'nav.boards', href: '/boards', icon: 'layout' },
+  { id: 'remote', title: 'nav.remote', href: '/remote', icon: 'remote' },
   { id: 'devices', title: 'nav.devices', href: '/devices', icon: 'server' },
   {
     id: 'general',

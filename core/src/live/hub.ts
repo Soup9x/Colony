@@ -17,10 +17,13 @@
  *  - `modules` is sent to every socket without subscribing: a module was installed, upgraded,
  *    enabled… The browser reloads widget types and, if it already ran that module's
  *    frontend.js, the page.
+ *  - `screen` is sent to one screen (screens.ts): something to do. `screens` is sent to every
+ *    signed-in socket when a screen comes, goes or shows something else.
  */
 import { z } from 'zod';
 import type { ColonyEvent } from '@colony/sdk';
 import type { EventBus } from '../hub/events.js';
+import { ScreenReport, type Screen, type ScreenCommand } from './screens.js';
 
 export const LIVE_LIMITS = {
   topicsPerSocket: 500,
@@ -104,10 +107,14 @@ export interface LiveSocket {
 }
 
 const OPEN = 1;
-const ClientMessage = z.object({
-  type: z.enum(['sub', 'unsub']),
-  topics: z.array(z.string().min(1).max(200)).max(LIVE_LIMITS.topicsPerSocket),
-});
+const ClientMessage = z.discriminatedUnion('type', [
+  z.object({
+    type: z.enum(['sub', 'unsub']),
+    topics: z.array(z.string().min(1).max(200)).max(LIVE_LIMITS.topicsPerSocket),
+  }),
+  /** This tab is a screen, showing this; null: no longer. */
+  z.object({ type: z.literal('screen'), screen: ScreenReport.nullable() }),
+]);
 const WIDGET_TOPIC = /^widget:(\d{1,10}):([A-Za-z0-9_-]{1,64})$/;
 const BOARD_TOPIC = /^board:(\d{1,10})$/;
 
@@ -122,6 +129,8 @@ class Client {
   /** Topics asked for whose board is still being checked. */
   readonly checking = new Set<string>();
   alive = true;
+  /** Set while this tab is a screen that can be controlled from elsewhere. */
+  screen: ScreenReport | null = null;
   /** Start of the current message window and the messages received in it. */
   private windowStart = 0;
   private received = 0;
@@ -135,6 +144,8 @@ class Client {
     readonly guest = false,
     /** Set for guests: the address they connected from. */
     readonly ip?: string,
+    /** Whose session it is; not for guests. */
+    readonly userId?: string,
   ) {}
   /** Count one message; false when the socket sent too many in this window. */
   allow(now: number): boolean {
@@ -209,13 +220,53 @@ export class LiveHub {
   /**
    * Serve one socket. `revalidate` is called every minute; when it returns false (signed out,
    * session expired) the socket is closed with 4401. `canSee`: the boards this user may follow.
+   * `userId`: whose it is; without it the tab can't be a screen.
    */
   attach(
     socket: LiveSocket,
     revalidate?: () => Promise<boolean>,
     canSee?: (boardId: number) => Promise<boolean>,
+    userId?: string,
   ): void {
-    this.serve(new Client(socket, canSee), revalidate);
+    this.serve(new Client(socket, canSee, false, undefined, userId), revalidate);
+  }
+
+  /** The screens there are now, in the order they connected. */
+  screens(): Screen[] {
+    return [...this.clients].flatMap((c) =>
+      c.screen && c.userId !== undefined ? [{ ...c.screen, userId: c.userId }] : [],
+    );
+  }
+
+  /** Tell a screen to do something. False: it's gone. */
+  tellScreen(screen: Pick<Screen, 'id' | 'userId'>, command: ScreenCommand): boolean {
+    for (const c of this.clients) {
+      if (c.screen?.id !== screen.id || c.userId !== screen.userId) continue;
+      c.send({ topic: 'screen', status: 'ok', data: command });
+      return true;
+    }
+    return false;
+  }
+
+  private setScreen(client: Client, screen: ScreenReport | null) {
+    if (client.guest || client.userId === undefined) return;
+    if (screen) {
+      // The same id twice: a tab that reconnected before its old socket was given up, or a
+      // duplicated tab. The newest keeps the id; the other, if it's there, picks another.
+      for (const c of this.clients) {
+        if (c === client || c.userId !== client.userId || c.screen?.id !== screen.id) continue;
+        c.screen = null;
+        c.send({ topic: 'screen', status: 'ok', data: { type: 'new-id' } });
+      }
+    }
+    if (JSON.stringify(client.screen) === JSON.stringify(screen)) return;
+    client.screen = screen;
+    this.screensChanged();
+  }
+
+  private screensChanged() {
+    const msg: LivePayload = { topic: 'screens', status: 'ok', data: {} };
+    for (const c of this.clients) if (!c.guest) c.send(msg);
   }
 
   /** Serve a signed-out socket that may only follow boards `canSee` allows (kiosks). */
@@ -258,6 +309,7 @@ export class LiveHub {
       if (check) clearInterval(check);
       this.clients.delete(client);
       for (const t of client.topics) this.leave(client, t);
+      if (client.screen && !this.stopped) this.screensChanged();
     });
   }
 
@@ -282,6 +334,7 @@ export class LiveHub {
     } catch {
       return client.socket.close(1003, 'bad message');
     }
+    if (msg.type === 'screen') return this.setScreen(client, msg.screen);
     for (const topic of msg.topics) {
       if (msg.type === 'unsub') {
         client.checking.delete(topic);

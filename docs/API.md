@@ -73,6 +73,22 @@ curl -X POST https://colony.example/api/v1/hooks/<id> \
 Answers: `202` accepted, `401` unknown webhook or wrong token, `409` turned off, `429` too
 many calls.
 
+## Changing what a screen shows
+
+A board in full screen on another monitor can be changed from the page **Remote**, and with an API
+key of the scope `write`, for example from an iPhone shortcut:
+
+```sh
+curl https://colony.example/api/v1/screens -H "Authorization: Bearer <key>"
+curl -X POST https://colony.example/api/v1/screens/<id>/command \
+  -H "Authorization: Bearer <key>" -H "Content-Type: application/json" \
+  -d '{"type": "show", "boardId": 3}'
+```
+
+Other commands: `{"type": "play", "playlistId": 1}`, and `pause`, `resume`, `next` and `previous`
+for a screen that plays a playlist. `204` means the screen was told. A screen gets a new id when its
+tab is closed and opened again, so look it up by `name` first.
+
 ## Addresses that modules receive on
 
 A module can have addresses of its own, such as the ones Claude Code reports to:
