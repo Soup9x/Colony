@@ -50,7 +50,7 @@ for (const reducedMotion of ['no-preference', 'reduce'] as const) {
         seen.add(stat?.shadowRoot?.querySelector('.num')?.textContent ?? '');
         requestAnimationFrame(look);
       };
-      requestAnimationFrame(look);
+      look(); // the old number now, not at the next frame: the new one may be there by then
     });
     const to = last!.data.count + 500;
     socket!.send(JSON.stringify({ ...last, data: { ...last!.data, count: to } }));
