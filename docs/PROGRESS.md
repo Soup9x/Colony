@@ -20,6 +20,23 @@ created on 2026-12-22 (`agent/internal/update/keys/release-2026.pem`).
 
 ### After v1 (2026-12-19)
 
+- **Stocks and crypto** (branch `claude/project-thread-5k9rgc`, 2026-12-27): asked for by the owner.
+  New module `markets` 1.0.0: a watchlist with the day's moves, and the crypto in a Robinhood account,
+  with a page to connect it. No API revision, no migration, no new dependency.
+  - **Decision (the owner's, by card): crypto only, straight from Robinhood.** Robinhood's connection
+    for stocks is made for AI agents, reads every account and can place trades. SnapTrade reads
+    stocks view-only, but puts another company between; the owner declined it.
+  - Colony makes the Ed25519 key pair, so the private key never leaves it. The key needs one
+    permission, reading holdings (`GET /api/v1/crypto/trading/holdings/`), and the module only ever
+    sends GET requests. Colony can't see which permissions a key has.
+  - Holdings are only sent to admins (or everyone signed in, by a widget option), through
+    `context.load`; the data a board shares never has them, so public boards can't leak them.
+  - Stock prices come from Finnhub (free key, 60 requests a minute, one stock each), crypto from
+    CoinGecko (no key needed; one request for all coins, every 5 minutes). Finnhub's price history
+    isn't free, so a card shows the day's low to high instead of a chart.
+  - Tests: unit tests, and a real core in Chromium with stand-ins for all three services over https
+    (connecting, search, dark, light, phone, public board). **Not tried: the real Finnhub, CoinGecko
+    and Robinhood**, which cloud containers can't reach.
 - **News** (branch `claude/project-thread-vmtehq`, 2026-12-27): asked for by the owner. New module
   `news` 1.0.0: headlines from several sites merged into one widget, as cards with pictures or a
   compact list. Module API revision 18, no migration, no new dependency.

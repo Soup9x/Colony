@@ -128,6 +128,7 @@ Apps, Essentials and Needs attention are installed for you. The rest are one cli
 | [Xbox](modules/xbox)                      | Which friends are online, and what they are playing                                 |
 | [Playtime](modules/playtime)              | Your hours by game and by week, across Steam and Xbox                               |
 | [News](modules/news)                      | Headlines from the news sites and blogs you choose, in one list                     |
+| [Stocks and crypto](modules/markets)      | A watchlist with the day's moves, and the crypto in your Robinhood account          |
 | [Ford car](modules/ford)                  | Gas, range, mileage, tires and status of your Ford                                  |
 | [Commute](modules/commute)                | The drive to work with traffic right now, next to your car's gas level              |
 | [Home Assistant](modules/home-assistant)  | Lights you can switch and dim, room temperatures, doors, batteries and more         |

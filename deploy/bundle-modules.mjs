@@ -41,6 +41,7 @@ const OPTIONAL_MODULES = [
   'xbox',
   'playtime',
   'news',
+  'markets',
 ];
 
 const [outArg, ...ids] = process.argv.slice(2);
