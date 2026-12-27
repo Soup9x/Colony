@@ -53,6 +53,9 @@
     "required": "Your admin requires two-factor authentication for every account.",
     "internal": "Something went wrong. Check the Colony logs.",
     "board_not_found": "That board doesn't exist.",
+    "screen_not_found": "That screen is no longer there. Is its board still in full screen?",
+    "screen_not_playing": "That screen isn't playing a playlist any more.",
+    "screen_board_hidden": "The person signed in on that screen can't see this board.",
     "board_invalid": "The board couldn't be saved: {{message}}",
     "board_conflict": "This board was changed somewhere else. Load the latest version and try again.",
     "board_last_board": "You can't delete the last board.",
@@ -99,7 +102,9 @@
     "user_self": "You can't do this to your own account. Another admin can.",
     "last_admin": "Colony needs at least one admin who can sign in with a password.",
     "board_none": "No board has been shared with you yet. Ask an admin for access.",
-    "board_admin_only": "Only an admin can change that on a board."
+    "board_admin_only": "Only an admin can change that on a board.",
+    "playlist_not_found": "That playlist doesn't exist anymore.",
+    "playlist_invalid": "The playlist couldn't be saved: {{message}}"
   },
   "nav": {
     "main": "Main",
@@ -107,11 +112,14 @@
     "dashboard": "Dashboard",
     "settings": "Settings",
     "signOut": "Sign out",
-    "toggleTheme": "Switch light/dark theme",
+    "useLight": "Use light mode",
+    "useDark": "Use dark mode",
     "admin": "Admin",
     "devices": "Devices",
     "boards": "Boards",
-    "account": "Your password, 2FA and signed-in browsers"
+    "remote": "Remote",
+    "account": "Your account: {{name}}",
+    "security": "Password and security"
   },
   "setup": {
     "progress": "Step {{step}} of {{total}}",
@@ -333,14 +341,24 @@
     },
     "section": {
       "name": "Section",
-      "description": "A titled group that can hold widgets and other sections, and collapse.",
+      "description": "A heading with widgets under it that folds away. To group widgets already on the board, use Group.",
       "defaultTitle": "New section",
       "untitled": "Untitled section",
       "title": "Section title",
       "expand": "Expand section",
       "collapse": "Collapse section",
       "empty": "Nothing here yet.",
-      "emptyEditing": "Drag widgets here."
+      "emptyEditing": "Drag widgets here.",
+      "ungroup": "Ungroup: remove the section, keep its widgets",
+      "remove": "Remove the section and everything in it"
+    },
+    "group": {
+      "start": "Group",
+      "hint": "Put several widgets in a section together",
+      "pick": "Choose the widgets that belong together.",
+      "chosen_one": "{{count}} widget chosen",
+      "chosen_other": "{{count}} widgets chosen",
+      "make": "Put in a section"
     },
     "widget": {
       "loading": "Loading…",
@@ -617,9 +635,7 @@
       "refresh": "Check for new modules",
       "none": "No module matches.",
       "group": {
-        "updates": "Updates available",
-        "available": "Not installed",
-        "installed": "Installed"
+        "updates": "Updates available"
       },
       "installed": "Installed",
       "view": "View",
@@ -751,6 +767,15 @@
       "unchecked": "{{count}} not checked"
     }
   },
+  "moduleCategory": {
+    "daily": "Daily",
+    "servers": "Servers",
+    "network": "Network",
+    "home": "Home and car",
+    "media": "Media and games",
+    "code": "Code and AI",
+    "other": "Other"
+  },
   "theme": {
     "base": "Based on",
     "dark": "Dark",
@@ -758,6 +783,7 @@
     "accent": "Accent",
     "background": "Background",
     "card": "Cards",
+    "text": "Text",
     "font": "Font",
     "cardOpacity": "Card opacity",
     "radius": "Corner radius",
@@ -780,9 +806,17 @@
   "appearance": {
     "title": "Appearance",
     "themes": "Themes",
-    "builtIn": "built in",
-    "usedDark": "dark mode",
-    "usedLight": "light mode",
+    "themesHint": "Use a theme and it becomes the one for dark or light mode, on every board that doesn't have its own. Duplicate one to change it.",
+    "darkThemes": "Dark",
+    "lightThemes": "Light",
+    "yourThemes": "Your themes",
+    "noThemes": "None yet. Duplicate a theme or start a new one.",
+    "use": "Use",
+    "useNamed": "Use {{name}}",
+    "editNamed": "Edit {{name}}",
+    "duplicateNamed": "Duplicate {{name}}",
+    "usedDark": "Dark mode",
+    "usedLight": "Light mode",
     "edit": "Edit",
     "duplicate": "Duplicate",
     "deleteNamed": "Delete {{name}}",
@@ -845,7 +879,8 @@
       "action": "Actions",
       "integration": "Integrations",
       "module": "From modules",
-      "device": "Devices"
+      "device": "Devices",
+      "playlist": "Playlists"
     },
     "pages": {
       "general": "Settings: general",
@@ -900,6 +935,66 @@
     "fill": "Hide the browser's bars",
     "leave": "Leave full screen",
     "leaveHint": "Or press Esc"
+  },
+  "remote": {
+    "title": "Remote",
+    "choose": "Choose a screen",
+    "now": "On the screen",
+    "noneTitle": "No screen to control yet",
+    "none": "On the other monitor, open a board and choose Full screen. It shows up here by itself, and you pick what it shows.",
+    "showing": "Showing {{name}}",
+    "showingNone": "Not showing a board",
+    "signedIn": "signed in as {{name}}",
+    "position": "Board {{n}} of {{count}}",
+    "positionPaused": "Paused on board {{n}} of {{count}}",
+    "previous": "Previous board",
+    "next": "Next board",
+    "pause": "Pause",
+    "resume": "Resume",
+    "playlists": "Playlists",
+    "boards": "Boards",
+    "boardCount_one": "{{count}} board",
+    "boardCount_other": "{{count}} boards",
+    "rename": "Name this screen",
+    "renameHint": "That browser remembers the name for this monitor.",
+    "silent": "The screen didn't answer. It may be asleep or offline."
+  },
+  "playlist": {
+    "title": "Playlists",
+    "new": "New playlist",
+    "none": "A playlist shows boards one after the other in full screen, each for as long as you choose. Handy for a second monitor.",
+    "play": "Play",
+    "playName": "Play {{name}}",
+    "edit": "Edit playlist",
+    "editTitle": "Edit {{name}}",
+    "delete": "Delete playlist",
+    "deleteConfirm": "Delete the playlist {{name}}? Its boards stay.",
+    "entry": "{{board}} ({{time}})",
+    "noBoards": "None of its boards are left.",
+    "order": "Boards, in order",
+    "boardN": "Board {{n}}",
+    "timeN": "Time for board {{n}}",
+    "up": "Move board {{n}} up",
+    "down": "Move board {{n}} down",
+    "remove": "Remove board {{n}}",
+    "add": "Add a board",
+    "hint": "After the last board it starts again. While someone moves the mouse or types, the board stays.",
+    "seconds_one": "{{count}} second",
+    "seconds_other": "{{count}} seconds",
+    "minutes_one": "{{count}} minute",
+    "minutes_other": "{{count}} minutes",
+    "hours_one": "{{count}} hour",
+    "hours_other": "{{count}} hours",
+    "controls": "Playlist",
+    "previous": "Previous board (←)",
+    "next": "Next board (→)",
+    "pause": "Pause (space)",
+    "resume": "Play (space)",
+    "paused": "Paused",
+    "place": "{{name}}, {{n}} of {{count}}",
+    "left": "{{count}} s left",
+    "goneTitle": "Nothing to play",
+    "gone": "This playlist was deleted, or none of its boards are left for you to see."
   },
   "kiosk": {
     "loading": "Loading…",
@@ -1596,10 +1691,10 @@
   },
   "config": {
     "title": "Configuration",
-    "intro": "Download your setup as a YAML file (boards, devices, integrations, module settings, appearance) to keep a readable copy or move it to another Colony. Passwords, tokens and keys are never in it.",
+    "intro": "Download your setup as a YAML file (boards, playlists, devices, integrations, module settings, appearance) to keep a readable copy or move it to another Colony. Passwords, tokens and keys are never in it.",
     "export": "Export configuration",
     "importFile": "Import a configuration file…",
-    "importHint": "You see what would change before anything does. Importing adds and updates; it never deletes. Devices, integrations and themes are matched by name, boards by their address. Secrets already stored here are kept.",
+    "importHint": "You see what would change before anything does. Importing adds and updates; it never deletes. Devices, integrations, themes and playlists are matched by name, boards by their address. Secrets already stored here are kept.",
     "apply": "Import {{name}}",
     "previewTitle": "What the import would do",
     "applied": "Imported",
@@ -1612,7 +1707,8 @@
       "device": "Device",
       "integration": "Integration",
       "module": "Module settings",
-      "board": "Board"
+      "board": "Board",
+      "playlist": "Playlist"
     },
     "actions": {
       "create": "Add",

@@ -119,28 +119,34 @@ it('says when the marketplace was refused', async () => {
 });
 
 it('collapses a group, remembers it, and still shows what a search finds', async () => {
-  const items = [entry({}), entry({ id: 'ups', name: 'UPS', installedVersion: '1.0.0' })];
+  const items = [
+    entry({}),
+    entry({ id: 'ups', name: 'UPS', description: 'Power.', installedVersion: '1.0.0' }),
+  ];
   const visible = (host: Element) =>
     [...host.querySelectorAll('.module-list:not([hidden]) .module-open')].map((b) => b.textContent);
   let host = await show(items);
-  expect(visible(host)).toEqual(['Media', 'UPS']);
+  expect(visible(host)).toEqual(['UPS', 'Media']);
 
   const head = host.querySelectorAll<HTMLButtonElement>('.module-group-head button')[1]!;
   act(() => head.click());
   expect(head.getAttribute('aria-expanded')).toBe('false');
-  expect(head.textContent).toContain('Installed (1)');
-  expect(visible(host)).toEqual(['Media']);
+  expect(head.textContent).toContain('Media and games (1)');
+  expect(visible(host)).toEqual(['UPS']);
 
   act(() => root!.unmount());
   host = await show(items);
-  expect(visible(host)).toEqual(['Media']);
+  expect(visible(host)).toEqual(['UPS']);
 
   const search = host.querySelector<HTMLInputElement>('input[type=search]')!;
   act(() => {
-    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(search, 'ups');
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(
+      search,
+      'stack',
+    );
     search.dispatchEvent(new Event('input', { bubbles: true }));
   });
-  expect(visible(host)).toEqual(['UPS']);
+  expect(visible(host)).toEqual(['Media']);
 });
 
 it('collapses and expands every group at once', async () => {
@@ -150,4 +156,22 @@ it('collapses and expands every group at once', async () => {
   expect(open()).toBe(0);
   act(() => button(host, 'Expand all')!.click());
   expect(open()).toBe(2);
+});
+
+it('lists modules by category, those not installed first, and unknown ones under Other', async () => {
+  const host = await show([
+    entry({ installedVersion: '1.0.0' }),
+    entry({ id: 'steam', name: 'Steam' }),
+    entry({ id: 'my-nas', name: 'My NAS' }),
+    entry({ id: 'hosts', name: 'Host stats' }),
+  ]);
+  const groups = [...host.querySelectorAll('.module-groups section')].map((s) => [
+    s.querySelector('h3')!.textContent,
+    [...s.querySelectorAll('.module-open')].map((b) => b.textContent),
+  ]);
+  expect(groups).toEqual([
+    ['Servers (1)', ['Host stats']],
+    ['Media and games (2)', ['Steam', 'Media']],
+    ['Other (1)', ['My NAS']],
+  ]);
 });

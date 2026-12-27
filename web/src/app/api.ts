@@ -192,7 +192,7 @@ export interface Bang {
 
 /** One Ctrl/Cmd+K result from GET /search. */
 export interface SearchItem {
-  kind: 'board' | 'action' | 'device' | 'integration' | 'module';
+  kind: 'board' | 'playlist' | 'action' | 'device' | 'integration' | 'module';
   title: string;
   subtitle?: string;
   icon?: string;
@@ -367,6 +367,28 @@ export interface BoardSummary {
   canEdit?: boolean;
   revision: number;
   updatedAt: string;
+}
+
+/** Boards shown one after the other; only those the signed-in user may see. */
+export interface Playlist {
+  id: number;
+  name: string;
+  items: { boardId: number; seconds: number }[];
+}
+
+/** A tab in full screen that can be controlled from the remote (`GET /screens`). */
+export interface Screen {
+  id: string;
+  /** Empty: none given. */
+  name: string;
+  browser: string | null;
+  system: string | null;
+  width: number;
+  height: number;
+  boardId: number | null;
+  playlist: { id: number; name: string; position: number; count: number; paused: boolean } | null;
+  /** Set when someone else is signed in on it (admins see everyone's). */
+  username: string | null;
 }
 
 export type BoardLevel = 'view' | 'edit';

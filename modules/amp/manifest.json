@@ -1,0 +1,242 @@
+{
+  "id": "amp",
+  "name": "AMP game servers",
+  "version": "1.0.0",
+  "description": "The game servers you run with AMP by CubeCoders: which ones are on and who is playing, with start, stop and restart after you confirm.",
+  "author": "Colony",
+  "license": "MIT",
+  "colonyApi": 1,
+  "permissions": {
+    "network": ["integration"],
+    "actions": true
+  },
+  "requires": {
+    "apiRevision": 8
+  },
+  "resources": {
+    "memoryMb": 96
+  },
+  "integrationTypes": [
+    {
+      "id": "panel",
+      "name": "AMP",
+      "icon": "gamepad",
+      "configSchema": {
+        "type": "object",
+        "description": "An AMP panel. Give Colony an account of its own in AMP, without two-factor sign-in; the module's README has the steps.",
+        "required": ["url", "username", "password"],
+        "properties": {
+          "url": {
+            "type": "string",
+            "format": "uri",
+            "title": "Address",
+            "description": "Where you open AMP, e.g. http://192.168.1.40:8080.",
+            "pattern": "^https?://",
+            "maxLength": 300
+          },
+          "username": {
+            "type": "string",
+            "title": "User name",
+            "minLength": 1,
+            "maxLength": 200
+          },
+          "password": {
+            "type": "string",
+            "title": "Password",
+            "format": "password",
+            "minLength": 1,
+            "maxLength": 200
+          },
+          "playAddress": {
+            "type": "string",
+            "title": "Address players use",
+            "description": "Optional: what people type in the game to join, without a port, e.g. play.example.com. A server's details then show it with the right port.",
+            "pattern": "^[A-Za-z0-9.-]*$",
+            "maxLength": 200
+          },
+          "caCert": {
+            "type": "string",
+            "title": "Certificate to trust",
+            "description": "Only for https with a certificate of your own: paste it here (PEM).",
+            "maxLength": 20000
+          }
+        }
+      }
+    }
+  ],
+  "widgets": [
+    {
+      "id": "servers",
+      "name": "Game servers",
+      "description": "A card for each server with who is playing. Click one for its details and to start, stop or restart it.",
+      "element": "colony-amp-servers",
+      "sizes": [
+        "6x3",
+        "2x2",
+        "2x3",
+        "3x2",
+        "3x3",
+        "3x4",
+        "4x2",
+        "4x3",
+        "4x4",
+        "6x2",
+        "6x4",
+        "8x3",
+        "8x4",
+        "12x3",
+        "12x4"
+      ],
+      "integrationTypes": ["panel"],
+      "combinesIntegrations": true,
+      "data": {
+        "provider": "servers",
+        "intervalSec": 30,
+        "staleAfterSec": 180
+      },
+      "optionsSchema": {
+        "type": "object",
+        "properties": {
+          "stopped": {
+            "type": "boolean",
+            "title": "Show stopped servers",
+            "default": true
+          },
+          "names": {
+            "type": "boolean",
+            "title": "Show who is playing",
+            "description": "The names players have in the game. Anyone who can open the board sees them; when off, only how many there are.",
+            "default": true
+          },
+          "sort": {
+            "type": "string",
+            "title": "Order",
+            "oneOf": [
+              {
+                "const": "name",
+                "title": "By name"
+              },
+              {
+                "const": "players",
+                "title": "Most players first"
+              }
+            ],
+            "default": "name"
+          }
+        }
+      }
+    },
+    {
+      "id": "server",
+      "name": "One game server",
+      "description": "One server: whether it is on, and who is playing.",
+      "element": "colony-amp-server",
+      "sizes": ["3x2", "2x2", "2x3", "3x3", "4x2", "4x3"],
+      "integrationTypes": ["panel"],
+      "combinesIntegrations": true,
+      "data": {
+        "provider": "server",
+        "intervalSec": 30,
+        "staleAfterSec": 180
+      },
+      "optionsSchema": {
+        "type": "object",
+        "properties": {
+          "server": {
+            "type": "string",
+            "title": "Server",
+            "description": "Type to pick one.",
+            "maxLength": 200,
+            "x-colony-lookup": "servers"
+          },
+          "names": {
+            "type": "boolean",
+            "title": "Show who is playing",
+            "description": "The names players have in the game. Anyone who can open the board sees them; when off, only how many there are.",
+            "default": true
+          }
+        }
+      }
+    }
+  ],
+  "actions": [
+    {
+      "id": "start",
+      "name": "Start game server",
+      "description": "Start a game server in AMP.",
+      "icon": "check",
+      "target": "integration",
+      "hidden": true,
+      "paramsSchema": {
+        "type": "object",
+        "required": ["server", "name"],
+        "additionalProperties": false,
+        "properties": {
+          "server": {
+            "type": "string",
+            "title": "Which one",
+            "description": "Its instance ID in AMP.",
+            "maxLength": 80
+          },
+          "name": {
+            "type": "string",
+            "title": "Its name, to be sure",
+            "maxLength": 200
+          }
+        }
+      }
+    },
+    {
+      "id": "stop",
+      "name": "Stop game server",
+      "description": "Stop a game server the way AMP does, so that it saves first.",
+      "icon": "x",
+      "target": "integration",
+      "hidden": true,
+      "paramsSchema": {
+        "type": "object",
+        "required": ["server", "name"],
+        "additionalProperties": false,
+        "properties": {
+          "server": {
+            "type": "string",
+            "title": "Which one",
+            "description": "Its instance ID in AMP.",
+            "maxLength": 80
+          },
+          "name": {
+            "type": "string",
+            "title": "Its name, to be sure",
+            "maxLength": 200
+          }
+        }
+      }
+    },
+    {
+      "id": "restart",
+      "name": "Restart game server",
+      "description": "Stop it, then start it again.",
+      "icon": "refresh",
+      "target": "integration",
+      "hidden": true,
+      "paramsSchema": {
+        "type": "object",
+        "required": ["server", "name"],
+        "additionalProperties": false,
+        "properties": {
+          "server": {
+            "type": "string",
+            "title": "Which one",
+            "description": "Its instance ID in AMP.",
+            "maxLength": 80
+          },
+          "name": {
+            "type": "string",
+            "title": "Its name, to be sure",
+            "maxLength": 200
+          }
+        }
+      }
+    }
+  ]
+}

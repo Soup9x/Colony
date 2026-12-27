@@ -8,7 +8,7 @@ export * from './module.ts';
 export * from './format.ts';
 export * from './checks.ts';
 export type * from './frontend.ts';
-export { hostAllowed, integrationHosts, targetsProblem, tlsProblem, videoProblem, } from './network.ts';
+export { hostAllowed, integrationHosts, targetsProblem, tlsProblem, videoProblem, widgetHosts, } from './network.ts';
 
 // ==== manifest.ts ====
 /** Types for manifest.json. Must stay in sync with ../schema/manifest.schema.json. */
@@ -129,7 +129,7 @@ export interface ManifestAction {
  * Counts the additions within `colonyApi: 1`. Raise it with every change to the module API
  * (contract.test.ts insists). A build from a clone has no version, but it always has this.
  */
-export declare const API_REVISION = 16;
+export declare const API_REVISION = 18;
 export interface Manifest {
     id: string;
     name: string;
@@ -788,6 +788,14 @@ export interface AttentionContext extends HandlerContext {
     /** The integrations of this module's own types, by name (at most 20). */
     integrations: WidgetIntegration[];
 }
+/** What a method of `ModuleDefinition.services` gets. */
+export interface ServiceContext extends HandlerContext {
+    /**
+     * The integrations of this module's own types, by name (at most 20; API revision 17). Their
+     * secrets are for reaching the service: never put them in an answer.
+     */
+    integrations: WidgetIntegration[];
+}
 /** One line of `sdk.attention.list`. Its `key` is unique over all modules. */
 export interface AttentionEntry extends AttentionItem {
     /** Who says so: a module's name, or "Agents", "Integrations", "Alert rules", "Backups". */
@@ -872,7 +880,7 @@ export interface ModuleDefinition {
     /** Job handlers, keyed by manifest jobs[].id. */
     jobs?: Record<string, (data: Json, ctx: JobContext) => unknown>;
     /** Services this module provides (manifest.provides), name → method → handler. */
-    services?: Record<string, Record<string, (args: Json, ctx: HandlerContext) => unknown>>;
+    services?: Record<string, Record<string, (args: Json, ctx: ServiceContext) => unknown>>;
     /** Fixtures used instead of the real providers in mock mode. */
     mock?: {
         widgets?: Record<string, (options: Record<string, Json>) => unknown>;
@@ -950,6 +958,12 @@ import type { JsonSchemaObject } from './manifest.ts';
  * or IPv4 address, which allows every port of it: a device that isn't reached over http.
  */
 export declare function integrationHosts(config: Record<string, unknown>, schema?: JsonSchemaObject): string[];
+/**
+ * What `"widgets"` in permissions.network allows for one widget: `hostname:port` of each http(s)
+ * URL among its options, also those in a list of strings (API revision 18). Shared by the core
+ * and the fake core.
+ */
+export declare function widgetHosts(options: Record<string, unknown>): string[];
 export declare function hostAllowed(url: URL, allow: string[]): boolean;
 /**
  * What is wrong with a module's live video address, or null. `fixed` are the hosts named in
@@ -1108,7 +1122,8 @@ export declare function createFakeCore(def: ModuleDefinition, opts?: FakeCoreOpt
             message?: string;
         }[];
     }>;
-    service(name: string, method: string, args?: Json): Promise<unknown>;
+    /** Call one of the module's services, given its integrations. */
+    service(name: string, method: string, args?: Json, integrations?: WidgetIntegration[]): Promise<unknown>;
     integrationTest(type: string, config: Record<string, Json>, secrets?: Record<string, string>): Promise<Status>;
     /** Change settings as the admin would; onChange listeners run. */
     setSettings(next: Record<string, Json>): void;

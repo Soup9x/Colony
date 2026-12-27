@@ -33,6 +33,7 @@ export const liveRoutes: FastifyPluginAsync<AppDeps> = async (app, deps) => {
       socket,
       () => stillSignedIn(deps, token),
       (boardId) => deps.hub.boards.visibleTo(boardId, userId),
+      userId,
     );
   });
 };

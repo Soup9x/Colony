@@ -1,0 +1,97 @@
+{
+  "id": "news",
+  "name": "News",
+  "version": "1.0.0",
+  "description": "Headlines from the sites you choose, newest first, in one widget.",
+  "author": "Colony",
+  "license": "MIT",
+  "colonyApi": 1,
+  "permissions": {
+    "network": ["widgets"]
+  },
+  "requires": {
+    "apiRevision": 18
+  },
+  "resources": {
+    "memoryMb": 128
+  },
+  "widgets": [
+    {
+      "id": "headlines",
+      "name": "News",
+      "description": "The latest headlines from all your news sites and blogs together, with pictures.",
+      "element": "colony-news-headlines",
+      "sizes": [
+        "6x4",
+        "2x2",
+        "2x3",
+        "2x4",
+        "3x2",
+        "3x3",
+        "3x4",
+        "3x6",
+        "4x2",
+        "4x3",
+        "4x4",
+        "4x6",
+        "6x3",
+        "6x6",
+        "8x4",
+        "12x4"
+      ],
+      "data": {
+        "provider": "headlines",
+        "intervalSec": 120,
+        "staleAfterSec": 3600
+      },
+      "optionsSchema": {
+        "type": "object",
+        "properties": {
+          "urls": {
+            "type": "array",
+            "title": "Sites",
+            "description": "One address per line, starting with https://. The site's own address usually works: Colony looks for its feed. If it finds none, enter the address of its RSS feed.",
+            "items": { "type": "string", "maxLength": 1000 },
+            "maxItems": 20,
+            "x-colony-private": true
+          },
+          "layout": {
+            "title": "Layout",
+            "default": "cards",
+            "oneOf": [
+              { "const": "cards", "title": "Cards with pictures" },
+              { "const": "list", "title": "Compact list" }
+            ]
+          },
+          "perSite": {
+            "type": "integer",
+            "title": "Headlines per site, at most",
+            "description": "Keeps a site that posts all day from filling the list.",
+            "minimum": 1,
+            "maximum": 50,
+            "default": 8
+          },
+          "maxTotal": {
+            "type": "integer",
+            "title": "Headlines in all, at most",
+            "minimum": 1,
+            "maximum": 100,
+            "default": 30
+          },
+          "summaries": {
+            "type": "boolean",
+            "title": "Show summaries where there is room",
+            "default": true
+          },
+          "hideWords": {
+            "type": "array",
+            "title": "Hide headlines with these words",
+            "description": "One word or phrase per line. Whole words only: \"car\" doesn't hide \"card\".",
+            "items": { "type": "string", "maxLength": 100 },
+            "maxItems": 50
+          }
+        }
+      }
+    }
+  ]
+}

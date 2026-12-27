@@ -154,6 +154,9 @@ export function ThemeFields({
       </div>
       <div className="field-pair">
         <ColorField label={t('theme.card')} value={value.card} onChange={(v) => set('card', v)} />
+        <ColorField label={t('theme.text')} value={value.text} onChange={(v) => set('text', v)} />
+      </div>
+      <div className="field-pair">
         <SelectField
           label={t('theme.font')}
           value={value.font ?? ''}
@@ -212,7 +215,7 @@ export function ThemeFields({
 
 /** Validation the server does too: colors must be #rrggbb or #rgb. */
 export function themeErrors(v: Partial<ThemeTokens>): string | null {
-  for (const k of ['accent', 'background', 'card'] as const) {
+  for (const k of ['accent', 'background', 'card', 'text'] as const) {
     const c = v[k];
     if (c && !/^#(?:[0-9a-f]{3}|[0-9a-f]{6})$/i.test(c)) return k;
   }

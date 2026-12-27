@@ -1,6 +1,6 @@
 import { expect, test, type Page } from '@playwright/test';
 import { generate } from 'otplib';
-import { AUTH_FILE } from './helpers.js';
+import { AUTH_FILE, signOut } from './helpers.js';
 
 /**
  * The SPEC's first-run promise: from a fresh install to signed in on a dashboard.
@@ -108,7 +108,7 @@ test('2FA can be turned on from Settings → Security', async () => {
 });
 
 test('sign out, then sign in with password and TOTP', async () => {
-  await button(/Sign out/).click();
+  await signOut(page);
   await expect(page).toHaveURL(/\/login$/);
   await page.getByLabel('Username').fill(USER);
   await page.getByLabel('Password').fill('wrong password here');

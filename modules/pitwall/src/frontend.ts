@@ -275,6 +275,8 @@ class Weekend extends Base<WeekendData> {
   #count(box: Element, start: string) {
     const left = parts(Date.parse(start) - Date.now());
     box.setAttribute('role', 'timer');
+    // Not read out every second, and left alone by the board's own number animation.
+    box.setAttribute('aria-live', 'off');
     box.replaceChildren(
       ...left.map(([n, unit], i) =>
         el('span', '', el('b', '', i ? String(n).padStart(2, '0') : String(n)), el('i', '', unit)),
@@ -397,7 +399,7 @@ class Standings extends Base<StandingsData> {
       background: var(--colony-color-surface-raised); }
     li::before { content: ''; position: absolute; inset: 0 auto 0 0; width: 4px; background: var(--team); }
     /* How far along the leader's points they are. */
-    .bar { position: absolute; inset: 0 auto 0 0; width: calc(var(--share) * 100%);
+    .bar { position: absolute; inset: 0 auto 0 0;
       background: linear-gradient(90deg, color-mix(in srgb, var(--team) 30%, transparent), color-mix(in srgb, var(--team) 10%, transparent)); }
     li > :not(.bar) { position: relative; }
     .pos { font-family: var(--colony-font-display); font-weight: var(--colony-weight-bold); text-align: end; }
@@ -464,10 +466,12 @@ class Standings extends Base<StandingsData> {
     if (star) star.title = driver ? 'You follow this driver' : 'A driver you follow races here';
     const gap = r.gap > 0 && el('span', 'gap num', `−${points(r.gap)}`);
     if (gap) gap.title = 'Points behind the leader';
+    const bar = el('span', 'bar');
+    bar.style.width = `${leader.points > 0 ? (r.points / leader.points) * 100 : 0}%`;
     const li = el(
       'li',
       r === leader ? 'lead' : '',
-      el('span', 'bar'),
+      bar,
       el('span', 'pos num', String(r.pos)),
       el(
         'span',
@@ -481,7 +485,6 @@ class Standings extends Base<StandingsData> {
       el('span', 'pts num', points(r.points)),
     );
     li.title = [r.name, r.team].filter(Boolean).join(', ');
-    li.style.setProperty('--share', String(leader.points > 0 ? r.points / leader.points : 0));
     if (r.color) li.style.setProperty('--team', r.color);
     return li;
   }

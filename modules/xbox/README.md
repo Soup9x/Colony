@@ -33,6 +33,8 @@ The account must belong to an adult: Xbox refuses child accounts.
   the widget to show only the games. Real names are never shown.
 - Friends are read once a minute, only while a board shows them. Once a day Colony renews the
   sign-in, which would otherwise end after 90 days without use.
+- With the **Playtime** module installed, Colony also reads your own hours per game, every 15
+  minutes. PC games from other stores that Windows saw running are left out.
 - Colony keeps the sign-in encrypted and talks to Microsoft and Xbox directly, with no service in
   between. To take it back, choose **Disconnect** and remove the app from your Microsoft account.
 - Xbox doesn't document these services for apps like this one. The module uses them the way Home

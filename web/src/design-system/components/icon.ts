@@ -26,6 +26,7 @@ export const ICONS: Record<string, string> = {
   eye: '<path d="M2.5 12S6 5.5 12 5.5 21.5 12 21.5 12 18 18.5 12 18.5 2.5 12 2.5 12z"/><circle cx="12" cy="12" r="3"/>',
   'eye-off':
     '<path d="M4 4l16 16M10 6a9 9 0 012-.5c6 0 9.5 6.5 9.5 6.5a17 17 0 01-2.6 3.4M6.5 7.5C4 9.4 2.5 12 2.5 12S6 18.5 12 18.5a9 9 0 004.4-1.1"/>',
+  'chevron-left': '<path d="M15 6l-6 6 6 6"/>',
   'chevron-right': '<path d="M9 6l6 6-6 6"/>',
   'chevron-down': '<path d="M6 9l6 6 6-6"/>',
   'arrow-left': '<path d="M19 12H5M11 6l-6 6 6 6"/>',
@@ -105,6 +106,11 @@ export const ICONS: Record<string, string> = {
   spacer: '<path d="M4 12h16M7.5 8.5L4 12l3.5 3.5M16.5 8.5L20 12l-3.5 3.5"/>',
   tv: '<rect x="3" y="7" width="18" height="12" rx="2"/><path d="M8 3l4 4 4-4"/>',
   pause: '<path d="M8.5 6v12M15.5 6v12"/>',
+  resume: '<path d="M8 5.5v13l10.5-6.5z"/>',
+  'skip-back': '<path d="M18 6v12l-9-6z"/><path d="M6 6v12"/>',
+  'skip-forward': '<path d="M6 6v12l9-6z"/><path d="M18 6v12"/>',
+  remote:
+    '<rect x="7" y="3" width="10" height="18" rx="3"/><circle cx="12" cy="8.5" r="2"/><path d="M10.5 14h3M10.5 17h3"/>',
   upload: '<path d="M12 15V4M7 9l5-5 5 5M5 20h14"/>',
   'chevron-up': '<path d="M6 15l6-6 6 6"/>',
 };

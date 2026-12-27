@@ -1,4 +1,5 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { BUILT_IN_THEMES } from '../../hub/builtInThemes.js';
 import { createTestApp, TestClient } from '../../test/app.js';
 import { TEST_DB_URL } from '../../test/db.js';
 
@@ -34,11 +35,11 @@ describe.runIf(TEST_DB_URL)('appearance, themes and uploads API (integration)', 
       dark: 'colony-dark',
       light: 'colony-light',
       customCss: '',
-      themes: [
-        { id: 'colony-dark', builtIn: true, tokens: { base: 'dark' } },
-        { id: 'colony-light', builtIn: true, tokens: { base: 'light' } },
-      ],
     });
+    expect(r.body.themes).toEqual(BUILT_IN_THEMES);
+    expect(r.body.themes.map((x: { id: string }) => x.id)).toEqual(
+      expect.arrayContaining(['colony-dark', 'colony-light', 'nord']),
+    );
     // Only admins change it.
     expect((await new TestClient(t.app).req('PUT', '/api/v1/appearance', {})).status).toBe(401);
   });
@@ -73,6 +74,14 @@ describe.runIf(TEST_DB_URL)('appearance, themes and uploads API (integration)', 
     expect((await admin.req('PATCH', '/api/v1/themes/colony-dark', { name: 'x' })).body.error).toBe(
       'theme_built_in',
     );
+
+    // A built-in theme can be used, and copied into one of your own, text color included.
+    expect((await admin.req('PUT', '/api/v1/appearance', { light: 'paper' })).body).toMatchObject({
+      light: 'paper',
+    });
+    const paper = BUILT_IN_THEMES.find((x) => x.id === 'paper')!;
+    const copy = await admin.post('/api/v1/themes', { name: 'My paper', tokens: paper.tokens });
+    expect(copy.body).toMatchObject({ builtIn: false, tokens: paper.tokens });
 
     // In use globally: can't be deleted until another theme takes its place.
     const del = await admin.req('DELETE', `/api/v1/themes/${id}`);

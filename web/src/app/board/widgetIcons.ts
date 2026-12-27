@@ -3,6 +3,7 @@
  * the widget picker. Anything not listed gets its module's glyph, or a generic one.
  */
 const MODULES: Record<string, string> = {
+  amp: 'gamepad',
   apps: 'grid',
   attention: 'shield',
   brief: 'sun',
@@ -18,7 +19,9 @@ const MODULES: Record<string, string> = {
   'home-assistant': 'home',
   hosts: 'server',
   'local-ai': 'chat',
+  markets: 'chart',
   media: 'film',
+  news: 'rss',
   pitwall: 'flag',
   planner: 'calendar',
   pulse: 'activity',
@@ -32,9 +35,11 @@ const MODULES: Record<string, string> = {
   ups: 'battery',
   vms: 'monitor',
   xbox: 'gamepad',
+  playtime: 'clock',
 };
 
 const WIDGETS: Record<string, string> = {
+  'amp.server': 'server',
   'apps.tile': 'external',
   'bambu.camera': 'camera',
   'claude-code.limits': 'gauge',
@@ -61,6 +66,7 @@ const WIDGETS: Record<string, string> = {
   'home-assistant.sensor': 'chart',
   'home-assistant.sensors': 'activity',
   'hosts.host': 'cpu',
+  'markets.holdings': 'layers',
   'media.alerts': 'shield',
   'media.history': 'history',
   'media.indexers': 'search',
@@ -70,10 +76,12 @@ const WIDGETS: Record<string, string> = {
   'media.requests': 'inbox',
   'media.streams': 'play',
   'media.upcoming': 'calendar',
+  'news.headlines': 'rss',
   'pitwall.standings': 'chart',
   'planner.agenda': 'clock',
   'planner.notes': 'note',
   'planner.todos': 'check',
+  'playtime.weeks': 'chart',
   'pulse.monitor': 'chart',
   'riskwatch.games': 'play',
   'riskwatch.player': 'tv',

@@ -9,6 +9,7 @@ import {
   type ModuleView,
 } from '../../api.js';
 import { ErrorNote } from '../../components/ErrorNote.js';
+import { byCategory } from '../../moduleCategories.js';
 import { useFormat } from '../../useFormat.js';
 import { ModuleGroups } from './ModuleGroups.js';
 import { ApprovalModal, PermissionList, useCatalog, useModuleMutation } from './modules-common.js';
@@ -30,7 +31,12 @@ export function MarketplacePage() {
   const q = query.trim().toLowerCase();
   const shown = all
     .filter((c) => !q || `${c.name} ${c.description}`.toLowerCase().includes(q))
-    .sort((a, b) => a.name.localeCompare(b.name));
+    // What you don't have yet comes first in its category.
+    .sort(
+      (a, b) =>
+        Number(a.installedVersion !== null) - Number(b.installedVersion !== null) ||
+        a.name.localeCompare(b.name),
+    );
   const chosen = all.find((c) => c.id === params.get('module')) ?? null;
   const open = (id: string | null) => setParams(id ? { module: id } : {}, { replace: true });
 
@@ -102,16 +108,11 @@ export function MarketplacePage() {
                 title: t('admin.market.group.updates'),
                 rows: shown.filter((c) => c.updateAvailable).map(row),
               },
-              {
-                key: 'available',
-                title: t('admin.market.group.available'),
-                rows: shown.filter((c) => !c.updateAvailable && !c.installedVersion).map(row),
-              },
-              {
-                key: 'installed',
-                title: t('admin.market.group.installed'),
-                rows: shown.filter((c) => !c.updateAvailable && c.installedVersion).map(row),
-              },
+              ...byCategory(shown.filter((c) => !c.updateAvailable)).map((c) => ({
+                key: c.key,
+                title: t(`moduleCategory.${c.key}`),
+                rows: c.items.map(row),
+              })),
             ]}
           />
         </div>

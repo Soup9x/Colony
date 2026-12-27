@@ -117,7 +117,7 @@ asks for more. Ask for as little as you can.
 - **network**: hosts the backend may reach with `sdk.http.fetch`, as `host`, `host:port` or
   `*.domain`. `"integration"` means "the hosts of this module's integrations": each http(s)
   URL in their settings, as `host:port` (in tests, the fake core's `integrationHosts` option), except fields marked `"x-colony-link": true` (see **integrations** below). A field marked `"x-colony-host": true` (API revision 15) holds a bare host name or IPv4 address instead of a URL and allows every port of it, for devices that don't speak HTTP. `"widgets"` means "the hosts of http(s) URLs in this module's widget options on boards"
-  (top-level option values; an admin typed them in), for feeds and calendars (in tests, those
+  (top-level option values and, since API revision 18, the entries of a list of strings; an admin typed them in), for feeds and calendars (in tests, those
   of the options you pass to `core.widget()`, plus the `widgetHosts` option). Loopback (`localhost`, `127.0.0.1`) is allowed only when listed literally, and is
   flagged on the approval screen. A name that _resolves_ to a loopback or link-local address
   is refused, so DNS can't be used to sneak past the list. Redirects are followed (at most
@@ -385,7 +385,8 @@ params?, target? }`. Choosing a result with `actionId` runs that action with `pa
   admin isn't asked to approve, so leave out what is private. `ctx.actor` says which module calls
   (`{ type: 'system', id: 'module:<id>' }`), not for which person: a service about someone's own
   things has to name the callers it trusts with a user id, as `modules/planner` does for
-  `modules/brief`.
+  `modules/brief`. `ctx.integrations` (API revision 17) holds the integrations of your own types,
+  with their secrets, so a service can read what they reach (`modules/steam`).
 
 ### Events
 
@@ -428,6 +429,10 @@ navigate }`). Render into shadow DOM, use the design-system elements (`<colony-s
 `<colony-meter>`, `<colony-badge>`, …) and tokens (`var(--colony-color-text)`,
 `var(--colony-space-3)`, …) so your widget follows every theme. Put text in with
 `textContent`, never `innerHTML`.
+
+Motion comes for free: when new data arrives, the board counts numbers up or down to what you
+drew, slides bars whose `style.width` is a percentage, and lets the card glow when something
+changed. Draw the final values at once, in the same turn or a microtask.
 
 `context.format` formats in the user's settings; `context.format.prefs` has those settings
 (`timezone`, `timeFormat`, `temperatureUnit`, …) for widgets that format themselves (clocks

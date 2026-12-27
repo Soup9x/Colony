@@ -18,6 +18,7 @@ import { CORE_VERSION } from '../version.js';
 import { VideoStreams, type VideoViewer } from '../video/streams.js';
 import { LiveHub, type ResolvedWidget } from '../live/hub.js';
 import { BoardService, bindingTypes } from './boards.js';
+import { PlaylistService } from './playlists.js';
 import { ActionService } from './actions.js';
 import { ContributionError, ContributionService, type Caller } from './contributions.js';
 import { IconService } from '../icons/icons.js';
@@ -59,6 +60,7 @@ export class Hub {
   readonly jobs: JobService;
   readonly devices: DeviceService;
   readonly boards: BoardService;
+  readonly playlists: PlaylistService;
   readonly live: LiveHub;
   readonly metrics: MetricsService;
   readonly checks: CheckService;
@@ -192,9 +194,11 @@ export class Hub {
       () => this.contributions.widgets(),
       (id) => this.appearance.themeExists(id),
     );
+    this.playlists = new PlaylistService(db, this.boards);
     this.configIO = new ConfigService({
       db,
       boards: this.boards,
+      playlists: this.playlists,
       devices: this.devices,
       integrations: this.integrations,
       appearance: this.appearance,
@@ -236,6 +240,7 @@ export class Hub {
       this.bus,
     );
     this.modules.attention = () => this.attention.list();
+    this.modules.integrationsOf = (id, types) => this.integrations.allForWidget(types, id);
     this.glance = new GlanceService({
       modules: this.modules,
       attention: this.attention,

@@ -34,6 +34,16 @@ export function integrationHosts(
   return [...out];
 }
 
+/**
+ * What `"widgets"` in permissions.network allows for one widget: `hostname:port` of each http(s)
+ * URL among its options, also those in a list of strings (API revision 18). Shared by the core
+ * and the fake core.
+ */
+export function widgetHosts(options: Record<string, unknown>): string[] {
+  const values = Object.values(options).flat();
+  return integrationHosts(Object.fromEntries(values.map((v, i) => [String(i), v])));
+}
+
 export function hostAllowed(url: URL, allow: string[]): boolean {
   const host = url.hostname.replace(/^\[|\]$/g, '').toLowerCase();
   const port = url.port || (url.protocol === 'https:' ? '443' : '80');

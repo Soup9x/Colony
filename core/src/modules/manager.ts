@@ -17,6 +17,7 @@ import {
   type Manifest,
   type ManifestPermissions,
   type StatusState,
+  type WidgetIntegration,
 } from '@colony/sdk';
 import { RpcError } from '@colony/sdk/ipc';
 import { recordActivity, type ActivityEntry } from '../activity/activity.js';
@@ -774,6 +775,9 @@ export class ModuleManager {
 
   /** What needs attention, over every module; the hub sets it. */
   attention: (() => Promise<AttentionList>) | null = null;
+  /** The integrations of a module's own types, with their settings; the hub sets it. */
+  integrationsOf: (moduleId: string, types: string[]) => Promise<WidgetIntegration[]> =
+    async () => [];
 
   private registerData() {
     this.host.register('attention.list', z.object({}), async (ctx) => {
@@ -1101,7 +1105,15 @@ export class ModuleManager {
         'ERR_NO_PROVIDER',
       );
     }
-    return worker.call('service', { name: ref.split('@')[0]!, method, args, actor }, timeoutMs);
+    const types = (this.get(providerId)?.manifest.integrationTypes ?? []).map(
+      (t) => `${providerId}.${t.id}`,
+    );
+    const integrations = types.length ? await this.integrationsOf(providerId, types) : [];
+    return worker.call(
+      'service',
+      { name: ref.split('@')[0]!, method, args, actor, integrations },
+      timeoutMs,
+    );
   }
 
   /** Reasons a manifest can't be installed here, in plain language. Empty = OK. */

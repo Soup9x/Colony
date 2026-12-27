@@ -7,6 +7,8 @@ import {
   effectiveLayouts,
   MAX_SECTION_DEPTH,
   nextPosition,
+  rowsOf,
+  SECTION_HEAD_ROWS,
   type Breakpoint,
   type Pos,
 } from '@colony/sdk/board';
@@ -32,8 +34,18 @@ export interface EditorState {
 export type GridPos = Pos & { i: string };
 
 export type Command =
-  /** Positions of one container's items after a drag or resize, at a breakpoint. */
-  | { type: 'layout'; container: string | null; bp: Breakpoint; positions: GridPos[] }
+  /**
+   * Positions of one container's items after a drag or resize, at a breakpoint. A drag
+   * (`moved`) never changes sizes: the grid reports it after a transfer too, with the heights
+   * from before the transfer, which must not undo a section's growth.
+   */
+  | {
+      type: 'layout';
+      container: string | null;
+      bp: Breakpoint;
+      positions: GridPos[];
+      moved?: boolean;
+    }
   /** An item dragged into another container (section or top level). */
   | {
       type: 'transfer';
@@ -46,6 +58,10 @@ export type Command =
   | { type: 'add'; item: Omit<BoardItem, 'layout'> & { size: { w: number; h: number } } }
   | { type: 'remove'; id: string }
   | { type: 'duplicate'; id: string }
+  /** Put items of one container into a new section, where they are now. */
+  | { type: 'group'; ids: string[]; section: Pick<BoardItem, 'id' | 'title'> }
+  /** Remove a section but keep what's in it, in its place. */
+  | { type: 'ungroup'; id: string }
   | {
       type: 'update';
       id: string;
@@ -232,13 +248,161 @@ export function fit(doc: EditorDoc, columns: number): EditorDoc {
   return items.every((it, i) => it === doc.items[i]) ? doc : { ...doc, items };
 }
 
+/** The breakpoints a board stores positions for. */
+const storedBps = (doc: EditorDoc): Breakpoint[] => ['lg', ...doc.customLayouts];
+
+/**
+ * Move a container's other items down until nothing overlaps the ones in `fixed`, which stay
+ * where they are. (The grid closes the gaps this leaves.)
+ */
+function makeRoom(
+  items: BoardItem[],
+  parent: string | null,
+  bp: Breakpoint,
+  fixed: Set<string>,
+): BoardItem[] {
+  const at = (it: BoardItem) => it.layout[bp] ?? it.layout.lg;
+  const siblings = items.filter((it) => it.parentId === parent && it.layout[bp]);
+  const placed = siblings.filter((it) => fixed.has(it.id)).map(at);
+  const moved = new Map<string, Pos>();
+  const rest = siblings.filter((it) => !fixed.has(it.id));
+  for (const it of rest.sort((a, b) => at(a).y - at(b).y || at(a).x - at(b).x)) {
+    const pos = { ...at(it) };
+    for (let hit; (hit = placed.find((q) => overlaps(q, pos)));) pos.y = hit.y + hit.h;
+    placed.push(pos);
+    if (pos.y !== at(it).y) moved.set(it.id, pos);
+  }
+  if (moved.size === 0) return items;
+  return items.map((it) =>
+    moved.has(it.id) ? { ...it, layout: { ...it.layout, [bp]: moved.get(it.id)! } } : it,
+  );
+}
+
+function group(
+  s: EditorState,
+  { ids, section }: Extract<Command, { type: 'group' }>,
+): EditorDoc | null {
+  const { doc } = s;
+  const chosen = doc.items.filter((it) => ids.includes(it.id));
+  const parentId = chosen[0]?.parentId ?? null;
+  if (chosen.length === 0 || chosen.some((it) => it.parentId !== parentId)) return null;
+  const deepest = Math.max(...chosen.map((it) => innerDepth(doc.items, it.id)));
+  if (sectionDepth(doc.items, parentId) + 1 + deepest > MAX_SECTION_DEPTH) return null;
+
+  const eff = effective(s);
+  const box: Partial<Record<Breakpoint, Pos>> = {};
+  const inside = new Map(chosen.map((it) => [it.id, {} as Partial<Record<Breakpoint, Pos>>]));
+  for (const bp of storedBps(doc)) {
+    const at = chosen.map((it) => eff.get(it.id)![bp]);
+    const x = Math.min(...at.map((p) => p.x));
+    const y = Math.min(...at.map((p) => p.y));
+    const w = Math.max(...at.map((p) => p.x + p.w)) - x;
+    box[bp] = { x, y, w, h: rowsOf(at) + SECTION_HEAD_ROWS };
+    chosen.forEach((it, i) => {
+      inside.get(it.id)![bp] = { ...at[i]!, x: at[i]!.x - x, y: at[i]!.y - y };
+    });
+  }
+  let items: BoardItem[] = doc.items.map((it) =>
+    inside.has(it.id)
+      ? { ...it, parentId: section.id, layout: { ...it.layout, ...inside.get(it.id) } }
+      : it,
+  );
+  items.push({
+    id: section.id,
+    parentId,
+    kind: 'section',
+    widget: null,
+    title: section.title,
+    options: {},
+    appearance: {},
+    collapsed: false,
+    integrationId: null,
+    layout: box as BoardItem['layout'],
+  });
+  for (const bp of storedBps(doc)) items = makeRoom(items, parentId, bp, new Set([section.id]));
+  return { ...doc, items };
+}
+
+function ungroup(s: EditorState, id: string): EditorDoc | null {
+  const { doc } = s;
+  const section = doc.items.find((it) => it.id === id && it.kind === 'section');
+  if (!section) return null;
+  const eff = effective(s);
+  const freed = new Set(doc.items.filter((it) => it.parentId === id).map((it) => it.id));
+  let items = doc.items
+    .filter((it) => it.id !== id)
+    .map((it) => {
+      if (!freed.has(it.id)) return it;
+      const layout = { ...it.layout };
+      for (const bp of storedBps(doc)) {
+        const outer = eff.get(id)![bp];
+        const p = eff.get(it.id)![bp];
+        layout[bp] = { ...p, x: outer.x + p.x, y: outer.y + p.y };
+      }
+      return { ...it, parentId: section.parentId, layout };
+    });
+  for (const bp of storedBps(doc)) items = makeRoom(items, section.parentId, bp, freed);
+  return { ...doc, items };
+}
+
+/** Commands that change what's in a section, or how it's arranged. */
+const CONTENT_COMMANDS = new Set<Command['type']>([
+  'layout',
+  'transfer',
+  'add',
+  'remove',
+  'duplicate',
+  'group',
+  'ungroup',
+]);
+
+/**
+ * Keep sections as tall as their contents after a command. One that fitted its contents
+ * exactly keeps doing so; one with room to spare only grows. A section someone made shorter
+ * than its contents scrolls, and stays that way; so does any height the command itself set.
+ */
+function growSections(before: EditorState, doc: EditorDoc): EditorDoc {
+  const was = effective(before);
+  let items = doc.items;
+  const rows = (list: BoardItem[], eff: ReturnType<typeof effective>, id: string, bp: Breakpoint) =>
+    rowsOf(list.filter((it) => it.parentId === id).map((it) => eff.get(it.id)![bp]));
+  // Innermost first: a section that grows can make the one around it grow.
+  const sections = items
+    .filter((it) => it.kind === 'section' && was.has(it.id))
+    .sort((a, b) => sectionDepth(items, b.id) - sectionDepth(items, a.id));
+  for (const bp of storedBps(doc)) {
+    for (const { id } of sections) {
+      const now = effective({ doc: { ...doc, items }, columns: before.columns });
+      const pos = now.get(id)![bp];
+      const h = was.get(id)![bp].h;
+      const oldRows = rows(before.doc.items, was, id, bp);
+      const newRows = rows(items, now, id, bp);
+      if (pos.h !== h || newRows === oldRows || newRows === 0) continue;
+      if (h < oldRows + SECTION_HEAD_ROWS) continue;
+      const fits = newRows + SECTION_HEAD_ROWS;
+      const next = oldRows > 0 && h === oldRows + SECTION_HEAD_ROWS ? fits : Math.max(h, fits);
+      if (next === h) continue;
+      items = items.map((it) =>
+        it.id === id ? { ...it, layout: { ...it.layout, [bp]: { ...pos, h: next } } } : it,
+      );
+      const parentId = items.find((it) => it.id === id)!.parentId;
+      items = makeRoom(items, parentId, bp, new Set([id]));
+    }
+  }
+  return items === doc.items ? doc : { ...doc, items };
+}
+
 function apply(s: EditorState, cmd: Command): EditorDoc | null {
   const { doc, columns } = s;
   const items = doc.items;
   switch (cmd.type) {
     case 'layout': {
       const d = materialize(doc, columns, cmd.bp);
-      return { ...d, items: setPositions(d.items, cmd.bp, cmd.positions) };
+      if (!cmd.moved) return { ...d, items: setPositions(d.items, cmd.bp, cmd.positions) };
+      const sizes = new Map(d.items.map((it) => [it.id, it.layout[cmd.bp]]));
+      const positions = cmd.positions.map((p) => ({ ...p, h: sizes.get(p.i)?.h ?? p.h }));
+      const items = setPositions(d.items, cmd.bp, positions);
+      return { ...d, items: makeRoom(items, cmd.container, cmd.bp, new Set()) };
     }
     case 'transfer': {
       if (!canMove(items, cmd.id, cmd.to)) return null;
@@ -289,6 +453,10 @@ function apply(s: EditorState, cmd: Command): EditorDoc | null {
         }));
       return { ...doc, items: [...items, ...copies] };
     }
+    case 'group':
+      return group(s, cmd);
+    case 'ungroup':
+      return ungroup(s, cmd.id);
     case 'update':
       if (!items.some((x) => x.id === cmd.id)) return null;
       return {
@@ -340,7 +508,8 @@ export function reduce(s: EditorState, cmd: Command): EditorState {
     }
     default: {
       const changed = apply(s, cmd);
-      const doc = changed && fit(changed, s.columns);
+      let doc = changed && fit(changed, s.columns);
+      if (doc && CONTENT_COMMANDS.has(cmd.type)) doc = growSections(s, doc);
       // Nothing changed (e.g. a click that didn't move anything): no history entry.
       if (!doc || same(doc, s.doc)) return s;
       return {

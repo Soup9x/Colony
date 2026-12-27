@@ -39,6 +39,10 @@ const OPTIONAL_MODULES = [
   'claude-code',
   'commute',
   'xbox',
+  'playtime',
+  'news',
+  'markets',
+  'amp',
   'pitwall',
 ];
 

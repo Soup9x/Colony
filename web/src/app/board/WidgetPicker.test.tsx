@@ -57,13 +57,16 @@ it('starts folded with many modules, and remembers what was unfolded', () => {
   const first = show(many);
   expect(first.heads().map((h) => h.querySelector('strong')!.textContent)).toEqual([
     'DOCKER',
-    'MEDIA',
     'UPS',
+    'MEDIA',
     'ZED',
   ]);
+  expect(
+    [...first.host.querySelectorAll('.picker-category > h3')].map((h) => h.textContent),
+  ).toEqual(['Servers', 'Media and games', 'Other']);
   expect(first.cards()).toEqual([]);
-  act(() => first.heads()[1]!.click());
-  expect(first.heads()[1]!.getAttribute('aria-expanded')).toBe('true');
+  act(() => first.heads()[2]!.click());
+  expect(first.heads()[2]!.getAttribute('aria-expanded')).toBe('true');
   expect(first.cards()).toEqual(['queue', 'streams']);
   act(() => root!.unmount());
   expect(show(many).cards()).toEqual(['queue', 'streams']);

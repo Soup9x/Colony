@@ -24,6 +24,8 @@ import { DevicesPage } from './pages/devices/DevicesPage.js';
 import { BoardPage } from './pages/BoardPage.js';
 import { BoardsPage } from './pages/BoardsPage.js';
 import { KioskPage } from './pages/KioskPage.js';
+import { RemotePage } from './pages/RemotePage.js';
+import { PlaylistPage } from './pages/PlaylistPage.js';
 import { ModuleRoutePage } from './pages/ModuleRoutePage.js';
 import { LoginPage } from './pages/LoginPage.js';
 import { PasswordPage } from './pages/PasswordPage.js';
@@ -63,6 +65,8 @@ export const router = createBrowserRouter([
           { index: true, Component: BoardPage },
           { path: '/b/:slug', Component: BoardPage },
           { path: '/boards', Component: BoardsPage },
+          { path: '/remote', Component: RemotePage },
+          { path: '/play/:id', Component: PlaylistPage },
           { path: '/m/:moduleId/:pageId', Component: ModuleRoutePage },
           { path: '/devices', Component: DevicesPage },
           { path: '/devices/:id', Component: DevicePage },
