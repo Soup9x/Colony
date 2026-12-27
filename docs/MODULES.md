@@ -429,6 +429,10 @@ navigate }`). Render into shadow DOM, use the design-system elements (`<colony-s
 `var(--colony-space-3)`, …) so your widget follows every theme. Put text in with
 `textContent`, never `innerHTML`.
 
+Motion comes for free: when new data arrives, the board counts numbers up or down to what you
+drew, slides bars whose `style.width` is a percentage, and lets the card glow when something
+changed. Draw the final values at once, in the same turn or a microtask.
+
 `context.format` formats in the user's settings; `context.format.prefs` has those settings
 (`timezone`, `timeFormat`, `temperatureUnit`, …) for widgets that format themselves (clocks
 in other zones, compact temperatures).

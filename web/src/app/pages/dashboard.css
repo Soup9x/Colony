@@ -172,6 +172,41 @@
 .board-item.no-border {
   border-color: transparent;
 }
+/* Something in the card changed (motion.ts): one soft glow. Only its opacity moves, which the
+   browser does without drawing the board again. */
+.board-item[data-glow]::after {
+  --glow: var(--colony-color-accent);
+  content: '';
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  border-radius: inherit;
+  pointer-events: none;
+  box-shadow:
+    inset 0 0 0 2px var(--glow),
+    inset 0 0 28px color-mix(in srgb, var(--glow) 45%, transparent);
+  animation: board-glow 1.8s ease-out both;
+}
+.board-item[data-glow='up']::after {
+  --glow: var(--colony-color-up);
+}
+.board-item[data-glow='degraded']::after {
+  --glow: var(--colony-color-degraded);
+}
+.board-item[data-glow='down']::after {
+  --glow: var(--colony-color-down);
+}
+@keyframes board-glow {
+  0% {
+    opacity: 0;
+  }
+  15% {
+    opacity: 1;
+  }
+  100% {
+    opacity: 0;
+  }
+}
 .item-head {
   display: flex;
   align-items: center;

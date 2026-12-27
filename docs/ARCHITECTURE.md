@@ -1033,7 +1033,14 @@ Light`; admins save named themes. Stored in `core.settings` (`appearance`: mode
 - **PWA**: a static `manifest.webmanifest` and a small service worker that caches the shell
   (the API is never cached).
 - **Motion**: CSS transitions driven by tokens (`--motion-fast`, etc.), all set to 0 under
-  `prefers-reduced-motion`.
+  `prefers-reduced-motion`. On boards, `web/src/app/board/motion.ts` compares what a widget drew
+  before and after new data (texts, bars, status dots, through open shadow roots), so every module
+  gets the same motion without code of its own: numbers count to their new value and bars slide
+  (0.6 s), and the card glows once (1.8 s, opacity only) in the color of a new status, or in the
+  accent when its words, or numbers that had been quiet for 5 minutes, changed. Boards stay open
+  all day, so there is no loop between updates, nothing in a hidden tab or with reduced motion, no
+  counting in cards with more than 16 changing numbers, and no glow for a card that keeps changing
+  or for time passing.
 
 ## 8. Agent and gateway
 
