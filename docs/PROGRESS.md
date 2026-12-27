@@ -20,6 +20,18 @@ created on 2026-12-22 (`agent/internal/update/keys/release-2026.pem`).
 
 ### After v1 (2026-12-19)
 
+- **Smoother motion on boards** (branch `claude/project-thread-wyk8qg`, 2026-12-27): asked for by the
+  owner. Numbers count to their new value, bars slide, and a card glows once when something in it
+  changes (`web/src/app/board/motion.ts`, ARCHITECTURE §7).
+  - **Decision: done by the shell, from what a widget drew before and after**, not by each module.
+    Modules draw themselves anew on every update, so `<colony-stat>`'s own animation never ran on
+    a board; and this way every module has it, without a new version or API revision.
+  - It holds back for boards that stay open all day: nothing runs between updates, in a hidden tab
+    or with reduced motion (Windows: "Animation effects" off), and cards that change all the time
+    don't glow. Measured on a board with four reporting hosts for 45 s: 0.5 s of processor time
+    with motion (the measuring included), 0.1 s without.
+  - Web only: no API revision, no migration, no new dependency.
+  - Tests: `motion.test.ts` and `e2e/tests/motion.spec.ts`.
 - **Sections that are easy to use** (branch `claude/project-thread-l4iasf`, 2026-12-27): the owner
   asked for widgets grouped under headings that fold. Sections could already do that, but widgets
   had to be dragged in one at a time, and on phones a section cut off its last widgets.
