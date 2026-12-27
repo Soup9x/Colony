@@ -369,7 +369,7 @@ export interface BoardSummary {
   updatedAt: string;
 }
 
-/** STUB */
+/** Stand-in: comes from the playlists branch. */
 export interface PlaylistSummary {
   id: number;
   name: string;
