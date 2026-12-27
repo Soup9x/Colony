@@ -20,6 +20,16 @@ created on 2026-12-22 (`agent/internal/update/keys/release-2026.pem`).
 
 ### After v1 (2026-12-19)
 
+- **Ready-made themes** (branch `claude/project-thread-3zecgx`, 2026-12-27): asked for by the owner.
+  Sixteen more built-in themes (eleven dark, five light) next to Colony Dark and Colony Light, in a
+  gallery in Admin → Appearance: a small picture of each, and **Use** to switch to it. Own themes
+  work as before and are in the same gallery.
+  - They're served from `core/src/hub/builtInThemes.ts`, never stored. No API revision, no
+    migration, no new dependency.
+  - Themes have a new optional value, the text color; muted and faint text are mixed from it.
+  - **Use** sets the theme for the mode it's made for and switches only that browser to that mode;
+    the default mode for everyone stays as it is.
+  - Tests: contrast of every theme, unit and API tests, and `e2e/tests/theming.spec.ts`.
 - **A stopped container no longer shows as running again** (branch `claude/project-thread-0jhvd2`,
   2026-12-26): `docker` 1.4.2. A reading the agent began before an action finished could arrive after
   it and bring the old state back for up to 15 seconds. The first reading after an action no longer

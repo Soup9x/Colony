@@ -59,7 +59,7 @@ test.beforeAll(async ({ browser }) => {
 });
 
 test.afterAll(async () => {
-  await api('PUT', '/appearance', { dark: 'colony-dark', mode: 'dark' });
+  await api('PUT', '/appearance', { dark: 'colony-dark', light: 'colony-light', mode: 'dark' });
 });
 
 test('a saved theme restyles open pages live, module widgets included', async () => {
@@ -113,6 +113,23 @@ test('a board overrides the theme and gets a background', async () => {
   // Other pages keep the global theme.
   await board.goto('/admin/appearance');
   await expect.poll(() => token(board, 'html', '--colony-color-accent')).toBe('#ff00aa');
+});
+
+test('a built-in theme is one click away in the gallery', async () => {
+  await admin.goto('/admin/appearance');
+  const nord = admin.locator('[data-theme-tile="nord"]');
+  await nord.getByRole('button', { name: 'Use Nord' }).click();
+  await expect(nord.getByText('Dark mode')).toBeVisible();
+  await expect.poll(() => token(admin, 'html', '--colony-color-bg')).toBe('#2e3440');
+  await expect(admin.getByLabel('Theme in dark mode')).toHaveValue('nord');
+  // A light theme goes to light mode, and this browser switches to it.
+  await admin
+    .locator('[data-theme-tile="paper"]')
+    .getByRole('button', { name: 'Use Paper' })
+    .click();
+  await expect.poll(() => token(admin, 'html', '--colony-color-text')).toBe('#3b2f25');
+  await expect(admin.locator('html')).toHaveAttribute('data-theme', 'light');
+  await expect(admin.getByLabel('Theme in light mode')).toHaveValue('paper');
 });
 
 test('edit tools stay usable on a one-column widget', async () => {
