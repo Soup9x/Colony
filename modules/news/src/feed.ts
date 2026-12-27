@@ -235,7 +235,9 @@ function item(
   summary: string,
   rest: { link: string | null; date: string | null; image: string | null },
 ): FeedItem {
-  const same = !title || summary === title || summary.length < 20;
+  // Hacker News feeds give only addresses and points there.
+  const same =
+    !title || summary === title || summary.length < 20 || summary.startsWith('Article URL: ');
   return {
     title: cut(title || summary || '(untitled)', 300),
     summary: same ? null : cut(summary, 300),

@@ -289,6 +289,11 @@ describe('feeds', () => {
     });
   });
 
+  it('leaves out summaries that say nothing', () => {
+    for (const d of ['T', 'Comments', 'Article URL: https://a.example/ Points: 9 # Comments: 0'])
+      expect(one(inRss(`<description>${d}</description>`)).summary).toBeNull();
+  });
+
   it('reads JSON Feed', () => {
     const body = JSON.stringify({
       version: 'https://jsonfeed.org/version/1.1',
