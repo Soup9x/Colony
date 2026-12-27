@@ -287,6 +287,63 @@
 .section-head h2.item-title {
   font-size: var(--colony-text-md);
 }
+.section-head .item-title:has(.section-toggle) {
+  flex: 1;
+  min-width: 0;
+}
+/* The whole heading folds the section, so it is easy to hit on a touch screen. */
+.section-toggle {
+  display: flex;
+  align-items: center;
+  gap: var(--colony-space-2);
+  width: 100%;
+  min-height: 28px;
+  padding: 0;
+  border: 0;
+  border-radius: var(--colony-radius-sm);
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-align: start;
+  cursor: pointer;
+}
+.section-toggle colony-icon {
+  color: var(--colony-color-text-muted);
+}
+.section-toggle:hover colony-icon {
+  color: var(--colony-color-text);
+}
+.section-toggle:focus-visible {
+  outline: 2px solid var(--colony-color-focus);
+  outline-offset: 1px;
+}
+.section-name,
+.section-summary {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+/* Folded, a section is one grid row: its title, and under it what's inside. */
+.board-section.is-collapsed .section-head {
+  flex: 1;
+  flex-wrap: wrap;
+  align-content: center;
+  row-gap: 0;
+  position: relative;
+}
+.section-summary {
+  order: 4;
+  flex: 1 0 100%;
+  margin: 0;
+  padding-inline-start: calc(14px + var(--colony-space-2));
+  font-size: var(--colony-text-xs);
+}
+.is-collapsed .section-toggle::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+}
 .section-title-input {
   flex: 1;
   min-width: 0;
@@ -327,6 +384,66 @@
   margin: 0;
   font-size: var(--colony-text-sm);
   pointer-events: none;
+}
+
+/* Choosing widgets to group: each one is a big button, and nothing else reacts. */
+.board-cell .board-pick {
+  position: absolute;
+  inset: 0;
+  z-index: 2;
+  display: flex;
+  justify-content: flex-end;
+  align-items: flex-start;
+  padding: var(--colony-space-2);
+  border: 2px solid var(--colony-color-border);
+  border-radius: var(--colony-radius-lg);
+  background: transparent;
+  cursor: pointer;
+}
+.board-cell .board-pick:hover {
+  border-color: var(--colony-color-accent);
+}
+.board-cell .board-pick[aria-pressed='true'] {
+  border-color: var(--colony-color-accent);
+  background: color-mix(in srgb, var(--colony-color-accent) 14%, transparent);
+}
+.board-pick:focus-visible {
+  outline: 2px solid var(--colony-color-focus);
+  outline-offset: 2px;
+}
+.board-pick-mark {
+  display: grid;
+  place-items: center;
+  width: 24px;
+  height: 24px;
+  border: 2px solid var(--colony-color-text-muted);
+  border-radius: 50%;
+  background: var(--colony-color-surface);
+}
+.board-pick[aria-pressed='true'] .board-pick-mark {
+  border-color: var(--colony-color-accent);
+  background: var(--colony-color-accent);
+  color: var(--colony-color-accent-contrast);
+}
+/* Stays in reach on a board longer than the window. */
+.board-group-bar {
+  position: sticky;
+  bottom: var(--colony-space-4);
+  z-index: 5;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: var(--colony-space-2) var(--colony-space-3);
+  width: fit-content;
+  max-width: 100%;
+  margin: 0 auto;
+  padding: var(--colony-space-2) var(--colony-space-4);
+  border: 1px solid var(--colony-color-border);
+  border-radius: var(--colony-radius-lg);
+  background: var(--colony-color-surface-raised);
+  box-shadow: var(--colony-shadow);
+  font-size: var(--colony-text-sm);
 }
 
 /* Add / copy lists */

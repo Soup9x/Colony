@@ -341,14 +341,24 @@
     },
     "section": {
       "name": "Section",
-      "description": "A titled group that can hold widgets and other sections, and collapse.",
+      "description": "A heading with widgets under it that folds away. To group widgets already on the board, use Group.",
       "defaultTitle": "New section",
       "untitled": "Untitled section",
       "title": "Section title",
       "expand": "Expand section",
       "collapse": "Collapse section",
       "empty": "Nothing here yet.",
-      "emptyEditing": "Drag widgets here."
+      "emptyEditing": "Drag widgets here.",
+      "ungroup": "Ungroup: remove the section, keep its widgets",
+      "remove": "Remove the section and everything in it"
+    },
+    "group": {
+      "start": "Group",
+      "hint": "Put several widgets in a section together",
+      "pick": "Choose the widgets that belong together.",
+      "chosen_one": "{{count}} widget chosen",
+      "chosen_other": "{{count}} widgets chosen",
+      "make": "Put in a section"
     },
     "widget": {
       "loading": "Loading…",

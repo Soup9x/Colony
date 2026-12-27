@@ -20,6 +20,17 @@ created on 2026-12-22 (`agent/internal/update/keys/release-2026.pem`).
 
 ### After v1 (2026-12-19)
 
+- **Sections that are easy to use** (branch `claude/project-thread-l4iasf`, 2026-12-27): the owner
+  asked for widgets grouped under headings that fold. Sections could already do that, but widgets
+  had to be dragged in one at a time, and on phones a section cut off its last widgets.
+  - **Group** in the editor: choose widgets, then _Put in a section_. **Ungroup** on a section
+    removes it and keeps its widgets.
+  - A section is as tall as its contents, on phones and tablets too. One that was made shorter on
+    purpose still scrolls. Tablet and phone layouts someone arranged by hand keep their stored
+    heights until the section's contents are edited.
+  - The whole heading folds a section, and a folded one lists what's inside.
+  - No API revision, no migration, no new dependency. Tests: `sdk/src/board.test.ts`,
+    `editor.test.ts` and `e2e/tests/board-editor.spec.ts`.
 - **Ready-made themes** (branch `claude/project-thread-3zecgx`, 2026-12-27): asked for by the owner.
   Sixteen more built-in themes (eleven dark, five light) next to Colony Dark and Colony Light, in a
   gallery in Admin → Appearance: a small picture of each, and **Use** to switch to it. Own themes

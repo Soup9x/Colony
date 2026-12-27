@@ -4,6 +4,7 @@ import {
   checkLayout,
   effectiveLayouts,
   nextPosition,
+  rowsOf,
   type LayoutItem,
 } from './board.ts';
 
@@ -64,6 +65,45 @@ describe('board layouts', () => {
     expect(eff.get('s')!.md.w).toBe(4);
     expect(eff.get('wide')!.md).toEqual({ x: 0, y: 2, w: 4, h: 1 });
     expect(eff.get('in')!.sm.w).toBe(4);
+  });
+
+  it('grows a section on tablets and phones, where its contents need more rows', () => {
+    const items = [
+      section('s', 0, 0, 12, 3),
+      w('a', 0, 0, 6, 2, 's'),
+      w('b', 6, 0, 6, 2, 's'),
+      w('below', 0, 3, 12, 1),
+    ];
+    const eff = effectiveLayouts(items);
+    expect(eff.get('s')!.md.h).toBe(3); // still side by side
+    // Phone: one above the other, plus the title bar; what's below follows.
+    expect(eff.get('s')!.sm).toEqual({ x: 0, y: 0, w: 4, h: 5 });
+    expect(eff.get('below')!.sm.y).toBe(5);
+    // Nested: the outer section makes room for the inner one's growth.
+    const inner = { ...section('t', 0, 0, 12, 3), parentId: 's' };
+    const nested = effectiveLayouts([
+      section('s', 0, 0, 12, 4),
+      inner,
+      w('a', 0, 0, 6, 2, 't'),
+      w('b', 6, 0, 6, 2, 't'),
+    ]);
+    expect(nested.get('t')!.sm.h).toBe(5);
+    expect(nested.get('s')!.sm.h).toBe(6);
+  });
+
+  it('leaves the height of a section that scrolls on desktop, and stored heights, alone', () => {
+    const items = [section('s', 0, 0, 12, 2), w('a', 0, 0, 6, 2, 's'), w('b', 6, 0, 6, 2, 's')];
+    expect(effectiveLayouts(items).get('s')!.sm.h).toBe(2);
+    const own = { ...section('s', 0, 0, 12, 3) };
+    own.layout = { ...own.layout, sm: { x: 0, y: 0, w: 4, h: 3 } };
+    const eff = effectiveLayouts([own, items[1]!, items[2]!], { customLayouts: ['sm'] });
+    expect(eff.get('s')!.sm.h).toBe(3);
+  });
+
+  it('counts the rows items take once gaps are closed', () => {
+    const at = (x: number, y: number, ww: number, h: number) => ({ x, y, w: ww, h });
+    expect(rowsOf([])).toBe(0);
+    expect(rowsOf([at(0, 5, 6, 2), at(6, 0, 6, 1), at(0, 9, 12, 1)])).toBe(3);
   });
 
   it('finds the next free row in a container', () => {
