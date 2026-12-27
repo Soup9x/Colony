@@ -26,6 +26,7 @@ export const ICONS: Record<string, string> = {
   eye: '<path d="M2.5 12S6 5.5 12 5.5 21.5 12 21.5 12 18 18.5 12 18.5 2.5 12 2.5 12z"/><circle cx="12" cy="12" r="3"/>',
   'eye-off':
     '<path d="M4 4l16 16M10 6a9 9 0 012-.5c6 0 9.5 6.5 9.5 6.5a17 17 0 01-2.6 3.4M6.5 7.5C4 9.4 2.5 12 2.5 12S6 18.5 12 18.5a9 9 0 004.4-1.1"/>',
+  'chevron-left': '<path d="M15 6l-6 6 6 6"/>',
   'chevron-right': '<path d="M9 6l6 6-6 6"/>',
   'chevron-down': '<path d="M6 9l6 6 6-6"/>',
   'arrow-left': '<path d="M19 12H5M11 6l-6 6 6 6"/>',

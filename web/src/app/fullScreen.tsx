@@ -17,7 +17,8 @@ export const BAR_MS = 3000;
 const root = () => document.documentElement;
 /** Safari on iPhone has no full screen for pages: only Colony's bars go there. */
 const canFill = () => typeof root().requestFullscreen === 'function';
-const fillScreen = () => {
+/** Has to be called right in a click or key press. */
+export const fillScreen = () => {
   if (canFill())
     root()
       .requestFullscreen()

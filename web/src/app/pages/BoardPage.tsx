@@ -36,12 +36,16 @@ import { ErrorNote } from '../components/ErrorNote.js';
 import { FullPageMessage } from '../components/FullPageMessage.js';
 import './dashboard.css';
 
-/** `/` shows the default board, `/b/:slug` a named one. */
 type NewItem = Extract<Command, { type: 'add' }>['item'];
 
+/** `/` shows the default board, `/b/:slug` a named one. */
 export function BoardPage() {
   const { slug } = useParams();
-  const ref = slug ?? 'default';
+  return <ShowBoard boardRef={slug ?? 'default'} />;
+}
+
+/** A board by slug or "default" (also the player's, PlaylistPage). */
+export function ShowBoard({ boardRef: ref }: { boardRef: string }) {
   const query = useMemo(() => boardQuery(ref), [ref]);
   const board = useQuery(query);
   // Gone, or no longer shared with this person: what was loaded before mustn't stay up.

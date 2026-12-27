@@ -183,6 +183,13 @@
       "when": 1798067930403,
       "tag": "0025_module_inbox",
       "breakpoints": true
+    },
+    {
+      "idx": 26,
+      "version": "7",
+      "when": 1798411287189,
+      "tag": "0026_playlists",
+      "breakpoints": true
     }
   ]
 }

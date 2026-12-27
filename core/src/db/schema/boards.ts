@@ -77,6 +77,15 @@ export const boardAccess = core.table(
   ],
 );
 
+/** Boards shown one after the other on a second monitor (hub/playlists.ts). */
+export const playlists = core.table('playlists', {
+  id: serial('id').primaryKey(),
+  name: text('name').notNull(),
+  /** In order. A board deleted since is skipped when read, so nothing has to clean up here. */
+  items: jsonb('items').$type<{ boardId: number; seconds: number }[]>().notNull(),
+  createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+});
+
 export const boardItems = core.table(
   'board_items',
   {

@@ -270,8 +270,9 @@ export const hubRoutes: FastifyPluginAsyncZod<AppDeps> = async (app, { hub }) =>
       const has = (...xs: (string | null | undefined)[]) =>
         xs.some((x) => x?.toLowerCase().includes(lower));
       const admin = req.auth!.user.role === 'admin';
-      const [boards, devices, modules, integrations] = await Promise.all([
+      const [boards, playlists, devices, modules, integrations] = await Promise.all([
         hub.boards.listFor(req.auth!.user),
+        hub.playlists.listFor(req.auth!.user),
         hub.devices.list({ q }),
         hub.contributions.search(q, user(req)),
         admin ? hub.integrations.list() : Promise.resolve([]),
@@ -308,6 +309,10 @@ export const hubRoutes: FastifyPluginAsyncZod<AppDeps> = async (app, { hub }) =>
               href: b.isDefault ? '/' : `/b/${b.slug}`,
               ...(b.icon ? { icon: b.icon } : {}),
             })),
+          ...playlists
+            .filter((p) => p.items.length && has(p.name))
+            .slice(0, 10)
+            .map((p) => ({ kind: 'playlist' as const, title: p.name, href: `/play/${p.id}` })),
           ...actions,
           ...devices.slice(0, 20).map((d) => ({
             kind: 'device' as const,
