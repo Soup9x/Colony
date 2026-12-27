@@ -5,6 +5,7 @@ import { LiveBridge } from './components/LiveBridge.js';
 import { CommandPalette, useCommandPalette } from './search/CommandPalette.js';
 import { FullScreenBar, useFullScreen } from './fullScreen.js';
 import { usePages } from './pages/ModuleRoutePage.js';
+import { ScreenBridge } from './screen.js';
 import { TopNav, type NavItem } from './TopNav.js';
 import { getTheme, setTheme, useThemeTokens } from './theme.js';
 import { useFormat } from './useFormat.js';
@@ -30,6 +31,7 @@ export function Shell() {
   const tabs: NavItem[] = [
     { to: '/', label: t('nav.dashboard'), icon: 'grid', end: true },
     { to: '/boards', label: t('nav.boards'), icon: 'layout' },
+    { to: '/remote', label: t('nav.remote'), icon: 'remote' },
     { to: '/devices', label: t('nav.devices'), icon: 'server' },
     ...(pages.data?.items ?? [])
       .filter((p) => p.nav && !p.admin)
@@ -104,6 +106,7 @@ export function Shell() {
         </footer>
       ) : null}
       <FullScreenBar />
+      <ScreenBridge />
       <LiveBridge />
       {palette ? <CommandPalette onClose={() => setPalette(false)} /> : null}
     </div>

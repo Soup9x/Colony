@@ -21,6 +21,7 @@ import { ItemSettingsDialog } from '../board/dialogs.js';
 import { WidgetPicker } from '../board/WidgetPicker.js';
 import { holdReload } from '../board/modules.js';
 import { useLive } from '../live.js';
+import { useShownBoard } from '../screen.js';
 import { setBoardLayer } from '../theme.js';
 import { IconImg } from '../icons/IconPicker.js';
 import { BoardBackground } from '../board/BoardBackground.js';
@@ -131,6 +132,7 @@ function BoardView({ board, queryKey }: { board: BoardDoc; queryKey: unknown[] }
   }, [boardLive, board.revision, state.dirty, qc, queryKey]);
 
   useBoardTab(board);
+  useShownBoard(board.id);
   // Board options: header (the title row) and clock. The editing tools stay regardless.
   const showTitle = board.options.header !== false || editing;
   const showClock = Boolean(board.options.clock);

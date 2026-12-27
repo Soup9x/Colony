@@ -369,6 +369,28 @@ export interface BoardSummary {
   updatedAt: string;
 }
 
+/** STUB */
+export interface PlaylistSummary {
+  id: number;
+  name: string;
+  items: { boardId: number; seconds: number }[];
+}
+
+/** A tab in full screen that can be controlled from the remote (`GET /screens`). */
+export interface Screen {
+  id: string;
+  /** Empty: none given. */
+  name: string;
+  browser: string | null;
+  system: string | null;
+  width: number;
+  height: number;
+  boardId: number | null;
+  playlist: { id: number; name: string; position: number; count: number; paused: boolean } | null;
+  /** Set when someone else is signed in on it (admins see everyone's). */
+  username: string | null;
+}
+
 export type BoardLevel = 'view' | 'edit';
 
 /** Who may see and change a board. Admins always can and aren't listed. */

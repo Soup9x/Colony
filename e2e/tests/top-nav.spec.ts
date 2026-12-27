@@ -25,14 +25,14 @@ test('tabs that do not fit are under More', async ({ page }) => {
   const nav = page.getByRole('navigation', { name: 'Main' });
   const tabs = nav.getByRole('link');
   const more = nav.getByRole('button', { name: 'More' });
-  await expect(tabs).toHaveCount(8);
+  await expect(tabs).toHaveCount(9);
   await expect(more).toBeHidden();
 
   for (const width of [1067, 800, 641, 390]) {
     await page.setViewportSize({ width, height: 800 });
     await expect(async () => {
       if ((await more.getAttribute('aria-expanded')) === 'false') await more.click();
-      await expect(tabs).toHaveCount(8, { timeout: 500 });
+      await expect(tabs).toHaveCount(9, { timeout: 500 });
     }).toPass();
     // Nothing is cut off or under the search button.
     const end = (await page.locator('.topbar-end').boundingBox())!;

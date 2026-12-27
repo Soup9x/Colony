@@ -53,6 +53,9 @@
     "required": "Your admin requires two-factor authentication for every account.",
     "internal": "Something went wrong. Check the Colony logs.",
     "board_not_found": "That board doesn't exist.",
+    "screen_not_found": "That screen is no longer there. Is its board still in full screen?",
+    "screen_not_playing": "That screen isn't playing a playlist any more.",
+    "screen_board_hidden": "The person signed in on that screen can't see this board.",
     "board_invalid": "The board couldn't be saved: {{message}}",
     "board_conflict": "This board was changed somewhere else. Load the latest version and try again.",
     "board_last_board": "You can't delete the last board.",
@@ -111,6 +114,7 @@
     "admin": "Admin",
     "devices": "Devices",
     "boards": "Boards",
+    "remote": "Remote",
     "account": "Your password, 2FA and signed-in browsers"
   },
   "setup": {
@@ -900,6 +904,29 @@
     "fill": "Hide the browser's bars",
     "leave": "Leave full screen",
     "leaveHint": "Or press Esc"
+  },
+  "remote": {
+    "title": "Remote",
+    "choose": "Choose a screen",
+    "now": "On the screen",
+    "noneTitle": "No screen to control yet",
+    "none": "On the other monitor, open a board and choose Full screen. It shows up here by itself, and you pick what it shows.",
+    "showing": "Showing {{name}}",
+    "showingNone": "Not showing a board",
+    "signedIn": "signed in as {{name}}",
+    "position": "Board {{n}} of {{count}}",
+    "positionPaused": "Paused on board {{n}} of {{count}}",
+    "previous": "Previous board",
+    "next": "Next board",
+    "pause": "Pause",
+    "resume": "Resume",
+    "playlists": "Playlists",
+    "boards": "Boards",
+    "boardCount_one": "{{count}} board",
+    "boardCount_other": "{{count}} boards",
+    "rename": "Name this screen",
+    "renameHint": "That browser remembers the name for this monitor.",
+    "silent": "The screen didn't answer. It may be asleep or offline."
   },
   "kiosk": {
     "loading": "Loading…",

@@ -30,6 +30,7 @@ import { integrationRoutes } from './routes/integrations.js';
 import { userRoutes } from './routes/users.js';
 import { videoRoutes } from './routes/video.js';
 import { liveRoutes } from './routes/live.js';
+import { screenRoutes } from './routes/screens.js';
 import { agentApiRoutes, agentEndpointRoutes } from './routes/agents.js';
 import { alertRoutes } from './routes/alerts.js';
 import { systemRoutes } from './routes/system.js';
@@ -270,6 +271,7 @@ export async function buildApp(given: Omit<AppDeps, 'trustProxy'>): Promise<Fast
   await app.register(moduleRoutes, { ...deps, prefix: '/api/v1' });
   await app.register(integrationRoutes, { ...deps, prefix: '/api/v1' });
   await app.register(liveRoutes, { ...deps, prefix: '/api/v1' });
+  await app.register(screenRoutes, { ...deps, prefix: '/api/v1' });
   await app.register(videoRoutes, { ...deps, prefix: '/api/v1' });
   await app.register(userRoutes, { ...deps, prefix: '/api/v1' });
   await app.register(appearanceRoutes, { ...deps, prefix: '/api/v1' });

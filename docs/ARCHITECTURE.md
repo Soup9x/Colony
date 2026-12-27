@@ -365,7 +365,7 @@ there's no CSRF header), and the session is checked again every minute: signing 
 expiring closes the socket with `4401`. One socket per browser tab; no per-widget polling.
 
 - Client messages: `{type: 'sub'|'unsub', topics: [...]}` (≤ 500 topics per socket,
-  ≤ 64 KB per message; anything else closes the socket).
+  ≤ 64 KB per message) and `{type: 'screen', ...}` (§5.8b); anything else closes the socket.
 - Server messages: `{ topic, data?, status: ok|loading|error|unavailable, updatedAt?,
 staleAfterSec?, error? }`.
 - **`widget:<boardId>:<itemId>`**: the hub resolves the item → widget type → module and the
@@ -406,6 +406,24 @@ A widget with `video` in its manifest can show a camera (module API revision 14)
 - **Through Cloudflare** (`cf-ray`, `cf-connecting-ip`) the answer is `unavailable`: its terms don't
   allow video there outside Enterprise plans. The module shows still pictures.
 - Limits: `VIDEO_LIMITS` (24 cameras, 100 viewers, 16 signed out per address).
+
+### 5.8b Screens and the remote (`core/src/live/screens.ts`)
+
+A browser tab in full screen is a **screen**: over its live socket it says what it shows
+(`{type: 'screen', screen: {id, name, browser, system, width, height, boardId, playlist}}`, `null`
+when it leaves). `/remote`, made for a phone, lists the screens and changes what they show.
+
+- `GET /screens` lists them; `POST /screens/:id/command` sends `show` (a board), `play` (a
+  playlist), `pause`, `resume`, `next`, `previous` or `rename`. The core passes the command to that
+  socket as topic `screen`, and the tab carries it out (`web/src/app/screen.tsx`). A `204` means it
+  was passed on; the screen's next report says whether it happened, and the remote waits for that.
+- Topic `screens` goes to every signed-in socket, without content, when the list should be asked
+  for again.
+- People see and control the screens they're signed in on; admins, everyone's. A board is shown
+  only when both the person asking and the one signed in on the screen may see it. Guests (kiosk
+  boards at `/k/:slug`) can't be screens.
+- Nothing is stored. The tab keeps its id (`sessionStorage`), and the browser a name per monitor size
+  (`localStorage`). When two tabs have one id (a duplicated tab), the older gets `new-id`.
 
 ### 5.9 Activity log
 
