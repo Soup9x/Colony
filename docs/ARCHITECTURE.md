@@ -988,6 +988,12 @@ devices, http, db, services, mock, now })` gives an in-memory `sdk` that enforce
   generated until that breakpoint is edited for the first time (board option
   `customLayouts`); items added afterwards go to the bottom. Reducing the column count clamps
   the `lg` layout and resets the custom breakpoints.
+- **Section heights**: where a section's height isn't stored (generated `md`/`sm`), it grows with
+  its contents (`effectiveLayouts`). In the editor (`growSections` in `editor.ts`), a section
+  that fits its contents keeps fitting when they change. One made shorter than its contents
+  scrolls, and is left alone.
+- **Grouping**: the editor's `group` command puts chosen top-level widgets in a new section where
+  they are, in every stored layout; `ungroup` takes a section away and leaves its items.
 - **Editor**: an edit-mode toggle. react-grid-layout gives drag/resize/snap with mouse + touch.
   A client-side command stack gives undo/redo, plus duplicate and copy to another board.
   Saves are debounced, with optimistic concurrency (`board.revision`).

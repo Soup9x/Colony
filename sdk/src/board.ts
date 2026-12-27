@@ -60,10 +60,28 @@ export function byContainer<T extends LayoutItem>(items: T[]): Map<string | null
 /** Reading order: top to bottom, then left to right. */
 const readingOrder = (a: Pos, b: Pos) => a.y - b.y || a.x - b.x;
 
+/** Rows a section's title bar takes from its inner grid. */
+export const SECTION_HEAD_ROWS = 1;
+
+/** Rows these positions take once the grid has closed the gaps above them. */
+export function rowsOf(positions: Pos[]): number {
+  const placed: Pos[] = [];
+  for (const p of [...positions].sort(readingOrder)) {
+    let y = 0;
+    for (const q of placed) {
+      if (q.x < p.x + p.w && p.x < q.x + q.w) y = Math.max(y, q.y + q.h);
+    }
+    placed.push({ ...p, y });
+  }
+  return Math.max(0, ...placed.map((p) => p.y + p.h));
+}
+
 /**
  * The layout each item actually has at each breakpoint. Customized breakpoints use the stored
  * position (new items without one go to the bottom); others are generated from `lg`. Positions
- * are clamped to their container, so a narrower section never overflows.
+ * are clamped to their container, so a narrower section never overflows. Where a section's
+ * height isn't stored, it grows with its contents, which need more rows in fewer columns
+ * (unless it already scrolls at `lg`: then someone chose that).
  */
 export function effectiveLayouts<T extends LayoutItem>(
   items: T[],
@@ -74,51 +92,72 @@ export function effectiveLayouts<T extends LayoutItem>(
   const groups = byContainer(items);
   const out = new Map<string, Record<Breakpoint, Pos>>();
 
-  const place = (parent: string | null, width: Record<Breakpoint, number>) => {
+  /** Places a container's items and returns the rows they take. */
+  const place = (
+    parent: string | null,
+    width: Record<Breakpoint, number>,
+  ): Record<Breakpoint, number> => {
     const children = groups.get(parent) ?? [];
-    const result: Record<string, Partial<Record<Breakpoint, Pos>>> = {};
+    const stored = (it: T, bp: Breakpoint) =>
+      bp === 'lg' ? it.layout.lg : custom.has(bp) ? it.layout[bp] : undefined;
+    const widthAt = (it: T, bp: Breakpoint) => {
+      const p = stored(it, bp);
+      if (p) return clampInt(p.w, 1, width[bp]);
+      if (bp === 'sm' && !custom.has(bp)) return width.sm;
+      return clampInt((it.layout.lg.w * width[bp]) / width.lg, 1, width[bp]);
+    };
+
+    // Widths first: a section's height can depend on how its contents fit in its width.
+    const result = new Map<string, Record<Breakpoint, Pos>>();
+    for (const it of children) {
+      const w = { lg: widthAt(it, 'lg'), md: widthAt(it, 'md'), sm: widthAt(it, 'sm') };
+      const rows = it.kind === 'section' ? place(it.id, w) : null;
+      const grows = rows !== null && it.layout.lg.h >= rows.lg + SECTION_HEAD_ROWS;
+      const at = (bp: Breakpoint): Pos => {
+        const h = grows ? Math.max(it.layout.lg.h, rows[bp] + SECTION_HEAD_ROWS) : it.layout.lg.h;
+        return { x: 0, y: 0, w: w[bp], h: stored(it, bp)?.h ?? h };
+      };
+      result.set(it.id, { lg: at('lg'), md: at('md'), sm: at('sm') });
+    }
+
     for (const bp of BREAKPOINTS) {
       const c = width[bp];
       if (bp === 'lg' || custom.has(bp)) {
         let bottom = 0;
-        const missing: T[] = [];
+        const missing: Pos[] = [];
         for (const it of children) {
-          const p = bp === 'lg' ? it.layout.lg : it.layout[bp];
+          const pos = result.get(it.id)![bp];
+          const p = stored(it, bp);
           if (!p) {
-            missing.push(it);
+            missing.push(pos);
             continue;
           }
-          const w = clampInt(p.w, 1, c);
-          const pos = { x: clampInt(p.x, 0, c - w), y: Math.max(0, p.y), w, h: p.h };
-          (result[it.id] ??= {})[bp] = pos;
+          pos.x = clampInt(p.x, 0, c - pos.w);
+          pos.y = Math.max(0, p.y);
           bottom = Math.max(bottom, pos.y + pos.h);
         }
-        for (const it of missing) {
-          const lg = it.layout.lg;
-          const w = clampInt((lg.w * c) / width.lg, 1, c);
-          (result[it.id] ??= {})[bp] = { x: 0, y: bottom, w, h: lg.h };
-          bottom += lg.h;
+        for (const pos of missing) {
+          pos.y = bottom;
+          bottom += pos.h;
         }
       } else if (bp === 'md') {
         for (const it of children) {
-          const lg = it.layout.lg;
-          const w = clampInt((lg.w * c) / width.lg, 1, c);
-          const x = clampInt(Math.floor((lg.x * c) / width.lg), 0, c - w);
-          (result[it.id] ??= {}).md = { x, y: lg.y, w, h: lg.h };
+          const pos = result.get(it.id)!.md;
+          pos.x = clampInt(Math.floor((it.layout.lg.x * c) / width.lg), 0, c - pos.w);
+          pos.y = it.layout.lg.y;
         }
       } else {
         let y = 0;
         for (const it of [...children].sort((a, b) => readingOrder(a.layout.lg, b.layout.lg))) {
-          (result[it.id] ??= {}).sm = { x: 0, y, w: c, h: it.layout.lg.h };
-          y += it.layout.lg.h;
+          const pos = result.get(it.id)!.sm;
+          pos.y = y;
+          y += pos.h;
         }
       }
     }
-    for (const it of children) {
-      const r = result[it.id] as Record<Breakpoint, Pos>;
-      out.set(it.id, r);
-      if (it.kind === 'section') place(it.id, { lg: r.lg.w, md: r.md.w, sm: r.sm.w });
-    }
+    for (const [id, r] of result) out.set(id, r);
+    const rows = (bp: Breakpoint) => rowsOf([...result.values()].map((r) => r[bp]));
+    return { lg: rows('lg'), md: rows('md'), sm: rows('sm') };
   };
   place(null, cols);
   return out;

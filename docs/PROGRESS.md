@@ -20,6 +20,17 @@ created on 2026-12-22 (`agent/internal/update/keys/release-2026.pem`).
 
 ### After v1 (2026-12-19)
 
+- **Sections that are easy to use** (branch `claude/project-thread-l4iasf`, 2026-12-27): the owner
+  asked for widgets grouped under headings that fold. Sections could already do that, but widgets
+  had to be dragged in one at a time, and on phones a section cut off its last widgets.
+  - **Group** in the editor: choose widgets, then _Put in a section_. **Ungroup** on a section
+    removes it and keeps its widgets.
+  - A section is as tall as its contents, on phones and tablets too. One that was made shorter on
+    purpose still scrolls. Tablet and phone layouts someone arranged by hand keep their stored
+    heights until the section's contents are edited.
+  - The whole heading folds a section, and a folded one lists what's inside.
+  - No API revision, no migration, no new dependency. Tests: `sdk/src/board.test.ts`,
+    `editor.test.ts` and `e2e/tests/board-editor.spec.ts`.
 - **A stopped container no longer shows as running again** (branch `claude/project-thread-0jhvd2`,
   2026-12-26): `docker` 1.4.2. A reading the agent began before an action finished could arrive after
   it and bring the old state back for up to 15 seconds. The first reading after an action no longer

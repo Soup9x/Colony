@@ -58,10 +58,21 @@ interface Ctx {
   toggleCollapsed: (it: BoardItem) => void;
   onCopy: (it: BoardItem) => void;
   onSettings: (it: BoardItem) => void;
+  /** Choosing widgets to group: what's chosen so far. Nothing moves meanwhile. */
+  selection?: { ids: ReadonlySet<string>; toggle: (id: string) => void } | null;
+  /** A section just made: its title is ready to be typed over. */
+  naming?: string | null;
   /** Viewers and kiosks: widgets get no way to run actions. */
   readOnly?: boolean;
   /** Kiosks: nobody is signed in. */
   signedOut?: boolean;
+}
+
+/** What to call an item: its own title, an app's name, or what kind of widget it is. */
+function nameOf(ctx: Pick<Ctx, 'widgets'>, item: BoardItem): string {
+  const own = item.title || item.options.name;
+  if (typeof own === 'string' && own) return own;
+  return (item.widget && ctx.widgets.get(item.widget)?.name) || item.widget || '';
 }
 
 const gridId = (container: string | null) => container ?? 'root';
@@ -160,11 +171,12 @@ function Container({
       isResizable: !collapsed,
     };
   });
+  const canArrange = ctx.editing && !ctx.selection;
   // Only a drag or resize by the user in edit mode changes a layout, and only the one being
   // edited; nothing a resize of the window makes the grid do is ever recorded.
-  const record = (l: Layout) => {
+  const record = (l: Layout, moved: boolean) => {
     if (!ctx.editing) return;
-    ctx.dispatch({ type: 'layout', container, bp: ctx.bp, positions: realHeights(ctx, l) });
+    ctx.dispatch({ type: 'layout', container, bp: ctx.bp, positions: realHeights(ctx, l), moved });
   };
 
   return (
@@ -179,17 +191,17 @@ function Container({
         containerPadding: [0, 0],
       }}
       dragConfig={{
-        enabled: ctx.editing,
+        enabled: canArrange,
         handle: `.${handleClass(container)}`,
         cancel: '.no-drag',
       }}
-      resizeConfig={{ enabled: ctx.editing, handles: ['se'] }}
+      resizeConfig={{ enabled: canArrange, handles: ['se'] }}
       transferConfig={{
         gridId: gridId(container),
         canAccept: (item) => canMove(ctx.state.doc.items, item.i, container),
       }}
-      onDragStop={(l) => record(l)}
-      onResizeStop={(l) => record(l)}
+      onDragStop={(l) => record(l, true)}
+      onResizeStop={(l) => record(l, false)}
     >
       {children.map((it) => (
         <div key={it.id} className="board-cell" data-item={it.id}>
@@ -198,6 +210,21 @@ function Container({
           ) : (
             <WidgetCard ctx={ctx} item={it} container={container} />
           )}
+          {ctx.selection && container === null && it.kind === 'widget' ? (
+            <button
+              type="button"
+              className="board-pick"
+              aria-pressed={ctx.selection.ids.has(it.id)}
+              aria-label={nameOf(ctx, it)}
+              onClick={() => ctx.selection?.toggle(it.id)}
+            >
+              <span className="board-pick-mark" aria-hidden="true">
+                {ctx.selection.ids.has(it.id) ? (
+                  <colony-icon name="check" size={16}></colony-icon>
+                ) : null}
+              </span>
+            </button>
+          ) : null}
         </div>
       ))}
     </GridLayout>
@@ -214,7 +241,9 @@ function ItemTools({
   container: string | null;
 }) {
   const { t } = useTranslation();
-  if (!ctx.editing) return null;
+  if (!ctx.editing || ctx.selection) return null;
+  const section = item.kind === 'section';
+  const removeLabel = t(section ? 'board.section.remove' : 'board.item.remove');
   return (
     <>
       <span
@@ -253,11 +282,22 @@ function ItemTools({
         >
           <colony-icon name="external" size={14}></colony-icon>
         </button>
+        {section ? (
+          <button
+            type="button"
+            className="icon-button"
+            aria-label={t('board.section.ungroup')}
+            title={t('board.section.ungroup')}
+            onClick={() => ctx.dispatch({ type: 'ungroup', id: item.id })}
+          >
+            <colony-icon name="layers" size={14}></colony-icon>
+          </button>
+        ) : null}
         <button
           type="button"
           className="icon-button danger"
-          aria-label={t('board.item.remove')}
-          title={t('board.item.remove')}
+          aria-label={removeLabel}
+          title={removeLabel}
           onClick={() => ctx.dispatch({ type: 'remove', id: item.id })}
         >
           <colony-icon name="trash" size={14}></colony-icon>
@@ -327,6 +367,14 @@ function WidgetCard({
   );
 }
 
+/** Put the cursor in a new section's title, once. */
+const nameNow = (el: HTMLInputElement | null) => {
+  if (!el || el.dataset.named) return;
+  el.dataset.named = 'true';
+  el.focus();
+  el.select();
+};
+
 function Section({
   ctx,
   item,
@@ -340,42 +388,66 @@ function Section({
   const collapsed = ctx.isCollapsed(item);
   const { width, containerRef, mounted } = useContainerWidth();
   const inner = ctx.eff.get(item.id)![ctx.bp].w;
-  const empty = !ctx.state.doc.items.some((x) => x.parentId === item.id);
+  const contents = ctx.state.doc.items.filter((x) => x.parentId === item.id);
+  const empty = contents.length === 0;
+  const title = item.title || t('board.section.untitled');
+  // Folded, a section says what's in it (each name once: a board can hold several notes).
+  const summary = [...new Set(contents.map((x) => nameOf(ctx, x)).filter(Boolean))].join(', ');
+  const chevron = (
+    <colony-icon name={collapsed ? 'chevron-right' : 'chevron-down'} size={14}></colony-icon>
+  );
   return (
     <section
       className={`board-item board-section colony-section${collapsed ? ' is-collapsed' : ''}`}
+      aria-label={title}
     >
       <header className="item-head section-head">
         <ItemTools ctx={ctx} item={item} container={container} />
-        <button
-          type="button"
-          className="icon-button no-drag"
-          aria-expanded={!collapsed}
-          aria-label={t(collapsed ? 'board.section.expand' : 'board.section.collapse')}
-          onClick={() => ctx.toggleCollapsed(item)}
-        >
-          <colony-icon name={collapsed ? 'chevron-right' : 'chevron-down'} size={14}></colony-icon>
-        </button>
         {ctx.editing ? (
-          <input
-            className="section-title-input no-drag"
-            aria-label={t('board.section.title')}
-            defaultValue={item.title ?? ''}
-            placeholder={t('board.section.untitled')}
-            maxLength={100}
-            onBlur={(e) => {
-              const title = e.target.value.trim();
-              if (title !== (item.title ?? '')) {
-                ctx.dispatch({ type: 'update', id: item.id, patch: { title: title || null } });
-              }
-            }}
-            onKeyDown={(e) => {
-              if (e.key === 'Enter') e.currentTarget.blur();
-            }}
-          />
+          <>
+            <button
+              type="button"
+              className="icon-button no-drag"
+              aria-expanded={!collapsed}
+              aria-label={t(collapsed ? 'board.section.expand' : 'board.section.collapse')}
+              onClick={() => ctx.toggleCollapsed(item)}
+            >
+              {chevron}
+            </button>
+            <input
+              className="section-title-input no-drag"
+              aria-label={t('board.section.title')}
+              defaultValue={item.title ?? ''}
+              placeholder={t('board.section.untitled')}
+              maxLength={100}
+              ref={ctx.naming === item.id ? nameNow : undefined}
+              onBlur={(e) => {
+                const title = e.target.value.trim();
+                if (title !== (item.title ?? '')) {
+                  ctx.dispatch({ type: 'update', id: item.id, patch: { title: title || null } });
+                }
+              }}
+              onKeyDown={(e) => {
+                if (e.key === 'Enter') e.currentTarget.blur();
+              }}
+            />
+          </>
         ) : (
-          <h2 className="item-title">{item.title || t('board.section.untitled')}</h2>
+          <h2 className="item-title">
+            <button
+              type="button"
+              className="section-toggle"
+              aria-expanded={!collapsed}
+              onClick={() => ctx.toggleCollapsed(item)}
+            >
+              {chevron}
+              <span className="section-name">{title}</span>
+            </button>
+          </h2>
         )}
+        {collapsed ? (
+          <p className="section-summary colony-muted">{summary || t('board.section.empty')}</p>
+        ) : null}
       </header>
       {collapsed ? null : (
         <div ref={containerRef} className="section-body">
