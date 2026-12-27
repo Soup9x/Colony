@@ -11,4 +11,5 @@ export {
   targetsProblem,
   tlsProblem,
   videoProblem,
+  widgetHosts,
 } from './network.ts';

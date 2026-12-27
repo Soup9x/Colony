@@ -15,7 +15,7 @@ import {
   type Breakpoint,
   type Pos,
 } from '@colony/sdk/board';
-import { integrationHosts } from '@colony/sdk';
+import { widgetHosts } from '@colony/sdk';
 import { recordActivity, type ActivityEntry } from '../activity/activity.js';
 import type { Db } from '../db/client.js';
 import {
@@ -1042,7 +1042,7 @@ export class BoardService {
     for (const r of rows) {
       if (!r.widget) continue;
       const id = r.widget.slice(0, r.widget.indexOf('.'));
-      const hosts = integrationHosts((r.options ?? {}) as Record<string, unknown>);
+      const hosts = widgetHosts((r.options ?? {}) as Record<string, unknown>);
       if (hosts.length) next.set(id, [...new Set([...(next.get(id) ?? []), ...hosts])]);
     }
     this.optionHosts = next;

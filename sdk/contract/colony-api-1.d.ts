@@ -8,7 +8,7 @@ export * from './module.ts';
 export * from './format.ts';
 export * from './checks.ts';
 export type * from './frontend.ts';
-export { hostAllowed, integrationHosts, targetsProblem, tlsProblem, videoProblem, } from './network.ts';
+export { hostAllowed, integrationHosts, targetsProblem, tlsProblem, videoProblem, widgetHosts, } from './network.ts';
 
 // ==== manifest.ts ====
 /** Types for manifest.json. Must stay in sync with ../schema/manifest.schema.json. */
@@ -129,7 +129,7 @@ export interface ManifestAction {
  * Counts the additions within `colonyApi: 1`. Raise it with every change to the module API
  * (contract.test.ts insists). A build from a clone has no version, but it always has this.
  */
-export declare const API_REVISION = 16;
+export declare const API_REVISION = 18;
 export interface Manifest {
     id: string;
     name: string;
@@ -950,6 +950,12 @@ import type { JsonSchemaObject } from './manifest.ts';
  * or IPv4 address, which allows every port of it: a device that isn't reached over http.
  */
 export declare function integrationHosts(config: Record<string, unknown>, schema?: JsonSchemaObject): string[];
+/**
+ * What `"widgets"` in permissions.network allows for one widget: `hostname:port` of each http(s)
+ * URL among its options, also those in a list of strings (API revision 18). Shared by the core
+ * and the fake core.
+ */
+export declare function widgetHosts(options: Record<string, unknown>): string[];
 export declare function hostAllowed(url: URL, allow: string[]): boolean;
 /**
  * What is wrong with a module's live video address, or null. `fixed` are the hosts named in

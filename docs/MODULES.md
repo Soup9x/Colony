@@ -117,7 +117,7 @@ asks for more. Ask for as little as you can.
 - **network**: hosts the backend may reach with `sdk.http.fetch`, as `host`, `host:port` or
   `*.domain`. `"integration"` means "the hosts of this module's integrations": each http(s)
   URL in their settings, as `host:port` (in tests, the fake core's `integrationHosts` option), except fields marked `"x-colony-link": true` (see **integrations** below). A field marked `"x-colony-host": true` (API revision 15) holds a bare host name or IPv4 address instead of a URL and allows every port of it, for devices that don't speak HTTP. `"widgets"` means "the hosts of http(s) URLs in this module's widget options on boards"
-  (top-level option values; an admin typed them in), for feeds and calendars (in tests, those
+  (top-level option values and, since API revision 18, the entries of a list of strings; an admin typed them in), for feeds and calendars (in tests, those
   of the options you pass to `core.widget()`, plus the `widgetHosts` option). Loopback (`localhost`, `127.0.0.1`) is allowed only when listed literally, and is
   flagged on the approval screen. A name that _resolves_ to a loopback or link-local address
   is refused, so DNS can't be used to sneak past the list. Redirects are followed (at most

@@ -46,6 +46,7 @@ import {
   targetsProblem,
   tlsProblem,
   videoProblem,
+  widgetHosts,
 } from './network.ts';
 import { RpcError } from './rpc.ts';
 
@@ -609,7 +610,7 @@ export function createFakeCore(def: ModuleDefinition, opts: FakeCoreOptions = {}
       integration?: WidgetIntegration | WidgetIntegration[],
       params: Record<string, string> = {},
     ) {
-      optionHosts.push(...integrationHosts(options));
+      optionHosts.push(...widgetHosts(options));
       const mockFn = sdk.mock ? def.mock?.widgets?.[provider] : undefined;
       if (mockFn) return Promise.resolve(mockFn(options));
       const fn = need(def.widgets?.[provider], `widget data provider "${provider}"`);

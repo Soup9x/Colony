@@ -20,6 +20,23 @@ created on 2026-12-22 (`agent/internal/update/keys/release-2026.pem`).
 
 ### After v1 (2026-12-19)
 
+- **News** (branch `claude/project-thread-vmtehq`, 2026-12-27): asked for by the owner. New module
+  `news` 1.0.0: headlines from several sites merged into one widget, as cards with pictures or a
+  compact list. Module API revision 18, no migration, no new dependency.
+  - **API revision 18**: `"widgets"` in `permissions.network` also covers addresses in a list of
+    strings (`widgetHosts` in `sdk/src/network.ts`), so a widget can have "one site per line". For
+    integrations nothing changes.
+  - A site's own address is enough when its page names its feed. A feed on another host has to be
+    entered itself, and the widget says which address: the module may only open hosts the admin typed.
+  - What was read is kept in memory for all widgets: each site at most once in 10 minutes, with
+    `If-None-Match`, and later when it answers 429 with `Retry-After`. A site that is down shows a
+    line in the widget, not in Needs attention.
+  - Pictures load in the browser straight from the sites.
+  - Essentials keeps its RSS widget for a single feed; the feed reader is a copy, as modules don't
+    share code.
+  - Tests: unit tests, a real core in Chromium with stand-in sites (dark, light, phone), and the
+    parser on real feeds of nodejs.org (found from its page), Steam, PyPI and RubyGems. **Not tried:
+    the large news sites**, which this container can't reach.
 - **A stopped container no longer shows as running again** (branch `claude/project-thread-0jhvd2`,
   2026-12-26): `docker` 1.4.2. A reading the agent began before an action finished could arrive after
   it and bring the old state back for up to 15 seconds. The first reading after an action no longer
