@@ -31,6 +31,7 @@ const MODULES: Record<string, string> = {
   ups: 'battery',
   vms: 'monitor',
   xbox: 'gamepad',
+  playtime: 'clock',
 };
 
 const WIDGETS: Record<string, string> = {
@@ -72,6 +73,7 @@ const WIDGETS: Record<string, string> = {
   'planner.agenda': 'clock',
   'planner.notes': 'note',
   'planner.todos': 'check',
+  'playtime.weeks': 'chart',
   'pulse.monitor': 'chart',
   'riskwatch.games': 'play',
   'riskwatch.player': 'tv',
