@@ -1,7 +1,7 @@
 {
   "id": "essentials",
   "name": "Essentials",
-  "version": "1.2.0",
+  "version": "1.2.1",
   "description": "Everyday widgets: clock, weather, search, bookmarks, notes, iframe, RSS, calendar, image and spacer.",
   "author": "Colony",
   "license": "MIT",
@@ -232,7 +232,7 @@
     },
     {
       "id": "notes",
-      "name": "Notes",
+      "name": "Board note",
       "description": "Markdown notes you can edit on the board.",
       "element": "colony-essentials-notes",
       "sizes": ["3x3", "2x2", "4x2", "4x4", "6x4"],
@@ -324,7 +324,7 @@
     },
     {
       "id": "calendar",
-      "name": "Calendar",
+      "name": "Calendar feed",
       "description": "Upcoming events from an iCal (.ics) address.",
       "element": "colony-essentials-calendar",
       "sizes": ["3x4", "3x3", "4x4", "4x6", "2x4"],
