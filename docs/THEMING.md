@@ -89,6 +89,7 @@ Custom CSS can rely on these; they won't be renamed within v1.
 | Class                           | What                                                           |
 | ------------------------------- | -------------------------------------------------------------- |
 | `.colony-topbar`                | The top bar                                                    |
+| `.colony-tabbar`                | The pages along the bottom on phones                           |
 | `.colony-board`                 | A board page (`data-board="<slug>"` names it)                  |
 | `.colony-board.is-editing`      | …while edit mode is on                                         |
 | `.colony-board-title`           | The board's heading                                            |
