@@ -33,6 +33,9 @@ created on 2026-12-22 (`agent/internal/update/keys/release-2026.pem`).
   - `essentials` 1.2.1: Notes is now "Board note" and Calendar is "Calendar feed", so they aren't
     mistaken for the ones in Calendar and reminders. Ids are the same; a widget without a title of
     its own shows the new name on the board.
+  - Fixed on the way: right after "Back up now", Admin → Backups could keep showing the status from
+    before the backup until a reload (and `backups.spec.ts` failed now and then). The page stops
+    asking once the result is in, and the status was stored after it. Now it's stored before.
 
 - **A stopped container no longer shows as running again** (branch `claude/project-thread-0jhvd2`,
   2026-12-26): `docker` 1.4.2. A reading the agent began before an action finished could arrive after

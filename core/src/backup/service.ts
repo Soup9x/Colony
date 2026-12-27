@@ -234,12 +234,13 @@ export class BackupService {
       await rm(join(target, old), { recursive: true });
   }
 
+  /** The status first: the Backups page stops asking once `last` changes. */
   private async setLast(last: LastBackup) {
+    await this.reportStatus(last);
     await this.d.db
       .insert(meta)
       .values({ key: LAST_KEY, value: last })
       .onConflictDoUpdate({ target: meta.key, set: { value: last, updatedAt: new Date() } });
-    await this.reportStatus();
   }
 
   async last(): Promise<LastBackup | null> {
@@ -248,9 +249,9 @@ export class BackupService {
   }
 
   /** The `backup` status subject: failed → down, overdue → degraded, off → unknown. */
-  async reportStatus(): Promise<void> {
+  async reportStatus(result?: LastBackup): Promise<void> {
     const s = await this.d.settings.get();
-    const last = await this.last();
+    const last = result ?? (await this.last());
     const set = (state: 'up' | 'degraded' | 'down' | 'unknown', reason: string) =>
       this.d.status.set({ subject: 'backup', source: 'core', state, reason });
     if (last && !last.ok) return void (await set('down', `The last backup failed: ${last.error}`));

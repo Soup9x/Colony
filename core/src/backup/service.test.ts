@@ -1,7 +1,7 @@
 import { mkdir, mkdtemp, readdir, readFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { searchActivity } from '../activity/activity.js';
 import { createDb } from '../db/client.js';
 import { runMigrations } from '../db/migrate.js';
@@ -95,6 +95,19 @@ describe.runIf(TEST_DB_URL)('scheduled backups (integration)', () => {
     await settings.update({ backupCopyDir: null });
     await svc.run('manual');
     expect((await status.get('backup')).state).toBe('up');
+  });
+
+  it('has reported the status by the time the result can be read', async () => {
+    const before = await svc.last();
+    const seen: unknown[] = [];
+    const set = vi.spyOn(status, 'set').mockImplementation(async () => {
+      seen.push(await svc.last());
+      return true;
+    });
+    await svc.run('manual');
+    set.mockRestore();
+    expect(seen).toEqual([before]);
+    expect(await svc.last()).not.toEqual(before);
   });
 
   it('makes a safety backup before asking for a restore', async () => {
