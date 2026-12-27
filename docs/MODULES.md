@@ -385,7 +385,8 @@ params?, target? }`. Choosing a result with `actionId` runs that action with `pa
   admin isn't asked to approve, so leave out what is private. `ctx.actor` says which module calls
   (`{ type: 'system', id: 'module:<id>' }`), not for which person: a service about someone's own
   things has to name the callers it trusts with a user id, as `modules/planner` does for
-  `modules/brief`.
+  `modules/brief`. `ctx.integrations` (API revision 17) holds the integrations of your own types,
+  with their secrets, so a service can read what they reach (`modules/steam`).
 
 ### Events
 

@@ -663,6 +663,7 @@ describe.runIf(URL_)('planner', () => {
       const ask = (actor: Actor | undefined, args: Json = null) =>
         mod.services!['planner-day']!.today!(args, {
           sdk: core.sdk,
+          integrations: [],
           ...(actor ? { actor } : {}),
         }) as Promise<Day>;
       const brief: Actor = { type: 'system', id: 'module:brief' };

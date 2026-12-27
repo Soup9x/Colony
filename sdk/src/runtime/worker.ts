@@ -420,7 +420,7 @@ async function handle(method: string, params: unknown): Promise<unknown> {
       const p = params as P<'service'>;
       const fn =
         def.services?.[p.name]?.[p.method] ?? notFound(`service method ${p.name}.${p.method}`);
-      return fn(p.args, ctx(p.actor));
+      return fn(p.args, { ...ctx(p.actor), integrations: p.integrations ?? [] });
     }
     case 'scheduleRun': {
       const fn = scheduled.get((params as P<'scheduleRun'>).id);
