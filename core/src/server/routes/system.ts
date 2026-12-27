@@ -44,12 +44,16 @@ export const systemRoutes: FastifyPluginAsyncZod<AppDeps> = async (app, deps) =>
     };
   };
 
-  app.get('/backups', admin, async () => ({
-    ...(await hub.backups.list()),
-    status: await hub.status.get('backup').then((x) => ({ state: x.state, reason: x.reason })),
-    last: await hub.backups.last(),
-    settings: await backupSettings(),
-  }));
+  app.get('/backups', admin, async () => {
+    // Read first: the page stops asking once it changes, so the rest must be at least as new.
+    const last = await hub.backups.last();
+    return {
+      ...(await hub.backups.list()),
+      status: await hub.status.get('backup').then((x) => ({ state: x.state, reason: x.reason })),
+      last,
+      settings: await backupSettings(),
+    };
+  });
 
   app.patch(
     '/backups/settings',

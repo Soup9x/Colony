@@ -507,7 +507,17 @@
   border: 1px solid var(--colony-color-border);
   border-radius: var(--colony-radius);
 }
-.picker-group h3 {
+.picker-category {
+  display: grid;
+  gap: var(--colony-space-2);
+}
+.picker-category > h3 {
+  margin: var(--colony-space-3) 0 0;
+  font-size: var(--colony-text-sm);
+  font-family: var(--colony-font-sans);
+  color: var(--colony-color-text-muted);
+}
+.picker-group h4 {
   margin: 0;
   font-size: inherit;
   font-family: var(--colony-font-sans);

@@ -20,6 +20,23 @@ created on 2026-12-22 (`agent/internal/update/keys/release-2026.pem`).
 
 ### After v1 (2026-12-19)
 
+- **Modules by category** (branch `claude/project-thread-6jmh0a`, 2026-12-27): asked for by the owner,
+  who first asked whether modules should be merged. They shouldn't: they barely overlap, and widgets,
+  integrations, secrets and history belong to a module id with no way to move them. Instead the
+  marketplace and the widget picker list modules by category (Daily, Servers, Network, Home and car,
+  Media and games, Code and AI, Other).
+  - Categories are a list in the web app (`web/src/app/moduleCategories.ts`), like the picker's
+    glyphs, not a manifest field: no API revision. A new official module needs a line there (a test
+    says so); any other module is under "Other".
+  - The marketplace keeps "Updates available" on top. "Not installed" and "Installed" are gone as
+    groups; in each category what isn't installed comes first, and the rest has its badge.
+  - `essentials` 1.2.1: Notes is now "Board note" and Calendar is "Calendar feed", so they aren't
+    mistaken for the ones in Calendar and reminders. Ids are the same; a widget without a title of
+    its own shows the new name on the board.
+  - Fixed on the way: right after "Back up now", Admin → Backups could keep showing the status from
+    before the backup until a reload (and `backups.spec.ts` failed now and then). The page stops
+    asking once the result is in, and the status was stored after it. Now it's stored before.
+
 - **A stopped container no longer shows as running again** (branch `claude/project-thread-0jhvd2`,
   2026-12-26): `docker` 1.4.2. A reading the agent began before an action finished could arrive after
   it and bring the old state back for up to 15 seconds. The first reading after an action no longer

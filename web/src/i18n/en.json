@@ -617,9 +617,7 @@
       "refresh": "Check for new modules",
       "none": "No module matches.",
       "group": {
-        "updates": "Updates available",
-        "available": "Not installed",
-        "installed": "Installed"
+        "updates": "Updates available"
       },
       "installed": "Installed",
       "view": "View",
@@ -750,6 +748,15 @@
       "down": "{{count}} down",
       "unchecked": "{{count}} not checked"
     }
+  },
+  "moduleCategory": {
+    "daily": "Daily",
+    "servers": "Servers",
+    "network": "Network",
+    "home": "Home and car",
+    "media": "Media and games",
+    "code": "Code and AI",
+    "other": "Other"
   },
   "theme": {
     "base": "Based on",
