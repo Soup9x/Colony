@@ -1,0 +1,188 @@
+{
+  "id": "markets",
+  "name": "Stocks and crypto",
+  "version": "1.0.0",
+  "description": "A watchlist of stocks and coins with the day's moves, and the crypto in your Robinhood account. Colony only looks; it can't trade.",
+  "author": "Colony",
+  "license": "MIT",
+  "colonyApi": 1,
+  "permissions": {
+    "network": ["finnhub.io", "api.coingecko.com", "trading.robinhood.com"],
+    "secrets": true,
+    "actions": true
+  },
+  "requires": {
+    "apiRevision": 7
+  },
+  "resources": {
+    "memoryMb": 64
+  },
+  "settingsSchema": {
+    "type": "object",
+    "properties": {
+      "finnhubKey": {
+        "type": "string",
+        "title": "Finnhub API key",
+        "description": "For stock prices. Free, no credit card: make an account at finnhub.io and copy the API key from its dashboard. Crypto works without it.",
+        "format": "password",
+        "maxLength": 200
+      },
+      "coingeckoKey": {
+        "type": "string",
+        "title": "CoinGecko demo key (optional)",
+        "description": "Crypto prices work without a key. Add a free demo key from coingecko.com/en/api if they often fail to load.",
+        "format": "password",
+        "maxLength": 200
+      }
+    }
+  },
+  "widgets": [
+    {
+      "id": "watchlist",
+      "name": "Watchlist",
+      "description": "Stocks and coins you follow: the price, the day's move, and where it stands between the day's low and high.",
+      "element": "colony-markets-watchlist",
+      "sizes": ["6x3", "2x2", "2x3", "2x4", "3x2", "3x3", "3x4", "4x2", "4x3", "4x4", "6x2", "6x4"],
+      "optionsSchema": {
+        "type": "object",
+        "properties": {
+          "stocks": {
+            "type": "string",
+            "title": "Stocks and funds",
+            "description": "US ticker symbols with commas between them, such as AAPL, VOO. To find one by name, type the name last and pick it from the list. At most 25.",
+            "maxLength": 300,
+            "x-colony-lookup": "stocks"
+          },
+          "coins": {
+            "type": "string",
+            "title": "Crypto",
+            "description": "Symbols with commas between them, such as BTC, ETH. At most 25.",
+            "maxLength": 300,
+            "default": "BTC, ETH",
+            "x-colony-lookup": "coins"
+          },
+          "sort": {
+            "type": "string",
+            "title": "Order",
+            "oneOf": [
+              {
+                "const": "typed",
+                "title": "As typed"
+              },
+              {
+                "const": "move",
+                "title": "Biggest move first"
+              }
+            ],
+            "default": "typed"
+          }
+        }
+      },
+      "data": {
+        "provider": "watchlist",
+        "intervalSec": 60,
+        "staleAfterSec": 900
+      }
+    },
+    {
+      "id": "holdings",
+      "name": "Robinhood crypto",
+      "description": "What the crypto in your Robinhood account is worth, how it moved in the last 24 hours, and which coins are in it. Hidden from anyone who isn't signed in.",
+      "element": "colony-markets-holdings",
+      "sizes": ["4x3", "2x2", "2x3", "2x4", "3x2", "3x3", "3x4", "4x2", "4x4", "6x2", "6x3"],
+      "optionsSchema": {
+        "type": "object",
+        "properties": {
+          "who": {
+            "type": "string",
+            "title": "Who can see it",
+            "description": "Visitors of a public board never can.",
+            "oneOf": [
+              {
+                "const": "admins",
+                "title": "Admins only"
+              },
+              {
+                "const": "everyone",
+                "title": "Everyone signed in who can open this board"
+              }
+            ],
+            "default": "admins"
+          },
+          "amounts": {
+            "type": "boolean",
+            "title": "Show dollar amounts",
+            "description": "When off, only percentages are shown.",
+            "default": true
+          }
+        }
+      },
+      "data": {
+        "provider": "holdings",
+        "intervalSec": 60,
+        "staleAfterSec": 900
+      }
+    }
+  ],
+  "pages": [
+    {
+      "id": "robinhood",
+      "title": "Robinhood",
+      "element": "colony-markets-robinhood",
+      "icon": "link",
+      "nav": true,
+      "admin": true,
+      "data": {
+        "provider": "robinhood",
+        "intervalSec": 30
+      }
+    }
+  ],
+  "actions": [
+    {
+      "id": "make-key",
+      "name": "Make a key pair for Robinhood",
+      "description": "Used by the Robinhood page.",
+      "target": "none",
+      "hidden": true,
+      "paramsSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {}
+      }
+    },
+    {
+      "id": "connect",
+      "name": "Connect Robinhood",
+      "description": "Used by the Robinhood page.",
+      "target": "none",
+      "hidden": true,
+      "logParams": false,
+      "paramsSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["apiKey"],
+        "properties": {
+          "apiKey": {
+            "type": "string",
+            "title": "API key",
+            "minLength": 8,
+            "maxLength": 200
+          }
+        }
+      }
+    },
+    {
+      "id": "disconnect",
+      "name": "Disconnect Robinhood",
+      "description": "Used by the Robinhood page.",
+      "target": "none",
+      "hidden": true,
+      "paramsSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {}
+      }
+    }
+  ]
+}
