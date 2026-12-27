@@ -112,12 +112,14 @@
     "dashboard": "Dashboard",
     "settings": "Settings",
     "signOut": "Sign out",
-    "toggleTheme": "Switch light/dark theme",
+    "useLight": "Use light mode",
+    "useDark": "Use dark mode",
     "admin": "Admin",
     "devices": "Devices",
     "boards": "Boards",
     "remote": "Remote",
-    "account": "Your password, 2FA and signed-in browsers"
+    "account": "Your account: {{name}}",
+    "security": "Password and security"
   },
   "setup": {
     "progress": "Step {{step}} of {{total}}",

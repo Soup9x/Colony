@@ -627,7 +627,7 @@ button.picker-head:focus-visible {
 .live-banner {
   position: fixed;
   left: 50%;
-  bottom: var(--colony-space-4);
+  bottom: calc(var(--colony-space-4) + var(--app-tabbar-height, 0px));
   transform: translateX(-50%);
   z-index: 50;
   display: flex;

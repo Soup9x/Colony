@@ -20,6 +20,16 @@ created on 2026-12-22 (`agent/internal/update/keys/release-2026.pem`).
 
 ### After v1 (2026-12-19)
 
+- **Account menu and phone tab bar** (branch `claude/project-thread-4moww9`, 2026-12-27; contains the
+  remote and playlists branches): asked for by the owner. Web only: no API revision, no migration, no
+  new dependency.
+  - Settings, password and security, light or dark mode and Sign out are in a menu under the user's
+    name (`web/src/app/AccountMenu.tsx`), and Settings is no longer a tab, so more tabs fit.
+  - Up to 640 px wide, Dashboard, Boards, Remote and Devices are along the bottom
+    (`web/src/app/TabBar.tsx`), and module pages and Admin are under "More" there. The bar goes away
+    in full screen. Anything else fixed to the bottom has to stay above `--app-tabbar-height`.
+  - Tests: `e2e/tests/top-nav.spec.ts`. e2e specs sign out with `signOut`. **Not tried: a real
+    iPhone**, such as the space for its home bar.
 - **Phone remote** (branch `claude/project-thread-s89j6d`, 2026-12-27): asked for by the owner, for a
   second monitor. The new page **Remote** (`/remote`) lists every board in full screen and changes
   what it shows from a phone; while a playlist plays, it pauses, resumes and moves on. No API

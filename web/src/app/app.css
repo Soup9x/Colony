@@ -325,11 +325,10 @@
   left: 0;
   visibility: hidden;
 }
-.topnav-list {
+/* The lists under "More" and the user's name. */
+.nav-list {
   position: absolute;
-  top: calc(100% + var(--colony-space-2));
   right: 0;
-  min-width: min(180px, 100%);
   max-height: calc(100vh - 80px);
   overflow-y: auto;
   display: grid;
@@ -340,9 +339,31 @@
   background: var(--colony-color-surface);
   box-shadow: var(--colony-shadow);
 }
-.topnav-list a {
-  padding: var(--colony-space-2) var(--colony-space-3);
+.topnav-list {
+  top: calc(100% + var(--colony-space-2));
+  min-width: min(180px, 100%);
 }
+.nav-list :is(a, button) {
+  display: flex;
+  align-items: center;
+  gap: var(--colony-space-2);
+  padding: var(--colony-space-2) var(--colony-space-3);
+  border: 0;
+  border-radius: var(--colony-radius);
+  background: none;
+  color: var(--colony-color-text-muted);
+  font: inherit;
+  font-size: var(--colony-text-sm);
+  font-weight: var(--colony-weight-medium);
+  text-align: left;
+  cursor: pointer;
+}
+.nav-list :is(a, button):focus-visible {
+  outline: 2px solid var(--colony-color-focus);
+  outline-offset: -2px;
+}
+.nav-list :is(a, button):hover,
+.nav-list a.active,
 .topnav a:hover,
 .topnav-more:hover,
 .topnav-more[aria-expanded='true'],
@@ -365,32 +386,138 @@
   display: flex;
   align-items: center;
   gap: var(--colony-space-2);
+  margin-left: auto;
+}
+/* AccountMenu.tsx */
+.account-menu {
+  position: relative;
 }
 .user-chip {
   display: inline-flex;
   align-items: center;
-  gap: var(--colony-space-1);
-  font-size: var(--colony-text-sm);
+  gap: var(--colony-space-2);
+  max-width: 200px;
+  padding: var(--colony-space-1) var(--colony-space-2);
+  border: 0;
+  border-radius: var(--colony-radius);
+  background: none;
   color: var(--colony-color-text-muted);
+  font: inherit;
+  font-size: var(--colony-text-sm);
+  cursor: pointer;
+}
+.user-chip span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 .user-chip:hover,
+.user-chip[aria-expanded='true'],
 .user-chip.active {
   color: var(--colony-color-text);
+  background: var(--colony-color-surface-raised);
+}
+.user-chip:focus-visible {
+  outline: 2px solid var(--colony-color-focus);
+  outline-offset: -2px;
+}
+.account-list {
+  top: calc(100% + var(--colony-space-2));
+  width: max-content;
+  min-width: 220px;
+  max-width: calc(100vw - 2 * var(--colony-space-3));
+}
+.account-who {
+  display: grid;
+  margin: 0;
+  padding: var(--colony-space-2) var(--colony-space-3);
+  border-bottom: 1px solid var(--colony-color-border);
+  font-size: var(--colony-text-sm);
+  overflow-wrap: anywhere;
+}
+.account-who span {
+  color: var(--colony-color-text-muted);
+  font-size: var(--colony-text-xs);
 }
 @media (max-width: 640px) {
   .topbar {
     gap: var(--colony-space-2);
-    padding-inline: var(--colony-space-2);
+    padding-inline: var(--colony-space-3);
   }
-  .topnav > :is(a, button) {
-    padding-inline: var(--colony-space-2);
-  }
-  .topnav > :is(a, button) > span,
-  .hide-sm,
-  .user-chip,
-  .brand span {
+  .user-chip > span {
     display: none;
   }
+  /* A finger needs more room than a mouse. */
+  .search-trigger,
+  .user-chip {
+    min-width: 40px;
+    min-height: 40px;
+    justify-content: center;
+  }
+  .nav-list :is(a, button) {
+    min-height: 44px;
+  }
+}
+
+/* Phones: the main pages along the bottom (TabBar.tsx). */
+:root:has(.tabbar) {
+  --app-tabbar-height: calc(56px + env(safe-area-inset-bottom));
+  scroll-padding-bottom: var(--app-tabbar-height); /* the keyboard's focus isn't under it */
+}
+.shell.has-tabbar {
+  padding-bottom: var(--app-tabbar-height);
+}
+.tabbar {
+  position: fixed;
+  inset: auto 0 0;
+  z-index: 10;
+  display: flex;
+  height: var(--app-tabbar-height);
+  padding-bottom: env(safe-area-inset-bottom);
+  background: var(--colony-color-bg);
+  border-top: 1px solid var(--colony-color-border);
+}
+.tabbar > :is(a, button) {
+  flex: 1 1 0;
+  min-width: 0;
+  display: grid;
+  align-content: center;
+  justify-items: center;
+  gap: 3px;
+  padding: 0 2px;
+  border: 0;
+  background: none;
+  color: var(--colony-color-text-muted);
+  font: inherit;
+  font-size: var(--colony-text-xs);
+  font-weight: var(--colony-weight-medium);
+  text-decoration: none;
+  cursor: pointer;
+}
+.tabbar > :is(a, button) > span {
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.tabbar > :is(a, button):focus-visible {
+  outline: 2px solid var(--colony-color-focus);
+  outline-offset: -2px;
+}
+.tabbar > .active,
+.tabbar-more[aria-expanded='true'] {
+  color: var(--colony-color-text);
+}
+/* The current page: the top bar's Signal Orange line, on the screen's side of the tab. */
+.tabbar > .active {
+  box-shadow: inset 0 2px 0 var(--colony-color-accent);
+}
+.tabbar-list {
+  right: var(--colony-space-2);
+  bottom: calc(100% + var(--colony-space-2));
+  min-width: 200px;
+  max-width: calc(100vw - 2 * var(--colony-space-2));
+  max-height: calc(100vh - 160px);
 }
 
 /* Full screen (fullScreen.tsx): only the board, on the whole width. */
@@ -937,7 +1064,7 @@
 .session-banner {
   position: fixed;
   left: 50%;
-  bottom: var(--colony-space-4);
+  bottom: calc(var(--colony-space-4) + var(--app-tabbar-height, 0px));
   transform: translateX(-50%);
   z-index: 60;
   display: flex;

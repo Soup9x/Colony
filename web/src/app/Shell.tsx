@@ -1,33 +1,30 @@
 import { useTranslation } from 'react-i18next';
 import { NavLink, Outlet } from 'react-router';
-import { useLogout, useMe } from './auth.js';
+import { AccountMenu } from './AccountMenu.js';
+import { useMe } from './auth.js';
 import { LiveBridge } from './components/LiveBridge.js';
 import { CommandPalette, useCommandPalette } from './search/CommandPalette.js';
 import { FullScreenBar, useFullScreen } from './fullScreen.js';
 import { usePages } from './pages/ModuleRoutePage.js';
 import { ScreenBridge } from './screen.js';
+import { TabBar, usePhone } from './TabBar.js';
 import { TopNav, type NavItem } from './TopNav.js';
-import { getTheme, setTheme, useThemeTokens } from './theme.js';
 import { useFormat } from './useFormat.js';
 import { useUpdates, useVersion, versionLabel, type UpdateView } from './updates.js';
 // Content-hashed, so a new logo shows straight after an update (no stale browser copy).
 import logo from '../assets/logo.svg';
 
-/** Signed-in chrome: top bar with navigation, theme toggle and the user menu. */
+/** Signed-in chrome: top bar with navigation and the account menu; on phones, a tab bar below. */
 export function Shell() {
   const { t } = useTranslation();
   const me = useMe();
-  const logout = useLogout();
-  // Re-render when the mode or theme changes (toggle, admin edits, board overrides).
-  useThemeTokens();
   const [palette, setPalette] = useCommandPalette();
   const pages = usePages();
-  const theme = getTheme();
-  const toggleTheme = () => setTheme(theme === 'dark' ? 'light' : 'dark');
   const updates = useUpdates(); // admins only
   const version = useVersion();
   const fmt = useFormat();
   const { full } = useFullScreen();
+  const phone = usePhone();
   const tabs: NavItem[] = [
     { to: '/', label: t('nav.dashboard'), icon: 'grid', end: true },
     { to: '/boards', label: t('nav.boards'), icon: 'layout' },
@@ -39,17 +36,16 @@ export function Shell() {
     ...(me.data?.user.role === 'admin'
       ? [{ to: '/admin', label: t('nav.admin'), icon: 'box' }]
       : []),
-    { to: '/settings', label: t('nav.settings'), icon: 'settings' },
   ];
 
   return (
-    <div className={full ? 'shell is-full-screen' : 'shell'}>
+    <div className={full ? 'shell is-full-screen' : phone ? 'shell has-tabbar' : 'shell'}>
       <header className="topbar colony-topbar">
         <NavLink to="/" className="brand">
           <img src={logo} alt="" width={26} height={26} />
           <span>Colony</span>
         </NavLink>
-        <TopNav items={tabs} />
+        {phone ? null : <TopNav items={tabs} />}
         <div className="topbar-end">
           <UpdateBadge v={updates.data} />
           <button
@@ -63,23 +59,7 @@ export function Shell() {
             <span>{t('search.button')}</span>
             <kbd>{/Mac|iPhone|iPad/.test(navigator.platform) ? '⌘K' : 'Ctrl K'}</kbd>
           </button>
-          <colony-button
-            variant="ghost"
-            size="sm"
-            onClick={toggleTheme}
-            title={t('nav.toggleTheme')}
-            label={t('nav.toggleTheme')}
-          >
-            <colony-icon name={theme === 'dark' ? 'sun' : 'moon'} size={16}></colony-icon>
-          </colony-button>
-          <NavLink to="/settings/security" className="user-chip" title={t('nav.account')}>
-            <colony-icon name="user" size={14}></colony-icon>
-            {me.data?.user.username}
-          </NavLink>
-          <colony-button variant="ghost" size="sm" onClick={logout} label={t('nav.signOut')}>
-            <colony-icon name="logout" size={16}></colony-icon>
-            <span className="hide-sm">{t('nav.signOut')}</span>
-          </colony-button>
+          <AccountMenu />
         </div>
       </header>
       <Outlet />
@@ -105,6 +85,7 @@ export function Shell() {
           ) : null}
         </footer>
       ) : null}
+      {phone && !full ? <TabBar items={tabs} /> : null}
       <FullScreenBar />
       <ScreenBridge />
       <LiveBridge />

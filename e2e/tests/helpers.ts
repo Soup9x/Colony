@@ -7,7 +7,7 @@ export const AUTH_FILE = '.auth/admin.json';
 export const buttonOf = (page: Page) => (name: string | RegExp) =>
   page.getByRole('button', { name, exact: typeof name === 'string' });
 
-/** Go to a tab of the top bar; the ones that don't fit the window are under "More". */
+/** Go to a tab (top bar, or along the bottom on phones); the ones that don't fit are under "More". */
 export async function openTab(page: Page, name: string) {
   const nav = page.getByRole('navigation', { name: 'Main' });
   const tab = nav.getByRole('link', { name });
@@ -15,6 +15,16 @@ export async function openTab(page: Page, name: string) {
   await tab.or(more).first().waitFor();
   if (!(await tab.isVisible())) await more.click();
   await tab.click();
+}
+
+/** Open the menu under the user's name in the top bar. */
+export async function openAccountMenu(page: Page) {
+  await page.getByRole('button', { name: /^Your account/ }).click();
+  return page.locator('.account-list');
+}
+
+export async function signOut(page: Page) {
+  await (await openAccountMenu(page)).getByRole('button', { name: 'Sign out' }).click();
 }
 
 /** Same-origin API calls with the session's CSRF token, as the web app makes them. */
