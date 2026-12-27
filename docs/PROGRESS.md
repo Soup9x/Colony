@@ -20,6 +20,19 @@ created on 2026-12-22 (`agent/internal/update/keys/release-2026.pem`).
 
 ### After v1 (2026-12-19)
 
+- **AMP game servers** (branch `claude/project-thread-qz87cc`, 2026-12-27): asked for by the owner,
+  who runs game servers in AMP by CubeCoders. New module `amp` 1.0.0: which servers are on and who is
+  playing, in two widgets, with start, stop and restart, and lines in Needs attention. No API
+  revision, no migration, no new dependency.
+  - AMP publishes no reference for its API; paths and fields follow the `ampapi` packages on PyPI,
+    which are generated from AMP itself. The list of servers comes from the panel; names of players
+    and start/stop need a login at each server, through the panel.
+  - **Decision: start and stop mean the game**, not AMP's own process for the server, which is only
+    started when it isn't running.
+  - AMP blocks an address after a few refused logins, so a refused one is tried again after 10
+    minutes, and two servers that refuse stop the asking at the others.
+  - Tests: unit tests, and a stand-in for AMP in Chromium. **Not tried: a real AMP**, whose permission
+    names in the README are from its forum.
 - **A stopped container no longer shows as running again** (branch `claude/project-thread-0jhvd2`,
   2026-12-26): `docker` 1.4.2. A reading the agent began before an action finished could arrive after
   it and bring the old state back for up to 15 seconds. The first reading after an action no longer
