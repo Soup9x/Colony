@@ -718,15 +718,111 @@
   font-size: var(--colony-text-sm);
   resize: vertical;
 }
-.theme-swatches {
-  display: inline-flex;
-  gap: 3px;
+.theme-group {
+  margin: var(--colony-space-2) 0 0;
+  font-size: var(--colony-text-md);
 }
-.theme-swatches span {
-  width: 14px;
-  height: 14px;
-  border-radius: 50%;
+.theme-gallery {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 200px), 1fr));
+  gap: var(--colony-space-4);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.theme-tile {
+  display: flex;
+  flex-direction: column;
+  gap: var(--colony-space-2);
+  min-width: 0;
+}
+.theme-tile-name {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--colony-space-2);
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+@media (max-width: 600px) {
+  .theme-gallery {
+    grid-template-columns: 1fr 1fr;
+    gap: var(--colony-space-3);
+  }
+}
+/* A small board in the theme's own tokens, which are set on this element. */
+.theme-picture {
+  overflow: hidden;
   border: 1px solid var(--colony-color-border);
+  border-radius: 8px;
+  background: var(--colony-color-bg);
+  color: var(--colony-color-text);
+  font-family: var(--colony-font-sans);
+  font-size: var(--colony-text-xs);
+  line-height: 1.2;
+}
+.theme-tile[data-used] .theme-picture {
+  outline: 2px solid var(--colony-color-accent);
+  outline-offset: 2px;
+}
+.theme-picture-bar {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 7px 10px;
+  border-bottom: 1px solid var(--colony-color-border);
+  background: var(--colony-color-surface);
+}
+.theme-picture-bar i {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--colony-color-accent);
+}
+.theme-picture-cards {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+  padding: 10px;
+}
+.theme-picture-cards > div {
+  display: grid;
+  align-content: space-between;
+  gap: 5px;
+  min-height: 64px;
+  padding: 8px;
+  /* Not --colony-card-border: that one is resolved on the page, in the page's colors. */
+  border: 1px solid var(--colony-color-border);
+  border-radius: var(--colony-radius);
+  background: var(--colony-color-surface);
+}
+.theme-picture-cards b {
+  font-size: var(--colony-text-lg);
+}
+.theme-picture-cards small {
+  color: var(--colony-color-text-muted);
+}
+.theme-picture-meter,
+.theme-picture-line {
+  height: 4px;
+  border-radius: 2px;
+}
+.theme-picture-meter {
+  background: linear-gradient(
+    to right,
+    var(--colony-color-accent) 42%,
+    var(--colony-color-border) 42%
+  );
+}
+.theme-picture-line {
+  width: 80%;
+  background: var(--colony-color-text-faint);
+}
+.theme-picture-button {
+  width: 50%;
+  height: 12px;
+  border-radius: min(var(--colony-radius), 6px);
+  background: var(--colony-color-accent);
 }
 .tab-row {
   display: flex;

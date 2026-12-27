@@ -1018,10 +1018,10 @@ devices, http, db, services, mock, now })` gives an in-memory `sdk` that enforce
 - **Previews**: `/boards` draws each board's `lg` layout as flat rectangles
   (`web/src/app/board/preview.ts`), with the grid's own compaction and this browser's folded
   sections, so it matches what opening the board shows. No widget code runs.
-- **Themes**: a theme is a few validated values (`base` dark/light, accent, background and
-  card colors, card opacity, radius, density, item gap, font from local stacks) that the web
-  turns into `--colony-*` tokens on `<html>`. Built in: `Colony Dark` (default) and `Colony
-Light`; admins save named themes. Stored in `core.settings` (`appearance`: mode
+- **Themes**: a theme is a few validated values (`base` dark/light, accent, background,
+  card and text colors, card opacity, radius, density, item gap, font from local stacks) that the web
+  turns into `--colony-*` tokens on `<html>`. Built in: `Colony Dark` (default), `Colony
+Light` and more (`core/src/hub/builtInThemes.ts`: served, never stored); admins save named themes. Stored in `core.settings` (`appearance`: mode
   dark/light/auto, the theme per mode, global custom CSS; `themes`), readable without
   signing in (`GET /appearance`) so the sign-in page and kiosks are themed. Resolution:
   global theme for the mode (each browser may flip the mode) → board override (`use` another

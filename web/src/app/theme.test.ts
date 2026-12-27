@@ -48,6 +48,18 @@ describe('theme', () => {
     expect(themeVars({ card: '#202020' })['--colony-color-border']).toContain('#202020');
   });
 
+  it('mixes muted and faint text from the text color and the card', () => {
+    expect(themeVars({ base: 'dark', text: '#ffffff', card: '#000000' })).toMatchObject({
+      '--colony-color-text': '#ffffff',
+      '--colony-color-text-muted': '#adadad',
+      '--colony-color-text-faint': '#737373',
+    });
+    // Without a card color of its own, the base's card token stands in.
+    expect(themeVars({ base: 'light', text: '#102030' })['--colony-color-text-muted']).toContain(
+      'var(--colony-color-surface)',
+    );
+  });
+
   it('resolves global theme → board override → preview', () => {
     expect(resolveTokens(appearance, 'dark')).toMatchObject({ accent: '#ff00aa', radius: 14 });
     expect(resolveTokens(appearance, 'light')).toEqual({ base: 'light' });

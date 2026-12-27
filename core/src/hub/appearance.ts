@@ -5,6 +5,7 @@ import { recordActivity } from '../activity/activity.js';
 import type { Db } from '../db/client.js';
 import { boards, settings } from '../db/schema/index.js';
 import type { ActorRef } from '../modules/manager.js';
+import { BUILT_IN_THEMES } from './builtInThemes.js';
 import type { EventBus } from './events.js';
 
 /**
@@ -31,6 +32,8 @@ export const ThemeTokens = z
     background: Hex.nullable(),
     /** Card (surface) color. */
     card: Hex.nullable(),
+    /** Text color; muted and faint text are mixed from it and the card. */
+    text: Hex.nullable(),
     /** Card background opacity, so board backgrounds can show through. */
     cardOpacity: z.number().min(0.2).max(1),
     /** Corner radius in px. */
@@ -121,11 +124,6 @@ export interface Appearance {
   customCss: string;
   themes: Theme[];
 }
-
-export const BUILT_IN_THEMES: Theme[] = [
-  { id: 'colony-dark', name: 'Colony Dark', builtIn: true, tokens: { base: 'dark' } },
-  { id: 'colony-light', name: 'Colony Light', builtIn: true, tokens: { base: 'light' } },
-];
 
 export const APPEARANCE_LIMITS = { themes: 50 };
 
