@@ -13,6 +13,8 @@ const MINUTE = 60_000;
 const NAME_TTL_SEC = 30 * 86_400;
 /** Boards wait 15 s for a widget: show what there is by then. */
 const WAIT_MS = 8_000;
+/** For what is nice to have next to the prices: names, and whether the market is open. */
+const EXTRA_MS = 3_000;
 
 export interface Quote {
   symbol: string;
@@ -71,14 +73,14 @@ async function call(sdk: Sdk, key: string, path: string, params: Record<string, 
     'X-Finnhub-Token': key,
   });
   if (r.ok) return r.body;
-  if (r.status === 401)
-    throw stop(
-      new MarketsError(
-        "Finnhub doesn't accept the API key. Copy it again from finnhub.io into the Stocks and crypto module's settings.",
-        'key',
-      ),
-      5 * MINUTE,
+  if (r.status === 401) {
+    const error = new MarketsError(
+      "Finnhub doesn't accept the API key. Copy it again from finnhub.io into Admin › Modules › Stocks and crypto.",
+      'key',
     );
+    // Only prices say whether the key is any good: a search it may not do mustn't stop them.
+    throw path === '/quote' ? stop(error, 5 * MINUTE) : error;
+  }
   if (r.status === 429)
     throw stop(
       new MarketsError("Finnhub's free limit is used up for now. Colony tries again.", 'limit'),
@@ -192,7 +194,8 @@ export interface Stocks {
 
 export async function readStocks(sdk: Sdk, key: string, symbols: string[]): Promise<Stocks> {
   let problem: string | null = null;
-  const state = await readMarket(sdk, key);
+  await within(readMarket(sdk, key), EXTRA_MS);
+  const state = market?.value ?? null;
   const now = Date.now();
   for (const s of symbols) wanted.set(s, now);
   for (const [s, at] of wanted) if (now - at > 10 * MINUTE) wanted.delete(s);
@@ -223,7 +226,7 @@ export async function readStocks(sdk: Sdk, key: string, symbols: string[]): Prom
     await within(
       // A name is nice to have.
       Promise.all(nameless.map((s) => nameOf(sdk, key, s).catch(() => {}))),
-      3_000,
+      EXTRA_MS,
     );
 
   const found = new Map<string, Quote>();
@@ -250,8 +253,13 @@ async function within(work: Promise<unknown>, ms = WAIT_MS) {
 export async function findStocks(sdk: Sdk, key: string, q: string) {
   if (!mayCall())
     throw new MarketsError('Too many searches at once. Try again in a minute.', 'limit');
-  const b = obj(await call(sdk, key, '/search', { q, exchange: 'US' }));
-  return list(b.result)
+  const search = async (params: Record<string, string>) =>
+    list(obj(await call(sdk, key, '/search', params)).result);
+  let found = await search({ q, exchange: 'US' });
+  // Not every key may narrow a search to one country: then leave the others out here.
+  if (!found.length && mayCall())
+    found = (await search({ q })).filter((r) => US_STOCK.test(str(r.symbol)));
+  return found
     .map((r) => ({ symbol: str(r.symbol), name: tidy(str(r.description)), type: str(r.type) }))
     .filter((r) => STOCK.test(r.symbol))
     .slice(0, 12)
@@ -262,4 +270,6 @@ export async function findStocks(sdk: Sdk, key: string, q: string) {
     }));
 }
 
+/** Symbols from elsewhere end in their exchange, such as VOO.MX; "BRK.B" is a US one. */
+const US_STOCK = /^[A-Z]{1,5}(\.[AB])?$/;
 export const STOCK = /^[A-Z][A-Z0-9]{0,9}([.-][A-Z0-9]{1,4})?$/;

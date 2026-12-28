@@ -66,6 +66,8 @@ const CSS = `
   .track i { position: absolute; top: 50%; width: 10px; height: 10px; margin: -5px 0 0 -5px; border-radius: 50%; background: var(--colony-color-text);
     box-shadow: 0 0 0 2px var(--colony-color-surface-raised); }
 
+  .card.none { --tone: var(--colony-color-unknown); border-style: dashed; background: none; }
+  .none .why { color: var(--soft); font-size: var(--colony-text-xs); }
   .foot { margin-top: auto; padding-top: var(--colony-space-1); color: var(--colony-color-text-muted); font-size: var(--colony-text-xs); display: flex; flex-direction: column; gap: 2px; flex: none; }
   .foot a { text-decoration: underline; text-underline-offset: 2px; }
   .problem { color: var(--colony-color-text); }
@@ -215,17 +217,20 @@ class Watch extends Base<Watchlist> {
       ];
     const stocks = d.rows.some((r) => r.kind === 'stock');
     const coins = d.rows.some((r) => r.kind === 'crypto');
-    const missing = [
-      d.unknown.length > 0 && `No price found for ${d.unknown.join(', ')}.`,
-      d.waiting.length > 0 && `Still loading ${d.waiting.join(', ')}.`,
-    ];
+    // First, where they are seen: below a long list nobody finds out why something is missing.
     return [
-      d.rows.length > 0 && el('div', 'cards', ...d.rows.map((r) => this.#card(r))),
+      ...d.problems.map((p) => el('p', 'problem', p)),
+      el(
+        'div',
+        'cards',
+        ...d.stuck.map((s) => this.#none(s, 'Not loaded')),
+        ...d.waiting.map((s) => this.#none(s, 'Loading…')),
+        ...d.unknown.map((s) => this.#none(s, 'No price found')),
+        ...d.rows.map((r) => this.#card(r)),
+      ),
       el(
         'div',
         'foot',
-        ...d.problems.map((p) => el('p', 'problem', p)),
-        ...missing.map((m) => m && el('p', '', m)),
         stocks && el('p', '', this.#market(d), ' Each bar runs from the day’s low to its high.'),
         coins &&
           el(
@@ -247,6 +252,20 @@ class Watch extends Base<Watchlist> {
     if (m.session === 'pre-market') return 'The stock market hasn’t opened yet; last day’s move.';
     if (m.session === 'post-market') return 'The stock market has closed for the day.';
     return 'The stock market is closed; last day’s move.';
+  }
+
+  /** What was asked for but has no price. */
+  #none(symbol: string, why: string) {
+    return el(
+      'div',
+      'card none',
+      el(
+        'div',
+        'who',
+        logo(symbol, null),
+        el('div', 'names', el('span', 'symbol cut', symbol), el('span', 'why', why)),
+      ),
+    );
   }
 
   #card(r: Row) {
