@@ -42,6 +42,7 @@ const MODULES: Record<string, Category> = {
   spotify: 'media',
   steam: 'media',
   stratum: 'network',
+  tailscale: 'network',
   unifi: 'network',
   ups: 'servers',
   vms: 'servers',

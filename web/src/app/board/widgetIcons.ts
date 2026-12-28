@@ -31,6 +31,7 @@ const MODULES: Record<string, string> = {
   speedtest: 'gauge',
   spotify: 'music',
   steam: 'gamepad',
+  tailscale: 'network',
   stratum: 'network',
   unifi: 'wifi',
   ups: 'battery',
