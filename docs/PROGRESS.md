@@ -20,6 +20,19 @@ created on 2026-12-22 (`agent/internal/update/keys/release-2026.pem`).
 
 ### After v1 (2026-12-19)
 
+- **Palworld** (branch `claude/project-thread-9rq40o`, 2026-12-28): asked for by the owner, who runs a
+  Palworld server in AMP and wanted more than AMP tells. New module `palworld` 1.0.0 with two
+  widgets, the server's health and its players, and two actions, announce and save. No API revision,
+  no migration, no new dependency.
+  - **Decision: a module of its own that reads Palworld's REST API**, not a part of `amp`: it works
+    for a server without AMP too, and AMP doesn't pass these numbers on.
+  - Readings for the last 24 hours come from boards and from the connection check every 5 minutes,
+    as only those get the integration's settings.
+  - People's IP addresses and account IDs are dropped in the backend.
+  - Not included: kick, ban and shutdown.
+  - Tests: unit tests, and a real core in Chromium with a stand-in that answers as Palworld's
+    documentation says. **Not tried: a real Palworld server**, and whether the map coordinates
+    still match the game's since its 1.0.
 - **Remote is no longer a desktop tab** (branch `claude/project-thread-4moww9`, 2026-12-28): asked for
   by the owner. It is in the menu under the user's name instead; phones keep it in the tab bar. Web
   only. Tests: `e2e/tests/top-nav.spec.ts`.

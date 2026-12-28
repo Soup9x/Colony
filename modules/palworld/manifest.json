@@ -1,0 +1,140 @@
+{
+  "id": "palworld",
+  "name": "Palworld",
+  "version": "1.0.0",
+  "description": "A look inside your Palworld server: its frame rate, who is playing and where, the world's settings, and buttons to announce something or save.",
+  "author": "Colony",
+  "license": "MIT",
+  "colonyApi": 1,
+  "permissions": {
+    "network": ["integration"],
+    "actions": true
+  },
+  "requires": {
+    "apiRevision": 19
+  },
+  "resources": {
+    "memoryMb": 64
+  },
+  "integrationTypes": [
+    {
+      "id": "server",
+      "name": "Palworld",
+      "icon": "gamepad",
+      "configSchema": {
+        "type": "object",
+        "description": "A Palworld server with its REST API turned on (RESTAPIEnabled=True). The module's README has the steps, also for AMP.",
+        "required": ["url", "password"],
+        "properties": {
+          "url": {
+            "type": "string",
+            "format": "uri",
+            "title": "Address",
+            "description": "The server with the port of its REST API, e.g. http://192.168.1.40:8212.",
+            "pattern": "^https?://",
+            "maxLength": 300
+          },
+          "password": {
+            "type": "string",
+            "title": "Admin password",
+            "description": "AdminPassword in the server's settings.",
+            "format": "password",
+            "minLength": 1,
+            "maxLength": 200
+          }
+        }
+      }
+    }
+  ],
+  "widgets": [
+    {
+      "id": "server",
+      "name": "Palworld server",
+      "description": "How smoothly the server runs, how many are playing, the day in the game, bases and uptime.",
+      "element": "colony-palworld-server",
+      "sizes": ["4x3", "2x2", "2x3", "3x2", "3x3", "3x4", "4x2", "4x4", "6x2", "6x3"],
+      "integrationTypes": ["server"],
+      "data": {
+        "provider": "server",
+        "intervalSec": 30,
+        "staleAfterSec": 180
+      },
+      "optionsSchema": {
+        "type": "object",
+        "properties": {}
+      }
+    },
+    {
+      "id": "players",
+      "name": "Palworld players",
+      "description": "Who is playing, with their level, ping, buildings and place on the map.",
+      "element": "colony-palworld-players",
+      "sizes": ["4x3", "2x2", "2x3", "2x4", "3x2", "3x3", "3x4", "4x2", "4x4", "6x3", "6x4"],
+      "integrationTypes": ["server"],
+      "data": {
+        "provider": "players",
+        "intervalSec": 30,
+        "staleAfterSec": 180
+      },
+      "optionsSchema": {
+        "type": "object",
+        "properties": {
+          "places": {
+            "type": "boolean",
+            "title": "Show where they are",
+            "description": "Their place on the game's map. Anyone who can open the board sees it.",
+            "default": true
+          },
+          "sort": {
+            "type": "string",
+            "title": "Order",
+            "oneOf": [
+              {
+                "const": "name",
+                "title": "By name"
+              },
+              {
+                "const": "level",
+                "title": "Highest level first"
+              }
+            ],
+            "default": "name"
+          }
+        }
+      }
+    }
+  ],
+  "actions": [
+    {
+      "id": "announce",
+      "name": "Announce in Palworld",
+      "description": "Show a message to everyone who is playing.",
+      "icon": "chat",
+      "target": "integration",
+      "hidden": true,
+      "paramsSchema": {
+        "type": "object",
+        "required": ["message"],
+        "additionalProperties": false,
+        "properties": {
+          "message": {
+            "type": "string",
+            "title": "Message",
+            "minLength": 1,
+            "maxLength": 200
+          }
+        }
+      },
+      "automations": true
+    },
+    {
+      "id": "save",
+      "name": "Save the Palworld world",
+      "description": "Have the server save the world now.",
+      "icon": "check",
+      "target": "integration",
+      "hidden": true,
+      "automations": true
+    }
+  ]
+}

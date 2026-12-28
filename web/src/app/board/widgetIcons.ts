@@ -22,6 +22,7 @@ const MODULES: Record<string, string> = {
   markets: 'chart',
   media: 'film',
   news: 'rss',
+  palworld: 'gamepad',
   pitwall: 'flag',
   planner: 'calendar',
   pulse: 'activity',

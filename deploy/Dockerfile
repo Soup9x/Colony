@@ -71,6 +71,7 @@ COPY modules/news/package.json modules/news/
 COPY modules/markets/package.json modules/markets/
 COPY modules/amp/package.json modules/amp/
 COPY modules/pitwall/package.json modules/pitwall/
+COPY modules/palworld/package.json modules/palworld/
 RUN pnpm install --frozen-lockfile --filter @colony/core... --filter @colony/web... \
       --filter @colony/updater... \
       --filter colony-module-apps... --filter colony-module-essentials... \
@@ -92,7 +93,8 @@ RUN pnpm install --frozen-lockfile --filter @colony/core... --filter @colony/web
       --filter colony-module-news... \
       --filter colony-module-markets... \
       --filter colony-module-amp... \
-      --filter colony-module-pitwall...
+      --filter colony-module-pitwall... \
+      --filter colony-module-palworld...
 COPY tsconfig.base.json ./
 COPY sdk sdk
 COPY core core
@@ -132,6 +134,7 @@ COPY modules/news modules/news
 COPY modules/markets modules/markets
 COPY modules/amp modules/amp
 COPY modules/pitwall modules/pitwall
+COPY modules/palworld modules/palworld
 COPY deploy/bundle-modules.mjs deploy/
 # "@colony/core..." builds core's workspace dependencies (the SDK) first. The official
 # modules are packed into the bundled registry and installed on first boot.
