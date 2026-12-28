@@ -1,4 +1,4 @@
-import { parseCheckUrl } from '@colony/sdk';
+import { parseCheckUrl, parseDnsServer } from '@colony/sdk';
 import { and, asc, eq, lt, sql } from 'drizzle-orm';
 import type { Db } from '../db/client.js';
 import { checks } from '../db/schema/index.js';
@@ -37,6 +37,8 @@ export interface CheckResult {
   key: string;
   url: string;
   intervalSec: number;
+  /** null: names are looked up at Colony's own DNS server. */
+  dnsServer: string | null;
   state: CheckState;
   httpStatus: number | null;
   responseMs: number | null;
@@ -60,6 +62,7 @@ const toResult = (r: Row): CheckResult => ({
   key: r.key,
   url: r.url,
   intervalSec: r.intervalSec,
+  dnsServer: r.dnsServer,
   state: r.state,
   httpStatus: r.httpStatus,
   responseMs: r.responseMs,
@@ -75,6 +78,14 @@ export function checkUrl(url: string, webOnly = false): string {
   if (webOnly && target.kind !== 'http')
     throw new CheckError('invalid', 'Only http(s) URLs can be checked.');
   return target.url;
+}
+
+/** The normalized DNS server of a check; throws when it isn't one. */
+function dnsServerOf(typed: string): string {
+  const server = parseDnsServer(typed);
+  if (!server)
+    throw new CheckError('invalid', 'dnsServer must be an IP address, optionally with a port.');
+  return server.text;
 }
 
 /**
@@ -147,17 +158,21 @@ export class CheckService {
   constructor(
     private readonly db: Db,
     private readonly bus: Pick<EventBus, 'publish'>,
-    private readonly run: (url: string) => Promise<Probe> = (url) => probe(url),
+    private readonly run: (url: string, dnsServer: string | null) => Promise<Probe> = (
+      url,
+      dnsServer,
+    ) => probe(url, { dnsServer }),
   ) {}
 
   /** Create or update a check; returns its current result. */
   async ensure(
     moduleId: string,
     key: string,
-    input: { url: string; intervalSec?: number },
+    input: { url: string; intervalSec?: number; dnsServer?: string },
   ): Promise<CheckResult> {
     const owner = `module:${moduleId}`;
     const url = checkUrl(input.url);
+    const dnsServer = input.dnsServer === undefined ? null : dnsServerOf(input.dnsServer);
     const intervalSec = Math.min(
       CHECK_LIMITS.maxIntervalSec,
       Math.max(CHECK_LIMITS.minIntervalSec, input.intervalSec ?? CHECK_LIMITS.defaultIntervalSec),
@@ -166,7 +181,9 @@ export class CheckService {
       .select()
       .from(checks)
       .where(and(eq(checks.owner, owner), eq(checks.key, key)));
-    if (existing && existing.url === url && existing.intervalSec === intervalSec) {
+    // Another address, or another server to look it up at: what was found before says nothing.
+    const changed = !!existing && (existing.url !== url || existing.dnsServer !== dnsServer);
+    if (existing && !changed && existing.intervalSec === intervalSec) {
       await this.touch(existing);
       return toResult(existing);
     }
@@ -180,15 +197,16 @@ export class CheckService {
     }
     const [row] = await this.db
       .insert(checks)
-      .values({ owner, key, url, intervalSec })
+      .values({ owner, key, url, intervalSec, dnsServer })
       .onConflictDoUpdate({
         target: [checks.owner, checks.key],
         set: {
           url,
           intervalSec,
+          dnsServer,
           usedAt: new Date(),
-          // A new URL starts over.
-          ...(existing && existing.url !== url
+          // Starts over.
+          ...(changed
             ? {
                 state: 'unknown' as const,
                 httpStatus: null,
@@ -203,7 +221,7 @@ export class CheckService {
       .returning();
     // Run it soon, in the same queue as everything else: a module that creates hundreds of
     // checks at once doesn't open hundreds of connections.
-    if (!existing || existing.url !== url) void this.enqueue(row!);
+    if (!existing || changed) void this.enqueue(row!);
     return toResult(row!);
   }
 
@@ -277,11 +295,19 @@ export class CheckService {
   }
 
   private async runOne(row: Row): Promise<void> {
-    const r = await this.run(row.url);
+    const r = await this.run(row.url, row.dnsServer);
     const [updated] = await this.db
       .update(checks)
       .set({ ...r, checkedAt: new Date() })
-      .where(and(eq(checks.owner, row.owner), eq(checks.key, row.key), eq(checks.url, row.url)))
+      // Changed while this ran: the result is about something else.
+      .where(
+        and(
+          eq(checks.owner, row.owner),
+          eq(checks.key, row.key),
+          eq(checks.url, row.url),
+          sql`${checks.dnsServer} is not distinct from ${row.dnsServer}`,
+        ),
+      )
       .returning();
     // Widgets of the module refresh when a state changes (the live hub listens).
     if (updated && updated.state !== row.state) {

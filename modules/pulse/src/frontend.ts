@@ -36,6 +36,7 @@ const CSS = `
   .down { color: var(--colony-color-down); }
   .note { color: var(--colony-color-text-muted); font-size: var(--colony-text-xs); margin: 0; }
   .note.error { color: var(--colony-color-down); }
+  .note a { color: var(--colony-color-accent); }
   .numbers { display: flex; flex-wrap: wrap; gap: var(--colony-space-1) var(--colony-space-5); font-variant-numeric: tabular-nums; }
   .n { display: flex; flex-direction: column; }
   .n .l { color: var(--colony-color-text-muted); font-size: var(--colony-text-xs); text-transform: uppercase; letter-spacing: 0.04em; }
@@ -307,12 +308,14 @@ class Page extends Base<PageData, PageElementContext> {
   #submit = el('colony-button' as 'button', '', 'Add');
   #cancel = el('colony-button' as 'button', '', 'Cancel');
   #message = el('p', 'note');
+  #dns = el('p', 'note');
   #editing: string | null = null;
 
   protected override render() {
     if (!this.#built) this.#build();
     const admin = !!this.context?.runAction && !this.context.readOnly;
     if (this.#form) this.#form.hidden = !admin;
+    this.#showDns(admin);
     this.#list.replaceChildren(...this.#content(admin));
   }
 
@@ -324,6 +327,7 @@ class Page extends Base<PageData, PageElementContext> {
     page.append(el('h2', '', 'Pulse'));
     page.append(
       el('p', 'note', 'Colony checks each monitor on its interval, from the Colony server.'),
+      this.#dns,
     );
 
     const form = el('form', 'card');
@@ -394,6 +398,30 @@ class Page extends Base<PageData, PageElementContext> {
     });
     page.append(form, this.#message, this.#list);
     this.root.replaceChildren(style, page);
+  }
+
+  /** Which DNS server the names are looked up at, and for admins where to change it. */
+  #showDns(admin: boolean) {
+    const d = this.data;
+    this.#dns.hidden = !d;
+    if (!d) return;
+    this.#dns.className = d.dnsInvalid ? 'note error' : 'note';
+    const own = "the Colony server's own DNS";
+    this.#dns.replaceChildren(
+      d.dnsInvalid
+        ? `The DNS server in Pulse's settings isn't an IP address, so names are looked up by ${own}. `
+        : `Names are looked up by ${d.dnsServer ?? own}. `,
+    );
+    this.#server.placeholder = d.dnsServer ?? "Colony's own";
+    if (!admin) return;
+    const change = el('a', '', 'Change DNS server');
+    change.href = '/admin/modules/pulse';
+    change.addEventListener('click', (e) => {
+      if (e.ctrlKey || e.metaKey || e.shiftKey) return;
+      e.preventDefault();
+      this.context?.navigate('/admin/modules/pulse');
+    });
+    this.#dns.append(change);
   }
 
   get #kindNow() {

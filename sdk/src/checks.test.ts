@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { parseCheckUrl } from './checks.ts';
+import { parseCheckUrl, parseDnsServer } from './checks.ts';
 import { defineModule } from './module.ts';
 import { createFakeCore } from './testing.ts';
 
@@ -49,6 +49,30 @@ describe('parseCheckUrl', () => {
   });
 });
 
+describe('parseDnsServer', () => {
+  it('reads IP addresses with an optional port, and nothing else', () => {
+    const text = (s: string) => parseDnsServer(s)?.text ?? null;
+    expect(text(' 192.168.1.2 ')).toBe('192.168.1.2');
+    expect(text('192.168.1.2:53')).toBe('192.168.1.2');
+    expect(text('192.168.1.2:5353')).toBe('192.168.1.2:5353');
+    expect(text('FD00:0::2')).toBe('fd00::2');
+    expect(text('[fd00::2]:5353')).toBe('[fd00::2]:5353');
+    expect(parseDnsServer('[fd00::2]:5353')).toMatchObject({ host: 'fd00::2', port: 5353 });
+    for (const s of [
+      '',
+      'pihole.lan',
+      '999.1.1.1',
+      '1.2.3',
+      '1.2.3.4:0',
+      '1.2.3.4:70000',
+      'fd00::2::1',
+      'http://1.2.3.4',
+      '1.2.3.4/x',
+    ])
+      expect(text(s), s).toBeNull();
+  });
+});
+
 describe('the fake core', () => {
   it('takes the same addresses as the core', async () => {
     const { sdk } = createFakeCore(defineModule({}), {
@@ -62,6 +86,12 @@ describe('the fake core', () => {
     await expect(sdk.checks.watch('a', { url: 'tcp://nas.lan' })).rejects.toMatchObject({
       code: 'ERR_INVALID',
     });
+    expect(
+      await sdk.checks.watch('b', { url: 'ping://nas.lan', dnsServer: '10.0.0.2:53' }),
+    ).toMatchObject({ dnsServer: '10.0.0.2' });
+    await expect(
+      sdk.checks.watch('b', { url: 'ping://nas.lan', dnsServer: 'pihole' }),
+    ).rejects.toMatchObject({ code: 'ERR_INVALID' });
     await expect(sdk.checks.http('a', { url: 'ping://nas.lan' })).rejects.toMatchObject({
       code: 'ERR_INVALID',
     });

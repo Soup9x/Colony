@@ -60,6 +60,7 @@ describe.runIf(TEST_DB_URL)('CheckService (integration)', () => {
   const published: { type: string; payload: unknown }[] = [];
   let next: Probe = { state: 'up', httpStatus: 200, responseMs: 5, connectMs: 1, reason: null };
   let runs = 0;
+  let asked: string | null = null;
 
   beforeAll(async () => {
     t = await createTestDatabase();
@@ -73,8 +74,9 @@ describe.runIf(TEST_DB_URL)('CheckService (integration)', () => {
     svc = new CheckService(
       db.db,
       { publish: (e) => void published.push({ type: e.type, payload: e.payload }) as never },
-      async () => {
+      async (_url, dnsServer) => {
         runs++;
+        asked = dnsServer;
         return next;
       },
     );
@@ -158,6 +160,31 @@ describe.runIf(TEST_DB_URL)('CheckService (integration)', () => {
     expect(r!.checkedAt).not.toBeNull();
     await expect(svc.ensure('pulse', 'x', { url: 'tcp://nas.lan' })).rejects.toThrow(
       'needs a port',
+    );
+    await svc.removeAll('pulse');
+  });
+
+  it('starts over with another DNS server, and hands it to the probe', async () => {
+    next = { state: 'up', httpStatus: 200, responseMs: 1, connectMs: 1, reason: null };
+    const check = { url: 'http://nas.lan/' };
+    await svc.ensure('pulse', 'web', check);
+    await settle();
+    expect(asked).toBeNull();
+    expect(
+      await svc.ensure('pulse', 'web', { ...check, dnsServer: ' 192.168.1.2:53 ' }),
+    ).toMatchObject({ state: 'unknown', checkedAt: null, dnsServer: '192.168.1.2' });
+    await settle();
+    expect(asked).toBe('192.168.1.2');
+    const before = runs;
+    await svc.ensure('pulse', 'web', { ...check, dnsServer: '192.168.1.2' });
+    await settle();
+    expect(runs).toBe(before);
+    // Without one again: back to Colony's own.
+    expect(await svc.ensure('pulse', 'web', check)).toMatchObject({ dnsServer: null });
+    await settle();
+    expect(asked).toBeNull();
+    await expect(svc.ensure('pulse', 'web', { ...check, dnsServer: 'pihole' })).rejects.toThrow(
+      'IP address',
     );
     await svc.removeAll('pulse');
   });

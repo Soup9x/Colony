@@ -963,12 +963,16 @@ export class ModuleManager {
       ['checks.http', true],
       ['checks.watch', false],
     ] as const) {
-      this.host.register(method, check, (ctx, p) => {
+      const input = webOnly ? check : check.extend({ dnsServer: z.string().max(100).optional() });
+      this.host.register(method, input, (ctx, p) => {
         need(ctx);
         return wrap(async () =>
           this.deps.checks.ensure(ctx.id, p.key, {
             url: checkUrl(p.url, webOnly),
             ...(p.intervalSec ? { intervalSec: p.intervalSec } : {}),
+            ...('dnsServer' in p && typeof p.dnsServer === 'string'
+              ? { dnsServer: p.dnsServer }
+              : {}),
           }),
         );
       });

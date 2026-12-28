@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.3.0
+
+- **DNS server** (in the module's settings): the DNS server that looks up the names in your
+  monitors, for when the Colony server's own doesn't know them. The Pulse page says which one is
+  used, and a failed lookup names the server that was asked.
+- Needs a Colony with module API revision 20.
+
 ## 1.2.0
 
 - **Needs attention** (the new widget) lists the monitors that are down.

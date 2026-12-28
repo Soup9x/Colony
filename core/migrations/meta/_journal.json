@@ -197,6 +197,13 @@
       "when": 1798416524838,
       "tag": "0027_automations",
       "breakpoints": true
+    },
+    {
+      "idx": 28,
+      "version": "7",
+      "when": 1798474737950,
+      "tag": "0028_check_dns_server",
+      "breakpoints": true
     }
   ]
 }

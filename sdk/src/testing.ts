@@ -9,7 +9,7 @@
  *   await core.start();                       // onInstall + onEnable
  *   expect(await core.widget('summary')).toEqual(...);
  */
-import { parseCheckUrl, type CheckTarget } from './checks.ts';
+import { parseCheckUrl, parseDnsServer, type CheckTarget } from './checks.ts';
 import { createFormat, DEFAULT_FORMAT_PREFS, type FormatPrefs } from './format.ts';
 import { isCoreEvent } from './coreEvents.ts';
 import type { Manifest } from './manifest.ts';
@@ -173,7 +173,7 @@ export function createFakeCore(def: ModuleDefinition, opts: FakeCoreOptions = {}
 
   const runCheck = (
     key: string,
-    check: { intervalSec?: number },
+    check: { intervalSec?: number; dnsServer?: string },
     url: string,
     kind: CheckTarget['kind'],
   ) => {
@@ -181,6 +181,7 @@ export function createFakeCore(def: ModuleDefinition, opts: FakeCoreOptions = {}
       key,
       url,
       intervalSec: Math.min(3600, Math.max(30, check.intervalSec ?? 60)),
+      dnsServer: check.dnsServer ?? null,
       state: 'up',
       httpStatus: kind === 'http' ? 200 : null,
       responseMs: 12,
@@ -443,13 +444,28 @@ export function createFakeCore(def: ModuleDefinition, opts: FakeCoreOptions = {}
       async http(key, check) {
         if (!perms.checks) throw denied('checks');
         if (!/^https?:\/\//i.test(check.url)) throw invalid('Only http(s) URLs can be checked.');
-        return runCheck(key, check, check.url, 'http');
+        // `http` has no dnsServer, like in the core.
+        return runCheck(
+          key,
+          check.intervalSec === undefined ? {} : { intervalSec: check.intervalSec },
+          check.url,
+          'http',
+        );
       },
       async watch(key, check) {
         if (!perms.checks) throw denied('checks');
         const target = parseCheckUrl(check.url);
         if ('error' in target) throw invalid(target.error);
-        return runCheck(key, check, target.url, target.kind);
+        const server = check.dnsServer === undefined ? null : parseDnsServer(check.dnsServer);
+        if (check.dnsServer !== undefined && !server)
+          throw invalid('dnsServer must be an IP address, optionally with a port.');
+        const { dnsServer: _typed, ...rest } = check;
+        return runCheck(
+          key,
+          { ...rest, ...(server ? { dnsServer: server.text } : {}) },
+          target.url,
+          target.kind,
+        );
       },
       async get(key) {
         if (!perms.checks) throw denied('checks');

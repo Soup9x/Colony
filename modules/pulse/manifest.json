@@ -1,7 +1,7 @@
 {
   "id": "pulse",
   "name": "Pulse",
-  "version": "1.2.0",
+  "version": "1.3.0",
   "description": "Uptime monitoring: checks your services over the web, by ping, port or DNS, keeps uptime and response-time history, and tells you when one goes down.",
   "author": "Colony",
   "license": "MIT",
@@ -11,7 +11,7 @@
     "actions": true
   },
   "requires": {
-    "apiRevision": 3
+    "apiRevision": 20
   },
   "resources": {
     "memoryMb": 64
@@ -19,6 +19,13 @@
   "settingsSchema": {
     "type": "object",
     "properties": {
+      "dnsServer": {
+        "type": "string",
+        "title": "DNS server",
+        "description": "The IP address of the DNS server that looks up the names in your monitors, such as 192.168.1.2 (or 192.168.1.2:5353). Empty: the one the Colony server uses.",
+        "maxLength": 60,
+        "pattern": "^\\s*((25[0-5]|2[0-4][0-9]|1?[0-9]?[0-9])(\\.(25[0-5]|2[0-4][0-9]|1?[0-9]?[0-9])){3}(:[0-9]{1,5})?|[0-9A-Fa-f]*:[0-9A-Fa-f:.]*|\\[[0-9A-Fa-f:.]+\\](:[0-9]{1,5})?)?\\s*$"
+      },
       "failures": {
         "type": "integer",
         "title": "Failed checks before a monitor counts as down",
