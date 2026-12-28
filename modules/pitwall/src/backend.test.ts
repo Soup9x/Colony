@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs';
 import type { Manifest, WidgetIntegration } from '@colony/sdk';
 import { createFakeCore, type FakeHttpRequest } from '@colony/sdk/testing';
-import { beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import module, { type StandingsData, type WeekendData } from './backend.ts';
 import { tokenOf, weatherOf } from './pitwall.ts';
 
@@ -216,5 +216,39 @@ describe('asking Pitwall', () => {
       state: 'down',
       reason: expect.stringMatching(/isn’t a kiosk link/),
     });
+  });
+});
+
+describe('events for automations', () => {
+  afterEach(() => vi.useRealTimers());
+
+  it('says once that a session starts, and 15 minutes before', async () => {
+    vi.useFakeTimers({ toFake: ['Date'], now: Date.parse('2025-10-24T18:00:00Z') });
+    const core = await start();
+    const i = integration();
+    await core.integrationTest('server', i.config, i.secrets);
+    const at = async (time: string) => {
+      vi.setSystemTime(new Date(`2025-10-24T${time}Z`));
+      await core.runSchedules();
+      return core.published.splice(0).map((e) => [e.type, e.payload]);
+    };
+    const race = { session: 'FP1', event: 'Mexico City Grand Prix' };
+    expect(await at('18:14:50')).toEqual([]);
+    expect(await at('18:15:05')).toEqual([['session.soon', race]]);
+    expect(await at('18:29:50')).toEqual([]);
+    expect(await at('18:30:05')).toEqual([['session.started', race]]);
+    expect(await at('18:30:20')).toEqual([]);
+  });
+
+  it('leaves out one that was cancelled', async () => {
+    vi.useFakeTimers({ toFake: ['Date'], now: Date.parse('2025-10-24T18:20:00Z') });
+    const [fp1] = kiosk().timeline;
+    answer = says(kiosk({ timeline: [{ ...fp1, state: 'cancelled' }] }));
+    const core = await start();
+    const i = integration();
+    await core.integrationTest('server', i.config, i.secrets);
+    vi.setSystemTime(new Date('2025-10-24T18:31:00Z'));
+    await core.runSchedules();
+    expect(core.published).toEqual([]);
   });
 });
