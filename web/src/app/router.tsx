@@ -14,6 +14,7 @@ import { ModulesPage } from './pages/admin/ModulesPage.js';
 import { UsersPage } from './pages/admin/UsersPage.js';
 import { AgentsPage } from './pages/admin/AgentsPage.js';
 import { AlertsPage } from './pages/admin/AlertsPage.js';
+import { AutomationsPage } from './pages/admin/AutomationsPage.js';
 import { BackupsPage } from './pages/admin/BackupsPage.js';
 import { SignInsPage } from './pages/admin/SignInsPage.js';
 import { SystemPage } from './pages/admin/SystemPage.js';
@@ -83,6 +84,7 @@ export const router = createBrowserRouter([
               { path: 'integrations', Component: IntegrationsPage },
               { path: 'agents', Component: AgentsPage },
               { path: 'alerts', Component: AlertsPage },
+              { path: 'automations', Component: AutomationsPage },
               { path: 'notifications', Component: NotificationsPage },
               { path: 'appearance', Component: AppearancePage },
               { path: 'users', Component: UsersPage },

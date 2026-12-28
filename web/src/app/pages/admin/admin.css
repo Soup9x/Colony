@@ -430,3 +430,96 @@ textarea.colony-input.mono {
   flex-wrap: nowrap;
   white-space: nowrap;
 }
+
+/* Admin → Automations */
+.automation-list {
+  display: grid;
+  gap: var(--colony-space-3);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.automation {
+  display: grid;
+  gap: var(--colony-space-3);
+  padding: var(--colony-space-4);
+  border: 1px solid var(--colony-color-border);
+  border-radius: var(--colony-radius);
+  background: var(--colony-color-surface);
+}
+.automation[data-off] > :is(.automation-rule, details, .automation-note) {
+  opacity: 0.6;
+}
+.automation-head {
+  display: flex;
+  justify-content: space-between;
+  gap: var(--colony-space-3);
+}
+.automation-rule {
+  display: grid;
+  grid-template-columns: max-content minmax(0, 1fr);
+  gap: var(--colony-space-1) var(--colony-space-3);
+  margin: 0;
+  font-size: var(--colony-text-sm);
+}
+.automation-rule dt {
+  color: var(--colony-color-text-muted);
+}
+.automation-rule dd {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+.automation-rule ol {
+  margin: 0;
+  padding: 0;
+  list-style-position: inside;
+}
+.automation-rule li:only-child {
+  list-style: none;
+}
+.automation :is(details, .automation-note) {
+  font-size: var(--colony-text-sm);
+}
+.automation summary {
+  cursor: pointer;
+}
+.automation-last {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--colony-space-2);
+}
+.automation-runs {
+  display: grid;
+  gap: var(--colony-space-3);
+  max-height: 20rem;
+  margin: var(--colony-space-3) 0 0;
+  padding: 0;
+  overflow-y: auto;
+  list-style: none;
+  overflow-wrap: anywhere;
+}
+.automation-step {
+  position: relative;
+}
+.colony-row.automation-step-tools {
+  position: absolute;
+  top: calc(-1 * var(--colony-space-4));
+  right: var(--colony-space-3);
+  gap: 0;
+  background: var(--colony-color-surface);
+}
+.colony-row.automation-add,
+.colony-row.automation-days {
+  flex-wrap: wrap;
+}
+.automation-label {
+  font-size: var(--colony-text-sm);
+  font-weight: var(--colony-weight-medium);
+}
+.automation-form .colony-error {
+  scroll-margin: var(--colony-space-6);
+}
+.automation-failed {
+  color: var(--colony-color-down);
+}
