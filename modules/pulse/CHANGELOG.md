@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.6.1
+
+- The **monitors on the Pulse page take less than half the height**. Name, address, uptime, response time and
+  buttons are on one line, and the state stands under the bar, where picking a block shows what
+  happened in it. The uptime is that of the period chosen above: 24 hours, 7 days or 30 days.
+
 ## 1.6.0
 
 - **Pause alerts** on every monitor, and **Pause all alerts** above them: for an hour, 4 hours, a

@@ -20,6 +20,9 @@ created on 2026-12-22 (`agent/internal/update/keys/release-2026.pem`).
 
 ### After v1 (2026-12-19)
 
+- **Pulse: shorter entries** (branch `claude/project-thread-dzdun8`, 2026-12-28): asked for by the
+  owner. `pulse` 1.6.1, frontend only. Built on the branch that pauses alerts (PR 136).
+  - **Decision: an entry shows the uptime of the chosen period only**, instead of all three.
 - **Pulse: pause alerts, and notify again while down** (branch `claude/project-thread-qwriko`,
   2026-12-28): asked for by the owner. `pulse` 1.6.0; no new module API revision, no migration.
   - **Decision: a pause holds back notifications only.** Checks, uptime, incidents, events and the

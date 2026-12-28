@@ -53,7 +53,7 @@ const STYLE = `
   .n .l { color: var(--colony-color-text-muted); font-size: var(--colony-text-xs); text-transform: uppercase; letter-spacing: 0.04em; }
   .n .v { font-size: var(--colony-text-md); font-weight: var(--colony-weight-medium); white-space: nowrap; }
   .chart { display: block; }
-  .bars { display: flex; height: 32px; }
+  .bars { display: flex; height: 22px; }
   .bars button { all: unset; flex: 1; min-width: 0; box-sizing: border-box; padding: 0 1px; display: flex; align-items: flex-end; cursor: pointer; }
   .bars i { flex: 1; height: 100%; box-sizing: border-box; border-radius: 3px; background: var(--c);
     transition: opacity var(--colony-motion-fast) var(--colony-ease); }
@@ -65,8 +65,9 @@ const STYLE = `
   .s-down { --c: var(--colony-color-down); }
   .s-none { --c: var(--colony-color-border); }
   .bars .s-none i { height: 30%; }
-  .axis { display: flex; justify-content: space-between; color: var(--colony-color-text-muted); font-size: var(--colony-text-xs); }
-  .detail { margin: 0; min-height: 1.5em; line-height: 1.5; font-size: var(--colony-text-sm); }
+  .under { display: flex; gap: var(--colony-space-3); font-size: var(--colony-text-xs); line-height: 1.5; color: var(--colony-color-text-muted); }
+  .under .detail { flex: 1; min-width: 0; margin: 0; text-align: center; overflow-wrap: anywhere; }
+  .detail.picked { color: var(--colony-color-text); }
   .detail strong { font-weight: var(--colony-weight-medium); }
   .tools { display: flex; flex-wrap: wrap; align-items: center; gap: var(--colony-space-2) var(--colony-space-4); }
   .tools .legend { flex: 1 1 260px; }
@@ -83,12 +84,15 @@ const STYLE = `
   h3 { margin: var(--colony-space-4) 0 var(--colony-space-1); font-size: var(--colony-text-xs); font-weight: var(--colony-weight-medium);
     color: var(--colony-color-text-muted); text-transform: uppercase; letter-spacing: 0.04em; }
   .page { display: flex; flex-direction: column; gap: var(--colony-space-2); padding: var(--colony-space-4); max-width: 960px; }
-  .list { display: flex; flex-direction: column; gap: var(--colony-space-3); }
+  .list { display: flex; flex-direction: column; gap: var(--colony-space-2); }
   .card { border: 1px solid var(--colony-color-border); border-radius: var(--colony-radius); background: var(--colony-color-surface);
     padding: var(--colony-space-3); display: flex; flex-direction: column; gap: var(--colony-space-2); }
-  .card .row { flex-wrap: wrap; }
-  .card .name { flex: 1 1 160px; }
-  .url { color: var(--colony-color-text-muted); font-size: var(--colony-text-xs); overflow-wrap: anywhere; }
+  .monitor { padding: var(--colony-space-2) var(--colony-space-3); gap: var(--colony-space-1); }
+  .monitor .row { flex-wrap: wrap; gap: 0 var(--colony-space-3); }
+  .monitor .who { flex: 1 1 180px; min-width: 0; display: flex; align-items: center; gap: var(--colony-space-2); }
+  .monitor .name { flex: 0 1 auto; }
+  .monitor .buttons { display: flex; align-items: center; }
+  .url { flex: 0 1000 auto; min-width: 0; color: var(--colony-color-text-muted); font-size: var(--colony-text-xs); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   form.card { display: flex; flex-direction: row; flex-wrap: wrap; gap: var(--colony-space-2); align-items: end; }
   label { display: flex; flex-direction: column; gap: var(--colony-space-1); font-size: var(--colony-text-xs); color: var(--colony-color-text-muted); flex: 1 1 160px; }
   label[hidden] { display: none; }
@@ -96,6 +100,10 @@ const STYLE = `
   label.narrow { flex: 0 1 150px; }
   input, select { font: inherit; font-size: var(--colony-text-sm); color: var(--colony-color-text); background: var(--colony-color-bg);
     border: 1px solid var(--colony-color-border); border-radius: var(--colony-radius); padding: var(--colony-space-2) var(--colony-space-3); min-width: 0; }
+  @media (max-width: 640px) {
+    .under { flex-wrap: wrap; justify-content: space-between; gap: 0 var(--colony-space-3); }
+    .under .detail { order: 1; flex-basis: 100%; text-align: left; }
+  }
   input:focus-visible, select:focus-visible { outline: 2px solid var(--colony-color-focus); outline-offset: 1px; }
 `;
 
@@ -160,16 +168,12 @@ function whatHappened(b: Block, f: ElementContext['format'] | undefined) {
   return `${checks}${speed}.`;
 }
 
-/** The line under a bar while no block is picked. */
+/** What the bar comes to, for the line under it; nothing when every check passed. */
 function summary(blocks: Block[], period: Period) {
-  const last = `the last ${PERIODS[period].label}`;
-  if (blocks.every((b) => b.state === 'none')) return `No checks in ${last} yet.`;
+  const last = `in the last ${PERIODS[period].label}`;
   const outages = new Set(blocks.flatMap((b) => b.outages)).size;
-  if (outages)
-    return `Down ${outages === 1 ? 'once' : `${outages} times`} in ${last}. Pick a block to see when and why.`;
-  if (blocks.some((b) => b.state === 'degraded'))
-    return `Not down in ${last}, but some checks failed. Pick a block to see when.`;
-  return `Every check passed in ${last}.`;
+  if (outages) return `Down ${outages === 1 ? 'once' : `${outages} times`} ${last}`;
+  return blocks.some((b) => b.state === 'degraded') ? `Some checks failed ${last}` : '';
 }
 
 function number(label: string, value: string) {
@@ -671,6 +675,7 @@ class Page extends Base<PageData, PageElementContext> {
     const b = el('colony-button' as 'button', '', text);
     b.dataset.key = `check:${id}`;
     b.setAttribute('size', 'sm');
+    if (id !== ALL) b.setAttribute('variant', 'ghost');
     if (this.#checking.has(id)) b.setAttribute('loading', '');
     b.addEventListener('click', () => void this.#check(id));
     return b;
@@ -678,8 +683,12 @@ class Page extends Base<PageData, PageElementContext> {
 
   /** "Pause alerts", which asks for how long, or "Resume alerts". */
   #pauseButton(id: string, paused: boolean) {
-    const all = id === ALL ? 'all ' : '';
-    const b = el('colony-button' as 'button', '', `${paused ? 'Resume' : 'Pause'} ${all}alerts`);
+    const verb = paused ? 'Resume' : 'Pause';
+    const b = el('colony-button' as 'button', '', id === ALL ? `${verb} all alerts` : verb);
+    if (id !== ALL) {
+      b.setAttribute('label', `${verb} alerts`);
+      b.title = `${verb} alerts`;
+    }
     b.dataset.key = `pause:${id}`;
     b.setAttribute('size', 'sm');
     b.setAttribute('variant', 'ghost');
@@ -770,10 +779,19 @@ class Page extends Base<PageData, PageElementContext> {
 
   /** The period as blocks to point at, tap or walk through with the arrow keys. */
   #bars(m: MonitorView, all: Bars): Node[] {
+    // Under the bar: how the monitor is doing, or what happened in the block picked.
     const period = this.#period;
     const f = this.context?.format;
     const outages = this.data!.incidents.filter((i) => i.monitorId === m.id);
     const blocks = blocksOf(period, all[period], outages);
+    const standing = [
+      sinceText(m, this.context),
+      summary(blocks, period),
+      pauseText(m, this.context),
+      m.checkedAt && f ? `Checked ${f.relative(m.checkedAt)}` : '',
+    ]
+      .filter(Boolean)
+      .join(' · ');
     const box = el('div', 'bars');
     box.setAttribute('role', 'group');
     box.setAttribute('aria-label', `${m.name}, the last ${PERIODS[period].label}`);
@@ -823,16 +841,20 @@ class Page extends Base<PageData, PageElementContext> {
         b.tabIndex = i === (shown >= 0 ? shown : blocks.length - 1) ? 0 : -1;
       });
       const b = blocks[shown];
-      detail.className = b ? 'detail' : 'detail muted';
+      detail.className = b ? 'detail picked' : m.state === 'down' ? 'detail down' : 'detail';
       if (b)
         detail.replaceChildren(el('strong', '', when(b, period, f)), `: ${whatHappened(b, f)}`);
-      else detail.textContent = summary(blocks, period);
+      else detail.textContent = standing;
     };
     show();
     box.append(...buttons);
-    const axis = el('div', 'axis');
-    axis.append(el('span', '', `${PERIODS[period].label} ago`), el('span', '', 'Now'));
-    return [box, axis, detail];
+    const under = el('div', 'under');
+    under.append(
+      el('span', 'num', `${PERIODS[period].label} ago`),
+      detail,
+      el('span', 'num', 'Now'),
+    );
+    return [box, under];
   }
 
   #content(admin: boolean): Node[] {
@@ -860,10 +882,20 @@ class Page extends Base<PageData, PageElementContext> {
   }
 
   #card(m: MonitorView, admin: boolean) {
-    const card = el('div', 'card');
+    const card = el('div', 'card monitor');
     const top = el('div', 'row');
-    top.append(dot(m), el('span', 'name', m.name));
-    if (m.pause) top.append(el('span', 'badge', 'Alerts paused'));
+    const who = el('div', 'who');
+    const url = el('span', 'url', describeUrl(m.url));
+    url.title = url.textContent;
+    who.append(dot(m), el('span', 'name', m.name), url);
+    if (m.pause) who.append(el('span', 'badge', 'Alerts paused'));
+    const { label } = PERIODS[this.#period];
+    const up = { '24h': m.uptime.d1, '7d': m.uptime.d7, '30d': m.uptime.d30 }[this.#period];
+    const share = el('span', 'num', percent(up));
+    share.title = `Uptime over the last ${label}`;
+    const speed = el('span', 'num muted', ms(m.responseMs));
+    speed.title = 'Response time of the last check';
+    top.append(who, share, speed);
     if (admin) {
       const edit = el('colony-button' as 'button', '', 'Edit');
       edit.setAttribute('size', 'sm');
@@ -871,39 +903,26 @@ class Page extends Base<PageData, PageElementContext> {
       edit.addEventListener('click', () => this.#edit(m));
       const remove = el('colony-button' as 'button', '', 'Remove');
       remove.setAttribute('size', 'sm');
-      remove.setAttribute('variant', 'danger');
+      remove.setAttribute('variant', 'ghost');
       remove.addEventListener('click', () => {
         if (this.#editing === m.id) this.#edit(null);
         void this.#run('remove', { id: m.id });
       });
-      top.append(
+      const buttons = el('div', 'buttons');
+      buttons.append(
         this.#checkButton(m.id, 'Check now'),
         this.#pauseButton(m.id, !!m.pause),
         edit,
         remove,
       );
+      top.append(buttons);
     }
-    const numbers = el('div', 'numbers');
-    numbers.append(
-      number('24 hours', percent(m.uptime.d1)),
-      number('7 days', percent(m.uptime.d7)),
-      number('30 days', percent(m.uptime.d30)),
-      number('Response', ms(m.responseMs)),
-    );
-    const f = this.context?.format;
-    const last = m.checkedAt && f ? ` · Last checked ${f.relative(m.checkedAt)}` : '';
-    const paused = pauseText(m, this.context);
-    const state = sinceText(m, this.context) + last;
     const bars = this.data!.bars[m.id];
     card.append(
       top,
-      el('span', 'url', describeUrl(m.url)),
       ...this.#pauseChoices(m.id),
       ...this.#checkedNote(m.id),
       ...(bars ? this.#bars(m, bars) : []),
-      numbers,
-      el('p', m.state === 'down' ? 'note error' : 'note', state),
-      ...(paused ? [el('p', 'note', `${paused}.`)] : []),
     );
     return card;
   }
