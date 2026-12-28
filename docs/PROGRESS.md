@@ -20,6 +20,16 @@ created on 2026-12-22 (`agent/internal/update/keys/release-2026.pem`).
 
 ### After v1 (2026-12-19)
 
+- **Tailscale: changes, auth keys and connections** (branch `claude/project-thread-5ei1mj`, 2026-12-28):
+  asked for by the owner. `tailscale` 1.1.0: two widgets (changes, auth keys), and relay, delay, tags
+  and owners in the machines widget. No API revision, no migration, no new dependency.
+  - **Decision: only the machines are required.** Auth keys and the log of changes need a permission
+    each; a credential without them works as before and the integration says what's missing.
+  - **Decision: the old and new values in Tailscale's log stay out of the widget** (they can hold all of
+    the access rules), apart from a machine's old and new name. Owners are off at first: they are
+    addresses people sign in with, and a board may be public.
+  - Only reusable auth keys warn. **Not tried: a real Tailscale network**, and whether its list of keys
+    holds more than ids (both ways are handled).
 - **Pulse: shorter entries** (branch `claude/project-thread-dzdun8`, 2026-12-28): asked for by the
   owner. `pulse` 1.6.1, frontend only. Built on the branch that pauses alerts (PR 136).
   - **Decision: an entry shows the uptime of the chosen period only**, instead of all three.
