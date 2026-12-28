@@ -20,6 +20,16 @@ created on 2026-12-22 (`agent/internal/update/keys/release-2026.pem`).
 
 ### After v1 (2026-12-19)
 
+- **Tailscale** (branch `claude/project-thread-5ei1mj`, 2026-12-28): asked for by the owner. New module
+  `tailscale` 1.0.0 with three widgets (overview, machines, routes), Needs attention and a status per
+  machine. No API revision, no migration, no new dependency.
+  - **Decision: Tailscale's own API with an OAuth client that may only read machines**, not an access
+    token (those expire within 90 days and can do everything their owner can) and not the local
+    `tailscale` command, which agents don't run.
+  - **Decision: only machines that look like servers count as missing**: a tag, key expiry turned off, or
+    a shared network or exit node. Phones and laptops come and go. The integration can change that.
+  - Tests: unit tests, and a real core in Chromium with a stand-in that answers as Tailscale's API
+    description says. **Not tried: a real Tailscale network.**
 - **Pulse: check now, clearer status bars, HTTPS and HTTP** (branch `claude/project-thread-dzdun8`,
   2026-12-28): asked for by the owner. `pulse` 1.5.0, module API revision 22 (`sdk.checks.run`), no
   migration. Built on the branch with several DNS servers (PR 133), so merge that one first.
