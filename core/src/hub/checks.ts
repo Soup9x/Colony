@@ -1,4 +1,4 @@
-import { parseCheckUrl, parseDnsServer } from '@colony/sdk';
+import { parseCheckUrl, parseDnsServers } from '@colony/sdk';
 import { and, asc, eq, lt, sql } from 'drizzle-orm';
 import type { Db } from '../db/client.js';
 import { checks } from '../db/schema/index.js';
@@ -80,11 +80,11 @@ export function checkUrl(url: string, webOnly = false): string {
   return target.url;
 }
 
-/** The normalized DNS server of a check; throws when it isn't one. */
+/** The normalized DNS servers of a check; throws when they aren't. */
 function dnsServerOf(typed: string): string {
-  const server = parseDnsServer(typed);
+  const server = parseDnsServers(typed);
   if (!server)
-    throw new CheckError('invalid', 'dnsServer must be an IP address, optionally with a port.');
+    throw new CheckError('invalid', 'dnsServer must be IP addresses, optionally with a port.');
   return server.text;
 }
 

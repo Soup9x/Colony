@@ -26,7 +26,7 @@ A monitor is a name and something to check. Colony checks it on the monitor's in
 
 For DNS, enter a server (`192.168.1.2`, or `192.168.1.2:5353`) to check that your own
 Pi-hole or AdGuard answers; without one, it asks
-the DNS server from Pulse's settings, or else the one the Colony server uses.
+the DNS servers from Pulse's settings, or else the one the Colony server uses.
 
 The response time is what each check waits for: the web answer, the ping's reply, the
 connection, or the DNS answer. For web addresses, TLS certificates aren't verified, so
@@ -47,12 +47,15 @@ also what happens when the network between them is the problem.
 
 ## Settings
 
-- **DNS server** (default: empty, the one the Colony server uses). The IP address of the DNS
-  server that looks up the names in every monitor, such as your router or Pi-hole
-  (`192.168.1.2`, or `192.168.1.2:5353`). Use it when a monitor says the Colony server's DNS
-  doesn't know a name that works on your computer. Only that server is asked, so it has to know
-  public names too. Names without a dot, such as a container's name, are still looked up by the
-  Colony server. A DNS monitor with its own server keeps asking that one.
+- **DNS servers** (default: empty, the ones the Colony server uses). The IP addresses of up to
+  four DNS servers that look up the names in every monitor, such as your router or Pi-hole
+  (`192.168.1.2, 192.168.1.3`; `192.168.1.2:5353` for another port). Use it when a monitor says
+  the Colony server's DNS doesn't know a name that works on your computer.
+  - They are asked in order. The next one is asked when one doesn't answer, fails or refuses, but
+    not when it answers that the name doesn't exist, so each has to know all your names, public
+    ones too.
+  - Names without a dot, such as a container's name, are still looked up by the Colony server.
+  - A DNS monitor with its own server keeps asking only that one.
 - **Failed checks before a monitor counts as down** (default 2).
 - **Notify when a monitor goes down or recovers** (default on). Turn it off if you'd rather
   use an alert rule (kind _status_, scope _module: Pulse_, or an _event_ rule on

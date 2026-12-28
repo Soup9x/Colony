@@ -963,7 +963,7 @@ export class ModuleManager {
       ['checks.http', true],
       ['checks.watch', false],
     ] as const) {
-      const input = webOnly ? check : check.extend({ dnsServer: z.string().max(100).optional() });
+      const input = webOnly ? check : check.extend({ dnsServer: z.string().max(300).optional() });
       this.host.register(method, input, (ctx, p) => {
         need(ctx);
         return wrap(async () =>

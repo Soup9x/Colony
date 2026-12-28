@@ -16,7 +16,7 @@ export const checks = core.table(
     /** http(s)://, ping://, tcp:// or dns:// (`parseCheckUrl` in the SDK). */
     url: text('url').notNull(),
     intervalSec: integer('interval_sec').notNull(),
-    /** The DNS server names are looked up at (`parseDnsServer`); null: Colony's own. */
+    /** The DNS servers names are looked up at (`parseDnsServers`); null: Colony's own. */
     dnsServer: text('dns_server'),
     /** up | down | unknown */
     state: text('state', { enum: ['up', 'down', 'unknown'] })

@@ -1,6 +1,6 @@
 import {
   defineModule,
-  parseDnsServer,
+  parseDnsServers,
   type ActionResult,
   type AttentionItem,
   type Json,
@@ -56,7 +56,7 @@ async function settings(sdk: Sdk) {
   const s = await sdk.settings.get<Settings>().catch(() => ({}) as Settings);
   const failures = Number.isInteger(s.failures) ? Math.min(10, Math.max(1, s.failures!)) : 2;
   const typed = typeof s.dnsServer === 'string' ? s.dnsServer.trim() : '';
-  const dnsServer = parseDnsServer(typed)?.text ?? null;
+  const dnsServer = parseDnsServers(typed)?.text ?? null;
   return { failures, notify: s.notify !== false, dnsServer, dnsInvalid: !!typed && !dnsServer };
 }
 
@@ -257,9 +257,9 @@ export interface MonitorData {
 export interface PageData extends ListData {
   incidents: Incident[];
   limit: number;
-  /** The DNS server from the settings; null: the Colony server's own. */
+  /** The DNS servers from the settings, in order; null: the Colony server's own. */
   dnsServer: string | null;
-  /** The settings hold something that isn't a DNS server's address, so it isn't used. */
+  /** The settings hold something that isn't a list of DNS servers' addresses, so none is used. */
   dnsInvalid: boolean;
 }
 
