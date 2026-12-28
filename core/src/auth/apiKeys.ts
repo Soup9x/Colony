@@ -47,6 +47,8 @@ export const API_KEY_DENIED: RegExp[] = [
   /^\/api\/v1\/agents\/(tokens|settings)$/,
   // Who may see and change a board.
   /^\/api\/v1\/boards\/:id\/access$/,
+  // An automation is a standing yes to running actions, which a key's scopes can't stand for.
+  /^\/api\/v1\/automations(\/|$)/,
   /^\/api\/v1\/(export|import)$/,
   /^\/api\/v1\/icons\/from-site$/,
 ];

@@ -34,6 +34,7 @@ import { liveRoutes } from './routes/live.js';
 import { screenRoutes } from './routes/screens.js';
 import { agentApiRoutes, agentEndpointRoutes } from './routes/agents.js';
 import { alertRoutes } from './routes/alerts.js';
+import { automationRoutes } from './routes/automations.js';
 import { systemRoutes } from './routes/system.js';
 import { apiRoutes } from './routes/api.js';
 import { updateRoutes } from './routes/updates.js';
@@ -284,6 +285,7 @@ export async function buildApp(given: Omit<AppDeps, 'trustProxy'>): Promise<Fast
   await app.register(agentApiRoutes, { ...deps, prefix: '/api/v1' });
   await app.register(updateRoutes, { ...deps, prefix: '/api/v1' });
   await app.register(alertRoutes, { ...deps, prefix: '/api/v1' });
+  await app.register(automationRoutes, { ...deps, prefix: '/api/v1' });
   await app.register(systemRoutes, { ...deps, prefix: '/api/v1' });
   await app.register(apiRoutes, { ...deps, prefix: '/api/v1' });
   await app.register(agentEndpointRoutes, deps);

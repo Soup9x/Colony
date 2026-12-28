@@ -31,6 +31,7 @@ import { MetricsService } from './metrics.js';
 import { NotifyService } from './notify.js';
 import { AlertService } from './alerts.js';
 import { AttentionService } from './attention.js';
+import { AUTOMATION_LIMITS, AutomationService } from './automations.js';
 import { GlanceService } from './glance.js';
 import { SubjectGraph } from './subjects.js';
 import { SelfMonitor } from './selfmon.js';
@@ -67,6 +68,7 @@ export class Hub {
   readonly notify: NotifyService;
   readonly alerts: AlertService;
   readonly attention: AttentionService;
+  readonly automations: AutomationService;
   readonly glance: GlanceService;
   readonly actions: ActionService;
   readonly contributions: ContributionService;
@@ -104,7 +106,11 @@ export class Hub {
     },
   ) {
     const { config, db, log } = deps;
-    deps.settings.onChange((s) => (this.timezone = s.timezone));
+    deps.settings.onChange((s) => {
+      if (this.timezone === s.timezone) return;
+      this.timezone = s.timezone;
+      this.automations.reschedule();
+    });
     this.scheduler = new Scheduler(() => this.timezone);
     // Late-bound: the bus needs installed manifests, the manager needs the bus.
     const manifests = () => this.modules.list().map((m) => m.manifest);
@@ -261,6 +267,23 @@ export class Hub {
     };
     this.actions.integrationFor = async (id, moduleId) =>
       Number.isInteger(id) && id <= 0x7fffffff ? this.integrations.forWidget(id, moduleId) : null;
+    this.automations = new AutomationService({
+      db,
+      bus: this.bus,
+      status: this.status,
+      notify: this.notify,
+      actions: this.actions,
+      boards: this.boards,
+      scheduler: this.scheduler,
+      attention: this.attention,
+      live: () => this.live,
+      nameOf: (subject) => this.actions.describeTarget(subject),
+      moduleRunning: (id) => {
+        const m = this.modules.list().find((x) => x.id === id);
+        return m?.state === 'enabled' ? m.run.state === 'running' : null;
+      },
+      log,
+    });
     this.updates = new UpdateService({
       db,
       settings: deps.settings,
@@ -462,6 +485,7 @@ export class Hub {
     await this.installBundled();
     this.checks.start();
     await this.alerts.start();
+    await this.automations.start();
     await this.backups.start();
     this.selfmon.start();
     const housekeeping = (name: string, fn: () => Promise<unknown>) => () =>
@@ -485,6 +509,11 @@ export class Hub {
       { owner: 'core', name: 'alert-rules' },
     );
     this.scheduler.every(
+      AUTOMATION_LIMITS.evalEveryMs,
+      housekeeping('automations', () => this.automations.evaluate()),
+      { owner: 'core', name: 'automations' },
+    );
+    this.scheduler.every(
       '5m',
       housekeeping('integrations', () => this.integrations.checkAll()),
       { owner: 'core', name: 'integration-health' },
@@ -506,6 +535,7 @@ export class Hub {
         // Each on its own: one that fails doesn't keep the others from running.
         await housekeeping('jobs', () => this.jobs.prune())();
         await housekeeping('actions', () => this.actions.prune())();
+        await housekeeping('automations', () => this.automations.prune())();
         await housekeeping('notifications', () => this.notify.prune())();
         await housekeeping('module-logs', () => pruneModuleLogs(db))();
         await housekeeping('activity', () => pruneActivity(db))();
@@ -528,6 +558,7 @@ export class Hub {
     this.agents.stop();
     this.checks.stop();
     this.alerts.stop();
+    this.automations.stop();
     this.notify.stop();
     this.backups.stop();
     this.selfmon.stop();

@@ -13,7 +13,7 @@ import { timedRegExp } from '../modules/schemaRegExp.js';
 /**
  * Actions (ARCHITECTURE §5.6). Modules declare them in manifest.actions and implement them in
  * the worker; this is the one path that runs them, whatever starts the run (API, widget
- * button, device page, Ctrl+K, later automations): permission check → confirmation →
+ * button, device page, Ctrl+K, automations): permission check → confirmation →
  * actions_log → worker → result → activity log.
  */
 
@@ -34,6 +34,13 @@ export interface ActionInfo extends ManifestAction {
   /** Runnable now (module running and implementing it). */
   available: boolean;
   reason: string | null;
+}
+
+/** May an automation run it? Never one about the caller's own things: an automation is nobody. */
+export function automatable(a: ManifestAction): boolean {
+  if (a.access === 'user') return false;
+  const required = (a.paramsSchema as { required?: unknown[] } | undefined)?.required;
+  return a.automations ?? (!a.hidden && !required?.length);
 }
 
 export type RunOutcome =
@@ -118,6 +125,11 @@ export class ActionService {
       confirmToken?: string;
       via?: string;
     },
+    /**
+     * An admin confirmed this run ahead of time, when saving the automation that starts it. Not
+     * part of `input`, which routes fill from a request.
+     */
+    { preapproved = false }: { preapproved?: boolean } = {},
   ): Promise<RunOutcome> {
     const action = this.get(key);
     const personal = action?.access === 'user' && action.target === 'none';
@@ -130,7 +142,7 @@ export class ActionService {
     const target = await this.checkTarget(action, input.target ?? null);
     const params = this.checkParams(action, input.params ?? {});
 
-    if (action.confirm) {
+    if (action.confirm && !preapproved) {
       const fingerprint = hash(JSON.stringify([actor.type, actor.id, key, target, params]));
       if (!input.confirmToken) {
         this.sweep();
@@ -242,6 +254,14 @@ export class ActionService {
       payload: { action: key, logId, status },
     });
     return { status, logId, message, data };
+  }
+
+  /** Would this run be accepted? Throws an ActionError that says why not. */
+  async check(key: string, target: string | null, params: Record<string, unknown>): Promise<void> {
+    const action = this.get(key);
+    if (!action) throw new ActionError('not_found', `There's no action "${key}".`);
+    await this.checkTarget(action, target);
+    this.checkParams(action, params);
   }
 
   log(filter: { actionId?: string; before?: number; limit?: number } = {}) {
