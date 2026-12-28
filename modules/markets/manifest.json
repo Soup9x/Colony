@@ -1,7 +1,7 @@
 {
   "id": "markets",
   "name": "Stocks and crypto",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "description": "A watchlist of stocks and coins with the day's moves, and the crypto in your Robinhood account. Colony only looks; it can't trade.",
   "author": "Colony",
   "license": "MIT",
