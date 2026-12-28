@@ -1,0 +1,123 @@
+{
+  "id": "tailscale",
+  "name": "Tailscale",
+  "version": "1.0.0",
+  "description": "Your Tailscale network on the dashboard: which machines are online, whose key is about to expire, and which networks and exit nodes they share.",
+  "author": "Colony",
+  "license": "MIT",
+  "colonyApi": 1,
+  "permissions": {
+    "network": ["api.tailscale.com"]
+  },
+  "resources": {
+    "memoryMb": 96
+  },
+  "integrationTypes": [
+    {
+      "id": "tailnet",
+      "name": "Tailscale",
+      "icon": "di:tailscale.svg",
+      "configSchema": {
+        "type": "object",
+        "description": "Colony only reads the list of machines. Make the credential at console.tailscale.com: Settings › Trust credentials › Credential › OAuth, with only Devices › Core › Read.",
+        "required": ["clientId", "clientSecret"],
+        "properties": {
+          "clientId": {
+            "type": "string",
+            "title": "Client ID",
+            "minLength": 5,
+            "maxLength": 200
+          },
+          "clientSecret": {
+            "type": "string",
+            "title": "Client secret",
+            "description": "Starts with tskey-client-. Tailscale shows it once.",
+            "format": "password",
+            "minLength": 20,
+            "maxLength": 500
+          },
+          "watch": {
+            "type": "string",
+            "title": "Warn when these go offline",
+            "description": "Phones and laptops come and go, so Colony normally warns only about machines that look like servers: those with a tag, with key expiry turned off, or that share a network or an exit node.",
+            "oneOf": [
+              { "const": "auto", "title": "Machines that look like servers" },
+              { "const": "named", "title": "Only the machines named below" },
+              { "const": "all", "title": "Every machine" },
+              { "const": "none", "title": "None" }
+            ],
+            "default": "auto"
+          },
+          "names": {
+            "type": "string",
+            "title": "Machine names",
+            "description": "For “Only the machines named below”: names as Tailscale shows them, separated by commas.",
+            "maxLength": 2000
+          }
+        }
+      }
+    }
+  ],
+  "widgets": [
+    {
+      "id": "overview",
+      "name": "Tailscale",
+      "description": "How many machines are online, what they share, and what needs a look.",
+      "element": "colony-tailscale-overview",
+      "sizes": ["3x2", "2x2", "2x3", "3x3", "4x2", "4x3", "6x2", "6x3"],
+      "integrationTypes": ["tailnet"],
+      "data": {
+        "provider": "overview",
+        "intervalSec": 60,
+        "staleAfterSec": 600
+      }
+    },
+    {
+      "id": "machines",
+      "name": "Tailscale machines",
+      "description": "Every machine with its address, whether it is online, and when it was last seen.",
+      "element": "colony-tailscale-machines",
+      "sizes": ["4x3", "2x2", "2x3", "3x2", "3x3", "3x4", "4x2", "4x4", "6x3", "6x4"],
+      "integrationTypes": ["tailnet"],
+      "data": {
+        "provider": "machines",
+        "intervalSec": 60,
+        "staleAfterSec": 600
+      },
+      "optionsSchema": {
+        "type": "object",
+        "properties": {
+          "show": {
+            "type": "string",
+            "title": "Show",
+            "oneOf": [
+              { "const": "all", "title": "All machines" },
+              { "const": "online", "title": "Machines that are online" },
+              { "const": "watched", "title": "Machines that should always be online" }
+            ],
+            "default": "all"
+          },
+          "addresses": {
+            "type": "boolean",
+            "title": "Show Tailscale addresses",
+            "description": "Anyone who can open the board sees them.",
+            "default": true
+          }
+        }
+      }
+    },
+    {
+      "id": "routes",
+      "name": "Tailscale routes",
+      "description": "The networks and exit nodes you can reach through Tailscale, and which machine they go through.",
+      "element": "colony-tailscale-routes",
+      "sizes": ["3x2", "2x2", "2x3", "3x3", "4x2", "4x3", "4x4"],
+      "integrationTypes": ["tailnet"],
+      "data": {
+        "provider": "routes",
+        "intervalSec": 60,
+        "staleAfterSec": 600
+      }
+    }
+  ]
+}

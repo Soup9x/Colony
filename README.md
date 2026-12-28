@@ -122,6 +122,7 @@ Apps, Essentials and Needs attention are installed for you. The rest are one cli
 | [UPS](modules/ups)                        | Battery, runtime and load, from NUT or apcupsd                                      |
 | [UniFi](modules/unifi)                    | Your UniFi network and cameras: what is offline, clients, traffic, live video       |
 | [Cloudflare](modules/cloudflare)          | Whether your tunnels are up, and when certificates and domains expire               |
+| [Tailscale](modules/tailscale)            | Which machines are online, whose key expires, and the networks and exit nodes       |
 | [Stratum](modules/stratum)                | Switches, firewalls and Wi-Fi, from a Stratum server                                |
 | [Media](modules/media)                    | Plex, Jellyfin, Tautulli, Tracearr, Sonarr, Radarr, Seerr, Prowlarr and qBittorrent |
 | [Riskwatch](modules/riskwatch)            | Live games and server health from a Riskwatch server                                |
