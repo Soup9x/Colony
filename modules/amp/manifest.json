@@ -1,7 +1,7 @@
 {
   "id": "amp",
   "name": "AMP game servers",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "description": "The game servers you run with AMP by CubeCoders: which ones are on and who is playing, with start, stop and restart after you confirm.",
   "author": "Colony",
   "license": "MIT",
@@ -11,7 +11,7 @@
     "actions": true
   },
   "requires": {
-    "apiRevision": 8
+    "apiRevision": 19
   },
   "resources": {
     "memoryMb": 96
@@ -172,19 +172,23 @@
         "required": ["server", "name"],
         "additionalProperties": false,
         "properties": {
+          "name": {
+            "type": "string",
+            "title": "Game server",
+            "description": "Type a part of its name and pick it.",
+            "maxLength": 200,
+            "x-colony-lookup": "power",
+            "x-colony-lookup-fills": ["server"]
+          },
           "server": {
             "type": "string",
             "title": "Which one",
             "description": "Its instance ID in AMP.",
             "maxLength": 80
-          },
-          "name": {
-            "type": "string",
-            "title": "Its name, to be sure",
-            "maxLength": 200
           }
         }
-      }
+      },
+      "automations": true
     },
     {
       "id": "stop",
@@ -198,19 +202,23 @@
         "required": ["server", "name"],
         "additionalProperties": false,
         "properties": {
+          "name": {
+            "type": "string",
+            "title": "Game server",
+            "description": "Type a part of its name and pick it.",
+            "maxLength": 200,
+            "x-colony-lookup": "power",
+            "x-colony-lookup-fills": ["server"]
+          },
           "server": {
             "type": "string",
             "title": "Which one",
             "description": "Its instance ID in AMP.",
             "maxLength": 80
-          },
-          "name": {
-            "type": "string",
-            "title": "Its name, to be sure",
-            "maxLength": 200
           }
         }
-      }
+      },
+      "automations": true
     },
     {
       "id": "restart",
@@ -224,19 +232,23 @@
         "required": ["server", "name"],
         "additionalProperties": false,
         "properties": {
+          "name": {
+            "type": "string",
+            "title": "Game server",
+            "description": "Type a part of its name and pick it.",
+            "maxLength": 200,
+            "x-colony-lookup": "power",
+            "x-colony-lookup-fills": ["server"]
+          },
           "server": {
             "type": "string",
             "title": "Which one",
             "description": "Its instance ID in AMP.",
             "maxLength": 80
-          },
-          "name": {
-            "type": "string",
-            "title": "Its name, to be sure",
-            "maxLength": 200
           }
         }
-      }
+      },
+      "automations": true
     }
   ]
 }

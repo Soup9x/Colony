@@ -159,6 +159,10 @@ describe('the widgets', () => {
     expect(await one('Gone')).toMatchObject({ server: null, wanted: 'Gone' });
     expect(await one()).toMatchObject({ server: null, wanted: null });
     expect(await core.lookup('servers', 'valh')).toHaveLength(3);
+    // What an automation needs to start or stop one.
+    expect(await core.lookup('power', 'midg')).toEqual([
+      { label: 'Midgard', detail: 'Valheim', value: { name: 'Midgard', server: 'a-1' } },
+    ]);
   });
 
   it('has details with the address to join', async () => {
@@ -296,6 +300,15 @@ describe('actions', () => {
       ok: false,
       message: expect.stringMatching(/still loading/) as string,
     });
+  });
+
+  it('restarts a failed server by starting it', async () => {
+    const { core, seen } = setup([target([instance('a-1', 'Midgard', 100, 0)])]);
+    await core.start();
+    expect(await run(core, 'restart', 'a-1', 'Midgard')).toMatchObject({ ok: true });
+    expect(seen).toContain('a-1 Core/Start');
+    expect(seen).not.toContain('a-1 Core/Restart');
+    expect(await run(core, 'stop', 'a-1', 'Midgard')).toMatchObject({ ok: false });
   });
 
   it('refuses what makes no sense, and passes on what AMP says', async () => {
