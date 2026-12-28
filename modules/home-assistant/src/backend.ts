@@ -22,6 +22,7 @@ import {
   recentHomes,
   str,
   turn,
+  turnOnScene,
   type Conn,
   type Entity,
   type Home,
@@ -31,8 +32,8 @@ import { mockHome, mockPoints } from './mock.ts';
 
 /**
  * Home Assistant on a board. Each widget is bound to one Home Assistant and asks it when the
- * shell refreshes it; nothing is stored. The only thing it changes there is lights and switches
- * (the `turn` action, admins only). Where people are is left out on purpose.
+ * shell refreshes it; nothing is stored. All it changes there is lights and switches (`turn`,
+ * `light`) and the scene an admin puts in an automation (`scene`); admins only. Where people are is left out on purpose.
  */
 
 export interface Light {
@@ -706,9 +707,60 @@ export default defineModule({
         detail: [e.room, textOf(e, sdk.format), e.id].filter(Boolean).join(' · '),
         value: { name: e.name, entity: e.id },
       })),
+    scenes: async (query) =>
+      (
+        await lookup(
+          query,
+          (h) => h.entities.filter((e) => e.domain === 'scene'),
+          (e) => e.name,
+        )
+      ).map((e) => ({
+        label: e.name,
+        detail: [e.room, e.id].filter(Boolean).join(' · '),
+        value: { name: e.name, scene: e.id },
+      })),
+    lights: async (query) =>
+      (
+        await lookup(
+          query,
+          (h) => h.entities.filter((e) => e.domain === 'light' || e.domain === 'switch'),
+          (e) => `${e.name} ${e.room ?? ''}`,
+        )
+      ).map((e) => ({
+        label: e.name,
+        detail: [e.room, e.id].filter(Boolean).join(' · '),
+        value: { name: e.name, entity: e.id },
+      })),
   },
 
   actions: {
+    async scene(_target, params, ctx) {
+      const { conn } = bound(ctx);
+      const { name, scene } = params as { name: string; scene: string };
+      // Home Assistant says yes to a scene it doesn't have.
+      const home = await homeOf(ctx.sdk, conn);
+      if (!home.entities.some((e) => e.id === scene)) {
+        return { ok: false, message: `Home Assistant no longer has the scene ${name}.` };
+      }
+      await turnOnScene(ctx.sdk, conn, scene);
+      return { ok: true, message: `Turned on the scene ${name}.` };
+    },
+    async light(_target, params, ctx) {
+      const { conn } = bound(ctx);
+      const { name, entity, to, brightness } = params as {
+        name: string;
+        entity: string;
+        to: 'on' | 'off';
+        brightness?: number;
+      };
+      const home = await homeOf(ctx.sdk, conn);
+      const there = home.entities.find((e) => e.id === entity);
+      if (!there || gone(there)) {
+        return { ok: false, message: `Home Assistant can't reach ${name} right now.` };
+      }
+      await turn(ctx.sdk, conn, [entity], to === 'on', brightness);
+      return { ok: true, message: `Turned ${name} ${to}.` };
+    },
     async turn(_target, params, ctx) {
       const { conn } = bound(ctx);
       const { entities, on, brightness } = params as {

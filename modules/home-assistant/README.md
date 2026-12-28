@@ -17,6 +17,9 @@ is open, moving, leaking or running out of battery.
 **Needs attention** lists smoke, gas and water alarms, and batteries that run low. Phones and
 tablets are left out, as they run low every day.
 
+In **Admin → Automations**, a rule can turn on one of Home Assistant's **scenes**, or turn a light
+or switch on or off.
+
 ## Setting it up
 
 1. In Home Assistant, sign in as an **administrator**, click your name at the bottom left, open
@@ -34,8 +37,9 @@ token everything works, but without rooms.
 ## Good to know
 
 - The token can do anything in Home Assistant that its owner can. Colony keeps it encrypted, never
-  sends it to the browser, and uses it only to read and to switch lights and switches. It can't
-  open locks or doors, or change a thermostat.
+  sends it to the browser, and uses it only to read, to switch lights and switches, and to turn on
+  the scenes an admin puts in an automation. A scene does whatever you gave it in Home Assistant,
+  which can include locks and thermostats; otherwise Colony doesn't touch those.
 - On an address with `http://` the token crosses your network unencrypted, as with Home Assistant's
   own apps. Use `https://` if others share the network.
 - Everyone who can see a board sees what its widgets show, including whether a door is open. Think

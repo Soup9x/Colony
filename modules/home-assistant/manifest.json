@@ -1,13 +1,13 @@
 {
   "id": "home-assistant",
   "name": "Home Assistant",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "description": "Your smart home on a board: lights you can switch and dim, the temperature in every room, doors, motion, batteries and any other sensor.",
   "author": "Colony",
   "license": "MIT",
   "colonyApi": 1,
   "requires": {
-    "apiRevision": 7
+    "apiRevision": 19
   },
   "permissions": {
     "network": ["integration"],
@@ -23,7 +23,7 @@
       "icon": "di:home-assistant.svg",
       "configSchema": {
         "type": "object",
-        "description": "Your own Home Assistant. Colony reads from it, and changes only the lights and switches that an admin clicks on a board.",
+        "description": "Your own Home Assistant. Colony reads from it, and changes only the lights and switches that an admin clicks on a board, and what an admin puts in an automation.",
         "required": ["url", "token"],
         "properties": {
           "url": {
@@ -292,6 +292,83 @@
           },
           "brightness": {
             "type": "integer",
+            "minimum": 1,
+            "maximum": 100
+          }
+        }
+      }
+    },
+    {
+      "id": "scene",
+      "name": "Turn on a scene",
+      "description": "Turns on one of Home Assistant's scenes.",
+      "target": "integration",
+      "hidden": true,
+      "automations": true,
+      "paramsSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["name", "scene"],
+        "properties": {
+          "name": {
+            "type": "string",
+            "title": "Scene",
+            "description": "Type a part of its name and pick it.",
+            "maxLength": 200,
+            "x-colony-lookup": "scenes",
+            "x-colony-lookup-fills": ["scene"]
+          },
+          "scene": {
+            "type": "string",
+            "pattern": "^scene\\.[a-z0-9_]+$",
+            "maxLength": 255
+          }
+        }
+      }
+    },
+    {
+      "id": "light",
+      "name": "Turn a light or switch on or off",
+      "target": "integration",
+      "hidden": true,
+      "automations": true,
+      "paramsSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["name", "entity", "to"],
+        "properties": {
+          "name": {
+            "type": "string",
+            "title": "Light or switch",
+            "description": "Type a part of its name and pick it.",
+            "maxLength": 200,
+            "x-colony-lookup": "lights",
+            "x-colony-lookup-fills": ["entity"]
+          },
+          "entity": {
+            "type": "string",
+            "pattern": "^(light|switch)\\.[a-z0-9_]+$",
+            "maxLength": 255
+          },
+          "to": {
+            "type": "string",
+            "title": "What to do",
+            "oneOf": [
+              {
+                "const": "on",
+                "title": "Turn it on"
+              },
+              {
+                "const": "off",
+                "title": "Turn it off"
+              }
+            ],
+            "default": "on"
+          },
+          "brightness": {
+            "type": "integer",
+            "title": "Brightness (%)",
+            "description": "For a light that dims. Empty: as it was.",
             "minimum": 1,
             "maximum": 100
           }
