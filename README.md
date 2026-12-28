@@ -130,6 +130,7 @@ Apps, Essentials and Needs attention are installed for you. The rest are one cli
 | [News](modules/news)                      | Headlines from the news sites and blogs you choose, in one list                     |
 | [Stocks and crypto](modules/markets)      | A watchlist with the day's moves, and the crypto in your Robinhood account          |
 | [AMP game servers](modules/amp)           | Your game servers in AMP: who is playing, with start, stop and restart              |
+| [Pitwall](modules/pitwall)                | Formula 1: countdown to the next session and the standings, from a Pitwall server   |
 | [Ford car](modules/ford)                  | Gas, range, mileage, tires and status of your Ford                                  |
 | [Commute](modules/commute)                | The drive to work with traffic right now, next to your car's gas level              |
 | [Home Assistant](modules/home-assistant)  | Lights you can switch and dim, room temperatures, doors, batteries and more         |
