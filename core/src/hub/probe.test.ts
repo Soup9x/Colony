@@ -73,26 +73,26 @@ describe('ping checks', () => {
 
   it('is up on a reply, with its round trip, and forgives one lost packet', async () => {
     const ok = fake({ code: 0, stdout: REPLY });
-    expect(await probePing('192.0.2.7', 8000, ok.run)).toMatchObject({
+    expect(await probePing('192.0.2.7', { run: ok.run })).toMatchObject({
       state: 'up',
       responseMs: 13,
       connectMs: null,
     });
     expect(ok.calls).toEqual([['-c', '1', '-W', '3', '192.0.2.7']]);
     const second = fake({ code: 1 }, { code: 0, stdout: REPLY });
-    expect(await probePing('192.0.2.7', 8000, second.run)).toMatchObject({ state: 'up' });
+    expect(await probePing('192.0.2.7', { run: second.run })).toMatchObject({ state: 'up' });
     expect(second.calls).toHaveLength(2);
   });
 
   it('is down without one, and puts only an IP address on the command line', async () => {
     const none = fake({ code: 1 });
-    expect(await probePing('localhost', 8000, none.run)).toMatchObject({
+    expect(await probePing('localhost', { run: none.run })).toMatchObject({
       state: 'down',
       reason: 'No reply',
     });
     expect(none.calls[0]!.at(-1)).toMatch(/^(127\.0\.0\.1|::1)$/);
     const away = fake({ code: 1, stderr: 'ping: sendto: Network unreachable' });
-    expect(await probePing('192.0.2.7', 8000, away.run)).toMatchObject({
+    expect(await probePing('192.0.2.7', { run: away.run })).toMatchObject({
       reason: 'Host unreachable',
     });
   });
@@ -107,7 +107,7 @@ describe('ping checks', () => {
         stderr: "ping: can't create raw socket: Address family not supported by protocol",
       },
     ]) {
-      const r = await probePing('192.0.2.7', 8000, fake(result).run);
+      const r = await probePing('192.0.2.7', { run: fake(result).run });
       expect(r.state).toBe('unknown');
       expect(r.reason).toBeTruthy();
     }
@@ -130,14 +130,29 @@ describe('DNS checks', () => {
       const question = q.subarray(12, end + 5);
       const name = labels.join('.').toLowerCase();
       const isA = q.readUInt16BE(end + 1) === 1;
-      const found = name === 'nas.lan' && isA;
-      const rcode = name === 'refused.lan' ? 5 : ['nas.lan', 'nodata.lan'].includes(name) ? 0 : 3;
+      const found = ['nas.lan', 'home.lan'].includes(name) && isA;
+      const rcode =
+        name === 'refused.lan' ? 5 : ['nas.lan', 'home.lan', 'nodata.lan'].includes(name) ? 0 : 3;
       const head = Buffer.alloc(12);
       q.copy(head, 0, 0, 2);
       head.writeUInt16BE(0x8180 | rcode, 2);
       head.writeUInt16BE(1, 4);
       head.writeUInt16BE(found ? 1 : 0, 6);
-      const answer = Buffer.from([0xc0, 12, 0, 1, 0, 1, 0, 0, 0, 60, 0, 4, 192, 0, 2, 7]);
+      const answer = Buffer.from([
+        0xc0,
+        12,
+        0,
+        1,
+        0,
+        1,
+        0,
+        0,
+        0,
+        60,
+        0,
+        4,
+        ...(name === 'home.lan' ? [127, 0, 0, 1] : [192, 0, 2, 7]),
+      ]);
       server.send(
         Buffer.concat([head, question, ...(found ? [answer] : [])]),
         from.port,
@@ -155,6 +170,42 @@ describe('DNS checks', () => {
     expect(r.responseMs).toBeGreaterThanOrEqual(0);
   });
 
+  it('looks names up at the chosen server for web, port and ping checks', async () => {
+    const web = createServer((req, res) => res.writeHead(req.headers.host ? 200 : 500).end());
+    await new Promise<void>((r) => web.listen(0, '127.0.0.1', r));
+    const { port } = web.address() as AddressInfo;
+    // Only that server knows home.lan.
+    const opts = { dnsServer: at };
+    expect(await probe(`http://home.lan:${port}/`, opts)).toMatchObject({
+      state: 'up',
+      httpStatus: 200,
+    });
+    expect(await probe(`tcp://home.lan:${port}`, opts)).toMatchObject({ state: 'up' });
+    // Names without a dot stay with Colony's own lookup; IP addresses need none.
+    expect(await probe(`tcp://localhost:${port}`, opts)).toMatchObject({ state: 'up' });
+    expect(await probe(`tcp://127.0.0.1:${port}`, opts)).toMatchObject({ state: 'up' });
+    await new Promise<void>((done) => web.close(() => done()));
+
+    for (const url of ['http://gone.lan/', 'tcp://gone.lan:22', 'ping://gone.lan'])
+      expect(await probe(url, opts)).toMatchObject({
+        state: 'down',
+        reason: `The DNS server ${at} doesn't know this name`,
+      });
+    expect(await probe('ping://nodata.lan', opts)).toMatchObject({
+      reason: `The DNS server ${at} has no address for this name`,
+    });
+    expect(
+      await probe('http://home.lan/', { dnsServer: '127.0.0.1:9', timeoutMs: 900 }),
+    ).toMatchObject({ state: 'down', reason: "The DNS server 127.0.0.1:9 didn't answer" });
+  });
+
+  it('is asked by DNS checks that name no server of their own', async () => {
+    expect(await probe('dns:///nas.lan', { dnsServer: at })).toMatchObject({ state: 'up' });
+    expect(await probe(`dns://${at}/nas.lan`, { dnsServer: '127.0.0.1:9' })).toMatchObject({
+      state: 'up',
+    });
+  });
+
   it('is down, and says why, when it has not', async () => {
     const reason = async (path: string) => {
       const r = await probe(`dns://${at}/${path}`);
@@ -166,7 +217,7 @@ describe('DNS checks', () => {
     expect(await reason('nas.lan?type=MX')).toBe('No MX record');
     expect(await reason('refused.lan')).toBe('The DNS server refused the question');
     // Nothing listens there.
-    expect(await probe('dns://127.0.0.1:9/nas.lan', 900)).toMatchObject({
+    expect(await probe('dns://127.0.0.1:9/nas.lan', { timeoutMs: 900 })).toMatchObject({
       state: 'down',
       reason: "The DNS server didn't answer",
     });

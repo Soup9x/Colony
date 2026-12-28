@@ -2,8 +2,8 @@ import { execFile } from 'node:child_process';
 import dns from 'node:dns/promises';
 import http from 'node:http';
 import https from 'node:https';
-import { connect, isIP } from 'node:net';
-import { parseCheckUrl, type CheckTarget } from '@colony/sdk';
+import { connect, isIP, type LookupFunction } from 'node:net';
+import { parseCheckUrl, parseDnsServer, type CheckTarget } from '@colony/sdk';
 
 /**
  * One check of one address (`parseCheckUrl` in the SDK reads them):
@@ -15,6 +15,8 @@ import { parseCheckUrl, type CheckTarget } from '@colony/sdk';
  * - tcp: up when the port accepts a connection. Nothing is sent or read.
  * - ping: up when the host answers one of two ICMP echoes.
  * - dns: up when the server has at least one record of that type for the name.
+ *
+ * Names are looked up by the machine Colony runs on, or at `dnsServer` when the check has one.
  */
 
 export const PROBE_TIMEOUT_MS = 8000;
@@ -32,29 +34,109 @@ const NOTHING = { httpStatus: null, responseMs: null, connectMs: null };
 const down = (reason: string): Probe => ({ ...NOTHING, state: 'down', reason });
 const elapsed = (since: number) => Math.max(0, Math.round(performance.now() - since));
 
-export async function probe(url: string, timeoutMs = PROBE_TIMEOUT_MS): Promise<Probe> {
+export interface ProbeOptions {
+  timeoutMs?: number;
+  /** The DNS server to look names up at (`parseDnsServer`); null: Colony's own. */
+  dnsServer?: string | null;
+}
+
+type Address = { address: string; family: number };
+/** Finds a host's addresses, IPv4 first; an IP address is its own. */
+type Resolve = (host: string) => Promise<Address[]>;
+
+/** A failed lookup at a chosen DNS server, with a reason that names the server. */
+class LookupError extends Error {}
+
+/** Two tries; c-ares waits longer for the second one. */
+const waits = (timeoutMs: number) => ({ timeout: Math.floor(timeoutMs / 3), tries: 2 });
+
+const resolverAt = (server: { host: string; port: number }, timeoutMs: number) => {
+  const resolver = new dns.Resolver(waits(timeoutMs));
+  resolver.setServers([
+    `${isIP(server.host) === 6 ? `[${server.host}]` : server.host}:${server.port}`,
+  ]);
+  return resolver;
+};
+
+function resolverFor(dnsServer: string | null, timeoutMs: number): Resolve {
+  const server = dnsServer ? parseDnsServer(dnsServer) : null;
+  return async (host) => {
+    const family = isIP(host);
+    if (family) return [{ address: host, family }];
+    // `localhost` and containers' names: only Colony's own lookup can know those.
+    if (!server || !host.includes('.')) {
+      const all = await dns.lookup(host, { all: true });
+      return all.sort((a, b) => a.family - b.family);
+    }
+    const resolver = resolverAt(server, timeoutMs);
+    try {
+      return (await resolver.resolve4(host)).map((address) => ({ address, family: 4 }));
+    } catch (err) {
+      if ((err as NodeJS.ErrnoException).code !== 'ENODATA') throw lookupError(err, dnsServer!);
+    }
+    // The name exists without an IPv4 address.
+    try {
+      return (await resolver.resolve6(host)).map((address) => ({ address, family: 6 }));
+    } catch (err) {
+      throw lookupError(err, dnsServer!);
+    }
+  };
+}
+
+function lookupError(err: unknown, server: string): LookupError {
+  switch ((err as NodeJS.ErrnoException).code) {
+    case 'ENOTFOUND':
+      return new LookupError(`The DNS server ${server} doesn't know this name`);
+    case 'ENODATA':
+      return new LookupError(`The DNS server ${server} has no address for this name`);
+    case 'ESERVFAIL':
+      return new LookupError(`The DNS server ${server} failed to look up this name`);
+    case 'EREFUSED':
+      return new LookupError(`The DNS server ${server} refused the question`);
+    default:
+      return new LookupError(`The DNS server ${server} didn't answer`);
+  }
+}
+
+/** For `net` and `http`: connect to addresses that were already found. */
+const lookupOf =
+  (addresses: Address[]): LookupFunction =>
+  (_host, options, done) => {
+    if (options.all) done(null, addresses);
+    else done(null, addresses[0]!.address, addresses[0]!.family);
+  };
+
+export async function probe(url: string, options: ProbeOptions = {}): Promise<Probe> {
+  const { timeoutMs = PROBE_TIMEOUT_MS, dnsServer = null } = options;
   const target = parseCheckUrl(url);
   if ('error' in target) return { ...NOTHING, state: 'unknown', reason: target.error };
+  const resolve = resolverFor(dnsServer, timeoutMs);
   switch (target.kind) {
     case 'http':
-      return probeHttp(new URL(target.url), timeoutMs);
+      return probeHttp(new URL(target.url), timeoutMs, resolve);
     case 'tcp':
-      return probeTcp(target.host, target.port, timeoutMs);
+      return probeTcp(target.host, target.port, timeoutMs, resolve);
     case 'ping':
-      return probePing(target.host, timeoutMs);
+      return probePing(target.host, { timeoutMs, resolve });
     case 'dns':
-      return probeDns(target, timeoutMs);
+      return probeDns(target, timeoutMs, resolve, dnsServer);
   }
 }
 
 /** TCP connect time, then a GET whose headers decide up or down. */
-async function probeHttp(u: URL, timeoutMs: number): Promise<Probe> {
+async function probeHttp(u: URL, timeoutMs: number, resolve: Resolve): Promise<Probe> {
   const port = Number(u.port || (u.protocol === 'https:' ? 443 : 80));
   const host = u.hostname.replace(/^\[|\]$/g, '');
-  const connectMs = await tcpConnect(host, port, timeoutMs).catch(() => null);
+  let addresses: Address[];
+  try {
+    addresses = await resolve(host);
+  } catch (err) {
+    return down(describe(err));
+  }
+  const connectMs = await tcpConnect(addresses, port, timeoutMs).catch(() => null);
   const started = performance.now();
   try {
-    const status = await headersOf(u, timeoutMs);
+    const status = await headersOf(u, addresses, timeoutMs);
     return {
       state: status < 500 ? 'up' : 'down',
       httpStatus: status,
@@ -67,9 +149,14 @@ async function probeHttp(u: URL, timeoutMs: number): Promise<Probe> {
   }
 }
 
-async function probeTcp(host: string, port: number, timeoutMs: number): Promise<Probe> {
+async function probeTcp(
+  host: string,
+  port: number,
+  timeoutMs: number,
+  resolve: Resolve,
+): Promise<Probe> {
   try {
-    const ms = await tcpConnect(host, port, timeoutMs);
+    const ms = await tcpConnect(await resolve(host), port, timeoutMs);
     return { state: 'up', httpStatus: null, responseMs: ms, connectMs: ms, reason: null };
   } catch (err) {
     return down(describe(err));
@@ -100,18 +187,18 @@ const runPing: RunPing = (args, timeoutMs) =>
  */
 export async function probePing(
   host: string,
-  timeoutMs = PROBE_TIMEOUT_MS,
-  run: RunPing = runPing,
+  {
+    timeoutMs = PROBE_TIMEOUT_MS,
+    run = runPing,
+    resolve = resolverFor(null, timeoutMs),
+  }: { timeoutMs?: number; run?: RunPing; resolve?: Resolve } = {},
 ): Promise<Probe> {
-  let ip = host;
-  if (!isIP(host)) {
-    try {
-      const all = await dns.lookup(host, { all: true });
-      // IPv4 first: a container usually has no IPv6 route.
-      ip = (all.find((a) => a.family === 4) ?? all[0]!).address;
-    } catch (err) {
-      return down(describe(err));
-    }
+  let ip: string;
+  try {
+    // IPv4 first: a container usually has no IPv6 route.
+    ip = (await resolve(host))[0]!.address;
+  } catch (err) {
+    return down(describe(err));
   }
   const waitSec = Math.max(1, Math.floor(timeoutMs / 2000) - 1);
   let reason = 'No reply';
@@ -140,20 +227,20 @@ export async function probePing(
 async function probeDns(
   t: Extract<CheckTarget, { kind: 'dns' }>,
   timeoutMs: number,
+  resolve: Resolve,
+  dnsServer: string | null,
 ): Promise<Probe> {
-  // Two tries; c-ares waits longer for the second one.
-  const resolver = new dns.Resolver({ timeout: Math.floor(timeoutMs / 3), tries: 2 });
+  // The check's own server, else the one the check's owner chose, else Colony's.
+  let server = dnsServer ? parseDnsServer(dnsServer) : null;
   if (t.server) {
-    let ip = t.server.host;
-    if (!isIP(ip)) {
-      try {
-        ip = (await dns.lookup(ip)).address;
-      } catch {
-        return down('DNS server not found');
-      }
+    try {
+      const host = (await resolve(t.server.host))[0]!.address;
+      server = { host, port: t.server.port, text: '' };
+    } catch {
+      return down('DNS server not found');
     }
-    resolver.setServers([`${isIP(ip) === 6 ? `[${ip}]` : ip}:${t.server.port}`]);
   }
+  const resolver = server ? resolverAt(server, timeoutMs) : new dns.Resolver(waits(timeoutMs));
   const started = performance.now();
   try {
     const records = (await resolver.resolve(t.name, t.type)) as unknown[];
@@ -178,10 +265,10 @@ async function probeDns(
   }
 }
 
-function tcpConnect(host: string, port: number, timeoutMs: number): Promise<number> {
+function tcpConnect(addresses: Address[], port: number, timeoutMs: number): Promise<number> {
   return new Promise((resolve, reject) => {
     const started = performance.now();
-    const s = connect({ host, port, timeout: timeoutMs });
+    const s = connect({ host: 'host', port, timeout: timeoutMs, lookup: lookupOf(addresses) });
     s.once('connect', () => {
       resolve(elapsed(started));
       s.destroy();
@@ -194,7 +281,7 @@ function tcpConnect(host: string, port: number, timeoutMs: number): Promise<numb
   });
 }
 
-function headersOf(u: URL, timeoutMs: number): Promise<number> {
+function headersOf(u: URL, addresses: Address[], timeoutMs: number): Promise<number> {
   return new Promise((resolve, reject) => {
     const lib = u.protocol === 'https:' ? https : http;
     const req = lib.request(
@@ -204,6 +291,7 @@ function headersOf(u: URL, timeoutMs: number): Promise<number> {
         headers: { 'user-agent': 'Colony-check/1', accept: '*/*' },
         rejectUnauthorized: false,
         timeout: timeoutMs,
+        lookup: lookupOf(addresses),
       },
       (res) => {
         resolve(res.statusCode ?? 0);

@@ -140,7 +140,7 @@ export interface ManifestAction {
  * Counts the additions within `colonyApi: 1`. Raise it with every change to the module API
  * (contract.test.ts insists). A build from a clone has no version, but it always has this.
  */
-export declare const API_REVISION = 19;
+export declare const API_REVISION = 20;
 export interface Manifest {
     id: string;
     name: string;
@@ -343,6 +343,8 @@ export interface CheckResult {
     key: string;
     url: string;
     intervalSec: number;
+    /** The DNS server it asks instead of Colony's own; absent or null: Colony's own. */
+    dnsServer?: string | null;
     /**
      * `unknown` until the first check has run, and with a `reason` when Colony itself can't do
      * this kind of check (it isn't allowed to send pings, say).
@@ -547,10 +549,15 @@ export interface Sdk {
         /**
          * Any address `parseCheckUrl` reads: http(s), `ping://host`, `tcp://host:port` or
          * `dns://server/name?type=A` (API revision 3).
+         *
+         * `dnsServer` (API revision 20) is the DNS server to look names up at instead of the one
+         * Colony itself uses, as `parseDnsServer` reads it. Names without a dot (`localhost`, a
+         * container's name) still go to Colony's own, and so does everything without it.
          */
         watch(key: string, check: {
             url: string;
             intervalSec?: number;
+            dnsServer?: string;
         }): Promise<CheckResult>;
         get(key: string): Promise<CheckResult | undefined>;
         list(): Promise<CheckResult[]>;
@@ -944,6 +951,16 @@ export type CheckTarget = {
         port: number;
     } | null;
 };
+/**
+ * A DNS server as someone types it: an IP address, with a port when it isn't 53
+ * (`192.168.1.2`, `192.168.1.2:5353`, `fd00::2`, `[fd00::2]:5353`). null when it isn't one.
+ * `text` is the normalized form.
+ */
+export declare function parseDnsServer(input: string): {
+    host: string;
+    port: number;
+    text: string;
+} | null;
 /**
  * Read a check's address:
  *

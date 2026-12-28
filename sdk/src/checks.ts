@@ -31,6 +31,31 @@ function hostOf(u: URL): string | null {
 const inUrl = (host: string) => (host.includes(':') ? `[${host}]` : host);
 
 /**
+ * A DNS server as someone types it: an IP address, with a port when it isn't 53
+ * (`192.168.1.2`, `192.168.1.2:5353`, `fd00::2`, `[fd00::2]:5353`). null when it isn't one.
+ * `text` is the normalized form.
+ */
+export function parseDnsServer(input: string): { host: string; port: number; text: string } | null {
+  const typed = input.trim();
+  // More than one colon and no brackets: a bare IPv6 address, which has no port.
+  const bare = typed.split(':').length > 2 && !typed.startsWith('[');
+  const m = /^(\[[0-9a-f:.]+\]|\d{1,3}(?:\.\d{1,3}){3})(?::(\d{1,5}))?$/i.exec(
+    bare ? `[${typed}]` : typed,
+  );
+  if (!m) return null;
+  let host: string;
+  try {
+    // Refuses 999.1.1.1 and malformed IPv6, and shortens a valid one.
+    host = new URL(`http://${m[1]!}/`).hostname.replace(/^\[|\]$/g, '');
+  } catch {
+    return null;
+  }
+  const port = m[2] === undefined ? 53 : Number(m[2]);
+  if (port < 1 || port > 65535) return null;
+  return { host, port, text: port === 53 ? host : `${inUrl(host)}:${port}` };
+}
+
+/**
  * Read a check's address:
  *
  * - `http://…`, `https://…`: a web request

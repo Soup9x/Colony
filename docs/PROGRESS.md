@@ -20,6 +20,16 @@ created on 2026-12-22 (`agent/internal/update/keys/release-2026.pem`).
 
 ### After v1 (2026-12-19)
 
+- **A DNS server for Pulse** (branch `claude/project-thread-dw985k`, 2026-12-28): asked for by the
+  owner. Pulse's settings take the IP address of the DNS server that looks up the names in all
+  monitors; empty is the Colony server's own, as before. `pulse` 1.3.0, module API revision 20
+  (`dnsServer` on `sdk.checks.watch`, `parseDnsServer`), migration 0028 (`core.checks.dns_server`).
+  - **Decision: one setting for all of Pulse**, not one per monitor. DNS monitors could already name
+    a server, and still can.
+  - **Decision: no falling back** to Colony's own DNS when the chosen server doesn't know a name: a
+    monitor would then say "up" for a reason nobody sees. Only names without a dot (`localhost`,
+    containers) stay with Colony's own.
+  - App tiles' status dots don't use it.
 - **Palworld** (branch `claude/project-thread-9rq40o`, 2026-12-28): asked for by the owner, who runs a
   Palworld server in AMP and wanted more than AMP tells. New module `palworld` 1.0.0 with two
   widgets, the server's health and its players, and two actions, announce and save. No API revision,

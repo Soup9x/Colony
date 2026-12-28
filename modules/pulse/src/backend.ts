@@ -1,5 +1,6 @@
 import {
   defineModule,
+  parseDnsServer,
   type ActionResult,
   type AttentionItem,
   type Json,
@@ -46,6 +47,7 @@ const subject = (id: string) => `pulse:${id}`;
 const incidentKey = (i: Incident) => `${K.incident}${i.from}:${i.monitorId}`;
 
 interface Settings {
+  dnsServer?: string;
   failures?: number;
   notify?: boolean;
 }
@@ -53,8 +55,18 @@ interface Settings {
 async function settings(sdk: Sdk) {
   const s = await sdk.settings.get<Settings>().catch(() => ({}) as Settings);
   const failures = Number.isInteger(s.failures) ? Math.min(10, Math.max(1, s.failures!)) : 2;
-  return { failures, notify: s.notify !== false };
+  const typed = typeof s.dnsServer === 'string' ? s.dnsServer.trim() : '';
+  const dnsServer = parseDnsServer(typed)?.text ?? null;
+  return { failures, notify: s.notify !== false, dnsServer, dnsInvalid: !!typed && !dnsServer };
 }
+
+/** Ask the core to check a monitor; asking again with the same key also keeps the check alive. */
+const watch = (sdk: Sdk, m: Monitor, dnsServer: string | null) =>
+  sdk.checks.watch(checkKey(m.id), {
+    url: m.url,
+    intervalSec: m.intervalSec,
+    ...(dnsServer ? { dnsServer } : {}),
+  });
 
 async function load(sdk: Sdk) {
   monitors.clear();
@@ -100,11 +112,10 @@ async function closeIncident(sdk: Sdk, id: string, at: string): Promise<number |
 /** Read the core's results; act on the ones not seen before. */
 export async function tick(sdk: Sdk) {
   if (sdk.mock || monitors.size === 0) return;
-  const { failures, notify } = await settings(sdk);
+  const { failures, notify, dnsServer } = await settings(sdk);
   for (const m of [...monitors.values()]) {
     try {
-      // Asking again with the same key also keeps the check alive.
-      const r = await sdk.checks.watch(checkKey(m.id), { url: m.url, intervalSec: m.intervalSec });
+      const r = await watch(sdk, m, dnsServer);
       const prev = health.get(m.id) ?? NEW_HEALTH;
       if (!r.checkedAt || r.checkedAt === prev.checkedAt) continue;
       const tags = { monitor: m.id };
@@ -246,6 +257,10 @@ export interface MonitorData {
 export interface PageData extends ListData {
   incidents: Incident[];
   limit: number;
+  /** The DNS server from the settings; null: the Colony server's own. */
+  dnsServer: string | null;
+  /** The settings hold something that isn't a DNS server's address, so it isn't used. */
+  dnsInvalid: boolean;
 }
 
 const fail = (message: string): ActionResult => ({ ok: false, message });
@@ -254,7 +269,7 @@ async function save(sdk: Sdk, m: Monitor) {
   monitors.set(m.id, m);
   await sdk.kv.set(`${K.monitor}${m.id}`, m as unknown as Json);
   // Start checking now rather than at the next tick.
-  await sdk.checks.watch(checkKey(m.id), { url: m.url, intervalSec: m.intervalSec });
+  await watch(sdk, m, (await settings(sdk)).dnsServer);
 }
 
 const intervalOf = (v: Json | undefined, fallback: number) =>
@@ -348,7 +363,10 @@ export default defineModule({
 
   pages: {
     async overview({ sdk }): Promise<PageData> {
+      const { dnsServer, dnsInvalid } = await settings(sdk);
       return {
+        dnsServer,
+        dnsInvalid,
         monitors: await views(sdk),
         incidents: incidents.slice(0, 30),
         limit: LIMITS.monitors,

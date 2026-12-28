@@ -121,6 +121,47 @@ describe('pulse', () => {
     expect(core.metrics.filter((m) => m.key === 'pulse.response_ms')).toHaveLength(4);
   });
 
+  it('looks names up at the DNS server from the settings', async () => {
+    const { core, tick } = setup({ dnsServer: ' 192.168.1.2 ' });
+    await core.start();
+    await core.action('add', null, { name: 'Wiki', url: 'http://wiki.lan' });
+    expect(core.checks.get('m:wiki')).toMatchObject({ dnsServer: '192.168.1.2' });
+    await tick();
+    expect(core.checks.get('m:wiki')).toMatchObject({ dnsServer: '192.168.1.2' });
+    expect(await page(core)).toMatchObject({ dnsServer: '192.168.1.2', dnsInvalid: false });
+  });
+
+  it('keeps checking with the usual DNS when the setting is empty or no address', async () => {
+    for (const [dnsServer, dnsInvalid] of [
+      ['', false],
+      ['fd00::1::2', true],
+    ] as const) {
+      const { core, tick } = setup({ dnsServer });
+      await core.start();
+      await core.action('add', null, { name: 'Wiki', url: 'http://wiki.lan' });
+      await tick();
+      const p = await page(core);
+      expect(p).toMatchObject({ dnsServer: null, dnsInvalid });
+      expect(p.monitors[0]).toMatchObject({ state: 'up' });
+    }
+  });
+
+  it('accepts only addresses in the DNS server setting', () => {
+    const props = manifest.settingsSchema!.properties as Record<string, { pattern?: string }>;
+    const pattern = props.dnsServer!.pattern!;
+    const re = new RegExp(pattern, 'u');
+    for (const s of ['', '192.168.1.2', '10.0.0.1:5353', 'fd00::2', '[fd00::2]:5353'])
+      expect(re.test(s), s).toBe(true);
+    for (const s of [
+      'pihole.lan',
+      '192.168.1',
+      '192.168.1.300',
+      'https://1.1.1.1',
+      '1.1.1.1, 8.8.8.8',
+    ])
+      expect(re.test(s), s).toBe(false);
+  });
+
   it('watches by ping, port and DNS too, and names them in words', async () => {
     const { core, down, tick } = setup({ failures: 1 });
     await core.start();

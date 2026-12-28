@@ -218,7 +218,7 @@ its migrations.
 | `sdk.events`             | `publish(type, payload)` for declared types; `subscribe('device.*', fn)`                                         |
 | `sdk.metrics`            | `write([{key, value, deviceId?, tags?}])`, `query({key, from, ...})`                                             |
 | `sdk.devices`            | `list({tag?, typeId?})`, `get(id)`                                                                               |
-| `sdk.checks`             | `http` or `watch(key, {url, intervalSec?})`, `get(key)`, `list()`, `remove(key)`: see below                      |
+| `sdk.checks`             | `http` or `watch(key, {url, intervalSec?, dnsServer?})`, `get(key)`, `list()`, `remove(key)`: see below          |
 | `sdk.inbox`              | `create(name)`, `list()`, `remove(id)`: addresses other machines send to (permission `inbox`): see below         |
 | `sdk.jobs`               | `enqueue(type, data)` for durable work; handlers in `jobs:` get `progress`                                       |
 | `sdk.notify`             | `notify({title, body, severity, subject?, dedupKey?, userId?, link?})`: to the admin's channels, or one person's |
@@ -273,7 +273,9 @@ start the stream, return, and let the element ask for what has arrived with `con
 `sdk.checks` has the core check addresses on an interval; you get up or down and timings.
 `http` takes web addresses. `watch` (API revision 3) also takes `ping://host`,
 `tcp://host:port` and `dns://server/name?type=A` (`dns:///name` asks Colony's own DNS server);
-`parseCheckUrl` from `@colony/sdk` tells you beforehand whether an address is fine.
+`parseCheckUrl` from `@colony/sdk` tells you beforehand whether an address is fine. `watch` also
+takes `dnsServer` (API revision 20), an IP address with an optional port: names are looked up
+there instead of at Colony's own DNS server; `parseDnsServer` reads one.
 
 Every call goes to the core and is checked against your manifest. Errors carry a `code`:
 `ERR_PERMISSION` (not allowed), `ERR_INVALID` (bad input, undeclared event or job),

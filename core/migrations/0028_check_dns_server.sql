@@ -1,0 +1,1 @@
+ALTER TABLE "core"."checks" ADD COLUMN "dns_server" text;
