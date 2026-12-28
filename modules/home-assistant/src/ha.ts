@@ -284,6 +284,11 @@ export async function turn(
   homes.delete(keyOf(conn));
 }
 
+export async function turnOnScene(sdk: Sdk, conn: Conn, scene: string) {
+  await call(sdk, conn, '/api/services/scene/turn_on', { entity_id: scene });
+  homes.delete(keyOf(conn));
+}
+
 // ── History ────────────────────────────────────────────────────────────────────────────────
 
 /** A point of a graph: unix seconds, and null while there was no reading. */

@@ -32,13 +32,31 @@ export function Field({ label, hint, error, className, ...input }: Props) {
   );
 }
 
+export type SelectOption = { value: string; label: string; group?: string };
+
 type SelectProps = {
   label: string;
   value: string;
   onChange: (v: string) => void;
-  options: { value: string; label: string }[];
+  /** Options with the same `group` (next to each other) go under its heading. */
+  options: SelectOption[];
   hint?: ReactNode;
 };
+
+const optionOf = (o: SelectOption) => (
+  <option key={o.value} value={o.value}>
+    {o.label}
+  </option>
+);
+function grouped(options: SelectOption[]): [string | undefined, SelectOption[]][] {
+  const out: [string | undefined, SelectOption[]][] = [];
+  for (const o of options) {
+    const last = out.at(-1);
+    if (last && last[0] === o.group) last[1].push(o);
+    else out.push([o.group, [o]]);
+  }
+  return out;
+}
 
 export function SelectField({ label, value, onChange, options, hint }: SelectProps) {
   const id = useId();
@@ -51,11 +69,15 @@ export function SelectField({ label, value, onChange, options, hint }: SelectPro
         value={value}
         onChange={(e) => onChange(e.target.value)}
       >
-        {options.map((o) => (
-          <option key={o.value} value={o.value}>
-            {o.label}
-          </option>
-        ))}
+        {grouped(options).map(([group, list]) =>
+          group === undefined ? (
+            list.map(optionOf)
+          ) : (
+            <optgroup key={`group ${group}`} label={group}>
+              {list.map(optionOf)}
+            </optgroup>
+          ),
+        )}
       </select>
       {hint ? <span className="colony-hint">{hint}</span> : null}
     </div>

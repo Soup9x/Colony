@@ -1,7 +1,7 @@
 {
   "id": "docker",
   "name": "Docker",
-  "version": "1.4.2",
+  "version": "1.5.0",
   "description": "Containers on every host with an agent: state, image, uptime, CPU and memory, grouped by host, with start, stop and restart after you confirm.",
   "author": "Colony",
   "license": "MIT",
@@ -11,7 +11,7 @@
     "agentCollectors": ["docker"]
   },
   "requires": {
-    "apiRevision": 4,
+    "apiRevision": 19,
     "collectors": {
       "docker": ">=1"
     }
@@ -105,7 +105,9 @@
       "description": "Start a stopped container.",
       "icon": "check",
       "target": "container",
-      "confirm": true
+      "confirm": true,
+      "automations": true,
+      "targetLookup": "containers"
     },
     {
       "id": "stop",
@@ -113,7 +115,9 @@
       "description": "Stop a running container (Docker waits 10 seconds before killing it).",
       "icon": "x",
       "target": "container",
-      "confirm": true
+      "confirm": true,
+      "automations": true,
+      "targetLookup": "containers"
     },
     {
       "id": "restart",
@@ -121,29 +125,96 @@
       "description": "Restart a container.",
       "icon": "refresh",
       "target": "container",
-      "confirm": true
+      "confirm": true,
+      "automations": true,
+      "targetLookup": "containers"
     }
   ],
   "events": [
     {
       "type": "container.created",
-      "description": "A container appeared on a host."
+      "description": "A container appeared on a host.",
+      "schema": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string",
+            "title": "Container"
+          },
+          "host": {
+            "type": "string",
+            "title": "Host"
+          }
+        }
+      }
     },
     {
       "type": "container.started",
-      "description": "A container started running."
+      "description": "A container started running.",
+      "schema": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string",
+            "title": "Container"
+          },
+          "host": {
+            "type": "string",
+            "title": "Host"
+          }
+        }
+      }
     },
     {
       "type": "container.stopped",
-      "description": "A running container stopped (exited, was stopped or died)."
+      "description": "A running container stopped (exited, was stopped or died).",
+      "schema": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string",
+            "title": "Container"
+          },
+          "host": {
+            "type": "string",
+            "title": "Host"
+          }
+        }
+      }
     },
     {
       "type": "container.restarted",
-      "description": "A container was restarted, by Docker's restart policy or from Colony."
+      "description": "A container was restarted, by Docker's restart policy or from Colony.",
+      "schema": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string",
+            "title": "Container"
+          },
+          "host": {
+            "type": "string",
+            "title": "Host"
+          }
+        }
+      }
     },
     {
       "type": "container.removed",
-      "description": "A container disappeared from a host."
+      "description": "A container disappeared from a host.",
+      "schema": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string",
+            "title": "Container"
+          },
+          "host": {
+            "type": "string",
+            "title": "Host"
+          }
+        }
+      }
     }
   ],
   "search": true

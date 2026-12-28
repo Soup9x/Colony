@@ -469,6 +469,14 @@
           },
           "paramsSchema": {
             "$ref": "#/$defs/objectSchema"
+          },
+          "automations": {
+            "description": "Can be put in an automation. Default: when it isn't hidden and needs no parameters.",
+            "type": "boolean"
+          },
+          "targetLookup": {
+            "description": "For target \"container\": the lookup that finds one (value: label and target).",
+            "$ref": "#/$defs/localId"
           }
         }
       }

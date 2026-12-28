@@ -107,7 +107,12 @@ function clusterOf(sdk: Sdk, p: Platform, fresh = false): Promise<Cluster> {
           `names:${p.base}`,
           {
             hosts: c.hosts.map((h) => h.name),
-            guests: c.guests.map((g) => ({ name: g.name, number: g.number, host: g.host })),
+            guests: c.guests.map((g) => ({
+              name: g.name,
+              number: g.number,
+              host: g.host,
+              id: g.id,
+            })),
           },
           // An integration that was removed drops out.
           { ttlSec: 86_400 },
@@ -315,7 +320,7 @@ async function attentionOf(sdk: Sdk, i: WidgetIntegration) {
 
 interface Names {
   hosts?: string[];
-  guests?: { name: string; number: number; host: string }[];
+  guests?: { name: string; number: number; host: string; id?: string }[];
 }
 const namesOf = async (sdk: Sdk) =>
   (await sdk.kv.list('names:')).map(({ value }) => value as unknown as Names);
@@ -353,6 +358,25 @@ export default defineModule({
           detail: `${g.number} on ${g.host}`,
           value: { vm: `${g.name} (${g.number})` },
         }));
+    },
+    /** For automations, which start and stop by the platform's own ID. */
+    async power(query, { sdk }) {
+      const q = query.trim().toLowerCase();
+      return (await namesOf(sdk))
+        .flatMap((n) => n.guests ?? [])
+        .filter((g) => `${g.name} (${g.number})`.toLowerCase().includes(q))
+        .flatMap((g) =>
+          g.id
+            ? [
+                {
+                  label: g.name,
+                  detail: `${g.number} on ${g.host}`,
+                  value: { name: g.name, vm: g.id },
+                },
+              ]
+            : [],
+        )
+        .slice(0, 20);
     },
   },
 

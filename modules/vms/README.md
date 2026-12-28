@@ -102,6 +102,7 @@ A **vCenter Server** works in the same way and shows all of its hosts; paste its
 
 ## Good to know
 
+- Starting, shutting down and restarting can also be steps in Admin → Automations.
 - On a public board, visitors see the names and load of your virtual machines, but not the details.
 - On ESXi, a virtual machine's IP address, shutting down and restarting need VMware Tools in it, and
   its memory use is what ESXi estimates to be in active use, which is less than what the system in it

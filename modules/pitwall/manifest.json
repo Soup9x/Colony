@@ -1,13 +1,16 @@
 {
   "id": "pitwall",
   "name": "Pitwall",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "description": "Formula 1 from your Pitwall server: a countdown to the next session with the race weekend, and the championship standings.",
   "author": "Colony",
   "license": "MIT",
   "colonyApi": 1,
   "permissions": {
     "network": ["integration"]
+  },
+  "requires": {
+    "apiRevision": 19
   },
   "resources": {
     "memoryMb": 64
@@ -103,11 +106,60 @@
             "type": "string",
             "title": "Show",
             "oneOf": [
-              { "const": "both", "title": "Drivers and teams" },
-              { "const": "drivers", "title": "Drivers" },
-              { "const": "teams", "title": "Teams" }
+              {
+                "const": "both",
+                "title": "Drivers and teams"
+              },
+              {
+                "const": "drivers",
+                "title": "Drivers"
+              },
+              {
+                "const": "teams",
+                "title": "Teams"
+              }
             ],
             "default": "both"
+          }
+        }
+      }
+    }
+  ],
+  "events": [
+    {
+      "type": "session.soon",
+      "description": "A Formula 1 session starts in 15 minutes",
+      "schema": {
+        "type": "object",
+        "required": ["session", "event"],
+        "properties": {
+          "session": {
+            "type": "string",
+            "title": "Session",
+            "examples": ["Race", "Quali", "Sprint", "Sprint Quali", "FP1", "FP2", "FP3"]
+          },
+          "event": {
+            "type": "string",
+            "title": "Grand Prix"
+          }
+        }
+      }
+    },
+    {
+      "type": "session.started",
+      "description": "A Formula 1 session starts",
+      "schema": {
+        "type": "object",
+        "required": ["session", "event"],
+        "properties": {
+          "session": {
+            "type": "string",
+            "title": "Session",
+            "examples": ["Race", "Quali", "Sprint", "Sprint Quali", "FP1", "FP2", "FP3"]
+          },
+          "event": {
+            "type": "string",
+            "title": "Grand Prix"
           }
         }
       }

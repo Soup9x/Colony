@@ -2,6 +2,7 @@ import { sql } from 'drizzle-orm';
 import {
   boolean,
   check,
+  index,
   integer,
   jsonb,
   primaryKey,
@@ -100,4 +101,38 @@ export const alertStates = core.table(
     reason: text('reason'),
   },
   (t) => [primaryKey({ columns: [t.ruleId, t.subject] })],
+);
+
+/** Automations (ARCHITECTURE §5.11a). `trigger` and `steps` are validated by the service (zod). */
+export const automations = core.table('automations', {
+  id: serial('id').primaryKey(),
+  name: text('name').notNull(),
+  enabled: boolean('enabled').notNull().default(true),
+  trigger: jsonb('trigger').notNull(),
+  steps: jsonb('steps').notNull(),
+  cooldownMin: integer('cooldown_min').notNull().default(5),
+  /** An admin agreed that its actions run without asking. */
+  approved: boolean('approved').notNull().default(false),
+  /** What the trigger saw last (problems there, a device down); null: not looked yet. */
+  seen: jsonb('seen'),
+  createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+  updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
+});
+
+export const automationRuns = core.table(
+  'automation_runs',
+  {
+    id: serial('id').primaryKey(),
+    automationId: integer('automation_id')
+      .notNull()
+      .references(() => automations.id, { onDelete: 'cascade' }),
+    startedAt: timestamp('started_at', { withTimezone: true }).notNull(),
+    /** What set it off, in words. */
+    cause: text('cause').notNull(),
+    /** `held`: it ran too often, so it didn't run. */
+    status: text('status', { enum: ['ok', 'error', 'held'] }).notNull(),
+    /** One per step: what came of it. */
+    results: jsonb('results').notNull(),
+  },
+  (t) => [index('automation_runs_automation').on(t.automationId, t.id.desc())],
 );

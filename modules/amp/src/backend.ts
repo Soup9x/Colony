@@ -113,7 +113,7 @@ function panelOf(sdk: Sdk, c: Conn, fresh = false) {
     keyOf(c),
     async () => {
       const panel = await readPanel(sdk, c);
-      const names = panel.servers.map((s) => ({ name: s.name, game: s.game }));
+      const names = panel.servers.map((s) => ({ name: s.name, game: s.game, id: s.id }));
       // An integration that was removed drops out.
       await sdk.kv.set(`names:${c.base}`, names, { ttlSec: 86_400 }).catch(() => undefined);
       return panel;
@@ -255,8 +255,9 @@ const HELP =
   'AMP doesn’t let Colony do this. Its role needs the right to start and stop this server, in the panel and in the server’s own settings; the module’s README says where.';
 
 /** The widget asks for confirmation, by name; the name comes along and has to match. */
-function action(what: Power) {
+function action(asked: Power) {
   return async (_target: string | null, params: Record<string, Json>, ctx: ActionContext) => {
+    let what = asked;
     const fail = (message: string) => ({ ok: false, message });
     const i = ctx.integration;
     if (!i || !i.type.startsWith('amp.')) return fail('Choose an AMP integration.');
@@ -266,7 +267,10 @@ function action(what: Power) {
       if (!s) return fail(`${i.name} no longer has this server.`);
       if (s.name !== params.name) return fail(`This server is ${s.name} now. Nothing was done.`);
       if (s.label === 'suspended') return fail(`${s.name} is suspended in AMP.`);
-      const off = isOff(s) || s.state === 'failed';
+      const failed = s.state === 'failed';
+      const off = isOff(s) || failed;
+      // Starting is how a failed one comes back; that is what an automation asks for.
+      if (failed && what === 'restart') what = 'start';
       if (what === 'start' ? !off && s.state !== 'sleeping' : off) {
         return fail(`${s.name} is ${s.label}.`);
       }
@@ -312,7 +316,7 @@ async function attentionOf(sdk: Sdk, i: WidgetIntegration) {
 
 const namesOf = async (sdk: Sdk) =>
   (await sdk.kv.list('names:')).flatMap(
-    ({ value }) => value as unknown as { name: string; game: string }[],
+    ({ value }) => value as unknown as { name: string; game: string; id?: string }[],
   );
 
 export default defineModule({
@@ -335,6 +339,16 @@ export default defineModule({
         .filter((s) => `${s.name} ${s.game}`.toLowerCase().includes(q))
         .slice(0, 20)
         .map((s) => ({ label: s.name, detail: s.game, value: { server: s.name } }));
+    },
+    /** For automations, which start and stop by AMP's own ID. */
+    async power(query, { sdk }) {
+      const q = query.trim().toLowerCase();
+      return (await namesOf(sdk))
+        .filter((s) => `${s.name} ${s.game}`.toLowerCase().includes(q))
+        .flatMap((s) =>
+          s.id ? [{ label: s.name, detail: s.game, value: { name: s.name, server: s.id } }] : [],
+        )
+        .slice(0, 20);
     },
   },
 

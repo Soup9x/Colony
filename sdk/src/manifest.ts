@@ -102,13 +102,24 @@ export interface ManifestAction {
    */
   access?: 'admin' | 'user';
   paramsSchema?: JsonSchemaObject;
+  /**
+   * Can an admin put it in an automation (API revision 19)? Default: only when it isn't
+   * `hidden` and needs no parameters. The form is drawn from `paramsSchema`, and may use
+   * `x-colony-lookup`. An automation runs it without anyone there to confirm.
+   */
+  automations?: boolean;
+  /**
+   * For `target: 'container'`: a lookup of this module that finds one, for the automation
+   * editor. Its results have a `value` of `{label, target}` (API revision 19).
+   */
+  targetLookup?: string;
 }
 
 /**
  * Counts the additions within `colonyApi: 1`. Raise it with every change to the module API
  * (contract.test.ts insists). A build from a clone has no version, but it always has this.
  */
-export const API_REVISION = 18;
+export const API_REVISION = 19;
 
 export interface Manifest {
   id: string;

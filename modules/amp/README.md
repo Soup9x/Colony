@@ -44,6 +44,7 @@ Then, in Colony, open **Admin → Integrations**, add **AMP**, and fill in:
 
 ## Good to know
 
+- In Admin → Automations, Colony can start, stop or restart a server by itself, such as when it fails.
 - On an address with `http://` the password crosses your network unencrypted, as it does when you
   sign in to AMP there yourself.
 - AMP blocks an address after a few wrong passwords. When AMP refuses Colony, it waits 10 minutes

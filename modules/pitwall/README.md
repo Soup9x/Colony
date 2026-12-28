@@ -23,6 +23,8 @@ If Pitwall is behind a sign-in page such as Cloudflare Access, use its address o
 
 ## Good to know
 
+- For Admin → Automations there are two events: a session starts, and a session starts in 15 minutes.
+  They go by the schedule, so a delayed start isn't noticed.
 - **Spoilers:** the widgets follow the spoiler mode of the Pitwall account that made the link. While
   Pitwall holds a result back, the standings stay hidden until that account marks the event as
   watched. That goes for everyone who sees the board.

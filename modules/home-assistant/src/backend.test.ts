@@ -224,6 +224,29 @@ describe('lights', () => {
     expect(count('/api/services')).toBe(0);
   });
 
+  it('turns on a scene and a light for an automation, found by name', async () => {
+    const { core, seen } = setup(undefined, [
+      ...STATES,
+      { entity_id: 'scene.movie_night', state: 'unknown', attributes: { friendly_name: 'Movie' } },
+    ]);
+    await core.widget('lights', {}, home);
+    const [scene] = await core.lookup('scenes', 'mov');
+    expect(scene!.value).toEqual({ name: 'Movie', scene: 'scene.movie_night' });
+    expect(await core.action('scene', 'integration:7', scene!.value, home)).toMatchObject({
+      ok: true,
+    });
+    const gone = { name: 'Old', scene: 'scene.old' };
+    expect(await core.action('scene', 'integration:7', gone, home)).toMatchObject({ ok: false });
+
+    const [light] = await core.lookup('lights', 'ceiling');
+    const params = { ...light!.value, to: 'off' };
+    expect(await core.action('light', 'integration:7', params, home)).toMatchObject({ ok: true });
+    expect(seen.filter((s) => s.path.startsWith('/api/services'))).toEqual([
+      { path: '/api/services/scene/turn_on', body: { entity_id: 'scene.movie_night' } },
+      { path: '/api/services/light/turn_off', body: { entity_id: ['light.kitchen_ceiling'] } },
+    ]);
+  });
+
   it('only takes lights and switches', () => {
     const items = manifest.actions![0]!.paramsSchema as unknown as {
       properties: { entities: { items: { pattern: string } } };

@@ -321,7 +321,7 @@ v1 is done when Colony installs with the one-line installer (port chosen, setup 
 ## Out of scope for v1 (design for it, don't build it)
 
 - Marketplace UI and third-party registries
-- Automations (event → action), beyond the registries that make them possible
+- Automations (event → action), beyond the registries that make them possible (added after v1: ARCHITECTURE.md §5.11a)
 - Uptime/ping module (Pulse), system stats module (Beszel-style), Plex/*arr integrations
 - Helm chart, OIDC, fine-grained roles beyond admin/viewer and board access, auto-discovery (network scan, Proxmox API)
 - Interface translations (keep all UI strings in an i18n layer so they can be added later)

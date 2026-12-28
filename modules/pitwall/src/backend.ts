@@ -1,4 +1,4 @@
-import { defineModule, type Status, type WidgetContext } from '@colony/sdk';
+import { defineModule, type Json, type Sdk, type Status, type WidgetContext } from '@colony/sdk';
 import {
   connOf,
   fetchKiosk,
@@ -11,8 +11,44 @@ import {
 
 /**
  * Pitwall: the race weekend and the championship, from the owner's own Formula 1 server. It is only
- * asked while a board shows a widget, apart from the core's own check of the integration.
+ * asked while a board shows a widget, apart from the core's own check of the integration every few
+ * minutes. That check also notes when the sessions are, so that their events come on time.
  */
+
+const SESSIONS = 'sessions:';
+const SOON_MS = 15 * 60_000;
+interface Planned {
+  session: string;
+  event: string;
+  start: string;
+}
+
+const plannedIn = (k: Kiosk): Planned[] =>
+  k.sessions.flatMap((s) =>
+    s.start && s.state !== 'cancelled'
+      ? [{ session: s.label, event: k.event?.name ?? 'Formula 1', start: s.start }]
+      : [],
+  );
+
+let looked = 0;
+/** Tell Colony about sessions that start, or are about to, since the last look. */
+async function announce(sdk: Sdk) {
+  const now = Date.now();
+  const since = looked;
+  looked = now;
+  const all = (await sdk.kv.list(SESSIONS)).flatMap(({ value }) => value as unknown as Planned[]);
+  // Two links to the same Pitwall, or to two of them, have the same sessions.
+  const seen = new Set<string>();
+  for (const { session, event, start } of all) {
+    const at = Date.parse(start);
+    const key = `${session} ${at}`;
+    if (seen.has(key)) continue;
+    seen.add(key);
+    const passed = (t: number) => t > since && t <= now;
+    if (passed(at - SOON_MS)) await sdk.events.publish('session.soon', { session, event });
+    if (passed(at)) await sdk.events.publish('session.started', { session, event });
+  }
+}
 
 export type WeekendData = Pick<Kiosk, 'event' | 'next' | 'sessions' | 'tires' | 'penalties'>;
 
@@ -64,14 +100,25 @@ function boundTo(ctx: WidgetContext) {
 }
 
 export default defineModule({
-  onEnable: () => forget(),
+  onEnable(sdk) {
+    forget();
+    // What started while Colony was off isn't news.
+    looked = Date.now();
+    sdk.schedule.every('15s', () => announce(sdk), { name: 'Sessions' });
+  },
   onDisable: () => forget(),
 
   integrations: {
     server: {
       async test(config, secrets, { sdk }): Promise<Status> {
         try {
-          const { next, held } = await fetchKiosk(sdk, connOf(config, secrets));
+          const conn = connOf(config, secrets);
+          const kiosk = await fetchKiosk(sdk, conn);
+          const { next, held } = kiosk;
+          await sdk.kv
+            // An integration that was removed drops out.
+            .set(`${SESSIONS}${conn.url}`, plannedIn(kiosk) as unknown as Json, { ttlSec: 86_400 })
+            .catch(() => undefined);
           return {
             state: 'up',
             reason: [

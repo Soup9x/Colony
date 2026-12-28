@@ -316,10 +316,11 @@ describe('marketplace', () => {
   });
 
   it("doesn't hold the page up while the marketplace is slow", async () => {
-    let answer!: (r: Response) => void;
+    // Made up front: on a busy machine the page can be served before the fetch even starts.
+    const { promise, resolve: answer } = Promise.withResolvers<Response>();
     const reg = service({
       waitMs: 10,
-      fetch: (() => new Promise<Response>((done) => (answer = done))) as unknown as typeof fetch,
+      fetch: (() => promise) as unknown as typeof fetch,
     });
     expect((await reg.list())[0]!.latest).toBe('1.0.0');
     expect(reg.marketplace().state).toBe('checking');

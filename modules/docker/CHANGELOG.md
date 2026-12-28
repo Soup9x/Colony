@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.5.0
+
+- Automations can start, stop and restart a container, and start when one container on one host
+  stops, starts or restarts.
+
 ## 1.4.2
 
 - A container you stop or start no longer goes back to its old state for up to 15 seconds when the

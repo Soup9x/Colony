@@ -86,7 +86,9 @@ Everything else (settings, updates, backups, uninstalling, troubleshooting) is i
   process, with only the network access and data you approve.
 - **Easy to keep:** scheduled backups with restore from the UI, one-click updates with
   rollback, and release notes after every upgrade.
-- **Automation:** a REST API with scoped keys and an OpenAPI description, incoming webhooks that
+- **Automations:** when something happens, do something about it. A game server that fails is
+  restarted and you hear about it, or a screen switches to another board when a race starts.
+- **API:** a REST API with scoped keys and an OpenAPI description, incoming webhooks that
   become events, and configuration export and import as YAML ([API.md](docs/API.md)).
 
 | Devices                                                                        | Calendar and reminders                                         |

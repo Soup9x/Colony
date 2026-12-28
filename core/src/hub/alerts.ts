@@ -5,7 +5,7 @@ import { recordActivity } from '../activity/activity.js';
 import type { Db } from '../db/client.js';
 import { alertRules, alertStates, devices, statusCurrent } from '../db/schema/index.js';
 import type { Severity } from './channels.js';
-import { matches, type EventBus } from './events.js';
+import { matches, NOISY_EVENTS, type EventBus } from './events.js';
 import type { NotifyService } from './notify.js';
 import type { StatusService } from './status.js';
 
@@ -20,9 +20,6 @@ import type { StatusService } from './status.js';
  */
 
 export const ALERT_LIMITS = { maxRules: 200, evalEveryMs: 30_000, metricWindowMs: 60_000 };
-
-/** Event types a rule can't watch: too frequent to be an alert. */
-const NOISY_EVENTS = new Set(['agent.sample', 'agent.updated', 'action.ran', 'board.updated']);
 
 const MetricKey = z
   .string()

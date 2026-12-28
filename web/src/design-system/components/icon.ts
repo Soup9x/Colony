@@ -70,6 +70,7 @@ export const ICONS: Record<string, string> = {
   film: '<rect x="3" y="4" width="18" height="16" rx="2"/><path d="M8 4v16M16 4v16M3 9h5M3 15h5M16 9h5M16 15h5"/>',
   gamepad:
     '<path d="M7.5 7h9a5 5 0 014.9 4.1l.8 4.6a2.6 2.6 0 01-4.6 2L15.5 15h-7l-2.1 2.7a2.6 2.6 0 01-4.6-2l.8-4.6A5 5 0 017.5 7zM8 9.8v3M6.5 11.3h3M15 10.2h.01M17 12.4h.01"/>',
+  bolt: '<path d="M13 3L5 13.5h6L10 21l8-10.5h-6z"/>',
   flag: '<path d="M5 21V4h14l-2.5 5L19 14H5M5 9h11.5M9.5 4v10M14 4v10"/>',
   play: '<circle cx="12" cy="12" r="9"/><path d="M10 8.5l5.5 3.5-5.5 3.5z"/>',
   gauge: '<path d="M5 18.5a9 9 0 1114 0"/><path d="M12 14l4-5"/><circle cx="12" cy="14" r="1.25"/>',

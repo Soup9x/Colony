@@ -344,6 +344,21 @@ export default defineModule({
           value: { host: h.agentId },
         }));
     },
+    /** For automations: the target of start, stop and restart. */
+    async containers(query, { sdk }) {
+      const q = query.trim().toLowerCase();
+      return (await hosts(sdk))
+        .flatMap((h) =>
+          h.containers
+            .filter((c) => `${c.name} ${h.name}`.toLowerCase().includes(q))
+            .map((c) => ({
+              label: c.name,
+              detail: `${h.name} · ${c.image}`,
+              value: { label: c.name, target: target(h.agentId, c.name) },
+            })),
+        )
+        .slice(0, 20);
+    },
   },
 
   actions: { start: action('start'), stop: action('stop'), restart: action('restart') },

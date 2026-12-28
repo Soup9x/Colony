@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.1.0
+
+- Automations can start when a Formula 1 session starts, or 15 minutes before it.
+
 ## 1.0.0
 
 - First version: an integration for a Pitwall server and two widgets. **Race weekend** counts down to

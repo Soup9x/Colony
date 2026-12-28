@@ -49,7 +49,48 @@ export const CORE_EVENT_TYPES: Record<string, string> = {
     'An incoming webhook was called (payload: hookId, name, contentType, body: parsed JSON or text).',
 };
 
+/** What a rule can compare in these types' payloads; modules say it in the event's schema. */
+const CORE_EVENT_FIELDS: Record<string, EventField[]> = {
+  'webhook.received': [{ key: 'name', title: 'Webhook' }],
+};
+
+/** Too frequent, or caused by the rules themselves: no alert rule or automation starts on these. */
+export const NOISY_EVENTS = new Set([
+  'agent.sample',
+  'agent.updated',
+  'action.ran',
+  'board.updated',
+]);
+
+/** The plain values at the top of an event's payload, by its schema. */
+function fieldsOf(schema: Record<string, unknown> | undefined): EventField[] {
+  const plain = new Set(['string', 'number', 'integer', 'boolean']);
+  const properties = (schema?.properties ?? {}) as Record<
+    string,
+    { type?: unknown; title?: unknown; examples?: unknown }
+  >;
+  return Object.entries(properties)
+    .filter(([, p]) => [p.type].flat().some((t) => plain.has(t as string)))
+    .map(([key, p]) => ({
+      key,
+      ...(typeof p.title === 'string' ? { title: p.title } : {}),
+      ...(Array.isArray(p.examples) ? { examples: p.examples.slice(0, 50).map(String) } : {}),
+    }));
+}
+
 export class EventError extends Error {}
+
+export interface EventField {
+  key: string;
+  title?: string;
+  examples?: string[];
+}
+export interface DeclaredEvent {
+  type: string;
+  source: string;
+  description?: string;
+  fields: EventField[];
+}
 
 type Subscriber = (e: ColonyEvent) => unknown;
 
@@ -78,16 +119,20 @@ export class EventBus {
   ) {}
 
   /** All declared types: core plus every installed module's. */
-  declared(): { type: string; source: string; description?: string }[] {
-    const out: { type: string; source: string; description?: string }[] = Object.entries(
-      CORE_EVENT_TYPES,
-    ).map(([type, description]) => ({ type, source: 'core', description }));
+  declared(): DeclaredEvent[] {
+    const out: DeclaredEvent[] = Object.entries(CORE_EVENT_TYPES).map(([type, description]) => ({
+      type,
+      source: 'core',
+      description,
+      fields: CORE_EVENT_FIELDS[type] ?? [],
+    }));
     for (const m of this.manifests()) {
       for (const e of m.events ?? []) {
         out.push({
           type: e.type,
           source: `module:${m.id}`,
           ...(e.description ? { description: e.description } : {}),
+          fields: fieldsOf(e.schema),
         });
       }
     }

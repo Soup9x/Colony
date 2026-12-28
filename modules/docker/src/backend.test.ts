@@ -122,6 +122,13 @@ describe('docker module', () => {
     expect(await core.lookup('hosts', 'p')).toEqual([
       { label: 'pi', detail: '1 running, 0 stopped', value: { host: 'pi' } },
     ]);
+    expect(await core.lookup('containers', 'pihole')).toEqual([
+      {
+        label: 'pihole',
+        detail: 'pi · pihole:latest',
+        value: { label: 'pihole', target: 'container:pi/pihole' },
+      },
+    ]);
     expect(await core.search('pihole')).toEqual([
       {
         title: 'pihole',
