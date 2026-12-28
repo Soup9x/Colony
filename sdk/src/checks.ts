@@ -55,6 +55,26 @@ export function parseDnsServer(input: string): { host: string; port: number; tex
   return { host, port, text: port === 53 ? host : `${inUrl(host)}:${port}` };
 }
 
+export const MAX_DNS_SERVERS = 4;
+
+/**
+ * One or more DNS servers as someone types them (`parseDnsServer`), separated by commas or
+ * spaces, in the order they are asked. null when any of them isn't one, when there are none,
+ * or more than `MAX_DNS_SERVERS`. `text` is the normalized list.
+ */
+export function parseDnsServers(
+  input: string,
+): { servers: { host: string; port: number }[]; text: string } | null {
+  const found = new Map<string, { host: string; port: number }>();
+  for (const typed of input.split(/[\s,]+/).filter(Boolean)) {
+    const server = parseDnsServer(typed);
+    if (!server) return null;
+    found.set(server.text, { host: server.host, port: server.port });
+  }
+  if (!found.size || found.size > MAX_DNS_SERVERS) return null;
+  return { servers: [...found.values()], text: [...found.keys()].join(', ') };
+}
+
 /**
  * Read a check's address:
  *

@@ -9,7 +9,7 @@
  *   await core.start();                       // onInstall + onEnable
  *   expect(await core.widget('summary')).toEqual(...);
  */
-import { parseCheckUrl, parseDnsServer, type CheckTarget } from './checks.ts';
+import { parseCheckUrl, parseDnsServers, type CheckTarget } from './checks.ts';
 import { createFormat, DEFAULT_FORMAT_PREFS, type FormatPrefs } from './format.ts';
 import { isCoreEvent } from './coreEvents.ts';
 import type { Manifest } from './manifest.ts';
@@ -456,9 +456,9 @@ export function createFakeCore(def: ModuleDefinition, opts: FakeCoreOptions = {}
         if (!perms.checks) throw denied('checks');
         const target = parseCheckUrl(check.url);
         if ('error' in target) throw invalid(target.error);
-        const server = check.dnsServer === undefined ? null : parseDnsServer(check.dnsServer);
+        const server = check.dnsServer === undefined ? null : parseDnsServers(check.dnsServer);
         if (check.dnsServer !== undefined && !server)
-          throw invalid('dnsServer must be an IP address, optionally with a port.');
+          throw invalid('dnsServer must be IP addresses, optionally with a port.');
         const { dnsServer: _typed, ...rest } = check;
         return runCheck(
           key,

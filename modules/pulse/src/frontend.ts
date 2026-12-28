@@ -400,7 +400,7 @@ class Page extends Base<PageData, PageElementContext> {
     this.root.replaceChildren(style, page);
   }
 
-  /** Which DNS server the names are looked up at, and for admins where to change it. */
+  /** Which DNS servers the names are looked up at, and for admins where to change it. */
   #showDns(admin: boolean) {
     const d = this.data;
     this.#dns.hidden = !d;
@@ -409,12 +409,12 @@ class Page extends Base<PageData, PageElementContext> {
     const own = "the Colony server's own DNS";
     this.#dns.replaceChildren(
       d.dnsInvalid
-        ? `The DNS server in Pulse's settings isn't an IP address, so names are looked up by ${own}. `
+        ? `The DNS servers in Pulse's settings aren't all IP addresses, so names are looked up by ${own}. `
         : `Names are looked up by ${d.dnsServer ?? own}. `,
     );
     this.#server.placeholder = d.dnsServer ?? "Colony's own";
     if (!admin) return;
-    const change = el('a', '', 'Change DNS server');
+    const change = el('a', '', 'Change DNS servers');
     change.href = '/admin/modules/pulse';
     change.addEventListener('click', (e) => {
       if (e.ctrlKey || e.metaKey || e.shiftKey) return;

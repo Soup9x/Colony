@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { parseCheckUrl, parseDnsServer } from './checks.ts';
+import { parseCheckUrl, parseDnsServer, parseDnsServers } from './checks.ts';
 import { defineModule } from './module.ts';
 import { createFakeCore } from './testing.ts';
 
@@ -69,6 +69,18 @@ describe('parseDnsServer', () => {
       'http://1.2.3.4',
       '1.2.3.4/x',
     ])
+      expect(text(s), s).toBeNull();
+  });
+});
+
+describe('parseDnsServers', () => {
+  it('reads a list in order, without doubles, and refuses it when one is wrong', () => {
+    const text = (s: string) => parseDnsServers(s)?.text ?? null;
+    expect(text('10.0.0.2')).toBe('10.0.0.2');
+    expect(text(' 10.0.0.3,10.0.0.2:53  [fd00::2]:5353, 10.0.0.2 ,')).toBe(
+      '10.0.0.3, 10.0.0.2, [fd00::2]:5353',
+    );
+    for (const s of ['', ' , ', '10.0.0.2, pihole', '1.1.1.1 1.1.1.2 1.1.1.3 1.1.1.4 1.1.1.5'])
       expect(text(s), s).toBeNull();
   });
 });

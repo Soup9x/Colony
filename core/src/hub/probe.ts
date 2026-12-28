@@ -3,7 +3,7 @@ import dns from 'node:dns/promises';
 import http from 'node:http';
 import https from 'node:https';
 import { connect, isIP, type LookupFunction } from 'node:net';
-import { parseCheckUrl, parseDnsServer, type CheckTarget } from '@colony/sdk';
+import { parseCheckUrl, parseDnsServers, type CheckTarget } from '@colony/sdk';
 
 /**
  * One check of one address (`parseCheckUrl` in the SDK reads them):
@@ -36,7 +36,7 @@ const elapsed = (since: number) => Math.max(0, Math.round(performance.now() - si
 
 export interface ProbeOptions {
   timeoutMs?: number;
-  /** The DNS server to look names up at (`parseDnsServer`); null: Colony's own. */
+  /** The DNS servers to look names up at (`parseDnsServers`); null: Colony's own. */
   dnsServer?: string | null;
 }
 
@@ -44,57 +44,95 @@ type Address = { address: string; family: number };
 /** Finds a host's addresses, IPv4 first; an IP address is its own. */
 type Resolve = (host: string) => Promise<Address[]>;
 
-/** A failed lookup at a chosen DNS server, with a reason that names the server. */
+/** A failed lookup at the chosen DNS servers, with a reason that names them. */
 class LookupError extends Error {}
 
-/** Two tries; c-ares waits longer for the second one. */
-const waits = (timeoutMs: number) => ({ timeout: Math.floor(timeoutMs / 3), tries: 2 });
+type Server = { host: string; port: number };
 
-const resolverAt = (server: { host: string; port: number }, timeoutMs: number) => {
-  const resolver = new dns.Resolver(waits(timeoutMs));
-  resolver.setServers([
-    `${isIP(server.host) === 6 ? `[${server.host}]` : server.host}:${server.port}`,
-  ]);
-  return resolver;
-};
+/** Answers, too: asking another server about the same name is no use. */
+const FINAL = ['ENOTFOUND', 'ENODATA'];
+
+/**
+ * Ask the servers in order until one answers: the next one is asked when one doesn't answer,
+ * fails or refuses. Twice around, the second time with more patience; together they get the
+ * time one would have. (c-ares can take several servers too, but stops at one that refuses.)
+ * Without servers it's Colony's own.
+ */
+async function ask<T>(
+  servers: Server[],
+  timeoutMs: number,
+  question: (resolver: dns.Resolver) => Promise<T>,
+): Promise<T> {
+  const tryMs = Math.floor(timeoutMs / 3 / Math.max(1, servers.length));
+  if (!servers.length) return question(new dns.Resolver({ timeout: tryMs, tries: 2 }));
+  let failure: unknown;
+  for (const patience of [1, 2]) {
+    for (const s of servers) {
+      const resolver = new dns.Resolver({ timeout: tryMs * patience, tries: 1 });
+      resolver.setServers([`${isIP(s.host) === 6 ? `[${s.host}]` : s.host}:${s.port}`]);
+      try {
+        return await question(resolver);
+      } catch (err) {
+        const code = codeOf(err);
+        if (FINAL.includes(code)) throw err;
+        // A server that said no is a better reason than one that said nothing.
+        if (!failure || !SILENT.includes(code)) failure = err;
+      }
+    }
+  }
+  throw failure;
+}
+
+const SILENT = ['ETIMEOUT', 'ECONNREFUSED'];
+const codeOf = (err: unknown) => (err as NodeJS.ErrnoException).code ?? '';
 
 function resolverFor(dnsServer: string | null, timeoutMs: number): Resolve {
-  const server = dnsServer ? parseDnsServer(dnsServer) : null;
+  const chosen = dnsServer ? parseDnsServers(dnsServer) : null;
   return async (host) => {
     const family = isIP(host);
     if (family) return [{ address: host, family }];
     // `localhost` and containers' names: only Colony's own lookup can know those.
-    if (!server || !host.includes('.')) {
+    if (!chosen || !host.includes('.')) {
       const all = await dns.lookup(host, { all: true });
       return all.sort((a, b) => a.family - b.family);
     }
-    const resolver = resolverAt(server, timeoutMs);
+    const { servers } = chosen;
     try {
-      return (await resolver.resolve4(host)).map((address) => ({ address, family: 4 }));
+      return (await ask(servers, timeoutMs, (r) => r.resolve4(host))).map((address) => ({
+        address,
+        family: 4,
+      }));
     } catch (err) {
-      if ((err as NodeJS.ErrnoException).code !== 'ENODATA') throw lookupError(err, dnsServer!);
+      if ((err as NodeJS.ErrnoException).code !== 'ENODATA') throw lookupError(err, chosen);
     }
     // The name exists without an IPv4 address.
     try {
-      return (await resolver.resolve6(host)).map((address) => ({ address, family: 6 }));
+      return (await ask(servers, timeoutMs, (r) => r.resolve6(host))).map((address) => ({
+        address,
+        family: 6,
+      }));
     } catch (err) {
-      throw lookupError(err, dnsServer!);
+      throw lookupError(err, chosen);
     }
   };
 }
 
-function lookupError(err: unknown, server: string): LookupError {
+function lookupError(err: unknown, asked: { servers: Server[]; text: string }): LookupError {
+  const many = asked.servers.length > 1;
+  const who = many ? `The DNS servers ${asked.text}` : `The DNS server ${asked.text}`;
   switch ((err as NodeJS.ErrnoException).code) {
     case 'ENOTFOUND':
-      return new LookupError(`The DNS server ${server} doesn't know this name`);
+      return new LookupError(`${who} ${many ? "don't" : "doesn't"} know this name`);
     case 'ENODATA':
-      return new LookupError(`The DNS server ${server} has no address for this name`);
+      return new LookupError(`${who} ${many ? 'have' : 'has'} no address for this name`);
     case 'ESERVFAIL':
-      return new LookupError(`The DNS server ${server} failed to look up this name`);
+      return new LookupError(`${who} failed to look up this name`);
     case 'EREFUSED':
-      return new LookupError(`The DNS server ${server} refused the question`);
+      return new LookupError(`${who} refused the question`);
     default:
-      return new LookupError(`The DNS server ${server} didn't answer`);
+      return new LookupError(
+        many ? `None of the DNS servers ${asked.text} answered` : `${who} didn't answer`,
+      );
   }
 }
 
@@ -231,19 +269,18 @@ async function probeDns(
   dnsServer: string | null,
 ): Promise<Probe> {
   // The check's own server, else the one the check's owner chose, else Colony's.
-  let server = dnsServer ? parseDnsServer(dnsServer) : null;
+  let servers: Server[] = (dnsServer && parseDnsServers(dnsServer)?.servers) || [];
   if (t.server) {
     try {
       const host = (await resolve(t.server.host))[0]!.address;
-      server = { host, port: t.server.port, text: '' };
+      servers = [{ host, port: t.server.port }];
     } catch {
       return down('DNS server not found');
     }
   }
-  const resolver = server ? resolverAt(server, timeoutMs) : new dns.Resolver(waits(timeoutMs));
   const started = performance.now();
   try {
-    const records = (await resolver.resolve(t.name, t.type)) as unknown[];
+    const records = (await ask(servers, timeoutMs, (r) => r.resolve(t.name, t.type))) as unknown[];
     if (!records.length) return down(`No ${t.type} record`);
     return { ...NOTHING, state: 'up', responseMs: elapsed(started), reason: null };
   } catch (err) {
@@ -254,7 +291,9 @@ async function probeDns(
         return down(`No ${t.type} record`);
       case 'ETIMEOUT':
       case 'ECONNREFUSED':
-        return down("The DNS server didn't answer");
+        return down(
+          servers.length > 1 ? 'None of the DNS servers answered' : "The DNS server didn't answer",
+        );
       case 'ESERVFAIL':
         return down('The DNS server failed to look it up');
       case 'EREFUSED':

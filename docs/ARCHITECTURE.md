@@ -852,8 +852,8 @@ the address's scheme (`parseCheckUrl` in the SDK, shared with the fake core; the
 `core/src/hub/probe.ts`): `http(s)://` is up for any answer below 500, and TLS isn't verified
 (self-signed homelab apps; nothing is read); `tcp://host:port` when the port accepts a
 connection; `dns://server/name?type=A` when the record exists; `ping://host` on an ICMP reply.
-A check may name a DNS server (`dnsServer`, an IP address; `core.checks.dns_server`): the core then
-looks names up there and connects to what it answered, IPv4 first. Names without a dot always go
+A check may name up to four DNS servers (`dnsServer`, IP addresses; `core.checks.dns_server`): the
+core then looks names up there, going on to the next when one doesn't answer or fails, and connects to what it answered, IPv4 first. Names without a dot always go
 to the machine's own lookup. Ping runs the image's `ping` with fixed arguments and an IP address the core resolved. The core
 is not root and has no raw sockets; it works because Docker opens `net.ipv4.ping_group_range`
 in containers. Where that isn't so the result is `unknown` with a reason, never `down`. The module

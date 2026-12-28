@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.4.0
+
+- The DNS setting takes **up to four DNS servers**, separated by commas. They are asked in order:
+  the next one when one doesn't answer or fails. The server you already entered stays.
+- Needs a Colony with module API revision 21.
+
 ## 1.3.0
 
 - **DNS server** (in the module's settings): the DNS server that looks up the names in your

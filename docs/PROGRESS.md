@@ -20,6 +20,11 @@ created on 2026-12-22 (`agent/internal/update/keys/release-2026.pem`).
 
 ### After v1 (2026-12-19)
 
+- **Several DNS servers for Pulse** (branch `claude/project-thread-dw985k`, 2026-12-28): asked for by
+  the owner. The setting takes up to four, separated by commas. `pulse` 1.4.0, module API revision 21
+  (`dnsServer` may be a list, `parseDnsServers`), no migration.
+  - **Decision: asked in order, like an operating system does**: the next one when one doesn't
+    answer, fails or refuses; "no such name" is an answer. They share one check's time limit.
 - **A DNS server for Pulse** (branch `claude/project-thread-dw985k`, 2026-12-28): asked for by the
   owner. Pulse's settings take the IP address of the DNS server that looks up the names in all
   monitors; empty is the Colony server's own, as before. `pulse` 1.3.0, module API revision 20

@@ -199,6 +199,58 @@ describe('DNS checks', () => {
     ).toMatchObject({ state: 'down', reason: "The DNS server 127.0.0.1:9 didn't answer" });
   });
 
+  it('goes on to the next server when one fails, but not when the name is unknown', async () => {
+    // Never answers, and one that isn't there.
+    const silent = createSocket('udp4');
+    await new Promise<void>((r) => silent.bind(0, '127.0.0.1', r));
+    const mute = `127.0.0.1:${silent.address().port}`;
+    // Knows every name, so that asking it would show.
+    let asked = 0;
+    const second = createSocket('udp4');
+    second.on('message', (q, from) => {
+      asked++;
+      const head = Buffer.from(q.subarray(0, 12));
+      head.writeUInt16BE(0x8180, 2);
+      head.writeUInt16BE(1, 6);
+      head.writeUInt16BE(0, 10);
+      let end = 12;
+      while (q[end]) end += q[end]! + 1;
+      const answer = Buffer.from([0xc0, 12, 0, 1, 0, 1, 0, 0, 0, 60, 0, 4, 127, 0, 0, 1]);
+      second.send(Buffer.concat([head, q.subarray(12, end + 5), answer]), from.port, from.address);
+    });
+    await new Promise<void>((r) => second.bind(0, '127.0.0.1', r));
+    const all = `127.0.0.1:${second.address().port}`;
+    const web = createServer((_req, res) => res.end());
+    await new Promise<void>((r) => web.listen(0, '127.0.0.1', r));
+    const { port } = web.address() as AddressInfo;
+    try {
+      for (const dead of [mute, '127.0.0.1:9'])
+        expect(
+          await probe(`http://home.lan:${port}/`, { dnsServer: `${dead}, ${at}`, timeoutMs: 1500 }),
+        ).toMatchObject({ state: 'up' });
+      expect(
+        await probe('dns:///nas.lan', { dnsServer: `${mute}, ${at}`, timeoutMs: 1500 }),
+      ).toMatchObject({ state: 'up' });
+      expect(await probe(`tcp://gone.lan:${port}`, { dnsServer: `${at}, ${all}` })).toMatchObject({
+        reason: `The DNS servers ${at}, ${all} don't know this name`,
+      });
+      expect(asked).toBe(0);
+      expect(
+        await probe(`tcp://refused.lan:${port}`, { dnsServer: `${at}, ${all}` }),
+      ).toMatchObject({ state: 'up' });
+      expect(asked).toBe(1);
+      const started = performance.now();
+      expect(
+        await probe('ping://home.lan', { dnsServer: `${mute}, 127.0.0.1:9`, timeoutMs: 1500 }),
+      ).toMatchObject({ reason: `None of the DNS servers ${mute}, 127.0.0.1:9 answered` });
+      expect(performance.now() - started).toBeLessThan(3000);
+    } finally {
+      silent.close();
+      second.close();
+      web.close();
+    }
+  });
+
   it('is asked by DNS checks that name no server of their own', async () => {
     expect(await probe('dns:///nas.lan', { dnsServer: at })).toMatchObject({ state: 'up' });
     expect(await probe(`dns://${at}/nas.lan`, { dnsServer: '127.0.0.1:9' })).toMatchObject({

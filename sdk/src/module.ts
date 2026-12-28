@@ -148,7 +148,7 @@ export interface CheckResult {
   key: string;
   url: string;
   intervalSec: number;
-  /** The DNS server it asks instead of Colony's own; absent or null: Colony's own. */
+  /** The DNS servers it asks instead of Colony's own, normalized; absent or null: Colony's own. */
   dnsServer?: string | null;
   /**
    * `unknown` until the first check has run, and with a `reason` when Colony itself can't do
@@ -338,7 +338,9 @@ export interface Sdk {
      * `dns://server/name?type=A` (API revision 3).
      *
      * `dnsServer` (API revision 20) is the DNS server to look names up at instead of the one
-     * Colony itself uses, as `parseDnsServer` reads it. Names without a dot (`localhost`, a
+     * Colony itself uses, as `parseDnsServer` reads it. Since API revision 21 it may be several,
+     * as `parseDnsServers` reads them: the next one is asked when one doesn't answer or can't
+     * look a name up, but not when it answers that the name doesn't exist. Names without a dot (`localhost`, a
      * container's name) still go to Colony's own, and so does everything without it.
      */
     watch(

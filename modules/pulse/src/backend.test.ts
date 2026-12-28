@@ -121,14 +121,17 @@ describe('pulse', () => {
     expect(core.metrics.filter((m) => m.key === 'pulse.response_ms')).toHaveLength(4);
   });
 
-  it('looks names up at the DNS server from the settings', async () => {
-    const { core, tick } = setup({ dnsServer: ' 192.168.1.2 ' });
+  it('looks names up at the DNS servers from the settings', async () => {
+    const { core, tick } = setup({ dnsServer: ' 192.168.1.2,192.168.1.3 ' });
     await core.start();
     await core.action('add', null, { name: 'Wiki', url: 'http://wiki.lan' });
-    expect(core.checks.get('m:wiki')).toMatchObject({ dnsServer: '192.168.1.2' });
+    expect(core.checks.get('m:wiki')).toMatchObject({ dnsServer: '192.168.1.2, 192.168.1.3' });
     await tick();
-    expect(core.checks.get('m:wiki')).toMatchObject({ dnsServer: '192.168.1.2' });
-    expect(await page(core)).toMatchObject({ dnsServer: '192.168.1.2', dnsInvalid: false });
+    expect(core.checks.get('m:wiki')).toMatchObject({ dnsServer: '192.168.1.2, 192.168.1.3' });
+    expect(await page(core)).toMatchObject({
+      dnsServer: '192.168.1.2, 192.168.1.3',
+      dnsInvalid: false,
+    });
   });
 
   it('keeps checking with the usual DNS when the setting is empty or no address', async () => {
@@ -150,14 +153,23 @@ describe('pulse', () => {
     const props = manifest.settingsSchema!.properties as Record<string, { pattern?: string }>;
     const pattern = props.dnsServer!.pattern!;
     const re = new RegExp(pattern, 'u');
-    for (const s of ['', '192.168.1.2', '10.0.0.1:5353', 'fd00::2', '[fd00::2]:5353'])
+    for (const s of [
+      '',
+      '192.168.1.2',
+      '10.0.0.1:5353',
+      'fd00::2',
+      '[fd00::2]:5353',
+      '192.168.1.2, 192.168.1.3',
+      '1.1.1.1 fd00::2, 8.8.8.8,9.9.9.9',
+    ])
       expect(re.test(s), s).toBe(true);
     for (const s of [
       'pihole.lan',
       '192.168.1',
       '192.168.1.300',
       'https://1.1.1.1',
-      '1.1.1.1, 8.8.8.8',
+      '1.1.1.1, pihole',
+      '1.1.1.1,1.1.1.2,1.1.1.3,1.1.1.4,1.1.1.5',
     ])
       expect(re.test(s), s).toBe(false);
   });
