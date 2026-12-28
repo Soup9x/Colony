@@ -209,6 +209,10 @@ describe('the widgets', () => {
     expect(await core.lookup('guests', 'we')).toEqual([
       { label: 'web', detail: '100 on pve1', value: { vm: 'web (100)' } },
     ]);
+    // What an automation needs to start or stop one.
+    expect(await core.lookup('power', 'we')).toEqual([
+      { label: 'web', detail: '100 on pve1', value: { name: 'web', vm: 'qemu/100' } },
+    ]);
   });
 });
 
