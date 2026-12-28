@@ -20,6 +20,9 @@ created on 2026-12-22 (`agent/internal/update/keys/release-2026.pem`).
 
 ### After v1 (2026-12-19)
 
+- **Remote is no longer a desktop tab** (branch `claude/project-thread-4moww9`, 2026-12-28): asked for
+  by the owner. It is in the menu under the user's name instead; phones keep it in the tab bar. Web
+  only. Tests: `e2e/tests/top-nav.spec.ts`.
 - **Automations** (branch `claude/project-thread-h5fkgz`, 2026-12-28): asked for by the owner.
   Admin → Automations: when a problem shows up, a device goes down, an alert fires, an event
   happens or at a time of day, then notify, run an action or change what a screen shows. Module API

@@ -26,14 +26,14 @@ test('tabs that do not fit are under More', async ({ page }) => {
   const nav = page.getByRole('navigation', { name: 'Main' });
   const tabs = nav.getByRole('link');
   const more = nav.getByRole('button', { name: 'More' });
-  await expect(tabs).toHaveCount(8);
+  await expect(tabs).toHaveCount(7);
   await expect(more).toBeHidden();
 
   for (const width of [1067, 800, 641]) {
     await page.setViewportSize({ width, height: 800 });
     await expect(async () => {
       if ((await more.getAttribute('aria-expanded')) === 'false') await more.click();
-      await expect(tabs).toHaveCount(8, { timeout: 500 });
+      await expect(tabs).toHaveCount(7, { timeout: 500 });
     }).toPass();
     // Nothing is cut off or under the search button.
     const end = (await page.locator('.topbar-end').boundingBox())!;
@@ -64,6 +64,9 @@ test('phones have the main pages along the bottom', async ({ page }) => {
     'Devices',
     'More',
   ]);
+  const menu = await openAccountMenu(page);
+  await expect(menu.getByRole('link', { name: 'Remote' })).toHaveCount(0); // it's in the bar
+  await page.keyboard.press('Escape');
   const box = (await nav.boundingBox())!;
   expect(Math.round(box.y + box.height)).toBe(844);
   await expect(nav.getByRole('link', { name: 'Boards' })).toHaveAttribute('aria-current', 'page');
@@ -86,7 +89,9 @@ test('phones have the main pages along the bottom', async ({ page }) => {
   await expect(more).toHaveClass(/active/);
 });
 
-test('the account menu has the settings and the light or dark switch', async ({ page }) => {
+test('the account menu has the remote, the settings and the light or dark switch', async ({
+  page,
+}) => {
   await page.goto('/boards');
   const mode = () => page.evaluate(() => document.documentElement.dataset.theme);
   const before = await mode();
@@ -105,4 +110,7 @@ test('the account menu has the settings and the light or dark switch', async ({ 
   await menu.getByRole('link', { name: 'Settings' }).click();
   await expect(page).toHaveURL(/\/settings\/general$/);
   await expect(menu).toHaveCount(0);
+  await openAccountMenu(page);
+  await menu.getByRole('link', { name: 'Remote' }).click();
+  await expect(page).toHaveURL(/\/remote$/);
 });

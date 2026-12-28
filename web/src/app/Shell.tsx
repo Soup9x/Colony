@@ -28,7 +28,8 @@ export function Shell() {
   const tabs: NavItem[] = [
     { to: '/', label: t('nav.dashboard'), icon: 'grid', end: true },
     { to: '/boards', label: t('nav.boards'), icon: 'layout' },
-    { to: '/remote', label: t('nav.remote'), icon: 'remote' },
+    // Made for a phone; wider windows have it in the account menu.
+    ...(phone ? [{ to: '/remote', label: t('nav.remote'), icon: 'remote' }] : []),
     { to: '/devices', label: t('nav.devices'), icon: 'server' },
     ...(pages.data?.items ?? [])
       .filter((p) => p.nav && !p.admin)
