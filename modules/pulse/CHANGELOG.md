@@ -1,5 +1,14 @@
 # Changelog
 
+## 1.6.0
+
+- **Pause alerts** on every monitor, and **Pause all alerts** above them: for an hour, 4 hours, a
+  day, a week, or until you resume. Checks, uptime and incidents go on. If a monitor went down
+  meanwhile and still is when the pause ends, you hear about it then. Also in Ctrl+K and in
+  automations.
+- **Notify while a monitor stays down**: once, as before, or again every 15 minutes up to every day
+  until it is back. One choice in the module's settings, and any monitor can have its own.
+
 ## 1.5.0
 
 - **Check now** on every monitor, and **Check all now** above them: a check when you ask for it.

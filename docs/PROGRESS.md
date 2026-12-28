@@ -20,6 +20,16 @@ created on 2026-12-22 (`agent/internal/update/keys/release-2026.pem`).
 
 ### After v1 (2026-12-19)
 
+- **Pulse: pause alerts, and notify again while down** (branch `claude/project-thread-qwriko`,
+  2026-12-28): asked for by the owner. `pulse` 1.6.0; no new module API revision, no migration.
+  - **Decision: a pause holds back notifications only.** Checks, uptime, incidents, events and the
+    Needs attention list go on (the list says "alerts paused"), so alert rules and automations made
+    by hand do too. Leaving a paused monitor off the list would look like "fixed" to automations.
+  - **Decision: an outage held back is told when the pause ends** if it is still going on; one that
+    ended meanwhile is never mentioned.
+  - How often to repeat is a setting for all monitors (default: once, as before), and each monitor
+    can have its own.
+
 - **Tailscale** (branch `claude/project-thread-5ei1mj`, 2026-12-28): asked for by the owner. New module
   `tailscale` 1.0.0 with three widgets (overview, machines, routes), Needs attention and a status per
   machine. No API revision, no migration, no new dependency.

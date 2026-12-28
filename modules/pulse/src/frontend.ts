@@ -4,8 +4,11 @@ import {
   blocksOf,
   describeUrl,
   fieldsOf,
+  PAUSES,
   percent,
   PERIODS,
+  REPEAT_AS_SET,
+  REPEATS,
   schemeOf,
   urlOf,
   type Block,
@@ -38,6 +41,9 @@ const STYLE = `
   .name { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-weight: var(--colony-weight-medium); }
   .num { font-variant-numeric: tabular-nums; white-space: nowrap; }
   .muted { color: var(--colony-color-text-muted); }
+  .badge { color: var(--colony-color-text-muted); border: 1px solid var(--colony-color-border); border-radius: var(--colony-radius);
+    padding: 0 var(--colony-space-1); font-size: var(--colony-text-xs); white-space: nowrap; }
+  .choose { display: flex; flex-wrap: wrap; align-items: center; gap: var(--colony-space-2); }
   .down { color: var(--colony-color-down); }
   .note { color: var(--colony-color-text-muted); font-size: var(--colony-text-xs); margin: 0; }
   .note.error { color: var(--colony-color-down); }
@@ -180,6 +186,17 @@ function sinceText(m: MonitorView, ctx: ElementContext | null) {
   return m.state === 'down' ? `Down since ${when}: ${m.reason ?? 'no answer'}` : `Up since ${when}`;
 }
 
+/** Whether a monitor's alerts are paused, and until when. */
+function pauseText(m: MonitorView, ctx: ElementContext | null) {
+  if (!m.pause) return '';
+  if (!m.pause.until) return 'Alerts paused until someone resumes them';
+  return `Alerts paused until ${ctx?.format ? ctx.format.dateTime(m.pause.until) : m.pause.until}`;
+}
+
+/** The state, and that nobody hears about it. */
+const stateText = (m: MonitorView, ctx: ElementContext | null) =>
+  [sinceText(m, ctx), pauseText(m, ctx)].filter(Boolean).join(' · ');
+
 /** Shared plumbing: the shell sets these properties; render once per task. */
 abstract class Base<D, C extends ElementContext = ElementContext> extends HTMLElement {
   #data: D | null = null;
@@ -240,10 +257,11 @@ class List extends Base<ListData> {
     const pad = el('div', 'pad scroll');
     for (const m of this.data.monitors) {
       const row = el('div', 'row');
-      row.title = sinceText(m, this.context);
+      row.title = stateText(m, this.context);
       row.append(
         dot(m),
         el('span', 'name', m.name),
+        ...(m.pause ? [el('span', 'badge', 'Paused')] : []),
         el('span', 'num muted', percent(m.uptime.d1)),
         el(
           'span',
@@ -274,7 +292,7 @@ class Single extends Base<MonitorData> {
       number('Response', ms(m.responseMs)),
     );
     pad.append(head, numbers);
-    pad.append(el('p', m.state === 'down' ? 'note error' : 'note', sinceText(m, this.context)));
+    pad.append(el('p', m.state === 'down' ? 'note error' : 'note', stateText(m, this.context)));
     if (d.response && d.response.x.length >= 2) {
       const c = document.createElement('colony-chart') as HTMLElement & { data: unknown };
       c.className = 'chart';
@@ -385,6 +403,7 @@ class Page extends Base<PageData, PageElementContext> {
   #kindFields: [Kind, HTMLElement][] = [];
   #hint = el('p', 'note hint');
   #interval = el('select');
+  #repeat = el('select');
   #submit = el('colony-button' as 'button', '', 'Add');
   #cancel = el('colony-button' as 'button', '', 'Cancel');
   #message = el('p', 'note');
@@ -396,6 +415,8 @@ class Page extends Base<PageData, PageElementContext> {
   #over: { id: string; from: number } | null = null;
   /** Checks someone asked for: by monitor id, or ALL. */
   #checking = new Set<string>();
+  /** Whose "pause for how long?" is open: a monitor's id, or ALL. */
+  #pausing: string | null = null;
   #checked = new Map<string, { text: string; error: boolean }>();
 
   protected override render() {
@@ -403,6 +424,7 @@ class Page extends Base<PageData, PageElementContext> {
     const admin = !!this.context?.runAction && !this.context.readOnly;
     if (this.#form) this.#form.hidden = !admin;
     this.#showDns(admin);
+    this.#showRepeat();
     // The list is drawn anew: whoever was on it with the keyboard stays where they were.
     const focused = (this.root.activeElement as HTMLElement | null)?.dataset.key;
     this.#list.replaceChildren(...this.#content(admin));
@@ -464,6 +486,12 @@ class Page extends Base<PageData, PageElementContext> {
       this.#interval.append(o);
     }
     this.#interval.value = '60';
+    for (const [min, label] of [[REPEAT_AS_SET, ''] as [number, string], ...REPEATS]) {
+      const o = el('option', '', label);
+      o.value = String(min);
+      this.#repeat.append(o);
+    }
+    this.#repeat.value = String(REPEAT_AS_SET);
     const field = (label: string | HTMLElement, input: HTMLElement, cls = '') => {
       const l = el('label', cls);
       l.append(label, input);
@@ -491,6 +519,7 @@ class Page extends Base<PageData, PageElementContext> {
       record,
       server,
       field('How often', this.#interval, 'narrow'),
+      field('Notify while down', this.#repeat),
       this.#submit,
       this.#cancel,
       this.#hint,
@@ -528,6 +557,17 @@ class Page extends Base<PageData, PageElementContext> {
     this.#dns.append(change);
   }
 
+  /** The first choice of "Notify while down" says what the settings come to. */
+  #showRepeat() {
+    const d = this.data;
+    const set = REPEATS.find(([min]) => min === d?.repeatMin)?.[1].toLowerCase();
+    const o = this.#repeat.options[0]!;
+    o.textContent =
+      d?.notify === false ? 'As in the settings (off)' : `As in the settings (${set ?? 'once'})`;
+    // With notifications off there's nothing to repeat.
+    this.#repeat.disabled = d?.notify === false;
+  }
+
   get #kindNow() {
     return this.#kind.value as Kind;
   }
@@ -560,6 +600,7 @@ class Page extends Base<PageData, PageElementContext> {
     this.#interval.value = String(
       INTERVALS.some(([s]) => s === m?.intervalSec) ? m!.intervalSec : 60,
     );
+    this.#repeat.value = String(m?.repeatMin ?? REPEAT_AS_SET);
     this.#submit.textContent = m ? 'Save' : 'Add';
     this.#cancel.hidden = !m;
     if (m) this.#name.focus();
@@ -596,6 +637,7 @@ class Page extends Base<PageData, PageElementContext> {
         server: this.#server.value,
       }),
       intervalSec: Number(this.#interval.value),
+      repeatMin: Number(this.#repeat.value),
     };
     if (!params.name || !this.#address.value.trim()) return;
     this.#submit.setAttribute('loading', '');
@@ -634,6 +676,57 @@ class Page extends Base<PageData, PageElementContext> {
     return b;
   }
 
+  /** "Pause alerts", which asks for how long, or "Resume alerts". */
+  #pauseButton(id: string, paused: boolean) {
+    const all = id === ALL ? 'all ' : '';
+    const b = el('colony-button' as 'button', '', `${paused ? 'Resume' : 'Pause'} ${all}alerts`);
+    b.dataset.key = `pause:${id}`;
+    b.setAttribute('size', 'sm');
+    b.setAttribute('variant', 'ghost');
+    b.addEventListener('click', () => {
+      if (paused) return void this.#setPause('resume', id);
+      this.#pausing = this.#pausing === id ? null : id;
+      this.queue();
+    });
+    return b;
+  }
+
+  async #setPause(action: 'pause' | 'resume', id: string, minutes?: number) {
+    this.#pausing = null;
+    this.queue();
+    const run = this.context?.runAction;
+    if (!run) return;
+    try {
+      const r = await run(`pulse.${action}`, null, {
+        ...(id === ALL ? {} : { monitor: id }),
+        ...(minutes === undefined ? {} : { minutes }),
+      });
+      // The badge and the line on each card say it; a message here would soon be out of date.
+      if (r.status !== 'cancelled') this.#checked.delete(id);
+      this.context?.refresh?.();
+    } catch (err) {
+      this.#checked.set(id, { text: (err as Error).message, error: true });
+    }
+    this.queue();
+  }
+
+  /** For how long, under the button that was pressed. */
+  #pauseChoices(id: string): Node[] {
+    if (this.#pausing !== id) return [];
+    const box = el('div', 'choose');
+    box.setAttribute('role', 'group');
+    box.setAttribute('aria-label', 'Pause alerts for how long');
+    box.append(el('span', 'note', 'Checks go on. Pause alerts for:'));
+    for (const [minutes, label] of PAUSES) {
+      const b = el('colony-button' as 'button', '', label);
+      b.dataset.key = `pause:${id}:${minutes}`;
+      b.setAttribute('size', 'sm');
+      b.addEventListener('click', () => void this.#setPause('pause', id, minutes));
+      box.append(b);
+    }
+    return [box];
+  }
+
   /** What the last asked-for check said. */
   #checkedNote(id: string): Node[] {
     const c = this.#checked.get(id);
@@ -668,8 +761,11 @@ class Page extends Base<PageData, PageElementContext> {
       legend.append(item);
     }
     tools.append(seg, legend);
-    if (admin) tools.append(this.#checkButton(ALL, 'Check all now'));
-    return [tools, ...this.#checkedNote(ALL)];
+    if (admin) {
+      const allPaused = this.data!.monitors.every((m) => m.pause);
+      tools.append(this.#checkButton(ALL, 'Check all now'), this.#pauseButton(ALL, allPaused));
+    }
+    return [tools, ...this.#pauseChoices(ALL), ...this.#checkedNote(ALL)];
   }
 
   /** The period as blocks to point at, tap or walk through with the arrow keys. */
@@ -767,6 +863,7 @@ class Page extends Base<PageData, PageElementContext> {
     const card = el('div', 'card');
     const top = el('div', 'row');
     top.append(dot(m), el('span', 'name', m.name));
+    if (m.pause) top.append(el('span', 'badge', 'Alerts paused'));
     if (admin) {
       const edit = el('colony-button' as 'button', '', 'Edit');
       edit.setAttribute('size', 'sm');
@@ -779,7 +876,12 @@ class Page extends Base<PageData, PageElementContext> {
         if (this.#editing === m.id) this.#edit(null);
         void this.#run('remove', { id: m.id });
       });
-      top.append(this.#checkButton(m.id, 'Check now'), edit, remove);
+      top.append(
+        this.#checkButton(m.id, 'Check now'),
+        this.#pauseButton(m.id, !!m.pause),
+        edit,
+        remove,
+      );
     }
     const numbers = el('div', 'numbers');
     numbers.append(
@@ -790,15 +892,18 @@ class Page extends Base<PageData, PageElementContext> {
     );
     const f = this.context?.format;
     const last = m.checkedAt && f ? ` · Last checked ${f.relative(m.checkedAt)}` : '';
+    const paused = pauseText(m, this.context);
     const state = sinceText(m, this.context) + last;
     const bars = this.data!.bars[m.id];
     card.append(
       top,
       el('span', 'url', describeUrl(m.url)),
+      ...this.#pauseChoices(m.id),
       ...this.#checkedNote(m.id),
       ...(bars ? this.#bars(m, bars) : []),
       numbers,
       el('p', m.state === 'down' ? 'note error' : 'note', state),
+      ...(paused ? [el('p', 'note', `${paused}.`)] : []),
     );
     return card;
   }

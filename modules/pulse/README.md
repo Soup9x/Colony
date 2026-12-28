@@ -11,6 +11,9 @@ answer?
   happened; click it to keep it open.
 - **Check now** on a monitor, or _Check all now_, does a check without waiting for the next time.
   It counts like any other check, so a failed one can be what makes a monitor count as down.
+- **Pause alerts** on a monitor, or _Pause all alerts_, stops Pulse's notifications for an hour,
+  4 hours, a day, a week, or until you resume them. The checks go on. A monitor that went down
+  meanwhile and still is when the pause ends is notified about then; one that is back by then isn't.
 - **Widgets:** _Uptime_ (all monitors in a list) and _Monitor_ (one monitor with its
   response time over 24 hours, 7 days or 30 days).
 - **When something goes down:** a notification to your channels (and another when it is
@@ -63,9 +66,13 @@ also what happens when the network between them is the problem.
   - Names without a dot, such as a container's name, are still looked up by the Colony server.
   - A DNS monitor with its own server keeps asking only that one.
 - **Failed checks before a monitor counts as down** (default 2).
+- **Notify while a monitor stays down** (default: once). Or again every 15 minutes up to every
+  day, until it is back. A monitor can have its own choice, in its form on the Pulse page.
 - **Notify when a monitor goes down or recovers** (default on). Turn it off if you'd rather
   use an alert rule (kind _status_, scope _module: Pulse_, or an _event_ rule on
   `monitor.down`), for example to pick channels or a severity.
+  Pausing a monitor's alerts and repeating them are about Pulse's own notifications: alert rules
+  and automations you made go on. A maintenance window quiets alert rules too.
 
 ## Limits
 
