@@ -1,4 +1,4 @@
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { createDb } from '../db/client.js';
 import { runMigrations } from '../db/migrate.js';
 import { createTestDatabase, TEST_DB_URL } from '../test/db.js';
@@ -86,7 +86,8 @@ describe.runIf(TEST_DB_URL)('CheckService (integration)', () => {
     await t?.drop();
   });
 
-  const settle = () => new Promise((r) => setTimeout(r, 50));
+  /** Until the checks that `ensure` queued have run and are stored, however slow the machine is. */
+  const settle = () => vi.waitFor(() => expect(svc['queue'].size).toBe(0), { timeout: 4000 });
 
   it('creates a check, runs it at once, and reports state changes as events', async () => {
     const first = await svc.ensure('apps', 'sonarr', {
