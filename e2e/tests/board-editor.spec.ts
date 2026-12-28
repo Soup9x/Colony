@@ -131,9 +131,9 @@ test('widgets are grouped into a section together, and ungrouped again', async (
   await page.setViewportSize({ width: 1070, height: 1300 });
   await expect(page.locator('[data-breakpoint="md"]')).toBeVisible();
   await edit.click();
-  const handle = (await cell('Router').locator('.item-handle').boundingBox())!;
+  // The cells are still sliding to their places at this width; hover waits until the handle is still.
+  await cell('Router').locator('.item-handle').hover();
   const films = (await cell('Films').boundingBox())!;
-  await page.mouse.move(handle.x + handle.width / 2, handle.y + handle.height / 2);
   await page.mouse.down();
   await page.mouse.move(films.x + 60, films.y + films.height - 30, { steps: 20 });
   await page.mouse.up();
