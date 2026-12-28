@@ -20,6 +20,25 @@ created on 2026-12-22 (`agent/internal/update/keys/release-2026.pem`).
 
 ### After v1 (2026-12-19)
 
+- **Automations** (branch `claude/project-thread-h5fkgz`, 2026-12-28): asked for by the owner.
+  Admin → Automations: when a problem shows up, a device goes down, an alert fires, an event
+  happens or at a time of day, then notify, run an action or change what a screen shows. Module API
+  revision 19, migration 0027, no new dependency. ARCHITECTURE.md §5.11a.
+  - **Decision: triggers read what Colony already knows** (the Needs attention list, statuses, alert
+    rules, declared events), so most modules take part without a change.
+  - **Decision: confirming moves to when the rule is made.** Actions still go through
+    `ActionService.run`; a rule that has one can't be saved without the admin's standing yes. API
+    keys can't touch automations. Nothing new reaches agents.
+  - Against runaway rules: a cooldown per thing, and at most 30 runs an hour per rule.
+  - Modules: `amp` 1.1.0 (also: restarting a failed server starts it, which used to be refused),
+    `vms` 1.1.0, `docker` 1.5.0, `home-assistant` 1.1.0 (turn on a scene, turn a light on or off),
+    `pitwall` 1.1.0 (events: a session starts, or is 15 minutes away).
+  - Not included: "and then go back" for screens, conditions such as "only at night", and the YAML
+    export.
+  - Tests: unit and route tests, `e2e/tests/automations.spec.ts`, and a real core in Chromium with
+    stand-ins for AMP, Home Assistant and Pitwall (a crash restarts the server and notifies; a race
+    start switches a full screen board). **Not tried: a real AMP, Home Assistant, UPS or Pitwall, and
+    the owner's second monitor.**
 - **Formula 1 from Pitwall** (branch `claude/project-thread-mkpi1b`, 2026-12-28): asked for by the
   owner, who also makes [Pitwall](https://github.com/Soup9x/Pitwall). New module `pitwall` 1.0.0 with
   two widgets: the race weekend with a countdown, and the standings. No API revision, no migration,

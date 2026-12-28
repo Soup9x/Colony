@@ -324,7 +324,7 @@ subject?, time, payload }`. Event types are **declared**: core types live in the
 types in `manifest.events[]` with a JSON Schema for the payload. Publishing an undeclared type
 is rejected. Subscribers are core services (alerts, activity, live hub) and module workers
 (over IPC, filtered by type). There's no persistence in v1 beyond what the activity log
-records. A v2 automations engine just becomes another subscriber.
+records. Automations (§5.11a) are one more subscriber.
 
 ### 5.6 Actions
 
@@ -333,7 +333,7 @@ Registry entry: `{ id: '<module>.<name>', name, icon, target: 'device'|'containe
 There's one execution path, `ActionService.run(actor, actionId, target, params)`: permission
 check → confirmation token check (if `confirm`) → `actions_log` row (pending) → dispatch to the
 module worker handler → result → activity log. Widgets, device pages, Ctrl+K, `POST
-/api/v1/actions/:id/run` and future automations all call this. Viewers and kiosk sessions
+/api/v1/actions/:id/run` and automations (§5.11a) all call this. Viewers and kiosk sessions
 can't run actions, with one exception: a module's `access: 'user'` action is about the caller's
 own things (`modules/planner`), so everyone signed in may run it. It has no target, gets no agent
 grant, and its log row has no parameters, message or result.
@@ -571,6 +571,35 @@ recovery?})`: a per-source rate limit (modules 20/min, the core's own sources 30
   request, then SIGTERM after the answer; Docker's restart policy starts the core, which
   restores at startup as above.
 
+### 5.11a Automations (`core/src/hub/automations.ts`)
+
+Admin → Automations: when something happens, do one to ten things. A rule is a trigger, steps, a
+cooldown and, when a step runs an action, the admin's standing yes. Tables `core.automations` and
+`core.automation_runs` (kept 30 days); routes `/automations` are for admins, and API keys are refused.
+
+- **Triggers.** `problem`: a line of the Needs attention list (§5.4a) shows up or is gone, looked at
+  every 30 seconds. `status`: a device or integration goes down or comes back. `alert`: an alert rule
+  fires or clears. `event`: a declared event, optionally with values (never the noisy ones,
+  `NOISY_EVENTS`). `time`: a time of day on some weekdays, in Colony's time zone.
+- What is wrong at the first look doesn't count. A problem counts as fixed only when somebody really
+  looked and didn't see it: a module that didn't answer, one still starting, a list that was cut
+  short or an active maintenance window all leave it as it was.
+- **Steps** run in order, and one that fails doesn't stop the next, so a notification can say how the
+  action before it went (`{result}`). `notify` goes through NotifyService. `screen` sends a command
+  to the screens (§5.8b) with the name given, or all of them; it never shows a board that the person
+  signed in on the screen may not open.
+- **`action`** goes through `ActionService.run` like everything else, as the actor
+  `automation:<id>`. Confirmation is given ahead of time: a rule with an action can't be saved without
+  `approved`, and only an action that takes part is offered: one with `automations: true`, or by
+  default one that isn't `hidden` and has no required parameters. Never one with `access: 'user'`.
+  An automation can do nothing that an admin couldn't click, so agents still run no commands.
+- **Runaway rules**: the cooldown is per rule and thing (5 minutes by default), and a rule that ran
+  30 times within an hour is held back, which its list of runs says.
+- Like alert rules, automations are in backups and not in the YAML export.
+- Web: `web/src/app/automations/` and `pages/admin/AutomationsPage.tsx`. When an action is about one
+  thing of a module (a game server) and the trigger is that module's problems, picking it also puts
+  its name in _Mentions_, so another server's trouble doesn't restart this one.
+
 ### 5.12 API, keys, webhooks, observability
 
 - `/api/v1/*`, the only API the web UI uses too. OpenAPI 3.1 generated from the routes' zod
@@ -586,7 +615,7 @@ base64url secret>`; only the SHA-256 of the secret is stored (it's 192 random bi
   needs `read`, other methods `write`, `POST /actions/:key/run` needs `actions`. The scope
   `glance` opens only `GET /glance` (`read` does too), for a key that lives on a phone. Some routes
   refuse keys whatever their scopes (`API_KEY_DENIED`): auth, setup, users, keys, webhooks,
-  settings, module install/upload/upgrade, update install and token, restores, agent
+  automations, settings, module install/upload/upgrade, update install and token, restores, agent
   enrollment tokens and settings, config import/export. Session-level routes and WebSockets
   refuse them too. Every non-GET key request is in the activity log (`api.request`).
 - `GET /glance` (`core/src/hub/glance.ts`): one person's summary for a phone widget, in three

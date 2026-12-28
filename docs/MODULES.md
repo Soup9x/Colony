@@ -309,6 +309,14 @@ than looking for a way around it.
   (`id`, `name`, `role`) and must only touch what's theirs. Such an action needs
   `target: "none"`, can't act on agents, and the actions log says only that it ran: no
   parameters, message or result. `modules/planner` works this way.
+- **automations** (API revision 19): admins can put actions in rules of their own (Admin →
+  Automations). One that isn't `hidden` and needs no parameters is offered by itself;
+  `automations: true` offers any other, and `false` keeps one out. It then runs with nobody there to
+  confirm it. Make the form usable for a person: ask for a name with `x-colony-lookup` and let
+  `x-colony-lookup-fills` fill the ID, which the form hides (`modules/amp`). For a `container` target,
+  `targetLookup` names the lookup that finds one; its results have the value `{ label, target }`
+  (`modules/docker`). Events are triggers: a payload schema whose properties have a `title` and
+  `examples` lets people say "only when _Session_ is _Race_" (`modules/pitwall`).
   While a handler runs, and only then, `ctx.agents.act(agentId, collector, action, params)`
   runs one of an agent collector's built-in actions (the Docker module's `restart` is
   `ctx.agents.act(id, 'docker', 'restart', { id: 'web' })`). Colony checks `actions`,

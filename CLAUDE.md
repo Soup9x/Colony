@@ -109,6 +109,11 @@ e2e/       Playwright tests (incl. the 5-minute first-run test)
   map to accounts only through `user_identities`, never by a matching name. TLS checks and the
   RADIUS Message-Authenticator have no off switch.
 
+## Automations (details: ARCHITECTURE.md §5.11a)
+
+- Actions in automations go through `ActionService.run` with the rule's `approved`; never dispatch
+  one another way, and never offer an action a module didn't make available (`automatable()`).
+
 ## API keys (details: ARCHITECTURE.md §5.12, docs/API.md)
 
 - API keys work on every `user`/`admin` route within their scope unless the route matches
