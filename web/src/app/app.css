@@ -325,11 +325,10 @@
   left: 0;
   visibility: hidden;
 }
-.topnav-list {
+/* The lists under "More" and the user's name. */
+.nav-list {
   position: absolute;
-  top: calc(100% + var(--colony-space-2));
   right: 0;
-  min-width: min(180px, 100%);
   max-height: calc(100vh - 80px);
   overflow-y: auto;
   display: grid;
@@ -340,9 +339,31 @@
   background: var(--colony-color-surface);
   box-shadow: var(--colony-shadow);
 }
-.topnav-list a {
-  padding: var(--colony-space-2) var(--colony-space-3);
+.topnav-list {
+  top: calc(100% + var(--colony-space-2));
+  min-width: min(180px, 100%);
 }
+.nav-list :is(a, button) {
+  display: flex;
+  align-items: center;
+  gap: var(--colony-space-2);
+  padding: var(--colony-space-2) var(--colony-space-3);
+  border: 0;
+  border-radius: var(--colony-radius);
+  background: none;
+  color: var(--colony-color-text-muted);
+  font: inherit;
+  font-size: var(--colony-text-sm);
+  font-weight: var(--colony-weight-medium);
+  text-align: left;
+  cursor: pointer;
+}
+.nav-list :is(a, button):focus-visible {
+  outline: 2px solid var(--colony-color-focus);
+  outline-offset: -2px;
+}
+.nav-list :is(a, button):hover,
+.nav-list a.active,
 .topnav a:hover,
 .topnav-more:hover,
 .topnav-more[aria-expanded='true'],
@@ -365,32 +386,138 @@
   display: flex;
   align-items: center;
   gap: var(--colony-space-2);
+  margin-left: auto;
+}
+/* AccountMenu.tsx */
+.account-menu {
+  position: relative;
 }
 .user-chip {
   display: inline-flex;
   align-items: center;
-  gap: var(--colony-space-1);
-  font-size: var(--colony-text-sm);
+  gap: var(--colony-space-2);
+  max-width: 200px;
+  padding: var(--colony-space-1) var(--colony-space-2);
+  border: 0;
+  border-radius: var(--colony-radius);
+  background: none;
   color: var(--colony-color-text-muted);
+  font: inherit;
+  font-size: var(--colony-text-sm);
+  cursor: pointer;
+}
+.user-chip span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 .user-chip:hover,
+.user-chip[aria-expanded='true'],
 .user-chip.active {
   color: var(--colony-color-text);
+  background: var(--colony-color-surface-raised);
+}
+.user-chip:focus-visible {
+  outline: 2px solid var(--colony-color-focus);
+  outline-offset: -2px;
+}
+.account-list {
+  top: calc(100% + var(--colony-space-2));
+  width: max-content;
+  min-width: 220px;
+  max-width: calc(100vw - 2 * var(--colony-space-3));
+}
+.account-who {
+  display: grid;
+  margin: 0;
+  padding: var(--colony-space-2) var(--colony-space-3);
+  border-bottom: 1px solid var(--colony-color-border);
+  font-size: var(--colony-text-sm);
+  overflow-wrap: anywhere;
+}
+.account-who span {
+  color: var(--colony-color-text-muted);
+  font-size: var(--colony-text-xs);
 }
 @media (max-width: 640px) {
   .topbar {
     gap: var(--colony-space-2);
-    padding-inline: var(--colony-space-2);
+    padding-inline: var(--colony-space-3);
   }
-  .topnav > :is(a, button) {
-    padding-inline: var(--colony-space-2);
-  }
-  .topnav > :is(a, button) > span,
-  .hide-sm,
-  .user-chip,
-  .brand span {
+  .user-chip > span {
     display: none;
   }
+  /* A finger needs more room than a mouse. */
+  .search-trigger,
+  .user-chip {
+    min-width: 40px;
+    min-height: 40px;
+    justify-content: center;
+  }
+  .nav-list :is(a, button) {
+    min-height: 44px;
+  }
+}
+
+/* Phones: the main pages along the bottom (TabBar.tsx). */
+:root:has(.tabbar) {
+  --app-tabbar-height: calc(56px + env(safe-area-inset-bottom));
+  scroll-padding-bottom: var(--app-tabbar-height); /* the keyboard's focus isn't under it */
+}
+.shell.has-tabbar {
+  padding-bottom: var(--app-tabbar-height);
+}
+.tabbar {
+  position: fixed;
+  inset: auto 0 0;
+  z-index: 10;
+  display: flex;
+  height: var(--app-tabbar-height);
+  padding-bottom: env(safe-area-inset-bottom);
+  background: var(--colony-color-bg);
+  border-top: 1px solid var(--colony-color-border);
+}
+.tabbar > :is(a, button) {
+  flex: 1 1 0;
+  min-width: 0;
+  display: grid;
+  align-content: center;
+  justify-items: center;
+  gap: 3px;
+  padding: 0 2px;
+  border: 0;
+  background: none;
+  color: var(--colony-color-text-muted);
+  font: inherit;
+  font-size: var(--colony-text-xs);
+  font-weight: var(--colony-weight-medium);
+  text-decoration: none;
+  cursor: pointer;
+}
+.tabbar > :is(a, button) > span {
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.tabbar > :is(a, button):focus-visible {
+  outline: 2px solid var(--colony-color-focus);
+  outline-offset: -2px;
+}
+.tabbar > .active,
+.tabbar-more[aria-expanded='true'] {
+  color: var(--colony-color-text);
+}
+/* The current page: the top bar's Signal Orange line, on the screen's side of the tab. */
+.tabbar > .active {
+  box-shadow: inset 0 2px 0 var(--colony-color-accent);
+}
+.tabbar-list {
+  right: var(--colony-space-2);
+  bottom: calc(100% + var(--colony-space-2));
+  min-width: 200px;
+  max-width: calc(100vw - 2 * var(--colony-space-2));
+  max-height: calc(100vh - 160px);
 }
 
 /* Full screen (fullScreen.tsx): only the board, on the whole width. */
@@ -419,6 +546,43 @@
 .full-screen-bar:not(.is-awake, :focus-within) {
   opacity: 0;
   pointer-events: none;
+}
+/* A playlist's controls (PlaylistPage.tsx) come and go with that bar. */
+.playlist-bar {
+  position: fixed;
+  bottom: var(--colony-space-3);
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 50;
+  width: max-content;
+  max-width: calc(100vw - 2 * var(--colony-space-3));
+  display: flex;
+  align-items: center;
+  gap: var(--colony-space-1);
+  padding: var(--colony-space-1);
+  border: 1px solid var(--colony-color-border);
+  border-radius: var(--colony-radius-lg);
+  background: var(--colony-color-surface-raised);
+  box-shadow: var(--colony-shadow);
+  transition: opacity var(--colony-motion-normal) var(--colony-ease);
+}
+:root[data-pointer-idle] .playlist-bar:not(:focus-within) {
+  opacity: 0;
+  pointer-events: none;
+}
+.playlist-bar-name {
+  padding-inline: var(--colony-space-2);
+  font-size: var(--colony-text-sm);
+  font-variant-numeric: tabular-nums;
+}
+/* Each board of a playlist fades in. */
+.playlist-bar ~ .board {
+  animation: playlist-board var(--colony-motion-slow) var(--colony-ease);
+}
+@keyframes playlist-board {
+  from {
+    opacity: 0;
+  }
 }
 :root[data-pointer-idle],
 :root[data-pointer-idle] * {
@@ -554,15 +718,111 @@
   font-size: var(--colony-text-sm);
   resize: vertical;
 }
-.theme-swatches {
-  display: inline-flex;
-  gap: 3px;
+.theme-group {
+  margin: var(--colony-space-2) 0 0;
+  font-size: var(--colony-text-md);
 }
-.theme-swatches span {
-  width: 14px;
-  height: 14px;
-  border-radius: 50%;
+.theme-gallery {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 200px), 1fr));
+  gap: var(--colony-space-4);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.theme-tile {
+  display: flex;
+  flex-direction: column;
+  gap: var(--colony-space-2);
+  min-width: 0;
+}
+.theme-tile-name {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--colony-space-2);
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+@media (max-width: 600px) {
+  .theme-gallery {
+    grid-template-columns: 1fr 1fr;
+    gap: var(--colony-space-3);
+  }
+}
+/* A small board in the theme's own tokens, which are set on this element. */
+.theme-picture {
+  overflow: hidden;
   border: 1px solid var(--colony-color-border);
+  border-radius: 8px;
+  background: var(--colony-color-bg);
+  color: var(--colony-color-text);
+  font-family: var(--colony-font-sans);
+  font-size: var(--colony-text-xs);
+  line-height: 1.2;
+}
+.theme-tile[data-used] .theme-picture {
+  outline: 2px solid var(--colony-color-accent);
+  outline-offset: 2px;
+}
+.theme-picture-bar {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 7px 10px;
+  border-bottom: 1px solid var(--colony-color-border);
+  background: var(--colony-color-surface);
+}
+.theme-picture-bar i {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--colony-color-accent);
+}
+.theme-picture-cards {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+  padding: 10px;
+}
+.theme-picture-cards > div {
+  display: grid;
+  align-content: space-between;
+  gap: 5px;
+  min-height: 64px;
+  padding: 8px;
+  /* Not --colony-card-border: that one is resolved on the page, in the page's colors. */
+  border: 1px solid var(--colony-color-border);
+  border-radius: var(--colony-radius);
+  background: var(--colony-color-surface);
+}
+.theme-picture-cards b {
+  font-size: var(--colony-text-lg);
+}
+.theme-picture-cards small {
+  color: var(--colony-color-text-muted);
+}
+.theme-picture-meter,
+.theme-picture-line {
+  height: 4px;
+  border-radius: 2px;
+}
+.theme-picture-meter {
+  background: linear-gradient(
+    to right,
+    var(--colony-color-accent) 42%,
+    var(--colony-color-border) 42%
+  );
+}
+.theme-picture-line {
+  width: 80%;
+  background: var(--colony-color-text-faint);
+}
+.theme-picture-button {
+  width: 50%;
+  height: 12px;
+  border-radius: min(var(--colony-radius), 6px);
+  background: var(--colony-color-accent);
 }
 .tab-row {
   display: flex;
@@ -900,7 +1160,7 @@
 .session-banner {
   position: fixed;
   left: 50%;
-  bottom: var(--colony-space-4);
+  bottom: calc(var(--colony-space-4) + var(--app-tabbar-height, 0px));
   transform: translateX(-50%);
   z-index: 60;
   display: flex;

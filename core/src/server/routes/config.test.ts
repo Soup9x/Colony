@@ -56,6 +56,9 @@ describe.runIf(TEST_DB_URL)('YAML export and import (integration)', () => {
       ],
     });
 
+    const items = [{ boardId: board.id, seconds: 45 }];
+    await admin.post('/api/v1/playlists', { name: 'Evening', items });
+
     const res = await a.t.app.inject({
       method: 'GET',
       url: '/api/v1/export',
@@ -92,6 +95,9 @@ describe.runIf(TEST_DB_URL)('YAML export and import (integration)', () => {
     const lab = (await b.admin.get('/api/v1/boards/lab')).body;
     expect(lab.items.map((i: { id: string; title: string }) => [i.id, i.title])).toEqual([
       ['clock-1', 'Time'],
+    ]);
+    expect((await b.admin.get('/api/v1/playlists')).body.items).toMatchObject([
+      { name: 'Evening', items: [{ boardId: lab.id, seconds: 45 }] },
     ]);
 
     const again = await importYaml(b.admin, yaml, true);

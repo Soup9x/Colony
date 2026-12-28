@@ -21,6 +21,7 @@ import { ItemSettingsDialog } from '../board/dialogs.js';
 import { WidgetPicker } from '../board/WidgetPicker.js';
 import { holdReload } from '../board/modules.js';
 import { useLive } from '../live.js';
+import { useShownBoard } from '../screen.js';
 import { setBoardLayer } from '../theme.js';
 import { IconImg } from '../icons/IconPicker.js';
 import { BoardBackground } from '../board/BoardBackground.js';
@@ -36,12 +37,16 @@ import { ErrorNote } from '../components/ErrorNote.js';
 import { FullPageMessage } from '../components/FullPageMessage.js';
 import './dashboard.css';
 
-/** `/` shows the default board, `/b/:slug` a named one. */
 type NewItem = Extract<Command, { type: 'add' }>['item'];
 
+/** `/` shows the default board, `/b/:slug` a named one. */
 export function BoardPage() {
   const { slug } = useParams();
-  const ref = slug ?? 'default';
+  return <ShowBoard boardRef={slug ?? 'default'} />;
+}
+
+/** A board by slug or "default" (also the player's, PlaylistPage). */
+export function ShowBoard({ boardRef: ref }: { boardRef: string }) {
   const query = useMemo(() => boardQuery(ref), [ref]);
   const board = useQuery(query);
   // Gone, or no longer shared with this person: what was loaded before mustn't stay up.
@@ -107,6 +112,32 @@ function BoardView({ board, queryKey }: { board: BoardDoc; queryKey: unknown[] }
     | { kind: 'history' }
   >(null);
 
+  // Choosing widgets to put in a section together (null: not choosing).
+  const [chosen, setChosen] = useState<ReadonlySet<string> | null>(null);
+  const [naming, setNaming] = useState<string | null>(null);
+  const topWidgets = state.doc.items.filter((it) => it.kind === 'widget' && it.parentId === null);
+  // Undo, or someone else's change, can take a chosen widget away.
+  const picked = chosen ? topWidgets.filter((it) => chosen.has(it.id)).map((it) => it.id) : [];
+  const groupPicked = () => {
+    const id = newId();
+    dispatch({
+      type: 'group',
+      ids: picked,
+      section: { id, title: t('board.section.defaultTitle') },
+    });
+    setNaming(id);
+    setChosen(null);
+  };
+  const choosing = chosen !== null;
+  useEffect(() => {
+    if (!choosing) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setChosen(null);
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [choosing]);
+
   // Collapsing is remembered per browser; in edit mode it also becomes the board's default.
   const [collapsed, setCollapsed] = useState(() => storedCollapsed(board.id));
   const isCollapsed = useCallback((it: BoardItem) => collapsed[it.id] ?? it.collapsed, [collapsed]);
@@ -131,6 +162,7 @@ function BoardView({ board, queryKey }: { board: BoardDoc; queryKey: unknown[] }
   }, [boardLive, board.revision, state.dirty, qc, queryKey]);
 
   useBoardTab(board);
+  useShownBoard(board.id);
   // Board options: header (the title row) and clock. The editing tools stay regardless.
   const showTitle = board.options.header !== false || editing;
   const showClock = Boolean(board.options.clock);
@@ -171,6 +203,7 @@ function BoardView({ board, queryKey }: { board: BoardDoc; queryKey: unknown[] }
     await editor.flush();
     setEditing(false);
     setEditBp(null);
+    setChosen(null);
   };
   const shownBp = editing ? (editBp ?? autoBp ?? undefined) : undefined;
 
@@ -242,6 +275,16 @@ function BoardView({ board, queryKey }: { board: BoardDoc; queryKey: unknown[] }
               <colony-button variant="ghost" size="sm" onClick={() => setDialog({ kind: 'add' })}>
                 <colony-icon name="plus" size={14}></colony-icon>
                 {t('board.add')}
+              </colony-button>
+              <colony-button
+                variant="ghost"
+                size="sm"
+                title={t('board.group.hint')}
+                disabled={topWidgets.length === 0 || undefined}
+                onClick={() => setChosen(choosing ? null : new Set())}
+              >
+                <colony-icon name="section" size={14}></colony-icon>
+                {t('board.group.start')}
               </colony-button>
               <colony-button
                 variant="ghost"
@@ -366,6 +409,19 @@ function BoardView({ board, queryKey }: { board: BoardDoc; queryKey: unknown[] }
           widgets={widgets}
           isCollapsed={isCollapsed}
           toggleCollapsed={toggleCollapsed}
+          selection={
+            chosen
+              ? {
+                  ids: chosen,
+                  toggle: (id) => {
+                    const next = new Set(chosen);
+                    if (!next.delete(id)) next.add(id);
+                    setChosen(next);
+                  },
+                }
+              : null
+          }
+          naming={naming}
           onCopy={(item) => setDialog({ kind: 'copy', item })}
           onSettings={(item) => setDialog({ kind: 'item', item })}
           boardId={board.id}
@@ -379,6 +435,27 @@ function BoardView({ board, queryKey }: { board: BoardDoc; queryKey: unknown[] }
           </div>
         ) : null}
       </div>
+
+      {choosing ? (
+        <div className="board-group-bar" role="group" aria-label={t('board.group.start')}>
+          <span role="status">
+            {picked.length
+              ? t('board.group.chosen', { count: picked.length })
+              : t('board.group.pick')}
+          </span>
+          <colony-button
+            variant="primary"
+            size="sm"
+            disabled={picked.length === 0 || undefined}
+            onClick={groupPicked}
+          >
+            {t('board.group.make')}
+          </colony-button>
+          <colony-button size="sm" variant="ghost" onClick={() => setChosen(null)}>
+            {t('common.cancel')}
+          </colony-button>
+        </div>
+      ) : null}
 
       {dialog?.kind === 'add' ? (
         <WidgetPicker
@@ -416,6 +493,7 @@ function BoardView({ board, queryKey }: { board: BoardDoc; queryKey: unknown[] }
               setDialog({ kind: 'configure', item });
               return;
             }
+            if (!w) setNaming(item.id);
             dispatch({ type: 'add', item });
           }}
         />

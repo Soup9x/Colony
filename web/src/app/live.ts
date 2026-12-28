@@ -28,7 +28,7 @@ interface Entry {
 }
 
 /** Topics the server sends to everyone, without a subscription. */
-const BROADCAST = new Set(['modules', 'appearance', 'agents']);
+const BROADCAST = new Set(['modules', 'appearance', 'agents', 'screen', 'screens']);
 const MAX_BACKOFF_MS = 30_000;
 
 export class LiveClient {
@@ -38,6 +38,8 @@ export class LiveClient {
   private backoff = 1000;
   private timer: ReturnType<typeof setTimeout> | null = null;
   private closed = false;
+  /** What this tab shows as a screen (screen.tsx); null: it isn't one. */
+  private screen: object | null = null;
   /** The socket was open before: the next open is a reconnect. */
   private wasOpen = false;
   /** Called when the server closes the socket because the session ended. */
@@ -84,6 +86,14 @@ export class LiveClient {
     return () => void set.delete(fn);
   }
 
+  /** Tell Colony what this tab shows as a screen, now and after every reconnect. */
+  setScreen(screen: object | null) {
+    const was = this.screen;
+    this.screen = screen;
+    if (screen || was) this.send({ type: 'screen', screen });
+    if (screen) this.ensure();
+  }
+
   close() {
     this.closed = true;
     if (this.timer) clearTimeout(this.timer);
@@ -104,10 +114,12 @@ export class LiveClient {
     if (this.entries.size || this.broadcast.size) this.ensure();
   }
 
-  private send(msg: { type: 'sub' | 'unsub'; topics: string[] }) {
-    if (this.socket?.readyState === WebSocket.OPEN && msg.topics.length) {
-      this.socket.send(JSON.stringify(msg));
-    }
+  private send(
+    msg: { type: 'sub' | 'unsub'; topics: string[] } | { type: 'screen'; screen: object | null },
+  ) {
+    if (this.socket?.readyState !== WebSocket.OPEN) return;
+    if (msg.type !== 'screen' && !msg.topics.length) return;
+    this.socket.send(JSON.stringify(msg));
   }
 
   private ensure() {
@@ -122,6 +134,7 @@ export class LiveClient {
       for (let i = 0; i < topics.length; i += 200) {
         this.send({ type: 'sub', topics: topics.slice(i, i + 200) });
       }
+      if (this.screen) this.send({ type: 'screen', screen: this.screen });
     };
     ws.onmessage = (ev) => {
       let msg: LiveMessage;

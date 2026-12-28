@@ -18,6 +18,7 @@ export interface ThemeTokens {
   accent?: string | null;
   background?: string | null;
   card?: string | null;
+  text?: string | null;
   cardOpacity?: number;
   radius?: number;
   density?: number;
@@ -72,6 +73,7 @@ export const FONT_STACKS: Record<Font, string> = {
 
 export const DEFAULT_GAP = 12;
 
+/** Used until the server's list of built-in themes (core/src/hub/builtInThemes.ts) is here. */
 export const BUILT_IN: Theme[] = [
   { id: 'colony-dark', name: 'Colony Dark', builtIn: true, tokens: { base: 'dark' } },
   { id: 'colony-light', name: 'Colony Light', builtIn: true, tokens: { base: 'light' } },
@@ -109,6 +111,23 @@ export function contrastOn(hex: string): string {
   return (l + 0.05) / 0.05 > 1.05 / (l + 0.05) ? '#0b1220' : '#ffffff';
 }
 
+/**
+ * `share` of a color over another. Hex when both are known, since charts paint text colors on
+ * a canvas; without the other color, the card's token stands in.
+ */
+function mix(color: string, over: string | null | undefined, share: number): string {
+  const a = rgb(color);
+  const b = over ? rgb(over) : null;
+  if (!a || !b)
+    return `color-mix(in srgb, ${color} ${share * 100}%, ${over ?? 'var(--colony-color-surface)'})`;
+  const hex = a.map((c, i) => Math.round(c * share + b[i]! * (1 - share)));
+  return `#${hex.map((c) => c.toString(16).padStart(2, '0')).join('')}`;
+}
+
+/** How much of the text color is left in muted and faint text. */
+const MUTED = { dark: 0.68, light: 0.86 };
+const FAINT = { dark: 0.45, light: 0.55 };
+
 /** Custom properties for a set of theme values; unset values keep the base's tokens. */
 export function themeVars(t: Partial<ThemeTokens>): Record<string, string> {
   const v: Record<string, string> = {};
@@ -122,6 +141,12 @@ export function themeVars(t: Partial<ThemeTokens>): Record<string, string> {
     v['--colony-color-surface-raised'] =
       `color-mix(in srgb, ${t.card} 92%, var(--colony-color-text))`;
     v['--colony-color-border'] = `color-mix(in srgb, ${t.card} 84%, var(--colony-color-text))`;
+  }
+  if (t.text) {
+    const base = t.base ?? 'dark';
+    v['--colony-color-text'] = t.text;
+    v['--colony-color-text-muted'] = mix(t.text, t.card, MUTED[base]);
+    v['--colony-color-text-faint'] = mix(t.text, t.card, FAINT[base]);
   }
   if (t.cardOpacity !== undefined) v['--colony-card-opacity'] = String(t.cardOpacity);
   if (t.radius !== undefined) v['--colony-radius'] = `${t.radius}px`;

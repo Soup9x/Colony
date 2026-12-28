@@ -161,11 +161,13 @@ export function CommandPalette({ onClose }: { onClose: () => void }) {
             ? 'activity'
             : it.kind === 'board'
               ? 'layout'
-              : it.kind === 'integration'
-                ? 'link'
-                : it.kind === 'device'
-                  ? 'server'
-                  : 'box',
+              : it.kind === 'playlist'
+                ? 'play'
+                : it.kind === 'integration'
+                  ? 'link'
+                  : it.kind === 'device'
+                    ? 'server'
+                    : 'box',
         run: () => choose(it),
       });
     }

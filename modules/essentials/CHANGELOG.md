@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.2.1
+
+- The Notes widget is now called "Board note" and the Calendar widget "Calendar feed", so they
+  aren't mistaken for the ones in Calendar and reminders. They work as before and keep their
+  settings; one without a title of its own shows the new name on the board.
+
 ## 1.2.0
 
 - Other modules can ask for today's weather (the `weather@1` service), as the Morning brief does.

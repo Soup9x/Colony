@@ -93,4 +93,28 @@ describe('LiveClient', () => {
     expect(FakeSocket.all.length).toBe(1);
     client.close();
   });
+
+  it('says again what this tab shows as a screen after a reconnect, until it stops being one', () => {
+    const client = new LiveClient(() => 'ws://colony/api/v1/live');
+    const told = vi.fn();
+    client.on('screen', told);
+    client.setScreen({ boardId: 1 });
+    last().open();
+    const one = { type: 'screen', screen: { boardId: 1 } };
+    expect(last().sent.map((m) => JSON.parse(m) as unknown)).toEqual([one]);
+    last().onmessage?.({ data: '{"topic":"screen","data":{"type":"pause"}}' });
+    expect(told).toHaveBeenCalledWith({ topic: 'screen', data: { type: 'pause' } });
+
+    last().drop();
+    client.wake();
+    last().open();
+    expect(last().sent.map((m) => JSON.parse(m) as unknown)).toEqual([one]);
+    client.setScreen(null);
+    expect(JSON.parse(last().sent.at(-1)!)).toEqual({ type: 'screen', screen: null });
+    last().drop();
+    client.wake();
+    last().open();
+    expect(last().sent).toEqual([]);
+    client.close();
+  });
 });

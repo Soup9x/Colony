@@ -1,6 +1,6 @@
 import { generate } from 'otplib';
 import { expect, test, type Browser, type Page } from '@playwright/test';
-import { apiOf, AUTH_FILE, buttonOf } from './helpers.js';
+import { apiOf, AUTH_FILE, buttonOf, signOut } from './helpers.js';
 
 /**
  * Phase 8: a passkey as the second factor, with Chromium's virtual authenticator. Runs on a
@@ -99,7 +99,7 @@ test('a passkey is added in Settings → Security and confirms the next sign-in'
   const dir = process.env.COLONY_SCREENSHOTS;
   if (dir) await page.screenshot({ path: `${dir}/passkeys.png`, fullPage: true });
 
-  await button(/Sign out/).click();
+  await signOut(page);
   await expect(page).toHaveURL(/\/login$/);
   await page.getByLabel('Username').fill(USER);
   await page.getByLabel('Password').fill(PASSWORD);

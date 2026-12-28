@@ -51,6 +51,7 @@ describe.runIf(TEST_DB_URL)('boards API (integration)', () => {
                 tz: { type: 'string', maxLength: 40 },
                 seconds: { type: 'boolean' },
                 feed: { type: 'string', maxLength: 200 },
+                sites: { type: 'array', items: { type: 'string' } },
               },
               additionalProperties: false,
             },
@@ -141,6 +142,12 @@ describe.runIf(TEST_DB_URL)('boards API (integration)', () => {
     expect(hosts()).not.toContain('news.example.com:443');
     await save([widget('f1', 0, 0, 4, 2, { options: { feed: 'http://cal.lan:5232/x.ics' } })]);
     expect(hosts()).toContain('cal.lan:5232');
+    // A list of addresses counts too; other text in a list doesn't.
+    const sites = ['https://a.example.com/', 'http://b.lan/feed', 'c.example.com'];
+    await save([
+      widget('f1', 0, 0, 4, 2, { options: { feed: 'http://cal.lan:5232/x.ics', sites } }),
+    ]);
+    expect(hosts()).toEqual(['cal.lan:5232', 'a.example.com:443', 'b.lan:80']);
     await admin.req('DELETE', `/api/v1/boards/${board.id}`, {});
     expect(hosts()).not.toContain('cal.lan:5232');
   });

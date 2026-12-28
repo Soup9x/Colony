@@ -1,0 +1,168 @@
+/* The remote (/remote): made for a thumb on a phone. */
+.remote-page {
+  max-width: 720px;
+}
+.remote-none {
+  display: grid;
+  justify-items: center;
+  gap: var(--colony-space-2);
+  padding: var(--colony-space-7) var(--colony-space-4);
+  text-align: center;
+  color: var(--colony-color-text-muted);
+}
+.remote-none :is(h2, p) {
+  margin: 0;
+  max-width: 44ch;
+}
+.remote-screens {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--colony-space-2);
+}
+.remote-screen,
+.remote-tile,
+.remote-button {
+  border: 1px solid var(--colony-color-border);
+  background: var(--colony-color-surface);
+  color: var(--colony-color-text);
+  font: inherit;
+  cursor: pointer;
+}
+.remote-screen {
+  display: flex;
+  align-items: center;
+  gap: var(--colony-space-2);
+  min-height: 44px;
+  max-width: 100%;
+  padding: 0 var(--colony-space-4);
+  border-radius: var(--colony-radius-pill);
+  font-size: var(--colony-text-sm);
+}
+:is(.remote-screen, .remote-tile)[aria-pressed='true'] {
+  border-color: var(--colony-color-accent);
+  box-shadow: inset 0 0 0 1px var(--colony-color-accent);
+}
+.remote-now {
+  display: grid;
+  gap: var(--colony-space-3);
+  padding: var(--colony-space-4);
+  border: var(--colony-card-border);
+  border-radius: var(--colony-radius-lg);
+  background: var(--colony-card-bg);
+  box-shadow: var(--colony-shadow);
+}
+.remote-now :is(h2, p) {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+.remote-now-head {
+  display: flex;
+  justify-content: space-between;
+  gap: var(--colony-space-3);
+}
+.remote-now-head p {
+  font-size: var(--colony-text-sm);
+}
+.remote-player {
+  display: grid;
+  gap: var(--colony-space-3);
+  padding-top: var(--colony-space-3);
+  border-top: 1px solid var(--colony-color-border);
+}
+.remote-player p {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 0 var(--colony-space-3);
+}
+.remote-buttons {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--colony-space-5);
+}
+.remote-button {
+  display: grid;
+  place-items: center;
+  width: 56px;
+  height: 56px;
+  border-radius: 50%;
+}
+.remote-button.is-main {
+  width: 72px;
+  height: 72px;
+  border-color: transparent;
+  background: var(--colony-color-accent);
+  color: var(--colony-color-accent-contrast);
+}
+.remote-button:disabled {
+  opacity: 0.4;
+  cursor: default;
+}
+.remote-part {
+  display: grid;
+  gap: var(--colony-space-3);
+}
+.remote-part h2 {
+  margin: 0;
+  font-size: var(--colony-text-md);
+}
+.remote-boards,
+.remote-playlists {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: var(--colony-space-3);
+}
+.remote-boards {
+  grid-template-columns: repeat(auto-fill, minmax(150px, 1fr));
+}
+.remote-tile {
+  width: 100%;
+  border-radius: var(--colony-radius-lg);
+  text-align: left;
+  transition: opacity var(--colony-motion-fast) var(--colony-ease);
+}
+.remote-tile:active {
+  background: var(--colony-color-surface-raised);
+}
+.remote-tile[aria-busy='true'] {
+  opacity: 0.55;
+}
+:is(.remote-screen, .remote-tile, .remote-button):focus-visible {
+  outline: 2px solid var(--colony-color-focus);
+  outline-offset: 2px;
+}
+.remote-tile-name,
+.remote-screen span {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.remote-tile-name {
+  flex: 1;
+}
+.remote-playlist {
+  display: flex;
+  align-items: center;
+  gap: var(--colony-space-3);
+  min-height: 52px;
+  padding: 0 var(--colony-space-4);
+}
+.remote-board {
+  display: block;
+  padding: var(--colony-space-2);
+}
+.remote-preview {
+  display: block;
+  aspect-ratio: 12 / 5;
+}
+.remote-board-name {
+  display: flex;
+  align-items: center;
+  gap: var(--colony-space-2);
+  padding: var(--colony-space-2) var(--colony-space-1) 0;
+  font-size: var(--colony-text-sm);
+}

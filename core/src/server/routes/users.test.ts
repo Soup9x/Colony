@@ -8,6 +8,8 @@ const PASSWORD = 'correct horse battery';
 
 /** Writes a viewer may make: only to their own account. */
 const SELF_SERVICE = new Set([
+  // What their own full screen boards show (screens.test.ts).
+  'POST /api/v1/screens/:id/command',
   'POST /api/v1/auth/login',
   'POST /api/v1/auth/access',
   'POST /api/v1/auth/directory',

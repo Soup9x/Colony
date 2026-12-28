@@ -2,8 +2,9 @@ import type { Json, Sdk } from '@colony/sdk';
 
 /**
  * What Colony reads from Steam's Web API: friends and what they play (ISteamUser, documented at
- * https://partner.steamgames.com/doc/webapi/ISteamUser), the wishlist (IWishlistService) and
- * names, art and prices (IStoreBrowseService). Valve doesn't document the last two; their fields
+ * https://partner.steamgames.com/doc/webapi/ISteamUser), hours per game (IPlayerService), the
+ * wishlist (IWishlistService) and names, art and prices (IStoreBrowseService). Valve doesn't
+ * document the last two, nor what IPlayerService answers; their fields
  * are in https://github.com/SteamDatabase/Protobufs. Only GETs.
  */
 
@@ -359,4 +360,73 @@ export async function readWishlist(sdk: Sdk, conn: Conn): Promise<Wishlist> {
     const found = new Map((await lookUp(sdk, conn, wanted)).map((i) => [i.appid, i]));
     return { total: wishes.length, items: wanted.flatMap((a) => found.get(a) ?? []) };
   });
+}
+
+// ── Playtime ───────────────────────────────────────────────────────────────────────────────
+
+/** A game with its hours so far, as the `steam-playtime` service gives it. */
+export interface Played {
+  id: string;
+  name: string;
+  /** Only looked up for games played lately. */
+  art: string | null;
+  /** All minutes Steam ever counted. */
+  minutes: number;
+  /** Unix ms. */
+  lastPlayed: number | null;
+}
+
+/** How long ago a game may have been played to get its picture. */
+const LATELY_MS = 100 * 24 * HOUR;
+
+export async function readPlaytime(
+  sdk: Sdk,
+  conn: Conn,
+): Promise<{ id: string; name: string; games: Played[] }> {
+  const id = await steamId(sdk, conn);
+  const name = await ownerName(sdk, conn);
+  const owned = obj(
+    (
+      await get(sdk, conn, 'IPlayerService/GetOwnedGames/v1', {
+        steamid: id,
+        include_appinfo: 'true',
+        include_played_free_games: 'true',
+      })
+    ).response,
+  );
+  // An empty answer: the profile hides its games. An account without games has a count of 0.
+  if (owned.game_count === undefined && !Array.isArray(owned.games))
+    throw new SteamError(
+      'Steam doesn’t show this account’s hours. On your Steam profile, under Edit Profile › Privacy Settings, set Game details to Public and turn off “Always keep my total playtime private”.',
+    );
+  // Games borrowed from the family aren't owned, but are among the recent ones.
+  const recent = obj(
+    (await get(sdk, conn, 'IPlayerService/GetRecentlyPlayedGames/v1', { steamid: id, count: '0' }))
+      .response,
+  );
+  const games = new Map<number, Played>();
+  for (const g of [...arr(owned.games), ...arr(recent.games)]) {
+    const appid = num(g.appid);
+    const minutes = num(g.playtime_forever);
+    if (!appid || !minutes || minutes < 0) continue;
+    const had = games.get(appid);
+    games.set(appid, {
+      id: String(appid),
+      name: had?.name ?? str(g.name) ?? `Game ${appid}`,
+      art: null,
+      minutes: Math.max(minutes, had?.minutes ?? 0),
+      lastPlayed: had?.lastPlayed ?? ((num(g.rtime_last_played) ?? 0) * 1000 || null),
+    });
+  }
+  const since = Date.now() - LATELY_MS;
+  const lately = new Set([
+    ...arr(recent.games).flatMap((g) => num(g.appid) ?? []),
+    ...[...games].filter(([, g]) => (g.lastPlayed ?? 0) > since).map(([appid]) => appid),
+  ]);
+  const pictures = await artOf(sdk, conn, [...lately]);
+  for (const appid of lately) {
+    const g = games.get(appid);
+    if (g) g.art = pictures.get(appid) ?? null;
+  }
+  return { id, name, games: [...games.values()] };
 }

@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test';
-import { buttonOf } from './helpers.js';
+import { buttonOf, openAccountMenu } from './helpers.js';
 
 /** The sign-in log, signed-in browsers, and the way to 2FA from the user name. */
 const PASSWORD = 'sign-ins passphrase 42';
@@ -55,9 +55,10 @@ test('sign-ins are logged with their address, and a browser can be signed out fr
   await expect(page.locator('tr[data-user="visitor"]')).toHaveCount(0);
 });
 
-test('the user name in the top bar leads to 2FA and the session limits', async ({ page }) => {
+test('the account menu leads to 2FA and the session limits', async ({ page }) => {
   await page.goto('/');
-  await page.locator('a.user-chip').click();
+  const menu = await openAccountMenu(page);
+  await menu.getByRole('link', { name: 'Password and security' }).click();
   await expect(page).toHaveURL(/\/settings\/security$/);
   await expect(page.getByRole('heading', { name: 'Two-factor authentication' })).toBeVisible();
   await expect(page.getByText('This browser')).toBeVisible();

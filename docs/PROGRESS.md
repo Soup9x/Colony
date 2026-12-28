@@ -20,6 +20,152 @@ created on 2026-12-22 (`agent/internal/update/keys/release-2026.pem`).
 
 ### After v1 (2026-12-19)
 
+- **Smoother motion on boards** (branch `claude/project-thread-wyk8qg`, 2026-12-27): asked for by the
+  owner. Numbers count to their new value, bars slide, and a card glows once when something in it
+  changes (`web/src/app/board/motion.ts`, ARCHITECTURE §7).
+  - **Decision: done by the shell, from what a widget drew before and after**, not by each module.
+    Modules draw themselves anew on every update, so `<colony-stat>`'s own animation never ran on
+    a board; and this way every module has it, without a new version or API revision.
+  - It holds back for boards that stay open all day: nothing runs between updates, in a hidden tab
+    or with reduced motion (Windows: "Animation effects" off), and cards that change all the time
+    don't glow. Measured on a board with four reporting hosts for 45 s: 0.5 s of processor time
+    with motion (the measuring included), 0.1 s without.
+  - Web only: no API revision, no migration, no new dependency.
+  - Tests: `motion.test.ts` and `e2e/tests/motion.spec.ts`.
+- **Sections that are easy to use** (branch `claude/project-thread-l4iasf`, 2026-12-27): the owner
+  asked for widgets grouped under headings that fold. Sections could already do that, but widgets
+  had to be dragged in one at a time, and on phones a section cut off its last widgets.
+  - **Group** in the editor: choose widgets, then _Put in a section_. **Ungroup** on a section
+    removes it and keeps its widgets.
+  - A section is as tall as its contents, on phones and tablets too. One that was made shorter on
+    purpose still scrolls. Tablet and phone layouts someone arranged by hand keep their stored
+    heights until the section's contents are edited.
+  - The whole heading folds a section, and a folded one lists what's inside.
+  - No API revision, no migration, no new dependency. Tests: `sdk/src/board.test.ts`,
+    `editor.test.ts` and `e2e/tests/board-editor.spec.ts`.
+- **Ready-made themes** (branch `claude/project-thread-3zecgx`, 2026-12-27): asked for by the owner.
+  Sixteen more built-in themes (eleven dark, five light) next to Colony Dark and Colony Light, in a
+  gallery in Admin → Appearance: a small picture of each, and **Use** to switch to it. Own themes
+  work as before and are in the same gallery.
+  - They're served from `core/src/hub/builtInThemes.ts`, never stored. No API revision, no
+    migration, no new dependency.
+  - Themes have a new optional value, the text color; muted and faint text are mixed from it.
+  - **Use** sets the theme for the mode it's made for and switches only that browser to that mode;
+    the default mode for everyone stays as it is.
+  - Tests: contrast of every theme, unit and API tests, and `e2e/tests/theming.spec.ts`.
+- **AMP game servers** (branch `claude/project-thread-qz87cc`, 2026-12-27): asked for by the owner,
+  who runs game servers in AMP by CubeCoders. New module `amp` 1.0.0: which servers are on and who is
+  playing, in two widgets, with start, stop and restart, and lines in Needs attention. No API
+  revision, no migration, no new dependency.
+  - AMP publishes no reference for its API; paths and fields follow the `ampapi` packages on PyPI,
+    which are generated from AMP itself. The list of servers comes from the panel; names of players
+    and start/stop need a login at each server, through the panel.
+  - **Decision: start and stop mean the game**, not AMP's own process for the server, which is only
+    started when it isn't running.
+  - AMP blocks an address after a few refused logins, so a refused one is tried again after 10
+    minutes, and two servers that refuse stop the asking at the others.
+  - Tests: unit tests, and a stand-in for AMP in Chromium. **Not tried: a real AMP**, whose permission
+    names in the README are from its forum.
+- **Stocks and crypto** (branch `claude/project-thread-5k9rgc`, 2026-12-27): asked for by the owner.
+  New module `markets` 1.0.0: a watchlist with the day's moves, and the crypto in a Robinhood account,
+  with a page to connect it. No API revision, no migration, no new dependency.
+  - **Decision (the owner's, by card): crypto only, straight from Robinhood.** Robinhood's connection
+    for stocks is made for AI agents, reads every account and can place trades. SnapTrade reads
+    stocks view-only, but puts another company between; the owner declined it.
+  - Colony makes the Ed25519 key pair, so the private key never leaves it. The key needs one
+    permission, reading holdings (`GET /api/v1/crypto/trading/holdings/`), and the module only ever
+    sends GET requests. Colony can't see which permissions a key has.
+  - Holdings are only sent to admins (or everyone signed in, by a widget option), through
+    `context.load`; the data a board shares never has them, so public boards can't leak them.
+  - Stock prices come from Finnhub (free key, 60 requests a minute, one stock each), crypto from
+    CoinGecko (no key needed; one request for all coins, every 5 minutes). Finnhub's price history
+    isn't free, so a card shows the day's low to high instead of a chart.
+  - Tests: unit tests, and a real core in Chromium with stand-ins for all three services over https
+    (connecting, search, dark, light, phone, public board). **Not tried: the real Finnhub, CoinGecko
+    and Robinhood**, which cloud containers can't reach.
+- **News** (branch `claude/project-thread-vmtehq`, 2026-12-27): asked for by the owner. New module
+  `news` 1.0.0: headlines from several sites merged into one widget, as cards with pictures or a
+  compact list. Module API revision 18, no migration, no new dependency.
+  - **API revision 18**: `"widgets"` in `permissions.network` also covers addresses in a list of
+    strings (`widgetHosts` in `sdk/src/network.ts`), so a widget can have "one site per line". For
+    integrations nothing changes.
+  - A site's own address is enough when its page names its feed. A feed on another host has to be
+    entered itself, and the widget says which address: the module may only open hosts the admin typed.
+  - What was read is kept in memory for all widgets: each site at most once in 10 minutes, with
+    `If-None-Match`, and later when it answers 429 with `Retry-After`. A site that is down shows a
+    line in the widget, not in Needs attention.
+  - Pictures load in the browser straight from the sites.
+  - Essentials keeps its RSS widget for a single feed; the feed reader is a copy, as modules don't
+    share code.
+  - Tests: unit tests, a real core in Chromium with stand-in sites (dark, light, phone), and the
+    parser on real feeds of Ars Technica, BBC News, Hacker News, nodejs.org (found from its page),
+    Steam, PyPI and RubyGems. Not tried: The Verge and Reddit, which this container can't reach.
+- **Playtime across Steam and Xbox** (branch `claude/project-thread-e0bmgu`, 2026-12-27): asked for by
+  the owner. New module `playtime` 1.0.0 with two widgets: hours by game for a week, a month or all
+  time, and hours by week. Module API revision 17, no core migration.
+  - **Decision: a module of its own** that asks `steam` 1.1.0 and `xbox` 1.1.0 through services
+    (`steam-playtime@1`, `xbox-playtime@1`); those two stay separate and keep their sign-ins.
+  - Both only tell how long a game was played in all. Playtime looks every 15 minutes and keeps the
+    difference per day in its own tables, so days and weeks start when it's installed. A jump longer
+    than the time that passed counts as a correction, not as play.
+  - Revision 17: a service gets the integrations of its own module (`ctx.integrations`). Steam's
+    account is an integration, which until now only widgets, actions and `attention` got.
+  - Fixed on the way: a module whose first queries came at the same moment got several connection
+    pools and then "too many connections for role" for a while (`core/src/modules/moduleDb.ts`).
+  - Valve doesn't document the hours fields, nor Xbox the way several games are asked for at once.
+  - Tests: unit tests with a real Postgres, and a real core in Chromium with stand-ins for Steam and
+    Xbox over https (first look, added minutes, dark, light, phone). **Not tried: real accounts.**
+- **Account menu and phone tab bar** (branch `claude/project-thread-4moww9`, 2026-12-27; contains the
+  remote and playlists branches): asked for by the owner. Web only: no API revision, no migration, no
+  new dependency.
+  - Settings, password and security, light or dark mode and Sign out are in a menu under the user's
+    name (`web/src/app/AccountMenu.tsx`), and Settings is no longer a tab, so more tabs fit.
+  - Up to 640 px wide, Dashboard, Boards, Remote and Devices are along the bottom
+    (`web/src/app/TabBar.tsx`), and module pages and Admin are under "More" there. The bar goes away
+    in full screen. Anything else fixed to the bottom has to stay above `--app-tabbar-height`.
+  - Tests: `e2e/tests/top-nav.spec.ts`. e2e specs sign out with `signOut`. **Not tried: a real
+    iPhone**, such as the space for its home bar.
+- **Phone remote** (branch `claude/project-thread-s89j6d`, 2026-12-27): asked for by the owner, for a
+  second monitor. The new page **Remote** (`/remote`) lists every board in full screen and changes
+  what it shows from a phone; while a playlist plays, it pauses, resumes and moves on. No API
+  revision, no migration, no new dependency. How it works: ARCHITECTURE.md §5.8b.
+  - Any signed-in tab in full screen is a screen, without setting anything up. Public kiosk boards
+    (`/k/:slug`) aren't: nobody is signed in there, so anyone could pretend to be one.
+  - The remote shows what the screen reports, and says so when a screen doesn't answer in 5 seconds
+    (a sleeping computer).
+  - Tests: `screens.test.ts`, `remote.test.ts`, `live.test.ts`, and `e2e/tests/remote.spec.ts` with a
+    phone-sized browser. **Not tried: a real iPhone and a real second monitor.**
+- **Playlists of boards** (branch `claude/project-thread-juh64l`, 2026-12-27): asked for by the owner,
+  "rotating boards, like a playlist", for a second monitor. The Boards page has a Playlists section:
+  boards in order, each with its own time. Play shows them one after the other in full screen
+  (`/play/<id>`, which can be bookmarked). Migration 0026 (`playlists`), no API revision, no new
+  dependency.
+  - A board doesn't change while someone uses it: 10 seconds of quiet, no open window, no full screen
+    video. Moving the mouse shows previous, pause and next; the arrow keys and space do the same.
+  - Admins make playlists; everyone signed in can play them, with only the boards they may see.
+  - **Decision: the server keeps only the list, the page plays it** (`web/src/app/pages/PlaylistPage.tsx`),
+    so two screens can play one playlist, each at its own place. `web/src/app/player.ts` is how the
+    rest of the page reads and controls it (made for the phone remote).
+  - Playlists are in the YAML export and in search. Not for signed-out kiosk links, and no switching
+    by time of day.
+  - Tests: unit and database tests, and `e2e/tests/playlists.spec.ts`, run against a real core in
+    Chromium. **Not tried: Firefox, Safari, or a screen left playing for days.**
+- **Modules by category** (branch `claude/project-thread-6jmh0a`, 2026-12-27): asked for by the owner,
+  who first asked whether modules should be merged. They shouldn't: they barely overlap, and widgets,
+  integrations, secrets and history belong to a module id with no way to move them. Instead the
+  marketplace and the widget picker list modules by category (Daily, Servers, Network, Home and car,
+  Media and games, Code and AI, Other).
+  - Categories are a list in the web app (`web/src/app/moduleCategories.ts`), like the picker's
+    glyphs, not a manifest field: no API revision. A new official module needs a line there (a test
+    says so); any other module is under "Other".
+  - The marketplace keeps "Updates available" on top. "Not installed" and "Installed" are gone as
+    groups; in each category what isn't installed comes first, and the rest has its badge.
+  - `essentials` 1.2.1: Notes is now "Board note" and Calendar is "Calendar feed", so they aren't
+    mistaken for the ones in Calendar and reminders. Ids are the same; a widget without a title of
+    its own shows the new name on the board.
+  - Fixed on the way: right after "Back up now", Admin → Backups could keep showing the status from
+    before the backup until a reload (and `backups.spec.ts` failed now and then). The page stops
+    asking once the result is in, and the status was stored after it. Now it's stored before.
 - **A stopped container no longer shows as running again** (branch `claude/project-thread-0jhvd2`,
   2026-12-26): `docker` 1.4.2. A reading the agent began before an action finished could arrive after
   it and bring the old state back for up to 15 seconds. The first reading after an action no longer

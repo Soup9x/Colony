@@ -1,6 +1,7 @@
 import { useId, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import type { WidgetType } from '../api.js';
+import { byCategory } from '../moduleCategories.js';
 import { moduleIcon, widgetIcon } from './widgetIcons.js';
 
 export interface Size {
@@ -64,8 +65,8 @@ export function groupWidgets(widgets: WidgetType[], query: string): Group[] {
 }
 
 /**
- * Pick a section or a widget and its size. Each module is a group that folds (remembered in
- * this browser); a search looks through all of them, folded or not.
+ * Pick a section or a widget and its size. Modules are listed by category, and each folds
+ * (remembered in this browser); a search looks through all of them, folded or not.
  */
 export function WidgetPicker({
   widgets,
@@ -136,21 +137,26 @@ export function WidgetPicker({
               </colony-button>
             </div>
           ) : null}
-          {groups.map((g) => (
-            <PickerGroup
-              key={g.id}
-              group={g}
-              open={searching || open.includes(g.id)}
-              onToggle={
-                searching
-                  ? null
-                  : () =>
-                      setOpen(
-                        open.includes(g.id) ? open.filter((x) => x !== g.id) : [...open, g.id],
-                      )
-              }
-              onPick={onPick}
-            />
+          {byCategory(groups).map((c) => (
+            <section key={c.key} className="picker-category">
+              <h3>{t(`moduleCategory.${c.key}`)}</h3>
+              {c.items.map((g) => (
+                <PickerGroup
+                  key={g.id}
+                  group={g}
+                  open={searching || open.includes(g.id)}
+                  onToggle={
+                    searching
+                      ? null
+                      : () =>
+                          setOpen(
+                            open.includes(g.id) ? open.filter((x) => x !== g.id) : [...open, g.id],
+                          )
+                  }
+                  onPick={onPick}
+                />
+              ))}
+            </section>
           ))}
           {widgets.length === 0 ? <p className="colony-muted">{t('board.noWidgets')}</p> : null}
           {widgets.length > 0 && groups.length === 0 && !showSection ? (
@@ -194,7 +200,7 @@ function PickerGroup({
   );
   return (
     <section className="picker-group">
-      <h3>
+      <h4>
         {onToggle ? (
           <button
             type="button"
@@ -209,7 +215,7 @@ function PickerGroup({
         ) : (
           <span className="picker-head">{title}</span>
         )}
-      </h3>
+      </h4>
       {open ? (
         <ul id={listId} className="picker-grid">
           {group.widgets.map((w) => (

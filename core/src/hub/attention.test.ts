@@ -47,6 +47,9 @@ const TELLER = `export default {
   onEnable(sdk) {
     return sdk.status.set({ subject: 'teller:one', state: 'down', reason: 'One: from the status' });
   },
+  services: {
+    teller: { sees: (_args, { integrations }) => integrations.map((i) => i.name + ' ' + i.type) },
+  },
   async attention({ sdk, integrations }) {
     const s = await sdk.settings.get();
     if (s.fail) throw new Error('no idea');
@@ -94,6 +97,7 @@ describe.runIf(TEST_DB_URL)('attention over the whole of Colony', () => {
       {
         id: 'teller',
         name: 'Teller',
+        provides: ['teller@1'],
         permissions: { secrets: true },
         settingsSchema: {
           type: 'object',
@@ -167,6 +171,14 @@ describe.runIf(TEST_DB_URL)('attention over the whole of Colony', () => {
     });
     expect([...byTitle.keys()].filter((k) => k.startsWith('Sees My thing'))).toHaveLength(1);
     expect(byTitle.size).toBe(6); // and nothing about the agent that is gone
+    // A service gets the integrations of its own module, and only those.
+    const [other] = await t.deps.db
+      .insert(integrations)
+      .values({ moduleId: 'nosy', type: 'nosy.thing', name: 'Not mine', config: {} })
+      .returning();
+    const service = hub().modules.callService('teller@1', 'sees', null, { type: 'system' }, 5000);
+    expect(await service).toEqual(['My thing teller.thing']);
+    await t.deps.db.delete(integrations).where(eq(integrations.id, other!.id));
     for (const s of ['backup', 'agent:ag1', 'agent:gone', `integration:${integration!.id}`])
       await set(s, 'up');
     await t.deps.db.delete(integrations).where(eq(integrations.id, integration!.id));

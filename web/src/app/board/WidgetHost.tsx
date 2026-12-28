@@ -6,6 +6,7 @@ import { withDefaults } from '../components/SchemaForm.js';
 import { useLive } from '../live.js';
 import { slimScrollbars } from '../scrollbars.js';
 import { useFormat } from '../useFormat.js';
+import { WidgetMotion } from './motion.js';
 import { playVideo, type VideoState } from './video.js';
 import { loadFrontend, runAction, runUserAction } from './modules.js';
 
@@ -122,14 +123,24 @@ export function WidgetHost({
     el.options = options;
     el.size = size;
   }, [el, context, options, size]);
+  const motion = useMemo(() => (el ? new WidgetMotion(el) : null), [el]);
+  const locale = format.prefs?.locale;
   useEffect(() => {
     if (!el) return;
+    const data = type.data ? (msg?.data ?? null) : null;
+    // From one good value to the next: not when it first loads or comes back after an error.
+    const moves = status === 'ok' && el.status === 'ok' && data && el.data && data !== el.data;
+    if (moves) motion?.before();
     el.status = status;
     el.updatedAt = updatedAt;
     el.stale = stale;
     el.error = msg?.error ?? null;
-    el.data = type.data ? (msg?.data ?? null) : null;
-  }, [el, msg, status, updatedAt, stale, type.data]);
+    el.data = data;
+    if (!moves) return;
+    // Widgets draw in a microtask; this frame comes after it and before the screen changes.
+    const frame = requestAnimationFrame(() => motion?.after(locale));
+    return () => cancelAnimationFrame(frame);
+  }, [el, motion, locale, msg, status, updatedAt, stale, type.data]);
 
   const hasData = msg?.data !== undefined && msg?.data !== null;
   let overlay: React.ReactNode = null;

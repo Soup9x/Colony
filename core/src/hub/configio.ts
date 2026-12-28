@@ -10,12 +10,13 @@ import { BoardOptions } from './boards.js';
 import type { BoardService } from './boards.js';
 import type { DeviceService } from './devices.js';
 import type { IntegrationService } from './integrations.js';
+import { PLAYLIST_LIMITS, type PlaylistService } from './playlists.js';
 
 /**
  * Config as code (SPEC "export and import the full setup … minus secrets", ARCHITECTURE
  * §5.14). The YAML holds appearance and saved themes, devices, integrations (non-secret
- * fields), module settings (non-secret fields) and boards. Import merges by name (devices,
- * integrations, themes) or slug (boards): it adds and updates, never deletes, keeps the secrets
+ * fields), module settings (non-secret fields), boards and playlists. Import merges by name (devices,
+ * integrations, themes, playlists) or slug (boards): it adds and updates, never deletes, keeps the secrets
  * already stored, and links things to each other through the `ref`s in the file.
  */
 
@@ -97,12 +98,33 @@ const FileSchema = z.object({
     )
     .max(200)
     .default([]),
+  playlists: z
+    .array(
+      z.object({
+        name: z.string().trim().min(1).max(PLAYLIST_LIMITS.name),
+        boards: z
+          .array(
+            z.object({
+              board: z.string().max(40),
+              seconds: z
+                .number()
+                .int()
+                .min(PLAYLIST_LIMITS.minSeconds)
+                .max(PLAYLIST_LIMITS.maxSeconds),
+            }),
+          )
+          .min(1)
+          .max(PLAYLIST_LIMITS.items),
+      }),
+    )
+    .max(PLAYLIST_LIMITS.playlists)
+    .default([]),
 });
 export type ConfigFile = z.infer<typeof FileSchema>;
 
 export type ImportAction = 'create' | 'update' | 'skip' | 'error';
 export interface ImportStep {
-  kind: 'appearance' | 'theme' | 'device' | 'integration' | 'module' | 'board';
+  kind: 'appearance' | 'theme' | 'device' | 'integration' | 'module' | 'board' | 'playlist';
   name: string;
   action: ImportAction;
   /** Why it's skipped or failed, or what to do next (e.g. "add its password"). */
@@ -118,6 +140,7 @@ type Actor = { actorType: 'user'; actorId: string };
 export interface ConfigDeps {
   db: Db;
   boards: BoardService;
+  playlists: PlaylistService;
   devices: DeviceService;
   integrations: IntegrationService;
   appearance: AppearanceService;
@@ -145,6 +168,9 @@ export class ConfigService {
       const b = await boards.get(s.id);
       if (b) boardDocs.push(b);
     }
+
+    const slugOf = new Map(boardDocs.map((b) => [b.id, b.slug]));
+    const lists = await this.d.playlists.list();
 
     const file: ConfigFile = {
       colony: CONFIG_FORMAT,
@@ -194,6 +220,13 @@ export class ConfigService {
           integration: integrationId ? `integration-${integrationId}` : null,
         })),
       })),
+      // One whose boards are all gone has nothing to say (and an import would refuse it).
+      playlists: lists
+        .filter((p) => p.items.length)
+        .map((p) => ({
+          name: p.name,
+          boards: p.items.map((i) => ({ board: slugOf.get(i.boardId)!, seconds: i.seconds })),
+        })),
     };
     await recordActivity(this.d.db, {
       ...actor,
@@ -425,6 +458,34 @@ export class ConfigService {
           },
           actor,
         );
+      } catch (err) {
+        Object.assign(step, { action: 'error', note: message(err) });
+      }
+    }
+
+    // Playlists, by name, once their boards exist.
+    const existingLists = file.playlists.length ? await this.d.playlists.list() : [];
+    const boardIds = new Map((await boards.list()).map((b) => [b.slug, b.id]));
+    for (const p of file.playlists) {
+      const same = existingLists.find((x) => lower(x.name) === lower(p.name));
+      const step: ImportStep = {
+        kind: 'playlist',
+        name: p.name,
+        action: same ? 'update' : 'create',
+      };
+      steps.push(step);
+      if (!apply) continue;
+      try {
+        const input = {
+          name: p.name,
+          items: p.boards.flatMap((i) => {
+            const boardId = boardIds.get(i.board);
+            return boardId ? [{ boardId, seconds: i.seconds }] : [];
+          }),
+        };
+        if (!input.items.length) throw new Error('None of its boards exist here.');
+        if (same) await this.d.playlists.update(same.id, input, actor);
+        else await this.d.playlists.create(input, actor);
       } catch (err) {
         Object.assign(step, { action: 'error', note: message(err) });
       }

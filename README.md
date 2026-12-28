@@ -68,8 +68,8 @@ Everything else (settings, updates, backups, uninstalling, troubleshooting) is i
 
 - **Boards** you arrange in the browser: drag, resize, sections, per-board themes and
   backgrounds, undo and revision history, a phone layout, full screen for a second
-  monitor, and public kiosk links for wall displays. Choose who sees and who edits each board. A
-  Homarr configuration can be imported.
+  monitor, playlists that show boards in turn, a phone remote for them, and public kiosk links for wall displays. Choose
+  who sees and who edits each board. A Homarr configuration can be imported.
 - **Devices and agents:** one inventory of hosts and devices, with a page for each. The Go agent
   (Linux, Windows, FreeBSD, or a container) connects outward only, and runs nothing but the
   built-in actions a host allows, after you confirm them. It never runs arbitrary commands.
@@ -126,6 +126,10 @@ Apps, Essentials and Needs attention are installed for you. The rest are one cli
 | [Player for Spotify](modules/spotify)     | What is playing, with playback buttons                                              |
 | [Steam](modules/steam)                    | What your friends are playing, and which wishlist games are on sale                 |
 | [Xbox](modules/xbox)                      | Which friends are online, and what they are playing                                 |
+| [Playtime](modules/playtime)              | Your hours by game and by week, across Steam and Xbox                               |
+| [News](modules/news)                      | Headlines from the news sites and blogs you choose, in one list                     |
+| [Stocks and crypto](modules/markets)      | A watchlist with the day's moves, and the crypto in your Robinhood account          |
+| [AMP game servers](modules/amp)           | Your game servers in AMP: who is playing, with start, stop and restart              |
 | [Ford car](modules/ford)                  | Gas, range, mileage, tires and status of your Ford                                  |
 | [Commute](modules/commute)                | The drive to work with traffic right now, next to your car's gas level              |
 | [Home Assistant](modules/home-assistant)  | Lights you can switch and dim, room temperatures, doors, batteries and more         |

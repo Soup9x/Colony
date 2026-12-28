@@ -1,5 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
-import { buttonOf, openTab } from './helpers.js';
+import { apiOf, buttonOf, openTab } from './helpers.js';
 
 /**
  * The board editor (Phase 3.2): add and rename a section, resize it, undo, and the result
@@ -63,11 +63,105 @@ test('edit, resize, undo, and the result persists after a reload', async () => {
 });
 
 test('a section collapses and stays collapsed', async () => {
-  await page.getByRole('button', { name: 'Collapse section' }).click();
+  const heading = page.getByRole('button', { name: 'Media', expanded: true });
+  await heading.click();
   await expect(page.locator('.board-section.is-collapsed')).toHaveCount(1);
   await page.reload();
   await expect(page.locator('.board-section.is-collapsed')).toHaveCount(1);
-  await page.getByRole('button', { name: 'Expand section' }).click();
+  await page.getByRole('button', { name: 'Media', expanded: false }).click();
+  await expect(heading).toBeVisible();
+});
+
+test('widgets are grouped into a section together, and ungrouped again', async () => {
+  const api = await apiOf(page);
+  const note = (id: string, x: number, y: number, w: number) => ({
+    id,
+    kind: 'widget',
+    widget: 'essentials.notes',
+    title: id,
+    options: { text: id },
+    layout: { lg: { x, y, w, h: 2 } },
+  });
+  const board = (await api('POST', '/boards', { name: 'Groups' })) as {
+    id: number;
+    slug: string;
+    revision: number;
+  };
+  await api('PUT', `/boards/${board.id}/content`, {
+    revision: board.revision,
+    items: [note('Films', 0, 0, 4), note('Shows', 4, 0, 4), note('Router', 0, 2, 12)],
+  });
+  await page.goto(`/b/${board.slug}`);
+  const cell = (id: string) => page.locator(`.board-cell[data-item="${id}"]`);
+  // Notes have an Edit button of their own.
+  const edit = page.locator('.board-header').getByRole('button', { name: 'Edit' });
+  const before = (await cell('Router').boundingBox())!;
+
+  await edit.click();
+  await button('Group').click();
+  await page.getByRole('button', { name: 'Films' }).click();
+  await page.getByRole('button', { name: 'Shows' }).click();
+  await expect(page.getByText('2 widgets chosen')).toBeVisible();
+  await button('Put in a section').click();
+  // The new section's title is ready to be typed over.
+  await expect(page.getByLabel('Section title')).toBeFocused();
+  await page.keyboard.type('Media');
+  await page.keyboard.press('Enter');
+  await saved();
+  await button(/Done/).click();
+
+  await page.reload();
+  await expect(sections().locator('.board-cell')).toHaveCount(2);
+  // The section is tall enough for both, and what was below moved down for its heading.
+  const body = page.locator('.section-body');
+  expect(await body.evaluate((el) => el.scrollHeight - el.clientHeight)).toBeLessThanOrEqual(0);
+  expect((await cell('Router').boundingBox())!.y).toBeGreaterThan(before.y);
+
+  // On a phone it grows, as the widgets are above each other there.
+  const desktop = page.viewportSize()!;
+  await page.setViewportSize({ width: 390, height: 844 });
+  await expect(page.locator('[data-breakpoint="sm"]')).toBeVisible();
+  await expect
+    .poll(() => body.evaluate((el) => el.scrollHeight - el.clientHeight))
+    .toBeLessThanOrEqual(0);
+  await page.setViewportSize(desktop);
+  await expect(page.locator('[data-breakpoint="lg"]')).toBeVisible();
+
+  // Dragging a widget in makes the section taller, on a board as narrow as a tablet too.
+  await page.setViewportSize({ width: 1070, height: 1300 });
+  await expect(page.locator('[data-breakpoint="md"]')).toBeVisible();
+  await edit.click();
+  // The cells are still sliding to their places at this width; hover waits until the handle is still.
+  await cell('Router').locator('.item-handle').hover();
+  const films = (await cell('Films').boundingBox())!;
+  await page.mouse.down();
+  await page.mouse.move(films.x + 60, films.y + films.height - 30, { steps: 20 });
+  await page.mouse.up();
+  await expect(body.locator('.board-cell')).toHaveCount(3);
+  await expect
+    .poll(() => body.evaluate((el) => el.scrollHeight - el.clientHeight))
+    .toBeLessThanOrEqual(0);
+  await saved();
+  await page.locator('.board-header').getByRole('button', { name: 'Undo' }).click();
+  await expect(body.locator('.board-cell')).toHaveCount(2);
+  await saved();
+  await button(/Done/).click();
+  await page.setViewportSize(desktop);
+  await expect(page.locator('[data-breakpoint="lg"]')).toBeVisible();
+
+  // Folded, it says what's inside.
+  await page.getByRole('button', { name: 'Media' }).click();
+  await expect(page.locator('.section-summary')).toHaveText('Films, Shows');
+  await page.getByRole('button', { name: 'Media' }).click();
+
+  await edit.click();
+  await page.getByRole('button', { name: /^Ungroup/ }).click();
+  await expect(sections()).toHaveCount(0);
+  await expect(page.locator('.top-grid > .board-cell')).toHaveCount(3);
+  await saved();
+  await button(/Done/).click();
+  await api('DELETE', `/boards/${board.id}`);
+  await page.goto('/');
 });
 
 test('items can be copied to another board', async () => {

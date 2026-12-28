@@ -1,0 +1,104 @@
+{
+  "id": "playtime",
+  "name": "Playtime",
+  "version": "1.0.0",
+  "description": "How many hours you play, by game and by week, across Steam and Xbox.",
+  "author": "Colony",
+  "license": "MIT",
+  "colonyApi": 1,
+  "requires": {
+    "apiRevision": 17
+  },
+  "consumes": ["steam-playtime@1", "xbox-playtime@1"],
+  "resources": {
+    "memoryMb": 96
+  },
+  "widgets": [
+    {
+      "id": "games",
+      "name": "Playtime",
+      "description": "Your hours this week or month: a bar for each day, and the games they went to.",
+      "element": "colony-playtime-games",
+      "sizes": [
+        "4x4",
+        "2x2",
+        "2x3",
+        "2x4",
+        "3x2",
+        "3x3",
+        "3x4",
+        "4x2",
+        "4x3",
+        "4x5",
+        "6x2",
+        "6x3",
+        "6x4"
+      ],
+      "data": {
+        "provider": "games",
+        "intervalSec": 300,
+        "staleAfterSec": 3600
+      },
+      "optionsSchema": {
+        "type": "object",
+        "properties": {
+          "period": {
+            "type": "string",
+            "title": "Show",
+            "oneOf": [
+              { "const": "week", "title": "This week" },
+              { "const": "7days", "title": "The last 7 days" },
+              { "const": "month", "title": "This month" },
+              { "const": "all", "title": "All time" }
+            ],
+            "default": "week"
+          },
+          "source": {
+            "type": "string",
+            "title": "Games from",
+            "oneOf": [
+              { "const": "both", "title": "Steam and Xbox" },
+              { "const": "steam", "title": "Steam" },
+              { "const": "xbox", "title": "Xbox" }
+            ],
+            "default": "both"
+          }
+        }
+      }
+    },
+    {
+      "id": "weeks",
+      "name": "Playtime by week",
+      "description": "Your hours per week, with a color for each of the games you played most.",
+      "element": "colony-playtime-weeks",
+      "sizes": ["6x3", "3x3", "3x4", "4x3", "4x4", "6x4", "8x3", "8x4"],
+      "data": {
+        "provider": "weeks",
+        "intervalSec": 300,
+        "staleAfterSec": 3600
+      },
+      "optionsSchema": {
+        "type": "object",
+        "properties": {
+          "weeks": {
+            "type": "integer",
+            "title": "Weeks",
+            "minimum": 4,
+            "maximum": 26,
+            "default": 8
+          },
+          "source": {
+            "type": "string",
+            "title": "Games from",
+            "oneOf": [
+              { "const": "both", "title": "Steam and Xbox" },
+              { "const": "steam", "title": "Steam" },
+              { "const": "xbox", "title": "Xbox" }
+            ],
+            "default": "both"
+          }
+        }
+      }
+    }
+  ]
+}

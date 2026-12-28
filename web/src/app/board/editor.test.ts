@@ -299,4 +299,159 @@ describe('board editor', () => {
       expect(s2.doc.items.every((it) => it.layout.sm === undefined && it.layout.md)).toBe(true);
     });
   });
+
+  describe('sections', () => {
+    const board = () =>
+      start([
+        item('top', [0, 0, 12, 1]),
+        item('a', [0, 1, 4, 2]),
+        item('b', [4, 1, 4, 2]),
+        item('c', [8, 1, 4, 2]),
+        item('low', [0, 3, 12, 2]),
+      ]);
+    const groupAB: Command = {
+      type: 'group',
+      ids: ['a', 'b'],
+      section: { id: 's', title: 'Media' },
+    };
+    const lg = (s: EditorState, id: string) => {
+      const p = pos(s, id).lg;
+      return [p.x, p.y, p.w, p.h];
+    };
+
+    it('puts chosen items in a new section where they were', () => {
+      const s = run(board(), groupAB);
+      expect(lg(s, 's')).toEqual([0, 1, 8, 3]); // two rows and the title bar
+      expect(lg(s, 'a')).toEqual([0, 0, 4, 2]);
+      expect(lg(s, 'b')).toEqual([4, 0, 4, 2]);
+      expect(s.doc.items.find((x) => x.id === 'b')!.parentId).toBe('s');
+      expect(lg(s, 'c')).toEqual([8, 1, 4, 2]);
+      expect(lg(s, 'low')).toEqual([0, 4, 12, 2]); // moved down for the title bar
+      expect(checkLayout(s.doc.items)).toEqual([]);
+    });
+
+    it('closes gaps between items picked from different places', () => {
+      const s = run(board(), { ...groupAB, ids: ['a', 'low'] } as Command);
+      expect(lg(s, 's')).toEqual([0, 1, 12, 5]);
+      // What was between them moves below the section.
+      expect(pos(s, 'b').lg.y).toBe(6);
+      expect(pos(s, 'c').lg.y).toBe(6);
+    });
+
+    it('groups in a tablet or phone layout of its own too', () => {
+      const s0 = run(board(), {
+        type: 'layout',
+        container: null,
+        bp: 'sm',
+        positions: [{ i: 'top', x: 0, y: 0, w: 4, h: 2 }],
+      });
+      const s = run(s0, groupAB);
+      expect(pos(s, 's').sm).toMatchObject({ x: 0, w: 4, h: 5 });
+      expect(pos(s, 'b').sm).toEqual({ x: 0, y: 2, w: 4, h: 2 });
+      expect(checkLayout(s.doc.items)).toEqual([]);
+    });
+
+    it('refuses items of different containers, or nesting too deep', () => {
+      const s = run(board(), groupAB);
+      const again = (ids: string[]): Command => ({
+        type: 'group',
+        ids,
+        section: { id: 't', title: null },
+      });
+      expect(run(s, again(['a', 'c']))).toBe(s);
+      expect(run(s, again([]))).toBe(s);
+      const deep = start([
+        section('s1', [0, 0, 12, 4]),
+        section('s2', [0, 0, 12, 3], { parentId: 's1' }),
+        section('s3', [0, 0, 12, 2], { parentId: 's2' }),
+      ]);
+      expect(run(deep, again(['s1']))).toBe(deep);
+    });
+
+    it('ungroups: the section goes, its items stay in its place', () => {
+      const s = run(board(), groupAB, { type: 'ungroup', id: 's' });
+      expect(s.doc.items.map((x) => x.id)).not.toContain('s');
+      expect(lg(s, 'a')).toEqual([0, 1, 4, 2]);
+      expect(lg(s, 'b')).toEqual([4, 1, 4, 2]);
+      expect(s.doc.items.every((x) => x.parentId === null)).toBe(true);
+    });
+
+    it('keeps a section that fits as tall as its contents, and moves what is below', () => {
+      const add: Command = {
+        type: 'transfer',
+        id: 'c',
+        to: 's',
+        bp: 'lg',
+        source: [],
+        target: [{ i: 'c', x: 0, y: 2, w: 4, h: 2 }],
+      };
+      const s = run(board(), groupAB, add);
+      expect(lg(s, 's')[3]).toBe(5);
+      expect(pos(s, 'low').lg.y).toBe(6);
+      expect(lg(run(s, { type: 'remove', id: 'c' }), 's')[3]).toBe(3);
+      // Emptied, it keeps its height: somewhere to drop things.
+      const empty = ['a', 'b', 'c'].map((id): Command => ({ type: 'remove', id }));
+      expect(lg(run(s, ...empty), 's')[3]).toBe(3);
+    });
+
+    it('keeps the growth when the grid then reports the drag with the old heights', () => {
+      const s = run(
+        start([
+          section('s', [0, 0, 12, 3]),
+          item('a', [0, 0, 12, 2], { parentId: 's' }),
+          item('c', [0, 3, 6, 2]),
+          item('low', [0, 5, 12, 2]),
+        ]),
+        {
+          type: 'transfer',
+          id: 'c',
+          to: 's',
+          bp: 'md',
+          source: [],
+          target: [{ i: 'c', x: 0, y: 2, w: 4, h: 2 }],
+        },
+        {
+          type: 'layout',
+          container: null,
+          bp: 'md',
+          moved: true,
+          positions: [
+            { i: 's', x: 0, y: 0, w: 8, h: 3 },
+            { i: 'low', x: 0, y: 3, w: 8, h: 2 },
+          ],
+        },
+      );
+      expect(pos(s, 's').md!.h).toBe(5);
+      expect(pos(s, 'low').md!.y).toBe(5);
+    });
+
+    it('leaves a section alone that has room to spare, or that scrolls on purpose', () => {
+      const inS = { parentId: 's' };
+      const roomy = start([section('s', [0, 0, 12, 6]), item('a', [0, 0, 4, 2], inS)]);
+      expect(lg(run(roomy, { type: 'duplicate', id: 'a' }), 's')[3]).toBe(6);
+      expect(lg(run(roomy, { type: 'remove', id: 'a' }), 's')[3]).toBe(6);
+      const scrolls = start([section('s', [0, 0, 12, 2]), item('a', [0, 0, 4, 2], inS)]);
+      expect(lg(run(scrolls, { type: 'duplicate', id: 'a' }), 's')[3]).toBe(2);
+      const resized = run(roomy, {
+        type: 'layout',
+        container: null,
+        bp: 'lg',
+        positions: [{ i: 's', x: 0, y: 0, w: 12, h: 2 }],
+      });
+      expect(lg(resized, 's')[3]).toBe(2);
+    });
+
+    it('grows the section around one that grows', () => {
+      const s = run(
+        start([
+          section('out', [0, 0, 12, 4]),
+          section('in', [0, 0, 12, 3], { parentId: 'out' }),
+          item('a', [0, 0, 4, 2], { parentId: 'in' }),
+        ]),
+        { type: 'duplicate', id: 'a' },
+      );
+      expect(lg(s, 'in')[3]).toBe(5);
+      expect(lg(s, 'out')[3]).toBe(6);
+    });
+  });
 });

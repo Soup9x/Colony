@@ -64,7 +64,7 @@ colony/
     src/app/             routes, board engine, wizard, admin pages, i18n
   sdk/             @colony/sdk — module types, worker runtime, test harness, CLI (`colony module ...`)
     templates/module/    scaffold used by `colony module create`
-  modules/         official modules: hello/, apps/, essentials/, attention/, riskwatch/, docker/, hosts/, speedtest/, pulse/, media/, ups/, disks/, stratum/, local-ai/, spotify/, unifi/, planner/, ford/, cloudflare/, home-assistant/, vms/, github/, steam/, severe-weather/, brief/, bambu/, claude-code/, commute/, xbox/
+  modules/         official modules: hello/, apps/, essentials/, attention/, riskwatch/, docker/, hosts/, speedtest/, pulse/, media/, ups/, disks/, stratum/, local-ai/, spotify/, unifi/, planner/, ford/, cloudflare/, home-assistant/, vms/, github/, steam/, severe-weather/, brief/, bambu/, claude-code/, commute/, xbox/, playtime/, news/, markets/, amp/
   agent/           Go module: cmd/colony-agent, internal/{agent,collectors,config,dc,protocol,transport,update}
   registry/        registry.json (+ JSON Schema for it)
   deploy/          install.sh, docker-compose.yml, .env.example, Dockerfile(s)
@@ -365,7 +365,7 @@ there's no CSRF header), and the session is checked again every minute: signing 
 expiring closes the socket with `4401`. One socket per browser tab; no per-widget polling.
 
 - Client messages: `{type: 'sub'|'unsub', topics: [...]}` (≤ 500 topics per socket,
-  ≤ 64 KB per message; anything else closes the socket).
+  ≤ 64 KB per message) and `{type: 'screen', ...}` (§5.8b); anything else closes the socket.
 - Server messages: `{ topic, data?, status: ok|loading|error|unavailable, updatedAt?,
 staleAfterSec?, error? }`.
 - **`widget:<boardId>:<itemId>`**: the hub resolves the item → widget type → module and the
@@ -406,6 +406,24 @@ A widget with `video` in its manifest can show a camera (module API revision 14)
 - **Through Cloudflare** (`cf-ray`, `cf-connecting-ip`) the answer is `unavailable`: its terms don't
   allow video there outside Enterprise plans. The module shows still pictures.
 - Limits: `VIDEO_LIMITS` (24 cameras, 100 viewers, 16 signed out per address).
+
+### 5.8b Screens and the remote (`core/src/live/screens.ts`)
+
+A browser tab in full screen is a **screen**: over its live socket it says what it shows
+(`{type: 'screen', screen: {id, name, browser, system, width, height, boardId, playlist}}`, `null`
+when it leaves). `/remote`, made for a phone, lists the screens and changes what they show.
+
+- `GET /screens` lists them; `POST /screens/:id/command` sends `show` (a board), `play` (a
+  playlist), `pause`, `resume`, `next`, `previous` or `rename`. The core passes the command to that
+  socket as topic `screen`, and the tab carries it out (`web/src/app/screen.tsx`). A `204` means it
+  was passed on; the screen's next report says whether it happened, and the remote waits for that.
+- Topic `screens` goes to every signed-in socket, without content, when the list should be asked
+  for again.
+- People see and control the screens they're signed in on; admins, everyone's. A board is shown
+  only when both the person asking and the one signed in on the screen may see it. Guests (kiosk
+  boards at `/k/:slug`) can't be screens.
+- Nothing is stored. The tab keeps its id (`sessionStorage`), and the browser a name per monitor size
+  (`localStorage`). When two tabs have one id (a duplicated tab), the older gets `new-id`.
 
 ### 5.9 Activity log
 
@@ -988,16 +1006,28 @@ devices, http, db, services, mock, now })` gives an in-memory `sdk` that enforce
   generated until that breakpoint is edited for the first time (board option
   `customLayouts`); items added afterwards go to the bottom. Reducing the column count clamps
   the `lg` layout and resets the custom breakpoints.
+- **Section heights**: where a section's height isn't stored (generated `md`/`sm`), it grows with
+  its contents (`effectiveLayouts`). In the editor (`growSections` in `editor.ts`), a section
+  that fits its contents keeps fitting when they change. One made shorter than its contents
+  scrolls, and is left alone.
+- **Grouping**: the editor's `group` command puts chosen top-level widgets in a new section where
+  they are, in every stored layout; `ungroup` takes a section away and leaves its items.
 - **Editor**: an edit-mode toggle. react-grid-layout gives drag/resize/snap with mouse + touch.
   A client-side command stack gives undo/redo, plus duplicate and copy to another board.
   Saves are debounced, with optimistic concurrency (`board.revision`).
+- **Playlists** (`core.playlists`, `core/src/hub/playlists.ts`): boards in order, each with its seconds.
+  Reading one leaves out boards that are gone or that the user may not see (§5.2); a viewer
+  isn't told about a playlist with none left. Admins write them. The page `/play/:id`
+  (`PlaylistPage.tsx`) does the playing, in full screen and without changing the address; it
+  loads the next board ahead, waits while someone uses the current one, stands still in a hidden
+  tab, and publishes what it plays in `web/src/app/player.ts`.
 - **Previews**: `/boards` draws each board's `lg` layout as flat rectangles
   (`web/src/app/board/preview.ts`), with the grid's own compaction and this browser's folded
   sections, so it matches what opening the board shows. No widget code runs.
-- **Themes**: a theme is a few validated values (`base` dark/light, accent, background and
-  card colors, card opacity, radius, density, item gap, font from local stacks) that the web
-  turns into `--colony-*` tokens on `<html>`. Built in: `Colony Dark` (default) and `Colony
-Light`; admins save named themes. Stored in `core.settings` (`appearance`: mode
+- **Themes**: a theme is a few validated values (`base` dark/light, accent, background,
+  card and text colors, card opacity, radius, density, item gap, font from local stacks) that the web
+  turns into `--colony-*` tokens on `<html>`. Built in: `Colony Dark` (default), `Colony
+Light` and more (`core/src/hub/builtInThemes.ts`: served, never stored); admins save named themes. Stored in `core.settings` (`appearance`: mode
   dark/light/auto, the theme per mode, global custom CSS; `themes`), readable without
   signing in (`GET /appearance`) so the sign-in page and kiosks are themed. Resolution:
   global theme for the mode (each browser may flip the mode) → board override (`use` another
@@ -1033,7 +1063,14 @@ Light`; admins save named themes. Stored in `core.settings` (`appearance`: mode
 - **PWA**: a static `manifest.webmanifest` and a small service worker that caches the shell
   (the API is never cached).
 - **Motion**: CSS transitions driven by tokens (`--motion-fast`, etc.), all set to 0 under
-  `prefers-reduced-motion`.
+  `prefers-reduced-motion`. On boards, `web/src/app/board/motion.ts` compares what a widget drew
+  before and after new data (texts, bars, status dots, through open shadow roots), so every module
+  gets the same motion without code of its own: numbers count to their new value and bars slide
+  (0.6 s), and the card glows once (1.8 s, opacity only) in the color of a new status, or in the
+  accent when its words, or numbers that had been quiet for 5 minutes, changed. Boards stay open
+  all day, so there is no loop between updates, nothing in a hidden tab or with reduced motion, no
+  counting in cards with more than 16 changing numbers, and no glow for a card that keeps changing
+  or for time passing.
 
 ## 8. Agent and gateway
 

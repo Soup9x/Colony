@@ -589,6 +589,15 @@ export interface AttentionContext extends HandlerContext {
   integrations: WidgetIntegration[];
 }
 
+/** What a method of `ModuleDefinition.services` gets. */
+export interface ServiceContext extends HandlerContext {
+  /**
+   * The integrations of this module's own types, by name (at most 20; API revision 17). Their
+   * secrets are for reaching the service: never put them in an answer.
+   */
+  integrations: WidgetIntegration[];
+}
+
 /** One line of `sdk.attention.list`. Its `key` is unique over all modules. */
 export interface AttentionEntry extends AttentionItem {
   /** Who says so: a module's name, or "Agents", "Integrations", "Alert rules", "Backups". */
@@ -695,7 +704,7 @@ export interface ModuleDefinition {
   /** Job handlers, keyed by manifest jobs[].id. */
   jobs?: Record<string, (data: Json, ctx: JobContext) => unknown>;
   /** Services this module provides (manifest.provides), name → method → handler. */
-  services?: Record<string, Record<string, (args: Json, ctx: HandlerContext) => unknown>>;
+  services?: Record<string, Record<string, (args: Json, ctx: ServiceContext) => unknown>>;
   /** Fixtures used instead of the real providers in mock mode. */
   mock?: { widgets?: Record<string, (options: Record<string, Json>) => unknown> };
 }
