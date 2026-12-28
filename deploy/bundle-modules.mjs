@@ -44,6 +44,7 @@ const OPTIONAL_MODULES = [
   'markets',
   'amp',
   'pitwall',
+  'palworld',
 ];
 
 const [outArg, ...ids] = process.argv.slice(2);

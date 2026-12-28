@@ -31,6 +31,7 @@ const MODULES: Record<string, Category> = {
   markets: 'daily',
   media: 'media',
   news: 'daily',
+  palworld: 'media',
   pitwall: 'daily',
   planner: 'daily',
   playtime: 'media',
