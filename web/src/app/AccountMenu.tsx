@@ -1,10 +1,11 @@
 import { useTranslation } from 'react-i18next';
 import { NavLink, matchPath, useLocation } from 'react-router';
 import { useLogout, useMe } from './auth.js';
+import { usePhone } from './TabBar.js';
 import { getTheme, setTheme, useThemeTokens } from './theme.js';
 import { useDropdown } from './useDropdown.js';
 
-/** Under the user's name in the top bar: settings, light or dark, signing out. */
+/** Under the user's name in the top bar: the remote, settings, light or dark, signing out. */
 export function AccountMenu() {
   const { t } = useTranslation();
   const me = useMe();
@@ -13,11 +14,14 @@ export function AccountMenu() {
   const { open, setOpen, button, onKeyDown } = useDropdown('.account-menu');
   // Re-render when the mode or theme changes (this switch, admin edits, board overrides).
   useThemeTokens();
+  const remote = !usePhone(); // phones have it in the tab bar
   const dark = getTheme() === 'dark';
   const user = me.data?.user;
   if (!user) return null;
   const isAdmin = user.role === 'admin';
-  const active = matchPath({ path: '/settings', end: false }, pathname) !== null;
+  const active =
+    matchPath({ path: '/settings', end: false }, pathname) !== null ||
+    (remote && pathname === '/remote');
 
   return (
     <div className="account-menu" onKeyDown={onKeyDown}>
@@ -40,6 +44,12 @@ export function AccountMenu() {
             <span>{t(`users.roles.${user.role}`)}</span>
           </p>
           {/* Closing here too: the page may be the one already open. */}
+          {remote ? (
+            <NavLink to="/remote" onClick={() => setOpen(false)}>
+              <colony-icon name="remote" size={16}></colony-icon>
+              {t('nav.remote')}
+            </NavLink>
+          ) : null}
           {isAdmin ? (
             <NavLink to="/settings/general" onClick={() => setOpen(false)}>
               <colony-icon name="settings" size={16}></colony-icon>
