@@ -1,13 +1,18 @@
 import type { ElementContext, PageElementContext } from '@colony/sdk';
-import type { ListData, MonitorData, MonitorView, PageData } from './backend.ts';
+import type { Bars, ListData, MonitorData, MonitorView, PageData } from './backend.ts';
 import {
+  blocksOf,
   describeUrl,
   fieldsOf,
   percent,
+  PERIODS,
+  schemeOf,
   urlOf,
+  type Block,
   type Fields,
   type Incident,
   type Kind,
+  type Period,
 } from './monitors.ts';
 
 /**
@@ -23,7 +28,7 @@ function el<K extends keyof HTMLElementTagNameMap>(tag: K, cls = '', text?: stri
   return e;
 }
 
-const CSS = `
+const STYLE = `
   :host { display: block; height: 100%; color: var(--colony-color-text); font-size: var(--colony-text-sm); }
   .pad { height: 100%; box-sizing: border-box; padding: var(--colony-space-2) var(--colony-space-3);
     display: flex; flex-direction: column; gap: var(--colony-space-2); overflow: hidden; }
@@ -42,15 +47,37 @@ const CSS = `
   .n .l { color: var(--colony-color-text-muted); font-size: var(--colony-text-xs); text-transform: uppercase; letter-spacing: 0.04em; }
   .n .v { font-size: var(--colony-text-md); font-weight: var(--colony-weight-medium); white-space: nowrap; }
   .chart { display: block; }
-  .bars { display: flex; gap: 2px; align-items: stretch; height: 20px; flex: 1; min-width: 96px; max-width: 320px; }
-  .bars i { flex: 1; border-radius: 2px; background: var(--colony-color-border); }
-  .bars i.up { background: var(--colony-color-up); }
-  .bars i.degraded { background: var(--colony-color-degraded); }
-  .bars i.down { background: var(--colony-color-down); }
+  .bars { display: flex; height: 32px; }
+  .bars button { all: unset; flex: 1; min-width: 0; box-sizing: border-box; padding: 0 1px; display: flex; align-items: flex-end; cursor: pointer; }
+  .bars i { flex: 1; height: 100%; box-sizing: border-box; border-radius: 3px; background: var(--c);
+    transition: opacity var(--colony-motion-fast) var(--colony-ease); }
+  .bars.picking i { opacity: 0.45; }
+  .bars button.on i { opacity: 1; }
+  .bars button:focus-visible i, .bars button[aria-pressed='true'] i { outline: 2px solid var(--colony-color-focus); outline-offset: 1px; }
+  .s-up { --c: var(--colony-color-up); }
+  .s-degraded { --c: var(--colony-color-degraded); }
+  .s-down { --c: var(--colony-color-down); }
+  .s-none { --c: var(--colony-color-border); }
+  .bars .s-none i { height: 30%; }
+  .axis { display: flex; justify-content: space-between; color: var(--colony-color-text-muted); font-size: var(--colony-text-xs); }
+  .detail { margin: 0; min-height: 1.5em; line-height: 1.5; font-size: var(--colony-text-sm); }
+  .detail strong { font-weight: var(--colony-weight-medium); }
+  .tools { display: flex; flex-wrap: wrap; align-items: center; gap: var(--colony-space-2) var(--colony-space-4); }
+  .tools .legend { flex: 1 1 260px; }
+  .legend { display: flex; flex-wrap: wrap; gap: var(--colony-space-1) var(--colony-space-3); color: var(--colony-color-text-muted); font-size: var(--colony-text-xs); }
+  .legend span { display: inline-flex; align-items: center; gap: var(--colony-space-1); white-space: nowrap; }
+  .legend i { width: 10px; height: 10px; border-radius: 3px; background: var(--c); }
+  .seg { display: inline-flex; border: 1px solid var(--colony-color-border); border-radius: var(--colony-radius); overflow: hidden; }
+  .seg button { all: unset; box-sizing: border-box; min-height: 30px; padding: 0 var(--colony-space-3); display: inline-flex; align-items: center;
+    font-size: var(--colony-text-xs); color: var(--colony-color-text-muted); cursor: pointer; white-space: nowrap; }
+  .seg button:hover { color: var(--colony-color-text); }
+  .seg button[aria-pressed='true'] { background: var(--colony-color-surface-raised); color: var(--colony-color-text); font-weight: var(--colony-weight-medium); }
+  .seg button:focus-visible { outline: 2px solid var(--colony-color-focus); outline-offset: -2px; }
   h2 { margin: 0; font-size: var(--colony-text-xl); font-weight: var(--colony-weight-medium); }
   h3 { margin: var(--colony-space-4) 0 var(--colony-space-1); font-size: var(--colony-text-xs); font-weight: var(--colony-weight-medium);
     color: var(--colony-color-text-muted); text-transform: uppercase; letter-spacing: 0.04em; }
   .page { display: flex; flex-direction: column; gap: var(--colony-space-2); padding: var(--colony-space-4); max-width: 960px; }
+  .list { display: flex; flex-direction: column; gap: var(--colony-space-3); }
   .card { border: 1px solid var(--colony-color-border); border-radius: var(--colony-radius); background: var(--colony-color-surface);
     padding: var(--colony-space-3); display: flex; flex-direction: column; gap: var(--colony-space-2); }
   .card .row { flex-wrap: wrap; }
@@ -80,18 +107,63 @@ function dot(m: MonitorView) {
   return d;
 }
 
-/** The last 24 hours as one block per hour. */
-function bars(m: MonitorView) {
-  const box = el('div', 'bars');
-  box.setAttribute('role', 'img');
-  box.setAttribute('aria-label', `Uptime over the last 24 hours: ${percent(m.uptime.d1)}`);
-  m.uptime.bars.forEach((v, i) => {
-    const b = el('i', v === null ? '' : v >= 0.999 ? 'up' : v >= 0.5 ? 'degraded' : 'down');
-    const ago = 23 - i;
-    b.title = `${ago === 0 ? 'The last hour' : `${ago + 1} hours ago`}: ${v === null ? 'no checks' : percent(v)}`;
-    box.append(b);
-  });
-  return box;
+const STATES: [Block['state'], string][] = [
+  ['up', 'Every check passed'],
+  ['degraded', 'Some checks failed'],
+  ['down', 'Was down'],
+  ['none', 'No checks'],
+];
+
+/** When a block was, in the person's own time format. */
+function when(b: Block, period: Period, f: ElementContext['format'] | undefined) {
+  const until = Math.min(b.to, Date.now());
+  if (!f) return new Date(b.from).toISOString();
+  if (period === '30d') return `${f.dateTime(b.from)} to ${f.dateTime(until)}`;
+  return `${f.dateTime(b.from)} to ${f.time(until)}`;
+}
+
+/** What happened in a block, as a sentence or two. */
+function whatHappened(b: Block, f: ElementContext['format'] | undefined) {
+  const checks =
+    b.up === null
+      ? ''
+      : b.up >= 1
+        ? 'Every check passed'
+        : b.up === 0
+          ? 'No check passed'
+          : `${percent(b.up)} of checks passed`;
+  const speed = b.ms === null ? '' : `, ${ms(b.ms)} on average`;
+  if (b.outages.length) {
+    // Oldest first, as in the bar.
+    const told = [...b.outages].reverse().map((o) => {
+      const sameDay = f && f.date(o.from) === f.date(b.from);
+      const since = f ? (sameDay ? f.time(o.from) : f.dateTime(o.from)) : o.from;
+      const long = o.to
+        ? f
+          ? ` for ${f.duration(Date.parse(o.to) - Date.parse(o.from))}`
+          : ''
+        : ', still down';
+      return `from ${since}${long}${o.reason ? ` (${o.reason})` : ''}`;
+    });
+    const more = told.length - 3;
+    const list = told.slice(0, 3).join('; ') + (more > 0 ? `; and ${more} more` : '');
+    return `Down ${list}. ${checks ? `${checks}${speed}.` : ''}`.trim();
+  }
+  if (b.up === null) return 'No checks.';
+  if (b.up < 1) return `${checks}${speed}. Too few failed in a row to count as down.`;
+  return `${checks}${speed}.`;
+}
+
+/** The line under a bar while no block is picked. */
+function summary(blocks: Block[], period: Period) {
+  const last = `the last ${PERIODS[period].label}`;
+  if (blocks.every((b) => b.state === 'none')) return `No checks in ${last} yet.`;
+  const outages = new Set(blocks.flatMap((b) => b.outages)).size;
+  if (outages)
+    return `Down ${outages === 1 ? 'once' : `${outages} times`} in ${last}. Pick a block to see when and why.`;
+  if (blocks.some((b) => b.state === 'degraded'))
+    return `Not down in ${last}, but some checks failed. Pick a block to see when.`;
+  return `Every check passed in ${last}.`;
 }
 
 function number(label: string, value: string) {
@@ -153,7 +225,7 @@ abstract class Base<D, C extends ElementContext = ElementContext> extends HTMLEl
   }
   protected render() {
     const style = el('style');
-    style.textContent = CSS;
+    style.textContent = STYLE;
     this.root.replaceChildren(style, ...this.view());
   }
   protected view(): Node[] {
@@ -260,11 +332,17 @@ const INTERVALS: [number, string][] = [
 
 /** The kinds of check: the option's text, and how the address field reads for it. */
 const KINDS: Record<Kind, { option: string; label: string; placeholder: string; hint: string }> = {
-  http: {
-    option: 'Web address',
-    label: 'Address',
+  https: {
+    option: 'HTTPS',
+    label: 'Web address',
     placeholder: 'https://photos.example.com',
-    hint: 'Up when it answers. Anything below HTTP 500 counts, so a login page is fine.',
+    hint: 'Up when it answers over HTTPS. Anything below HTTP 500 counts, so a login page is fine. A self-signed certificate is fine too.',
+  },
+  http: {
+    option: 'HTTP',
+    label: 'Web address',
+    placeholder: 'http://nas.lan:5000',
+    hint: 'Up when it answers over plain HTTP. Anything below HTTP 500 counts, so a login page is fine.',
   },
   ping: {
     option: 'Ping',
@@ -285,6 +363,8 @@ const KINDS: Record<Kind, { option: string; label: string; placeholder: string; 
     hint: 'Up when the name has a record. Enter your own DNS server to check that it answers.',
   },
 };
+/** In place of a monitor's id (which is never empty): every monitor. */
+const ALL = '';
 const RECORDS = ['A', 'AAAA', 'CNAME', 'MX', 'NS', 'TXT'];
 
 /**
@@ -293,7 +373,7 @@ const RECORDS = ['A', 'AAAA', 'CNAME', 'MX', 'NS', 'TXT'];
  */
 class Page extends Base<PageData, PageElementContext> {
   #built = false;
-  #list = el('div');
+  #list = el('div', 'list');
   #form: HTMLFormElement | null = null;
   #name = el('input');
   #kind = el('select');
@@ -310,19 +390,31 @@ class Page extends Base<PageData, PageElementContext> {
   #message = el('p', 'note');
   #dns = el('p', 'note');
   #editing: string | null = null;
+  #period: Period = '24h';
+  /** The block someone clicked, and the one under the pointer or the keyboard. */
+  #picked: { id: string; from: number } | null = null;
+  #over: { id: string; from: number } | null = null;
+  /** Checks someone asked for: by monitor id, or ALL. */
+  #checking = new Set<string>();
+  #checked = new Map<string, { text: string; error: boolean }>();
 
   protected override render() {
     if (!this.#built) this.#build();
     const admin = !!this.context?.runAction && !this.context.readOnly;
     if (this.#form) this.#form.hidden = !admin;
     this.#showDns(admin);
+    // The list is drawn anew: whoever was on it with the keyboard stays where they were.
+    const focused = (this.root.activeElement as HTMLElement | null)?.dataset.key;
     this.#list.replaceChildren(...this.#content(admin));
+    if (!focused) return;
+    const again = this.#list.querySelector<HTMLElement>(`[data-key="${CSS.escape(focused)}"]`);
+    (again?.shadowRoot?.querySelector('button') ?? again)?.focus({ preventScroll: true });
   }
 
   #build() {
     this.#built = true;
     const style = el('style');
-    style.textContent = CSS;
+    style.textContent = STYLE;
     const page = el('div', 'page');
     page.append(el('h2', '', 'Pulse'));
     page.append(
@@ -353,7 +445,19 @@ class Page extends Base<PageData, PageElementContext> {
       this.#kind.append(o);
     }
     for (const type of RECORDS) this.#record.append(el('option', '', type));
-    this.#kind.addEventListener('change', () => this.#showKind());
+    this.#kind.addEventListener('change', () => {
+      // The address follows the choice between HTTPS and HTTP, and the other way around.
+      const kind = this.#kindNow;
+      if ((kind === 'https' || kind === 'http') && schemeOf(this.#address.value))
+        this.#address.value = this.#address.value.trim().replace(/^https?/i, kind);
+      this.#showKind();
+    });
+    this.#address.addEventListener('input', () => {
+      const scheme = schemeOf(this.#address.value);
+      if (!scheme || scheme === this.#kindNow) return;
+      this.#kind.value = scheme;
+      this.#showKind();
+    });
     for (const [sec, label] of INTERVALS) {
       const o = el('option', '', label);
       o.value = String(sec);
@@ -434,7 +538,7 @@ class Page extends Base<PageData, PageElementContext> {
     const k = KINDS[kind];
     this.#addressLabel.textContent = k.label;
     this.#address.placeholder = k.placeholder;
-    this.#address.inputMode = kind === 'http' ? 'url' : 'text';
+    this.#address.inputMode = kind === 'https' || kind === 'http' ? 'url' : 'text';
     this.#hint.textContent = k.hint;
     this.#port.required = kind === 'tcp';
     for (const [of, field] of this.#kindFields) field.hidden = of !== kind;
@@ -502,6 +606,139 @@ class Page extends Base<PageData, PageElementContext> {
     if (ok) this.#edit(null);
   }
 
+  /** Check one monitor now, or all of them; the answer shows where the button is. */
+  async #check(id: string) {
+    const run = this.context?.runAction;
+    if (!run || this.#checking.has(id)) return;
+    this.#checking.add(id);
+    this.#checked.delete(id);
+    this.queue();
+    try {
+      const r = await run('pulse.check', null, id === ALL ? {} : { monitor: id });
+      if (r.status !== 'cancelled')
+        this.#checked.set(id, { text: r.message ?? 'Checked.', error: false });
+      this.context?.refresh?.();
+    } catch (err) {
+      this.#checked.set(id, { text: (err as Error).message, error: true });
+    }
+    this.#checking.delete(id);
+    this.queue();
+  }
+
+  #checkButton(id: string, text: string) {
+    const b = el('colony-button' as 'button', '', text);
+    b.dataset.key = `check:${id}`;
+    b.setAttribute('size', 'sm');
+    if (this.#checking.has(id)) b.setAttribute('loading', '');
+    b.addEventListener('click', () => void this.#check(id));
+    return b;
+  }
+
+  /** What the last asked-for check said. */
+  #checkedNote(id: string): Node[] {
+    const c = this.#checked.get(id);
+    if (!c) return [];
+    const p = el('p', c.error ? 'note error' : 'note', c.text);
+    p.setAttribute('role', 'status');
+    return [p];
+  }
+
+  /** Above the monitors: the bars' period, what the colors mean, and checking them all. */
+  #tools(admin: boolean): Node[] {
+    const tools = el('div', 'tools');
+    const seg = el('div', 'seg');
+    seg.setAttribute('role', 'group');
+    seg.setAttribute('aria-label', 'Period of the bars');
+    for (const [p, { label }] of Object.entries(PERIODS) as [Period, { label: string }][]) {
+      const b = el('button', '', label);
+      b.type = 'button';
+      b.dataset.key = `period:${p}`;
+      b.setAttribute('aria-pressed', String(p === this.#period));
+      b.addEventListener('click', () => {
+        this.#period = p;
+        this.#picked = this.#over = null;
+        this.queue();
+      });
+      seg.append(b);
+    }
+    const legend = el('div', 'legend');
+    for (const [state, text] of STATES) {
+      const item = el('span', `s-${state}`);
+      item.append(el('i'), text);
+      legend.append(item);
+    }
+    tools.append(seg, legend);
+    if (admin) tools.append(this.#checkButton(ALL, 'Check all now'));
+    return [tools, ...this.#checkedNote(ALL)];
+  }
+
+  /** The period as blocks to point at, tap or walk through with the arrow keys. */
+  #bars(m: MonitorView, all: Bars): Node[] {
+    const period = this.#period;
+    const f = this.context?.format;
+    const outages = this.data!.incidents.filter((i) => i.monitorId === m.id);
+    const blocks = blocksOf(period, all[period], outages);
+    const box = el('div', 'bars');
+    box.setAttribute('role', 'group');
+    box.setAttribute('aria-label', `${m.name}, the last ${PERIODS[period].label}`);
+    const detail = el('p', 'detail');
+    const buttons = blocks.map((b, i) => {
+      const button = el('button', `s-${b.state}`);
+      button.type = 'button';
+      button.dataset.key = `block:${m.id}:${b.from}`;
+      button.setAttribute('aria-label', `${when(b, period, f)}: ${whatHappened(b, f)}`);
+      button.append(el('i'));
+      const over = () => {
+        this.#over = { id: m.id, from: b.from };
+        show();
+      };
+      const out = () => {
+        this.#over = null;
+        show();
+      };
+      button.addEventListener('pointerenter', over);
+      button.addEventListener('focus', over);
+      button.addEventListener('pointerleave', out);
+      button.addEventListener('blur', out);
+      button.addEventListener('click', () => {
+        const same = this.#picked?.id === m.id && this.#picked.from === b.from;
+        this.#picked = same ? null : { id: m.id, from: b.from };
+        this.#over = null;
+        this.queue();
+      });
+      button.addEventListener('keydown', (e) => {
+        const to = { ArrowLeft: i - 1, ArrowRight: i + 1, Home: 0, End: blocks.length - 1 }[e.key];
+        if (to === undefined || !buttons[to]) return;
+        e.preventDefault();
+        buttons[to].focus();
+      });
+      return button;
+    });
+    const show = () => {
+      const at = (p: { id: string; from: number } | null) =>
+        p?.id === m.id ? blocks.findIndex((b) => b.from === p.from) : -1;
+      const picked = at(this.#picked);
+      const shown = at(this.#over) >= 0 ? at(this.#over) : picked;
+      box.classList.toggle('picking', shown >= 0);
+      buttons.forEach((b, i) => {
+        b.classList.toggle('on', i === shown);
+        b.setAttribute('aria-pressed', String(i === picked));
+        // One stop for the Tab key per bar; the arrows do the rest.
+        b.tabIndex = i === (shown >= 0 ? shown : blocks.length - 1) ? 0 : -1;
+      });
+      const b = blocks[shown];
+      detail.className = b ? 'detail' : 'detail muted';
+      if (b)
+        detail.replaceChildren(el('strong', '', when(b, period, f)), `: ${whatHappened(b, f)}`);
+      else detail.textContent = summary(blocks, period);
+    };
+    show();
+    box.append(...buttons);
+    const axis = el('div', 'axis');
+    axis.append(el('span', '', `${PERIODS[period].label} ago`), el('span', '', 'Now'));
+    return [box, axis, detail];
+  }
+
   #content(admin: boolean): Node[] {
     const d = this.data;
     if (!d) return [el('p', 'empty', 'Loading…')];
@@ -517,10 +754,11 @@ class Page extends Base<PageData, PageElementContext> {
         ),
       );
     }
+    if (d.monitors.length) out.push(...this.#tools(admin));
     for (const m of d.monitors) out.push(this.#card(m, admin));
     if (d.incidents.length) {
       out.push(el('h3', '', 'Incidents'));
-      for (const i of d.incidents) out.push(this.#incident(i));
+      for (const i of d.incidents.slice(0, 30)) out.push(this.#incident(i));
     }
     return out;
   }
@@ -528,7 +766,7 @@ class Page extends Base<PageData, PageElementContext> {
   #card(m: MonitorView, admin: boolean) {
     const card = el('div', 'card');
     const top = el('div', 'row');
-    top.append(dot(m), el('span', 'name', m.name), bars(m));
+    top.append(dot(m), el('span', 'name', m.name));
     if (admin) {
       const edit = el('colony-button' as 'button', '', 'Edit');
       edit.setAttribute('size', 'sm');
@@ -541,7 +779,7 @@ class Page extends Base<PageData, PageElementContext> {
         if (this.#editing === m.id) this.#edit(null);
         void this.#run('remove', { id: m.id });
       });
-      top.append(edit, remove);
+      top.append(this.#checkButton(m.id, 'Check now'), edit, remove);
     }
     const numbers = el('div', 'numbers');
     numbers.append(
@@ -550,11 +788,17 @@ class Page extends Base<PageData, PageElementContext> {
       number('30 days', percent(m.uptime.d30)),
       number('Response', ms(m.responseMs)),
     );
+    const f = this.context?.format;
+    const last = m.checkedAt && f ? ` · Last checked ${f.relative(m.checkedAt)}` : '';
+    const state = sinceText(m, this.context) + last;
+    const bars = this.data!.bars[m.id];
     card.append(
       top,
       el('span', 'url', describeUrl(m.url)),
+      ...this.#checkedNote(m.id),
+      ...(bars ? this.#bars(m, bars) : []),
       numbers,
-      el('p', m.state === 'down' ? 'note error' : 'note', sinceText(m, this.context)),
+      el('p', m.state === 'down' ? 'note error' : 'note', state),
     );
     return card;
   }

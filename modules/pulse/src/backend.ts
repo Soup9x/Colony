@@ -3,10 +3,12 @@ import {
   parseDnsServers,
   type ActionResult,
   type AttentionItem,
+  type CheckResult,
   type Json,
   type Sdk,
 } from '@colony/sdk';
 import {
+  barOf,
   describeUrl,
   LIMITS,
   NEW_HEALTH,
@@ -14,9 +16,11 @@ import {
   parseUrl,
   step,
   uptimeOf,
+  type Bar,
   type Health,
   type Incident,
   type Monitor,
+  type Period,
   type Uptime,
 } from './monitors.ts';
 
@@ -40,7 +44,14 @@ const monitors = new Map<string, Monitor>();
 const health = new Map<string, Health>();
 let incidents: Incident[] = [];
 const uptimeCache = new Map<string, { at: number; value: Uptime }>();
+const barsCache = new Map<string, { at: number; value: Bars }>();
 const UPTIME_TTL_MS = 5 * 60_000;
+
+/** What was read from the metrics is out of date. */
+function forget(id: string) {
+  uptimeCache.delete(id);
+  barsCache.delete(id);
+}
 
 const checkKey = (id: string) => `m:${id}`;
 const subject = (id: string) => `pulse:${id}`;
@@ -72,6 +83,7 @@ async function load(sdk: Sdk) {
   monitors.clear();
   health.clear();
   uptimeCache.clear();
+  barsCache.clear();
   for (const { value } of await sdk.kv.list(K.monitor)) {
     const m = value as unknown as Monitor;
     if (m && typeof m.id === 'string' && typeof m.url === 'string') monitors.set(m.id, m);
@@ -109,79 +121,148 @@ async function closeIncident(sdk: Sdk, id: string, at: string): Promise<number |
   return Math.max(0, Math.round((Date.parse(at) - Date.parse(i.from)) / 1000));
 }
 
-/** Read the core's results; act on the ones not seen before. */
+const turns = new Map<string, Promise<unknown>>();
+
+/** One at a time per monitor: the tick and "Check now" must not both count the same result. */
+function inTurn<T>(id: string, fn: () => Promise<T>): Promise<T> {
+  const p = (turns.get(id) ?? Promise.resolve()).then(fn);
+  const done = p
+    .catch(() => {})
+    .then(() => {
+      if (turns.get(id) === done) turns.delete(id);
+    });
+  turns.set(id, done);
+  return p;
+}
+
+type Known = Awaited<ReturnType<typeof settings>>;
+
+/** Read a monitor's result from the core; act on it when it's one not seen before. */
+const settle = (sdk: Sdk, id: string, { failures, notify, dnsServer }: Known) =>
+  inTurn(id, async () => {
+    const m = monitors.get(id);
+    if (!m) return null;
+    const r = await watch(sdk, m, dnsServer);
+    const prev = health.get(m.id) ?? NEW_HEALTH;
+    if (!r.checkedAt || r.checkedAt === prev.checkedAt) return r;
+    const tags = { monitor: m.id };
+    // A check Colony couldn't do counts neither for nor against the uptime.
+    if (r.state !== 'unknown')
+      await sdk.metrics.write([
+        { key: 'pulse.up', value: r.state === 'up' ? 1 : 0, time: r.checkedAt, tags },
+        ...(r.state === 'up' && r.responseMs !== null
+          ? [{ key: 'pulse.response_ms', value: r.responseMs, time: r.checkedAt, tags }]
+          : []),
+      ]);
+    const { health: next, transition } = step(prev, r, failures);
+    // Removed while this was running: don't bring it back.
+    if (!monitors.has(m.id)) return r;
+    health.set(m.id, next);
+    await sdk.kv.set(`${K.health}${m.id}`, next as unknown as Json);
+    if (next.state !== prev.state) {
+      await sdk.status.set({
+        subject: subject(m.id),
+        state: next.state,
+        ...(next.reason ? { reason: `${m.name}: ${next.reason}` } : {}),
+      });
+    }
+    // The bars show it now, not when what was read before is too old.
+    if (transition) forget(m.id);
+    if (transition === 'down') {
+      await openIncident(sdk, m, next);
+      await sdk.events.publish(
+        'monitor.down',
+        { id: m.id, name: m.name, url: m.url, reason: next.reason },
+        { subject: subject(m.id) },
+      );
+      if (notify)
+        await sdk.notify({
+          title: `${m.name} is down`,
+          body: `${describeUrl(m.url)}: ${next.reason ?? 'no answer'}`,
+          severity: 'critical',
+          subject: subject(m.id),
+          dedupKey: `pulse:${m.id}:down:${next.since}`,
+        });
+    } else if (transition === 'recovered') {
+      const downForSec = await closeIncident(sdk, m.id, next.since ?? r.checkedAt);
+      await sdk.events.publish(
+        'monitor.recovered',
+        { id: m.id, name: m.name, url: m.url, ...(downForSec === null ? {} : { downForSec }) },
+        { subject: subject(m.id) },
+      );
+      if (notify)
+        await sdk.notify({
+          title: `${m.name} is up again`,
+          body:
+            downForSec === null
+              ? describeUrl(m.url)
+              : `${describeUrl(m.url)}: it was down for ${sdk.format.duration(downForSec * 1000)}`,
+          severity: 'info',
+          subject: subject(m.id),
+          dedupKey: `pulse:${m.id}:up:${next.since}`,
+        });
+    }
+    return r;
+  });
+
+/** Read the core's results. */
 export async function tick(sdk: Sdk) {
   if (sdk.mock || monitors.size === 0) return;
-  const { failures, notify, dnsServer } = await settings(sdk);
-  for (const m of [...monitors.values()]) {
+  const known = await settings(sdk);
+  for (const id of [...monitors.keys()]) {
     try {
-      const r = await watch(sdk, m, dnsServer);
-      const prev = health.get(m.id) ?? NEW_HEALTH;
-      if (!r.checkedAt || r.checkedAt === prev.checkedAt) continue;
-      const tags = { monitor: m.id };
-      // A check Colony couldn't do counts neither for nor against the uptime.
-      if (r.state !== 'unknown')
-        await sdk.metrics.write([
-          { key: 'pulse.up', value: r.state === 'up' ? 1 : 0, time: r.checkedAt, tags },
-          ...(r.state === 'up' && r.responseMs !== null
-            ? [{ key: 'pulse.response_ms', value: r.responseMs, time: r.checkedAt, tags }]
-            : []),
-        ]);
-      const { health: next, transition } = step(prev, r, failures);
-      // Removed while this was running: don't bring it back.
-      if (!monitors.has(m.id)) continue;
-      health.set(m.id, next);
-      await sdk.kv.set(`${K.health}${m.id}`, next as unknown as Json);
-      if (next.state !== prev.state) {
-        await sdk.status.set({
-          subject: subject(m.id),
-          state: next.state,
-          ...(next.reason ? { reason: `${m.name}: ${next.reason}` } : {}),
-        });
-      }
-      if (transition === 'down') {
-        await openIncident(sdk, m, next);
-        await sdk.events.publish(
-          'monitor.down',
-          { id: m.id, name: m.name, url: m.url, reason: next.reason },
-          { subject: subject(m.id) },
-        );
-        if (notify)
-          await sdk.notify({
-            title: `${m.name} is down`,
-            body: `${describeUrl(m.url)}: ${next.reason ?? 'no answer'}`,
-            severity: 'critical',
-            subject: subject(m.id),
-            dedupKey: `pulse:${m.id}:down:${next.since}`,
-          });
-      } else if (transition === 'recovered') {
-        const downForSec = await closeIncident(sdk, m.id, next.since ?? r.checkedAt);
-        await sdk.events.publish(
-          'monitor.recovered',
-          { id: m.id, name: m.name, url: m.url, ...(downForSec === null ? {} : { downForSec }) },
-          { subject: subject(m.id) },
-        );
-        if (notify)
-          await sdk.notify({
-            title: `${m.name} is up again`,
-            body:
-              downForSec === null
-                ? describeUrl(m.url)
-                : `${describeUrl(m.url)}: it was down for ${sdk.format.duration(downForSec * 1000)}`,
-            severity: 'info',
-            subject: subject(m.id),
-            dedupKey: `pulse:${m.id}:up:${next.since}`,
-          });
-      }
+      await settle(sdk, id, known);
     } catch (err) {
-      sdk.log.warn('could not update a monitor', { monitor: m.id, error: (err as Error).message });
+      sdk.log.warn('could not update a monitor', { monitor: id, error: (err as Error).message });
     }
   }
 }
 
+/** Check a monitor now. The result counts like any other. */
+async function checkNow(sdk: Sdk, m: Monitor, known: Known): Promise<CheckResult | null> {
+  // The core drops checks nobody asked about for a day: make sure it has this one.
+  await watch(sdk, m, known.dnsServer);
+  await sdk.checks.run(checkKey(m.id));
+  const r = await settle(sdk, m.id, known);
+  forget(m.id);
+  return r;
+}
+
+/** "Check all" answers after this long; what is still running counts when it's done. */
+const ALL_WAIT_MS = 40_000;
+
+async function checkAll(sdk: Sdk, known: Known): Promise<string> {
+  const all = [...monitors.values()];
+  const passed: string[] = [];
+  const failed: string[] = [];
+  const runs = all.map(async (m) => {
+    const r = await checkNow(sdk, m, known).catch(() => null);
+    (r?.state === 'up' ? passed : failed).push(m.name);
+  });
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  await Promise.race([
+    Promise.all(runs),
+    new Promise((done) => (timer = setTimeout(done, ALL_WAIT_MS))),
+  ]);
+  clearTimeout(timer);
+  const left = all.length - passed.length - failed.length;
+  const names = failed.slice(0, 5).join(', ') + (failed.length > 5 ? ' and more' : '');
+  return [
+    failed.length
+      ? `${passed.length} of ${all.length} monitors passed. Not passed: ${names}.`
+      : left
+        ? `${passed.length} of ${all.length} monitors passed so far.`
+        : all.length === 1
+          ? `${all[0]!.name} passed.`
+          : `All ${all.length} monitors passed.`,
+    ...(left ? [`Still checking ${left}.`] : []),
+  ].join(' ');
+}
+
 async function uptime(sdk: Sdk, id: string): Promise<Uptime> {
   const hit = uptimeCache.get(id);
-  if (hit && Date.now() - hit.at < UPTIME_TTL_MS) return hit.value;
+  // Nothing measured yet: the first check may be in at any moment.
+  if (hit && hit.value.d1 !== null && Date.now() - hit.at < UPTIME_TTL_MS) return hit.value;
   const now = Date.now();
   const q = (days: number, resolution: '5m' | '1h') =>
     sdk.metrics
@@ -196,6 +277,30 @@ async function uptime(sdk: Sdk, id: string): Promise<Uptime> {
   const [day, month] = await Promise.all([q(1, '5m'), q(30, '1h')]);
   const value = uptimeOf(day, month, now);
   uptimeCache.set(id, { at: Date.now(), value });
+  return value;
+}
+
+export type Bars = Record<Period, Bar>;
+
+/** The status bars of the Pulse page. */
+async function bars(sdk: Sdk, id: string): Promise<Bars> {
+  const hit = barsCache.get(id);
+  if (hit && Date.now() - hit.at < UPTIME_TTL_MS) return hit.value;
+  const now = Date.now();
+  const q = (key: string) =>
+    sdk.metrics
+      .query({
+        key,
+        from: new Date(now - 31 * 86400_000).toISOString(),
+        resolution: '1h',
+        agg: 'avg',
+        tags: { monitor: id },
+      })
+      .catch(() => []);
+  const [up, ms] = await Promise.all([q('pulse.up'), q('pulse.response_ms')]);
+  const of = (p: Period) => barOf(p, up, ms, now);
+  const value = { '24h': of('24h'), '7d': of('7d'), '30d': of('30d') };
+  if (up.length) barsCache.set(id, { at: now, value });
   return value;
 }
 
@@ -255,6 +360,9 @@ export interface MonitorData {
   any: boolean;
 }
 export interface PageData extends ListData {
+  /** By monitor id. */
+  bars: Record<string, Bars>;
+  /** Newest first: all that are kept, as the bars show them too. */
   incidents: Incident[];
   limit: number;
   /** The DNS servers from the settings, in order; null: the Colony server's own. */
@@ -300,7 +408,6 @@ function mockMonitors(): MonitorView[] {
       d1: down ? 0.991 : d,
       d7: d,
       d30: d,
-      bars: Array.from({ length: 24 }, (_, i) => (down && i === 23 ? 0.8 : 1)),
     },
   });
   return [
@@ -368,7 +475,10 @@ export default defineModule({
         dnsServer,
         dnsInvalid,
         monitors: await views(sdk),
-        incidents: incidents.slice(0, 30),
+        bars: Object.fromEntries(
+          await Promise.all([...monitors.keys()].map(async (id) => [id, await bars(sdk, id)])),
+        ) as Record<string, Bars>,
+        incidents,
         limit: LIMITS.monitors,
       };
     },
@@ -424,13 +534,36 @@ export default defineModule({
       return { ok: true, message: `Saved ${next.name}.` };
     },
 
+    /** One monitor, or all of them. */
+    async check(_target, params, { sdk }): Promise<ActionResult> {
+      if (sdk.mock) return fail('This is example data: nothing is checked.');
+      const known = await settings(sdk);
+      const id = String(params.monitor ?? '');
+      if (!id) {
+        if (!monitors.size) return fail('There are no monitors yet.');
+        return { ok: true, message: await checkAll(sdk, known) };
+      }
+      const m = monitors.get(id);
+      if (!m) return fail('That monitor is gone.');
+      const r = await checkNow(sdk, m, known);
+      if (!r?.checkedAt) return fail(`Colony couldn't check ${m.name}. Try again in a moment.`);
+      const state = r.state;
+      const message =
+        state === 'up'
+          ? `${m.name} answered${r.responseMs === null ? '' : r.responseMs < 1 ? ' in less than 1 ms' : ` in ${r.responseMs} ms`}.`
+          : state === 'down'
+            ? `${m.name} didn't pass the check: ${r.reason ?? 'no answer'}.`
+            : `Colony can't check ${m.name}: ${r.reason ?? 'unknown reason'}.`;
+      return { ok: true, message, data: { state } };
+    },
+
     async remove(_target, params, { sdk }): Promise<ActionResult> {
       const id = String(params.id ?? '');
       const m = monitors.get(id);
       if (!m) return fail('That monitor is gone.');
       monitors.delete(id);
       health.delete(id);
-      uptimeCache.delete(id);
+      forget(id);
       await sdk.kv.delete(`${K.monitor}${id}`);
       await sdk.kv.delete(`${K.health}${id}`);
       await sdk.checks.remove(checkKey(id));

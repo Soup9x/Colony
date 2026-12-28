@@ -235,6 +235,20 @@ export class CheckService {
     return toResult(row);
   }
 
+  /**
+   * Do a check now and wait for its result. It goes through the same queue as the rest; when
+   * this check is already waiting or running, that run is the answer.
+   */
+  async runNow(moduleId: string, key: string): Promise<CheckResult | null> {
+    const [row] = await this.db
+      .select()
+      .from(checks)
+      .where(and(eq(checks.owner, `module:${moduleId}`), eq(checks.key, key)));
+    if (!row) return null;
+    await this.enqueue(row);
+    return this.get(moduleId, key);
+  }
+
   async list(moduleId: string): Promise<CheckResult[]> {
     const rows = await this.db
       .select()

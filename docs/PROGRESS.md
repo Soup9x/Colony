@@ -20,6 +20,16 @@ created on 2026-12-22 (`agent/internal/update/keys/release-2026.pem`).
 
 ### After v1 (2026-12-19)
 
+- **Pulse: check now, clearer status bars, HTTPS and HTTP** (branch `claude/project-thread-dzdun8`,
+  2026-12-28): asked for by the owner. `pulse` 1.5.0, module API revision 22 (`sdk.checks.run`), no
+  migration. Built on the branch with several DNS servers (PR 133), so merge that one first.
+  - **Decision: a check someone asks for counts like any other**, in the uptime and towards an
+    outage. The core puts it in the same queue as the rest.
+  - **Decision: HTTPS and HTTP are one kind of check** to the core, as before; the form offers both
+    because a check named only "HTTPS" would hide that plain HTTP works. A bare address used to
+    become `http://`; in the form it now gets the scheme chosen.
+  - A block of a status bar is red when an outage was going on in it, whatever its share of failed
+    checks: an hour down is 4% of a day and used to look the same as one missed check.
 - **Several DNS servers for Pulse** (branch `claude/project-thread-dw985k`, 2026-12-28): asked for by
   the owner. The setting takes up to four, separated by commas. `pulse` 1.4.0, module API revision 21
   (`dnsServer` may be a list, `parseDnsServers`), no migration.

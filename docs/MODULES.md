@@ -277,7 +277,8 @@ start the stream, return, and let the element ask for what has arrived with `con
 takes `dnsServer` (API revision 20), an IP address with an optional port: names are looked up
 there instead of at Colony's own DNS server; `parseDnsServer` reads one.
 Since API revision 21 it may be up to four, separated by commas (`parseDnsServers`), asked in
-order until one answers.
+order until one answers. `run(key)` (API revision 22) does a check now instead of at its next turn
+and resolves with the result.
 
 Every call goes to the core and is checked against your manifest. Errors carry a `code`:
 `ERR_PERMISSION` (not allowed), `ERR_INVALID` (bad input, undeclared event or job),

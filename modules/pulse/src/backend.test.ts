@@ -4,12 +4,15 @@ import { createFakeCore } from '@colony/sdk/testing';
 import { describe, expect, it } from 'vitest';
 import module, { type MonitorData, type PageData } from './backend.ts';
 import {
+  barOf,
+  blocksOf,
   describeUrl,
   fieldsOf,
   NEW_HEALTH,
   newId,
   parseUrl,
   percent,
+  schemeOf,
   step,
   uptimeOf,
   urlOf,
@@ -41,7 +44,9 @@ function setup(settings: Record<string, Json> = {}) {
       await core.runSchedules('tick');
     }
   };
-  return { core, down, cannot, tick };
+  /** A minute passes without a tick. */
+  const wait = () => void (clock += 60_000);
+  return { core, down, cannot, tick, wait };
 }
 
 const page = (core: ReturnType<typeof setup>['core']) => core.page('overview') as Promise<PageData>;
@@ -259,12 +264,59 @@ describe('pulse', () => {
     expect(d.monitor).toMatchObject({ name: 'Files', state: 'up', responseMs: 40 });
     expect(d.monitor!.uptime.d1).toBeCloseTo(0.8);
     expect(d.monitor!.uptime.d30).toBeCloseTo(0.8);
-    expect(d.monitor!.uptime.bars).toHaveLength(24);
+    const bars = (await page(core)).bars.files!;
+    expect(bars['24h'].up).toHaveLength(24);
+    expect(bars['30d'].up.at(-1)).toBeCloseTo(0.8);
+    expect(bars['30d'].ms.at(-1)).toBe(40);
     expect(d.response!.ms).toEqual(Array(8).fill(40));
     expect(await core.widget('monitor', { monitor: 'gone' })).toMatchObject({
       monitor: null,
       any: true,
     });
+  });
+
+  it('checks one monitor, or all, when asked, and counts the result once', async () => {
+    const { core, down, tick, wait } = setup({ failures: 2 });
+    await core.start();
+    expect(await core.action('check')).toMatchObject({ ok: false });
+    await core.action('add', null, { name: 'Wiki', url: 'http://wiki.lan' });
+    await core.action('add', null, { name: 'Files', url: 'http://files.lan' });
+    await tick();
+    wait();
+    expect(await core.action('check', null, { monitor: 'wiki' })).toMatchObject({
+      ok: true,
+      message: 'Wiki answered in 40 ms.',
+    });
+    const ups = () =>
+      core.metrics.filter((m) => m.key === 'pulse.up' && m.tags?.monitor === 'wiki').length;
+    expect(ups()).toBe(2);
+    await core.runSchedules('tick'); // the same result again
+    expect(ups()).toBe(2);
+
+    // A failed one is a failed check like any other: the second in a row is an outage.
+    down.add('http://wiki.lan/');
+    for (let i = 0; i < 2; i++) {
+      wait();
+      expect(await core.action('check', null, { monitor: 'wiki' })).toMatchObject({
+        ok: true,
+        message: "Wiki didn't pass the check: Connection refused.",
+        data: { state: 'down' },
+      });
+    }
+    expect(core.published.map((e) => e.type)).toEqual(['monitor.down']);
+    wait();
+    expect(await core.action('check')).toMatchObject({
+      message: '1 of 2 monitors passed. Not passed: Wiki.',
+    });
+    down.clear();
+    wait();
+    // At the same moment as the tick: still one result.
+    const before = ups();
+    const [r] = await Promise.all([core.action('check'), core.runSchedules('tick')]);
+    expect(r).toMatchObject({ message: 'All 2 monitors passed.' });
+    expect(ups()).toBe(before + 1);
+    expect(core.published.map((e) => e.type)).toEqual(['monitor.down', 'monitor.recovered']);
+    expect(await core.action('check', null, { monitor: 'gone' })).toMatchObject({ ok: false });
   });
 
   it('changes and removes monitors', async () => {
@@ -314,7 +366,12 @@ describe('the pure parts', () => {
   it('turns the form into an address and back', () => {
     const none = { port: '', record: 'A', server: '' };
     for (const [fields, url, words] of [
-      [{ ...none, kind: 'http', address: 'https://a.lan/x' }, 'https://a.lan/x', 'https://a.lan/x'],
+      [
+        { ...none, kind: 'https', address: 'https://a.lan/x' },
+        'https://a.lan/x',
+        'https://a.lan/x',
+      ],
+      [{ ...none, kind: 'http', address: 'http://a.lan/x' }, 'http://a.lan/x', 'http://a.lan/x'],
       [{ ...none, kind: 'ping', address: 'fe80::1' }, 'ping://[fe80::1]', 'Ping fe80::1'],
       [
         { ...none, kind: 'tcp', address: 'nas.lan', port: '22' },
@@ -336,6 +393,47 @@ describe('the pure parts', () => {
       expect(fieldsOf(url)).toEqual(fields);
       expect(describeUrl(url)).toBe(words);
     }
+  });
+
+  it('adds the scheme of the chosen check, and leaves a typed one alone', () => {
+    const form = { port: '', record: 'A', server: '', address: ' nas.lan:5000 ' };
+    expect(urlOf({ ...form, kind: 'https' })).toBe('https://nas.lan:5000');
+    expect(urlOf({ ...form, kind: 'http' })).toBe('http://nas.lan:5000');
+    expect(urlOf({ ...form, kind: 'https', address: 'http://nas.lan' })).toBe('http://nas.lan');
+    expect(schemeOf(' HTTP://nas.lan')).toBe('http');
+    expect(schemeOf('nas.lan')).toBeNull();
+  });
+
+  it('cuts a period into blocks and says what each was', () => {
+    const now = Date.parse('2026-06-01T12:30:00Z');
+    const at = (iso: string, value: number) => ({ time: `2026-${iso}:00:00Z`, value });
+    const up = [at('06-01T12', 1), at('06-01T11', 0.98), at('06-01T09', 0.5), at('05-20T10', 0)];
+    const ms = [at('06-01T12', 40.4)];
+    const day = barOf('24h', up, ms, now);
+    expect(new Date(day.from).toISOString()).toBe('2026-05-31T13:00:00.000Z');
+    expect(day.up.slice(-4)).toEqual([0.5, null, 0.98, 1]);
+    expect(day.ms.at(-1)).toBe(40);
+    const outage = {
+      monitorId: 'a',
+      name: 'A',
+      from: '2026-06-01T09:10:00Z',
+      to: '2026-06-01T09:40:00Z',
+      reason: 'Timed out',
+    };
+    const blocks = blocksOf('24h', day, [outage]);
+    expect(blocks.slice(-4).map((b) => b.state)).toEqual(['down', 'none', 'degraded', 'up']);
+    expect(blocks.at(-4)!.outages).toEqual([outage]);
+    // One that is still going on reaches into every block since.
+    expect(
+      blocksOf('24h', day, [{ ...outage, to: null }])
+        .slice(-5)
+        .map((b) => b.state),
+    ).toEqual(['none', 'down', 'down', 'down', 'down']);
+    const month = barOf('30d', up, ms, now);
+    expect(month.up).toHaveLength(30);
+    expect(month.up.filter((v) => v !== null)).toHaveLength(2);
+    // A single failed check in a month of them doesn't round away.
+    expect(barOf('30d', [at('06-01T12', 0.99999)], [], now).up.at(-1)).toBe(0.9999);
   });
 
   it('needs as many failures in a row as asked', () => {
@@ -386,8 +484,6 @@ describe('the pure parts', () => {
     expect(u.d1).toBe(0.75);
     expect(u.d7).toBe(0.75);
     expect(u.d30).toBe(0.5);
-    expect(u.bars.slice(-2)).toEqual([1, 0.5]);
-    expect(u.bars[0]).toBeNull();
     expect(percent(0.99996)).toBe('99.99%');
     expect(percent(1)).toBe('100%');
     expect(percent(0.5)).toBe('50.0%');

@@ -165,6 +165,25 @@ describe.runIf(TEST_DB_URL)('CheckService (integration)', () => {
     await svc.removeAll('pulse');
   });
 
+  it('runs a check when asked, without waiting for its turn', async () => {
+    next = { state: 'up', httpStatus: 200, responseMs: 1, connectMs: 1, reason: null };
+    await svc.ensure('pulse', 'now', { url: 'http://now.lan/' });
+    await settle();
+    const before = (await svc.get('pulse', 'now'))!;
+    const ran = runs;
+    next = { ...next, state: 'down', httpStatus: null, responseMs: null, reason: 'Timed out' };
+    const r = (await svc.runNow('pulse', 'now'))!;
+    expect(runs).toBe(ran + 1);
+    expect(r).toMatchObject({ state: 'down', reason: 'Timed out' });
+    expect(r.checkedAt! >= before.checkedAt!).toBe(true);
+    // Its interval starts again: it isn't due.
+    await svc.tick();
+    expect(runs).toBe(ran + 1);
+    // Only a module's own checks.
+    expect(await svc.runNow('apps', 'now')).toBeNull();
+    await svc.removeAll('pulse');
+  });
+
   it('starts over with another DNS server, and hands it to the probe', async () => {
     next = { state: 'up', httpStatus: 200, responseMs: 1, connectMs: 1, reason: null };
     const check = { url: 'http://nas.lan/' };

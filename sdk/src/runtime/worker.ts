@@ -262,6 +262,8 @@ function makeSdk(i: WorkerInit): Sdk {
     checks: {
       http: (key, check) => call('checks.http', { key, ...check }),
       watch: (key, check) => call('checks.watch', { key, ...check }),
+      // Longer than a probe takes: it may have to wait its turn behind others.
+      run: async (key) => (await call('checks.run', { key }, 60_000)) ?? undefined,
       get: async (key) => (await call('checks.get', { key })) ?? undefined,
       list: () => call('checks.list', {}),
       remove: async (key) => void (await call('checks.remove', { key })),

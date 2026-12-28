@@ -467,6 +467,19 @@ export function createFakeCore(def: ModuleDefinition, opts: FakeCoreOptions = {}
           target.kind,
         );
       },
+      async run(key) {
+        if (!perms.checks) throw denied('checks');
+        const r = state.checks.get(key);
+        if (!r) return undefined;
+        const target = parseCheckUrl(r.url);
+        const { intervalSec, dnsServer } = r;
+        return runCheck(
+          key,
+          { intervalSec, ...(dnsServer ? { dnsServer } : {}) },
+          r.url,
+          'error' in target ? 'http' : target.kind,
+        );
+      },
       async get(key) {
         if (!perms.checks) throw denied('checks');
         const r = state.checks.get(key);
