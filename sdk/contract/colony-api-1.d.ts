@@ -140,7 +140,7 @@ export interface ManifestAction {
  * Counts the additions within `colonyApi: 1`. Raise it with every change to the module API
  * (contract.test.ts insists). A build from a clone has no version, but it always has this.
  */
-export declare const API_REVISION = 21;
+export declare const API_REVISION = 22;
 export interface Manifest {
     id: string;
     name: string;
@@ -561,6 +561,11 @@ export interface Sdk {
             intervalSec?: number;
             dnsServer?: string;
         }): Promise<CheckResult>;
+        /**
+         * Do a check now instead of at its next turn, and wait for the result (API revision 22).
+         * The interval starts again from here. undefined when there is no check with this key.
+         */
+        run(key: string): Promise<CheckResult | undefined>;
         get(key: string): Promise<CheckResult | undefined>;
         list(): Promise<CheckResult[]>;
         remove(key: string): Promise<void>;

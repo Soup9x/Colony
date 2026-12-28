@@ -1,5 +1,18 @@
 # Changelog
 
+## 1.5.0
+
+- **Check now** on every monitor, and **Check all now** above them: a check when you ask for it.
+  The result shows at once and counts like any other. Also in Ctrl+K and in automations.
+- The **status bars** are wider and say more: point at a block, tap it, or walk along with the
+  arrow keys to read when it was, how many checks passed, how fast it answered, and when and why it
+  was down. Choose 24 hours, 7 days or 30 days. Red now means that the monitor was down in that
+  block, yellow that some checks failed.
+- The check called "Web address" is now **HTTPS**, with **HTTP** next to it. An address typed without
+  `https://` or `http://` gets the one you chose. Your monitors stay as they are.
+- A new monitor's uptime shows after its first check instead of up to 5 minutes later.
+- Needs a Colony with module API revision 22.
+
 ## 1.4.0
 
 - The DNS setting takes **up to four DNS servers**, separated by commas. They are asked in order:

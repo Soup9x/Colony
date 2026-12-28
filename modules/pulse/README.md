@@ -3,9 +3,14 @@
 Uptime monitoring for your services: is it up, how long has it been, and how fast does it
 answer?
 
-- **Pulse page:** every monitor with the last 24 hours as a bar per hour, uptime over 24
-  hours, 7 days and 30 days, the response time, and the latest incidents. Admins add, change
-  and remove monitors here.
+- **Pulse page:** every monitor with a status bar, uptime over 24 hours, 7 days and 30 days, the
+  response time, and the latest incidents. Admins add, change, remove and check monitors here.
+- **Status bars** show the last 24 hours (a block per hour), 7 days (6 hours) or 30 days (a day).
+  Green: every check passed. Yellow: some failed, too few in a row to count as down. Red: the
+  monitor was down. Grey: no checks. Point at a block, tap it or use the arrow keys to read what
+  happened; click it to keep it open.
+- **Check now** on a monitor, or _Check all now_, does a check without waiting for the next time.
+  It counts like any other check, so a failed one can be what makes a monitor count as down.
 - **Widgets:** _Uptime_ (all monitors in a list) and _Monitor_ (one monitor with its
   response time over 24 hours, 7 days or 30 days).
 - **When something goes down:** a notification to your channels (and another when it is
@@ -15,14 +20,15 @@ answer?
 ## How it checks
 
 A monitor is a name and something to check. Colony checks it on the monitor's interval
-(30 seconds to an hour), with a timeout of about 8 seconds, in one of four ways:
+(30 seconds to an hour), with a timeout of about 8 seconds, in one of five ways:
 
-| Check           | Up when                                                                                         |
-| --------------- | ----------------------------------------------------------------------------------------------- |
-| **Web address** | it answers anything below HTTP 500. A login page or a 401 still means the service is alive.     |
-| **Ping**        | the host answers a ping (ICMP echo). One lost packet is asked again before it counts as failed. |
-| **TCP port**    | the port accepts a connection. Nothing is sent.                                                 |
-| **DNS**         | the name has a record of the type you pick (A, AAAA, CNAME, MX, NS, TXT).                       |
+| Check        | Up when                                                                                                     |
+| ------------ | ----------------------------------------------------------------------------------------------------------- |
+| **HTTPS**    | it answers over HTTPS with anything below HTTP 500. A login page or a 401 still means the service is alive. |
+| **HTTP**     | the same over plain HTTP.                                                                                   |
+| **Ping**     | the host answers a ping (ICMP echo). One lost packet is asked again before it counts as failed.             |
+| **TCP port** | the port accepts a connection. Nothing is sent.                                                             |
+| **DNS**      | the name has a record of the type you pick (A, AAAA, CNAME, MX, NS, TXT).                                   |
 
 For DNS, enter a server (`192.168.1.2`, or `192.168.1.2:5353`) to check that your own
 Pi-hole or AdGuard answers; without one, it asks

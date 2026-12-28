@@ -347,6 +347,11 @@ export interface Sdk {
       key: string,
       check: { url: string; intervalSec?: number; dnsServer?: string },
     ): Promise<CheckResult>;
+    /**
+     * Do a check now instead of at its next turn, and wait for the result (API revision 22).
+     * The interval starts again from here. undefined when there is no check with this key.
+     */
+    run(key: string): Promise<CheckResult | undefined>;
     get(key: string): Promise<CheckResult | undefined>;
     list(): Promise<CheckResult[]>;
     remove(key: string): Promise<void>;

@@ -82,12 +82,13 @@ export function parseUrl(input: string): { url: string } | { error: string } {
   return 'error' in target ? target : { url: target.url };
 }
 
-export type Kind = CheckTarget['kind'];
+/** The form tells HTTPS and HTTP apart; to the core both are a web check. */
+export type Kind = 'https' | CheckTarget['kind'];
 
 /** What the Pulse page's form asks for; which fields count depends on the kind. */
 export interface Fields {
   kind: Kind;
-  /** Web: the address. Ping and port: the host. DNS: the name to look up. */
+  /** HTTPS and HTTP: the address. Ping and port: the host. DNS: the name to look up. */
   address: string;
   port: string;
   record: string;
@@ -100,12 +101,22 @@ const hostPart = (typed: string) => {
   return h.split(':').length > 2 && !h.startsWith('[') ? `[${h}]` : h;
 };
 
+/** The kind a web address says it is, if it says so. */
+export function schemeOf(typed: string): 'https' | 'http' | null {
+  const m = /^\s*(https?):\/\//i.exec(typed);
+  return m ? (m[1]!.toLowerCase() as 'https' | 'http') : null;
+}
+
 /** The address of a monitor from the form. Pulse's backend still checks it. */
 export function urlOf(f: Fields): string {
   const address = f.address.trim();
   switch (f.kind) {
+    case 'https':
     case 'http':
-      return address;
+      // One that names its scheme is left as it is.
+      return !address || /^[a-z][a-z0-9+.-]*:\/\//i.test(address)
+        ? address
+        : `${f.kind}://${address}`;
     case 'ping':
       return `ping://${hostPart(address)}`;
     case 'tcp':
@@ -119,7 +130,8 @@ export function urlOf(f: Fields): string {
 export function fieldsOf(url: string): Fields {
   const none = { port: '', record: 'A', server: '' };
   const t = parseCheckUrl(url);
-  if ('error' in t || t.kind === 'http') return { ...none, kind: 'http', address: url };
+  if ('error' in t || t.kind === 'http')
+    return { ...none, kind: schemeOf(url) ?? 'https', address: url };
   if (t.kind === 'ping') return { ...none, kind: 'ping', address: t.host };
   if (t.kind === 'tcp') return { ...none, kind: 'tcp', address: t.host, port: String(t.port) };
   return { ...none, kind: 'dns', address: t.name, record: t.type, server: serverText(t.server) };
@@ -206,8 +218,6 @@ export interface Uptime {
   d1: number | null;
   d7: number | null;
   d30: number | null;
-  /** The last 24 hours, oldest first: the share of good checks in each hour, or null. */
-  bars: (number | null)[];
 }
 
 type Point = { time: string; value: number };
@@ -220,19 +230,73 @@ const since = (points: Point[], from: number) =>
 
 /** Uptime from `pulse.up` points (1 = a good check, 0 = a failed one; averages in between). */
 export function uptimeOf(day: Point[], month: Point[], now: number): Uptime {
-  const HOUR = 3600_000;
-  const start = now - 24 * HOUR;
-  const buckets: number[][] = Array.from({ length: 24 }, () => []);
-  for (const p of day) {
-    const i = Math.floor((Date.parse(p.time) - start) / HOUR);
-    if (i >= 0 && i < 24) buckets[i]!.push(p.value);
-  }
   return {
-    d1: mean(since(day, start)),
+    d1: mean(since(day, now - 24 * HOUR)),
     d7: mean(since(month, now - 7 * 24 * HOUR)),
     d30: mean(since(month, now - 30 * 24 * HOUR)),
-    bars: buckets.map(mean),
   };
+}
+
+const HOUR = 3600_000;
+
+/** The periods a status bar can show, and how it is cut into blocks. */
+export const PERIODS = {
+  '24h': { label: '24 hours', blocks: 24, hours: 1 },
+  '7d': { label: '7 days', blocks: 28, hours: 6 },
+  '30d': { label: '30 days', blocks: 30, hours: 24 },
+} as const;
+export type Period = keyof typeof PERIODS;
+
+/** One period of a monitor in blocks, oldest first; null where nothing was measured. */
+export interface Bar {
+  /** When the first block starts (ms). */
+  from: number;
+  /** The share of checks that passed. */
+  up: (number | null)[];
+  /** The average response time. */
+  ms: (number | null)[];
+}
+
+/** Cut hourly points into the blocks of a period. The last block is the one with `now` in it. */
+export function barOf(period: Period, up: Point[], ms: Point[], now: number): Bar {
+  const { blocks, hours } = PERIODS[period];
+  const from = (Math.floor(now / HOUR) + 1 - blocks * hours) * HOUR;
+  const cut = (points: Point[]) => {
+    const out: number[][] = Array.from({ length: blocks }, () => []);
+    for (const p of points)
+      out[Math.floor((Date.parse(p.time) - from) / (hours * HOUR))]?.push(p.value);
+    return out.map(mean);
+  };
+  return {
+    from,
+    // Rounded down, so that a failed check never disappears.
+    up: cut(up).map((v) => (v === null ? null : Math.floor(v * 10_000) / 10_000)),
+    ms: cut(ms).map((v) => (v === null ? null : Math.round(v))),
+  };
+}
+
+export interface Block {
+  from: number;
+  to: number;
+  up: number | null;
+  ms: number | null;
+  /** The outages that were going on in it. */
+  outages: Incident[];
+  state: 'up' | 'degraded' | 'down' | 'none';
+}
+
+/** The blocks of a bar, each with this monitor's outages. */
+export function blocksOf(period: Period, bar: Bar, outages: Incident[]): Block[] {
+  const size = PERIODS[period].hours * HOUR;
+  return bar.up.map((up, i) => {
+    const from = bar.from + i * size;
+    const to = from + size;
+    const during = outages.filter(
+      (o) => Date.parse(o.from) < to && (o.to === null || Date.parse(o.to) > from),
+    );
+    const state = during.length ? 'down' : up === null ? 'none' : up < 1 ? 'degraded' : 'up';
+    return { from, to, up, ms: bar.ms[i] ?? null, outages: during, state };
+  });
 }
 
 /** "99.95%", with no more digits than the number deserves. */

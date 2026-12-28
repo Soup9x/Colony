@@ -861,7 +861,8 @@ gets only those results, never the response, so the permission can't be used to 
 hosts outside its `network` list. A state change publishes `check.updated`, which refreshes
 the module's widgets; checks not asked about for a day are dropped. All probes, the due ones
 a 5 s tick picks up and the first run of a new check alike, go through one queue that runs
-16 at a time and starts the next as soon as one ends.
+16 at a time and starts the next as soon as one ends. `checks.run` puts one in that queue at once
+and waits for it.
 
 The permission model doesn't cover everything, so before importing any module code the worker
 runtime also **locks down `process`**: `kill`, `_kill`, `_debugProcess`, `dlopen`, the

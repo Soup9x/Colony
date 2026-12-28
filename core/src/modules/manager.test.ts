@@ -495,6 +495,15 @@ describe.runIf(TEST_DB_URL)('module lifecycle (integration)', () => {
     expect(
       await call(withPerm, 'call', { fn: 'checks.watch', args: ['b', { url: 'ping://A.lan' }] }),
     ).toMatchObject({ ok: { key: 'b', url: 'ping://a.lan' } });
+    // Nothing listens there, so it fails at once.
+    await call(withPerm, 'call', { fn: 'checks.watch', args: ['c', { url: 'tcp://127.0.0.1:1' }] });
+    expect(await call(withPerm, 'call', { fn: 'checks.run', args: ['c'] })).toMatchObject({
+      ok: { key: 'c', state: 'down', checkedAt: expect.any(String) },
+    });
+    await call(withPerm, 'call', { fn: 'checks.remove', args: ['c'] });
+    expect(await call(without, 'call', { fn: 'checks.run', args: ['a'] })).toMatchObject({
+      error: 'ERR_PERMISSION',
+    });
     await call(withPerm, 'call', { fn: 'checks.remove', args: ['b'] });
     expect(await call(withPerm, 'call', { fn: 'checks.list', args: [] })).toMatchObject({
       ok: [{ key: 'a' }],

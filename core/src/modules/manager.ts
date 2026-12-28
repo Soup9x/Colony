@@ -977,6 +977,10 @@ export class ModuleManager {
         );
       });
     }
+    this.host.register('checks.run', z.object({ key }), async (ctx, p) => {
+      need(ctx);
+      return this.deps.checks.runNow(ctx.id, p.key);
+    });
     this.host.register('checks.get', z.object({ key }), async (ctx, p) => {
       need(ctx);
       return this.deps.checks.get(ctx.id, p.key);
