@@ -20,6 +20,20 @@ created on 2026-12-22 (`agent/internal/update/keys/release-2026.pem`).
 
 ### After v1 (2026-12-19)
 
+- **Formula 1 from Pitwall** (branch `claude/project-thread-mkpi1b`, 2026-12-28): asked for by the
+  owner, who also makes [Pitwall](https://github.com/Soup9x/Pitwall). New module `pitwall` 1.0.0 with
+  two widgets: the race weekend with a countdown, and the standings. No API revision, no migration,
+  no new dependency, and no change to Pitwall.
+  - **Decision: read what Pitwall's kiosk display reads** (`/kiosk/data`, with the token of a kiosk
+    link). It is read-only, has all these widgets show, and leaves out what the spoiler mode of the
+    link's account holds back, so Colony never even receives a result that is being held.
+  - Temperatures come in Pitwall's words, in one unit or both; the module reads the number and shows
+    Colony's unit. The countdown runs in the browser.
+  - Not included: live positions (Pitwall has none), and drivers beyond the top 10 or teams beyond
+    the top 5, which the kiosk leaves out.
+  - Tests: unit tests, and a real core in Chromium with a real Pitwall filled from its own test data
+    (countdown, a session going on, spoiler mode, a wrong link; dark, light, phone). **Not tried: the
+    owner's own Pitwall.**
 - **Smoother motion on boards** (branch `claude/project-thread-wyk8qg`, 2026-12-27): asked for by the
   owner. Numbers count to their new value, bars slide, and a card glows once when something in it
   changes (`web/src/app/board/motion.ts`, ARCHITECTURE §7).

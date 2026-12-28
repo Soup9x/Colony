@@ -1,0 +1,116 @@
+{
+  "id": "pitwall",
+  "name": "Pitwall",
+  "version": "1.0.0",
+  "description": "Formula 1 from your Pitwall server: a countdown to the next session with the race weekend, and the championship standings.",
+  "author": "Colony",
+  "license": "MIT",
+  "colonyApi": 1,
+  "permissions": {
+    "network": ["integration"]
+  },
+  "resources": {
+    "memoryMb": 64
+  },
+  "integrationTypes": [
+    {
+      "id": "server",
+      "name": "Pitwall",
+      "icon": "flag",
+      "configSchema": {
+        "type": "object",
+        "description": "Colony only reads what Pitwall's kiosk display shows, and follows the spoiler mode of the account that made the link.",
+        "required": ["url", "kioskLink"],
+        "properties": {
+          "url": {
+            "type": "string",
+            "format": "uri",
+            "title": "Address",
+            "description": "Where Colony reaches Pitwall, e.g. http://192.168.1.20:8080.",
+            "pattern": "^https?://",
+            "maxLength": 300
+          },
+          "kioskLink": {
+            "type": "string",
+            "title": "Kiosk link",
+            "description": "In Pitwall: Account → Kiosk display → Show my kiosk link. Paste all of it.",
+            "format": "password",
+            "minLength": 16,
+            "maxLength": 500
+          }
+        }
+      }
+    }
+  ],
+  "widgets": [
+    {
+      "id": "weekend",
+      "name": "Race weekend",
+      "description": "A countdown to the next Formula 1 session, with the weekend's timeline, weather, tires and grid penalties.",
+      "element": "colony-pitwall-weekend",
+      "sizes": [
+        "4x5",
+        "2x2",
+        "2x3",
+        "2x4",
+        "3x2",
+        "3x3",
+        "3x4",
+        "4x2",
+        "4x3",
+        "4x4",
+        "6x2",
+        "6x3",
+        "6x4"
+      ],
+      "integrationTypes": ["server"],
+      "data": {
+        "provider": "weekend",
+        "intervalSec": 60,
+        "staleAfterSec": 900
+      }
+    },
+    {
+      "id": "standings",
+      "name": "F1 standings",
+      "description": "The top 10 drivers and top 5 teams in team colors, with the drivers you follow in Pitwall marked.",
+      "element": "colony-pitwall-standings",
+      "sizes": [
+        "4x5",
+        "2x2",
+        "2x3",
+        "2x4",
+        "3x2",
+        "3x3",
+        "3x4",
+        "3x5",
+        "4x3",
+        "4x4",
+        "4x6",
+        "6x3",
+        "6x4"
+      ],
+      "integrationTypes": ["server"],
+      "data": {
+        "provider": "standings",
+        "intervalSec": 60,
+        "staleAfterSec": 900
+      },
+      "optionsSchema": {
+        "type": "object",
+        "properties": {
+          "show": {
+            "type": "string",
+            "title": "Show",
+            "oneOf": [
+              { "const": "both", "title": "Drivers and teams" },
+              { "const": "drivers", "title": "Drivers" },
+              { "const": "teams", "title": "Teams" }
+            ],
+            "default": "both"
+          }
+        }
+      }
+    }
+  ]
+}
