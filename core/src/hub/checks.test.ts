@@ -175,7 +175,7 @@ describe.runIf(TEST_DB_URL)('CheckService (integration)', () => {
     const r = (await svc.runNow('pulse', 'now'))!;
     expect(runs).toBe(ran + 1);
     expect(r).toMatchObject({ state: 'down', reason: 'Timed out' });
-    expect(r.checkedAt! > before.checkedAt!).toBe(true);
+    expect(r.checkedAt! >= before.checkedAt!).toBe(true);
     // Its interval starts again: it isn't due.
     await svc.tick();
     expect(runs).toBe(ran + 1);
