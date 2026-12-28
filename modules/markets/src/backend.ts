@@ -34,9 +34,11 @@ export interface Row {
 export interface Watchlist {
   rows: Row[];
   market: Market | null;
-  /** Without a price, and why; for a line at the bottom. */
+  /** The service has no price for these. */
   unknown: string[];
   waiting: string[];
+  /** Without a price because of one of the problems. */
+  stuck: string[];
   problems: string[];
   /** Nothing was chosen yet. */
   empty: boolean;
@@ -91,7 +93,7 @@ async function keys(sdk: Sdk) {
 }
 
 const NO_KEY =
-  "Stock prices need a free Finnhub key: add it in the Stocks and crypto module's settings.";
+  'Stock prices need a free Finnhub key: add it under Admin › Modules › Stocks and crypto.';
 const stockUrl = (s: string) =>
   `https://finance.yahoo.com/quote/${encodeURIComponent(s.replace('.', '-'))}`;
 const coinUrl = (id: string) => `https://www.coingecko.com/en/coins/${encodeURIComponent(id)}`;
@@ -130,6 +132,8 @@ function coinRow(symbol: string, from: Coins): Row | null {
   const { id, ...rest } = c;
   return { ...rest, kind: 'crypto', url: coinUrl(id) };
 }
+const without = (all: string[], priced: Map<string, unknown>, unknown: string[]) =>
+  all.filter((s) => !priced.has(s) && !unknown.includes(s));
 const known = <T>(v: T | null): v is T => v !== null;
 
 function watchlistOf(
@@ -150,6 +154,10 @@ function watchlistOf(
     market: wantStocks.length ? stocks.market : null,
     unknown: [...stocks.unknown, ...coins.unknown, ...bad],
     waiting: stocks.problem ? [] : stocks.waiting,
+    stuck: [
+      ...(stocks.problem ? without(wantStocks, stocks.quotes, stocks.unknown) : []),
+      ...(coins.problem ? without(wantCoins, coins.coins, coins.unknown) : []),
+    ],
     problems: [stocks.problem, coins.problem].filter(known),
     empty: !wantStocks.length && !wantCoins.length && !bad.length,
   };
@@ -213,20 +221,27 @@ async function holdings(
   return holdingsOf(held, coins, options.amounts !== false);
 }
 
-/** The field holds a whole list: search for what was typed last, and add the pick to the rest. */
+/**
+ * The field holds a whole list: search for what was typed last, and add the pick to the rest.
+ * Symbols work without a pick, so what was typed is offered when the search has nothing.
+ */
 async function pick(
   field: 'stocks' | 'coins',
+  ok: RegExp,
   text: string,
   find: (q: string) => Promise<(Omit<LookupResult, 'value'> & { symbol: string })[]>,
 ): Promise<LookupResult[]> {
   const parts = text.split(/[,;]/);
   const q = parts.pop()!.trim();
-  if (!q) return [];
   const rest = parts.map((s) => s.trim().toUpperCase()).filter(Boolean);
-  return (await find(q)).map(({ symbol, ...r }) => ({
-    ...r,
-    value: { [field]: [...new Set([...rest, symbol])].join(', ') },
-  }));
+  const all = (...more: string[]) => [...new Set([...rest, ...more])].join(', ');
+  if (!q)
+    return rest.length ? [{ label: all(), detail: 'As typed', value: { [field]: all() } }] : [];
+  const found = await find(q);
+  const typed = q.toUpperCase();
+  if (!found.length && ok.test(typed))
+    return [{ label: typed, detail: 'As typed', value: { [field]: all(typed) } }];
+  return found.map(({ symbol, ...r }) => ({ ...r, value: { [field]: all(symbol) } }));
 }
 
 const forget = () => {
@@ -276,11 +291,11 @@ export default defineModule({
     async stocks(query, { sdk }) {
       const key = (await keys(sdk)).stocks;
       if (!key) throw new MarketsError(NO_KEY);
-      return pick('stocks', query, (q) => findStocks(sdk, key, q));
+      return pick('stocks', STOCK, query, (q) => findStocks(sdk, key, q));
     },
     async coins(query, { sdk }) {
       const key = (await keys(sdk)).coins;
-      return pick('coins', query, (q) => findCoins(sdk, key, q));
+      return pick('coins', COIN, query, (q) => findCoins(sdk, key, q));
     },
   },
 

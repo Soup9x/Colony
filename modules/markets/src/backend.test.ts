@@ -194,6 +194,7 @@ describe('the watchlist', () => {
     const w = await watch(core, { stocks: 'AAPL', coins: 'BTC' });
     expect(w.rows.map((r) => r.symbol)).toEqual(['BTC']);
     expect(w.problems[0]).toContain('free Finnhub key');
+    expect(w.stuck).toEqual(['AAPL']);
     expect(calls.every((c) => c.url.host === 'api.coingecko.com')).toBe(true);
     await expect(watch(core, { stocks: 'AAPL', coins: '' })).rejects.toThrow('free Finnhub key');
   });
@@ -228,7 +229,38 @@ describe('the watchlist', () => {
   });
 });
 
+describe('when Finnhub refuses something else than prices', () => {
+  const extras = (status: number) => (path: string) =>
+    path === '/quote' ? undefined : json({ error: 'x' }, status);
+  it.each([401, 403, 500])('still shows prices (HTTP %i)', async (status) => {
+    const { core } = await setup({ finnhub: extras(status) });
+    await core.lookup('stocks', 'aapl').catch(() => {});
+    for (let i = 0; i < 2; i++) {
+      const w = await watch(core, { stocks: 'AAPL', coins: '' });
+      expect(w).toMatchObject({ rows: [{ symbol: 'AAPL', price: 210 }], problems: [], stuck: [] });
+      later(6 * 60_000);
+    }
+  });
+
+  it('searches everywhere when it may not search one country', async () => {
+    const { core } = await setup({
+      finnhub: (path, q) => (path === '/search' && q.has('exchange') ? json({}, 403) : undefined),
+    });
+    expect((await core.lookup('stocks', 'vanguard')).map((r) => r.value)).toEqual([
+      { stocks: 'VOO' },
+    ]);
+  });
+});
+
 describe('the search boxes', () => {
+  it('offer what was typed when the search has nothing', async () => {
+    const { core } = await setup({ finnhub: () => json({ count: 0, result: [] }) });
+    expect(await core.lookup('stocks', 'voo, aapl')).toEqual([
+      { label: 'AAPL', detail: 'As typed', value: { stocks: 'VOO, AAPL' } },
+    ]);
+    expect(await core.lookup('stocks', 'no such company')).toEqual([]);
+  });
+
   it('search for the last name and keep the rest', async () => {
     const { core, calls } = await setup();
     const [voo] = await core.lookup('stocks', 'aapl, vanguard');
@@ -241,7 +273,9 @@ describe('the search boxes', () => {
     expect(await core.lookup('coins', 'BTC, solana')).toEqual([
       { label: 'Solana', detail: 'SOL', value: { coins: 'BTC, SOL' } },
     ]);
-    expect(await core.lookup('coins', 'BTC, ')).toEqual([]);
+    expect(await core.lookup('coins', 'BTC, ')).toEqual([
+      { label: 'BTC', detail: 'As typed', value: { coins: 'BTC' } },
+    ]);
   });
 });
 

@@ -20,6 +20,12 @@ created on 2026-12-22 (`agent/internal/update/keys/release-2026.pem`).
 
 ### After v1 (2026-12-19)
 
+- **Stocks that don't load** (branch `claude/project-thread-5k9rgc`, 2026-12-28): the owner typed
+  tickers and saw no stocks. `markets` 1.0.1. The reason a stock was missing stood below all cards,
+  out of sight in a small widget; it's now at the top, with a card for each missing symbol. A 401 on
+  a search no longer stops prices for 5 minutes, and a slow market-status answer no longer uses up
+  the widget's time. The cause on the owner's install isn't confirmed; a missing Finnhub key is
+  likeliest. **Still not tried: the real Finnhub.**
 - **Palworld** (branch `claude/project-thread-9rq40o`, 2026-12-28): asked for by the owner, who runs a
   Palworld server in AMP and wanted more than AMP tells. New module `palworld` 1.0.0 with two
   widgets, the server's health and its players, and two actions, announce and save. No API revision,
