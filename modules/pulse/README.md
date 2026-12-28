@@ -3,8 +3,8 @@
 Uptime monitoring for your services: is it up, how long has it been, and how fast does it
 answer?
 
-- **Pulse page:** every monitor with a status bar, uptime over 24 hours, 7 days and 30 days, the
-  response time, and the latest incidents. Admins add, change, remove and check monitors here.
+- **Pulse page:** every monitor with a status bar, its uptime and response time, and the latest
+  incidents. Choose 24 hours, 7 days or 30 days for the bars and the uptime. Admins add, change, remove and check monitors here.
 - **Status bars** show the last 24 hours (a block per hour), 7 days (6 hours) or 30 days (a day).
   Green: every check passed. Yellow: some failed, too few in a row to count as down. Red: the
   monitor was down. Grey: no checks. Point at a block, tap it or use the arrow keys to read what
