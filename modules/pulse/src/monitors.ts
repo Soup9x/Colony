@@ -10,6 +10,57 @@ export interface Monitor {
   url: string;
   intervalSec: number;
   createdAt: string;
+  /** Its alerts are paused until then; `until: null` is until someone resumes them. */
+  pause?: Pause | null;
+  /** Minutes between notifications while it stays down, 0 for one only; unset: the setting. */
+  repeatMin?: number;
+}
+
+export interface Pause {
+  until: string | null;
+}
+
+/** The pause, unless it is over. */
+export const pauseOf = (m: Pick<Monitor, 'pause'>, now: number): Pause | null =>
+  m.pause && (m.pause.until === null || Date.parse(m.pause.until) > now) ? m.pause : null;
+
+/** How long alerts can be paused, in minutes; 0 is until resumed. The manifest has the same list. */
+export const PAUSES: [number, string][] = [
+  [60, '1 hour'],
+  [240, '4 hours'],
+  [1440, '1 day'],
+  [10080, '1 week'],
+  [0, 'Until I resume'],
+];
+
+/** How often a monitor that stays down is notified about, in minutes. The manifest has the same. */
+export const REPEATS: [number, string][] = [
+  [0, 'Once'],
+  [15, 'Every 15 minutes'],
+  [30, 'Every 30 minutes'],
+  [60, 'Every hour'],
+  [180, 'Every 3 hours'],
+  [360, 'Every 6 hours'],
+  [720, 'Every 12 hours'],
+  [1440, 'Every day'],
+];
+/** In place of the minutes: what Pulse's settings say. */
+export const REPEAT_AS_SET = -1;
+
+/**
+ * Whether to notify about a monitor now: once per outage, and again every `repeatMin` minutes.
+ * An outage nobody was told about, because alerts were paused, is still told when they resume.
+ */
+export function dueNotice(
+  h: Pick<Health, 'state' | 'since' | 'toldAt'>,
+  repeatMin: number,
+  now: number,
+): 'first' | 'again' | null {
+  if (h.state !== 'down') return null;
+  if (h.toldAt === null) return 'first';
+  // Outages from before Pulse kept this were told about when they began.
+  const last = Date.parse(h.toldAt ?? h.since ?? '');
+  return repeatMin > 0 && now - last >= repeatMin * 60_000 ? 'again' : null;
 }
 
 export type MonitorState = 'up' | 'down' | 'unknown';
@@ -27,6 +78,8 @@ export interface Health {
   failure?: string | null;
   httpStatus: number | null;
   responseMs: number | null;
+  /** When the last notification about this outage went out; null when none has. */
+  toldAt?: string | null;
   /** The check result this was last updated from. */
   checkedAt: string | null;
 }
@@ -202,7 +255,15 @@ export function step(
   if (fails >= failures) {
     // The outage began at the first failed check, not when Pulse made up its mind.
     return {
-      health: { ...base, state: 'down', since: failingSince, fails, failingSince, reason },
+      health: {
+        ...base,
+        state: 'down',
+        since: failingSince,
+        fails,
+        failingSince,
+        reason,
+        toldAt: null,
+      },
       transition: 'down',
     };
   }

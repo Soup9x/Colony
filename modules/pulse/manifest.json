@@ -1,7 +1,7 @@
 {
   "id": "pulse",
   "name": "Pulse",
-  "version": "1.5.0",
+  "version": "1.6.0",
   "description": "Uptime monitoring: checks your services over the web, by ping, port or DNS, keeps uptime and response-time history, and tells you when one goes down.",
   "author": "Colony",
   "license": "MIT",
@@ -39,6 +39,22 @@
         "title": "Notify when a monitor goes down or recovers",
         "description": "Sent to your notification channels. Turn it off if you use alert rules for this instead.",
         "default": true
+      },
+      "repeatMin": {
+        "type": "integer",
+        "title": "Notify while a monitor stays down",
+        "description": "Once, or again every so often until it is back. A monitor can have its own choice on the Pulse page.",
+        "default": 0,
+        "oneOf": [
+          { "const": 0, "title": "Once" },
+          { "const": 15, "title": "Every 15 minutes" },
+          { "const": 30, "title": "Every 30 minutes" },
+          { "const": 60, "title": "Every hour" },
+          { "const": 180, "title": "Every 3 hours" },
+          { "const": 360, "title": "Every 6 hours" },
+          { "const": 720, "title": "Every 12 hours" },
+          { "const": 1440, "title": "Every day" }
+        ]
       }
     }
   },
@@ -154,6 +170,56 @@
       }
     },
     {
+      "id": "pause",
+      "name": "Pause alerts",
+      "description": "Send no notifications about one monitor, or all of them, for a while. Checks go on",
+      "target": "none",
+      "paramsSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "monitor": {
+            "type": "string",
+            "title": "Monitor",
+            "description": "Type to pick a monitor. Empty: all of them.",
+            "maxLength": 100,
+            "x-colony-lookup": "monitors"
+          },
+          "minutes": {
+            "type": "integer",
+            "title": "For how long",
+            "default": 60,
+            "oneOf": [
+              { "const": 60, "title": "1 hour" },
+              { "const": 240, "title": "4 hours" },
+              { "const": 1440, "title": "1 day" },
+              { "const": 10080, "title": "1 week" },
+              { "const": 0, "title": "Until I resume" }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "id": "resume",
+      "name": "Resume alerts",
+      "description": "Send notifications about one monitor, or all of them, again",
+      "target": "none",
+      "paramsSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "monitor": {
+            "type": "string",
+            "title": "Monitor",
+            "description": "Type to pick a monitor. Empty: all of them.",
+            "maxLength": 100,
+            "x-colony-lookup": "monitors"
+          }
+        }
+      }
+    },
+    {
       "id": "add",
       "name": "Add a monitor",
       "description": "Start checking an address",
@@ -164,7 +230,8 @@
         "properties": {
           "name": { "type": "string", "minLength": 1, "maxLength": 60 },
           "url": { "type": "string", "minLength": 1, "maxLength": 2000 },
-          "intervalSec": { "type": "integer", "minimum": 30, "maximum": 3600 }
+          "intervalSec": { "type": "integer", "minimum": 30, "maximum": 3600 },
+          "repeatMin": { "type": "integer", "minimum": -1, "maximum": 1440 }
         }
       }
     },
@@ -180,7 +247,8 @@
           "id": { "type": "string", "minLength": 1, "maxLength": 60 },
           "name": { "type": "string", "minLength": 1, "maxLength": 60 },
           "url": { "type": "string", "minLength": 1, "maxLength": 2000 },
-          "intervalSec": { "type": "integer", "minimum": 30, "maximum": 3600 }
+          "intervalSec": { "type": "integer", "minimum": 30, "maximum": 3600 },
+          "repeatMin": { "type": "integer", "minimum": -1, "maximum": 1440 }
         }
       }
     },

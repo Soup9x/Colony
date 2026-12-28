@@ -10,16 +10,22 @@ import {
 import {
   barOf,
   describeUrl,
+  dueNotice,
   LIMITS,
   NEW_HEALTH,
   newId,
   parseUrl,
+  pauseOf,
+  PAUSES,
+  REPEAT_AS_SET,
+  REPEATS,
   step,
   uptimeOf,
   type Bar,
   type Health,
   type Incident,
   type Monitor,
+  type Pause,
   type Period,
   type Uptime,
 } from './monitors.ts';
@@ -33,7 +39,7 @@ import {
  *   monitor), which is where uptime percentages and charts come from;
  * - decides up or down (down after a few failed checks in a row), reports it as the status
  *   of `pulse:<id>`, publishes `monitor.down` / `monitor.recovered`, keeps a list of
- *   incidents and, unless turned off, notifies.
+ *   incidents and, unless turned off or paused, notifies: once, or again every so often.
  *
  * Monitors are added and removed with actions, from the Pulse page.
  */
@@ -61,14 +67,23 @@ interface Settings {
   dnsServer?: string;
   failures?: number;
   notify?: boolean;
+  repeatMin?: number;
 }
+
+const isRepeat = (v: unknown): v is number => REPEATS.some(([min]) => min === v);
 
 async function settings(sdk: Sdk) {
   const s = await sdk.settings.get<Settings>().catch(() => ({}) as Settings);
   const failures = Number.isInteger(s.failures) ? Math.min(10, Math.max(1, s.failures!)) : 2;
   const typed = typeof s.dnsServer === 'string' ? s.dnsServer.trim() : '';
   const dnsServer = parseDnsServers(typed)?.text ?? null;
-  return { failures, notify: s.notify !== false, dnsServer, dnsInvalid: !!typed && !dnsServer };
+  return {
+    failures,
+    notify: s.notify !== false,
+    repeatMin: isRepeat(s.repeatMin) ? s.repeatMin : 0,
+    dnsServer,
+    dnsInvalid: !!typed && !dnsServer,
+  };
 }
 
 /** Ask the core to check a monitor; asking again with the same key also keeps the check alive. */
@@ -137,14 +152,44 @@ function inTurn<T>(id: string, fn: () => Promise<T>): Promise<T> {
 
 type Known = Awaited<ReturnType<typeof settings>>;
 
+/** Notify about a monitor that is down, if it's time to and its alerts aren't paused. */
+async function announce(sdk: Sdk, id: string, { notify, repeatMin }: Known, justNow: boolean) {
+  const m = monitors.get(id);
+  const h = health.get(id);
+  const now = Date.now();
+  if (!notify || !m || !h || pauseOf(m, now)) return;
+  const due = dueNotice(h, m.repeatMin ?? repeatMin, now);
+  if (!due) return;
+  const downFor = h.since ? sdk.format.duration(Math.max(0, now - Date.parse(h.since))) : null;
+  await sdk.notify({
+    title: due === 'again' ? `${m.name} is still down` : `${m.name} is down`,
+    body:
+      `${describeUrl(m.url)}: ${h.reason ?? 'no answer'}` +
+      (justNow || !downFor ? '' : `. Down for ${downFor}`),
+    severity: 'critical',
+    subject: subject(id),
+    // The same one again, should Colony stop before it's written down that it went out.
+    dedupKey: `pulse:${id}:down:${h.since}${due === 'again' ? `:${h.toldAt ?? ''}` : ''}`,
+  });
+  // Removed while this was running: don't bring it back.
+  if (!monitors.has(id)) return;
+  const told: Health = { ...h, toldAt: new Date(now).toISOString() };
+  health.set(id, told);
+  await sdk.kv.set(`${K.health}${id}`, told as unknown as Json);
+}
+
 /** Read a monitor's result from the core; act on it when it's one not seen before. */
-const settle = (sdk: Sdk, id: string, { failures, notify, dnsServer }: Known) =>
+const settle = (sdk: Sdk, id: string, known: Known) =>
   inTurn(id, async () => {
+    const { failures, notify, dnsServer } = known;
     const m = monitors.get(id);
     if (!m) return null;
     const r = await watch(sdk, m, dnsServer);
     const prev = health.get(m.id) ?? NEW_HEALTH;
-    if (!r.checkedAt || r.checkedAt === prev.checkedAt) return r;
+    if (!r.checkedAt || r.checkedAt === prev.checkedAt) {
+      await announce(sdk, id, known, false);
+      return r;
+    }
     const tags = { monitor: m.id };
     // A check Colony couldn't do counts neither for nor against the uptime.
     if (r.state !== 'unknown')
@@ -175,14 +220,6 @@ const settle = (sdk: Sdk, id: string, { failures, notify, dnsServer }: Known) =>
         { id: m.id, name: m.name, url: m.url, reason: next.reason },
         { subject: subject(m.id) },
       );
-      if (notify)
-        await sdk.notify({
-          title: `${m.name} is down`,
-          body: `${describeUrl(m.url)}: ${next.reason ?? 'no answer'}`,
-          severity: 'critical',
-          subject: subject(m.id),
-          dedupKey: `pulse:${m.id}:down:${next.since}`,
-        });
     } else if (transition === 'recovered') {
       const downForSec = await closeIncident(sdk, m.id, next.since ?? r.checkedAt);
       await sdk.events.publish(
@@ -190,7 +227,9 @@ const settle = (sdk: Sdk, id: string, { failures, notify, dnsServer }: Known) =>
         { id: m.id, name: m.name, url: m.url, ...(downForSec === null ? {} : { downForSec }) },
         { subject: subject(m.id) },
       );
-      if (notify)
+      // An outage nobody was told about has no end to tell either.
+      const paused = pauseOf(monitors.get(m.id) ?? m, Date.now());
+      if (notify && !paused && prev.toldAt !== null)
         await sdk.notify({
           title: `${m.name} is up again`,
           body:
@@ -202,6 +241,7 @@ const settle = (sdk: Sdk, id: string, { failures, notify, dnsServer }: Known) =>
           dedupKey: `pulse:${m.id}:up:${next.since}`,
         });
     }
+    await announce(sdk, id, known, transition === 'down');
     return r;
   });
 
@@ -304,13 +344,18 @@ async function bars(sdk: Sdk, id: string): Promise<Bars> {
   return value;
 }
 
-export interface MonitorView extends Monitor, Omit<Health, 'fails' | 'failingSince'> {
+export interface MonitorView extends Monitor, Omit<Health, 'fails' | 'failingSince' | 'toldAt'> {
   uptime: Uptime;
 }
 
 async function view(sdk: Sdk, m: Monitor): Promise<MonitorView> {
-  const { fails: _fails, failingSince: _failingSince, ...h } = health.get(m.id) ?? NEW_HEALTH;
-  return { ...m, ...h, uptime: await uptime(sdk, m.id) };
+  const {
+    fails: _fails,
+    failingSince: _failingSince,
+    toldAt: _toldAt,
+    ...h
+  } = health.get(m.id) ?? NEW_HEALTH;
+  return { ...m, pause: pauseOf(m, Date.now()), ...h, uptime: await uptime(sdk, m.id) };
 }
 
 /** Down first, then by name. */
@@ -369,6 +414,9 @@ export interface PageData extends ListData {
   dnsServer: string | null;
   /** The settings hold something that isn't a list of DNS servers' addresses, so none is used. */
   dnsInvalid: boolean;
+  /** What the settings say about notifying: at all, and how often while a monitor stays down. */
+  notify: boolean;
+  repeatMin: number;
 }
 
 const fail = (message: string): ActionResult => ({ ok: false, message });
@@ -382,6 +430,29 @@ async function save(sdk: Sdk, m: Monitor) {
 
 const intervalOf = (v: Json | undefined, fallback: number) =>
   typeof v === 'number' && Number.isInteger(v) ? Math.min(3600, Math.max(30, v)) : fallback;
+
+/** The monitor with `repeatMin` as asked; what isn't a choice leaves it as it was. */
+function withRepeat(m: Monitor, v: Json | undefined): Monitor {
+  if (v === REPEAT_AS_SET) {
+    const { repeatMin: _old, ...rest } = m;
+    return rest;
+  }
+  return isRepeat(v) ? { ...m, repeatMin: v } : m;
+}
+
+/** Pause or resume the alerts of one monitor, or of all of them; returns whose. */
+async function setPause(sdk: Sdk, id: string, pause: Pause | null): Promise<Monitor[]> {
+  const chosen = [...monitors.values()].filter((m) => !id || m.id === id);
+  for (const { id: each } of chosen) {
+    // As it is now: someone may have changed or removed it meanwhile.
+    const m = monitors.get(each);
+    if (!m) continue;
+    const next = { ...m, pause };
+    monitors.set(each, next);
+    await sdk.kv.set(`${K.monitor}${each}`, next as unknown as Json);
+  }
+  return chosen;
+}
 
 function mockMonitors(): MonitorView[] {
   const now = Date.now();
@@ -428,7 +499,11 @@ function attention(): AttentionItem[] {
       {
         key: m.id,
         title: `${m.name} is down`,
-        detail: `${h.reason ?? 'No answer'} · ${describeUrl(m.url)}`,
+        detail: [
+          h.reason ?? 'No answer',
+          describeUrl(m.url),
+          ...(pauseOf(m, Date.now()) ? ['alerts paused'] : []),
+        ].join(' · '),
         severity: 'critical' as const,
         ...(h.since ? { since: h.since } : {}),
         href: '/m/pulse/overview',
@@ -470,8 +545,10 @@ export default defineModule({
 
   pages: {
     async overview({ sdk }): Promise<PageData> {
-      const { dnsServer, dnsInvalid } = await settings(sdk);
+      const { dnsServer, dnsInvalid, notify, repeatMin } = await settings(sdk);
       return {
+        notify,
+        repeatMin,
         dnsServer,
         dnsInvalid,
         monitors: await views(sdk),
@@ -505,13 +582,14 @@ export default defineModule({
       if ('error' in parsed) return fail(parsed.error);
       if (monitors.size >= LIMITS.monitors)
         return fail(`Pulse can watch at most ${LIMITS.monitors} addresses.`);
-      const m: Monitor = {
+      const added: Monitor = {
         id: newId(name, monitors.keys()),
         name,
         url: parsed.url,
         intervalSec: intervalOf(params.intervalSec, LIMITS.defaultIntervalSec),
         createdAt: new Date().toISOString(),
       };
+      const m = withRepeat(added, params.repeatMin);
       await save(sdk, m);
       return { ok: true, message: `Watching ${m.name}.`, data: { id: m.id } };
     },
@@ -519,7 +597,7 @@ export default defineModule({
     async update(_target, params, { sdk }): Promise<ActionResult> {
       const old = monitors.get(String(params.id ?? ''));
       if (!old) return fail('That monitor is gone.');
-      const next: Monitor = { ...old };
+      const next: Monitor = withRepeat({ ...old }, params.repeatMin);
       if (typeof params.name === 'string') {
         if (!params.name.trim()) return fail('Give the monitor a name.');
         next.name = params.name.trim();
@@ -555,6 +633,31 @@ export default defineModule({
             ? `${m.name} didn't pass the check: ${r.reason ?? 'no answer'}.`
             : `Colony can't check ${m.name}: ${r.reason ?? 'unknown reason'}.`;
       return { ok: true, message, data: { state } };
+    },
+
+    /** One monitor's alerts, or everyone's. Checks go on. */
+    async pause(_target, params, { sdk }): Promise<ActionResult> {
+      const minutes = typeof params.minutes === 'number' ? params.minutes : 60;
+      if (!PAUSES.some(([min]) => min === minutes)) return fail('Pick one of the times.');
+      const until = minutes ? new Date(Date.now() + minutes * 60_000).toISOString() : null;
+      const id = String(params.monitor ?? '');
+      const done = await setPause(sdk, id, { until });
+      if (!done.length) return fail(id ? 'That monitor is gone.' : 'There are no monitors yet.');
+      const whose = id ? `Alerts for ${done[0]!.name}` : 'Alerts for all monitors';
+      return {
+        ok: true,
+        message: `${whose} are paused ${until ? `until ${sdk.format.dateTime(until)}` : 'until someone resumes them'}.`,
+      };
+    },
+
+    async resume(_target, params, { sdk }): Promise<ActionResult> {
+      const id = String(params.monitor ?? '');
+      const done = await setPause(sdk, id, null);
+      if (!done.length) return fail(id ? 'That monitor is gone.' : 'There are no monitors yet.');
+      return {
+        ok: true,
+        message: `Alerts for ${id ? done[0]!.name : 'all monitors'} are on again.`,
+      };
     },
 
     async remove(_target, params, { sdk }): Promise<ActionResult> {

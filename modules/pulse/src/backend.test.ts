@@ -1,17 +1,20 @@
 import { readFileSync } from 'node:fs';
 import type { Json, Manifest } from '@colony/sdk';
 import { createFakeCore } from '@colony/sdk/testing';
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import module, { type MonitorData, type PageData } from './backend.ts';
 import {
   barOf,
   blocksOf,
   describeUrl,
+  dueNotice,
   fieldsOf,
   NEW_HEALTH,
   newId,
   parseUrl,
+  PAUSES,
   percent,
+  REPEATS,
   schemeOf,
   step,
   uptimeOf,
@@ -41,6 +44,7 @@ function setup(settings: Record<string, Json> = {}) {
   const tick = async (times = 1) => {
     for (let i = 0; i < times; i++) {
       clock += 60_000;
+      if (vi.isFakeTimers()) vi.setSystemTime(clock);
       await core.runSchedules('tick');
     }
   };
@@ -347,6 +351,126 @@ describe('pulse', () => {
     expect(core.kv.has('monitor:old')).toBe(false);
     expect(await core.action('remove', null, { id: 'old' })).toMatchObject({ ok: false });
     expect(await core.widget('monitor')).toMatchObject({ monitor: null, any: false });
+  });
+});
+
+describe('pausing and repeating alerts', () => {
+  afterEach(() => void vi.useRealTimers());
+
+  async function wiki(settings: Record<string, Json> = {}) {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    const s = setup({ failures: 1, ...settings });
+    await s.core.start();
+    await s.core.action('add', null, { name: 'Wiki', url: 'http://wiki.lan' });
+    await s.tick();
+    const titles = () => s.core.notifications.map((n) => n.title);
+    return { ...s, titles, fail: () => s.down.add('http://wiki.lan/') };
+  }
+
+  it('offers the same choices in the manifest as on the page', () => {
+    const consts = (s: unknown) =>
+      (s as { oneOf: { const: number; title: string }[] }).oneOf.map((o) => [o.const, o.title]);
+    const pause = manifest.actions!.find((a) => a.id === 'pause')!.paramsSchema!;
+    expect(consts((pause.properties as Record<string, unknown>).minutes)).toEqual(PAUSES);
+    expect(
+      consts((manifest.settingsSchema!.properties as Record<string, unknown>).repeatMin),
+    ).toEqual(REPEATS);
+  });
+
+  it('notifies once unless asked to repeat, then again until it is back', async () => {
+    const once = await wiki();
+    once.fail();
+    await once.tick(120);
+    expect(once.titles()).toEqual(['Wiki is down']);
+
+    const again = await wiki({ repeatMin: 30 });
+    again.fail();
+    await again.tick(65);
+    expect(again.titles()).toEqual(['Wiki is down', 'Wiki is still down', 'Wiki is still down']);
+    expect(again.core.notifications[1]!.body).toMatch(/Connection refused\. Down for 30/);
+    expect(new Set(again.core.notifications.map((n) => n.dedupKey)).size).toBe(3);
+    again.down.clear();
+    await again.tick(65);
+    expect(again.titles().slice(3)).toEqual(['Wiki is up again']);
+  });
+
+  it("lets a monitor's own choice win over the settings", async () => {
+    const { core, tick, fail, titles } = await wiki({ repeatMin: 15 });
+    await core.action('update', null, { id: 'wiki', repeatMin: 0 });
+    fail();
+    await tick(40);
+    expect(titles()).toEqual(['Wiki is down']);
+    expect((await page(core)).monitors[0]).toMatchObject({ repeatMin: 0 });
+    await core.action('update', null, { id: 'wiki', repeatMin: -1 });
+    await tick();
+    expect(titles()).toEqual(['Wiki is down', 'Wiki is still down']);
+    expect((await page(core)).monitors[0]!.repeatMin).toBeUndefined();
+  });
+
+  it('stays quiet while paused, keeps checking, and tells what is still down afterwards', async () => {
+    const { core, tick, fail, titles } = await wiki({ repeatMin: 15 });
+    expect(await core.action('pause', null, { monitor: 'wiki', minutes: 60 })).toMatchObject({
+      ok: true,
+      message: expect.stringMatching(/^Alerts for Wiki are paused until /) as string,
+    });
+    fail();
+    await tick(59);
+    expect(titles()).toEqual([]);
+    const p = await page(core);
+    expect(p.monitors[0]).toMatchObject({ state: 'down', pause: { until: expect.any(String) } });
+    expect(p.incidents).toHaveLength(1);
+    expect(core.published.map((e) => e.type)).toEqual(['monitor.down']);
+    expect(await core.attention()).toMatchObject([
+      { detail: expect.stringContaining('alerts paused') as string },
+    ]);
+    await tick(2);
+    expect(titles()).toEqual(['Wiki is down']);
+    expect(core.notifications[0]!.body).toMatch(/Down for /);
+    expect((await page(core)).monitors[0]!.pause).toBeNull();
+  });
+
+  it('says nothing about an outage that came and went while paused, also over a restart', async () => {
+    const { core, down, tick, fail, titles } = await wiki();
+    await core.action('pause', null, { minutes: 0 });
+    fail();
+    await tick(3);
+    await core.stop();
+    await core.start({ installed: true });
+    await tick(3);
+    down.clear();
+    await tick(2);
+    expect(await core.action('resume')).toMatchObject({ ok: true });
+    await tick(2);
+    expect(titles()).toEqual([]);
+
+    // Paused halfway: resuming before it is back tells the end, but not the beginning again.
+    fail();
+    await tick(2);
+    await core.action('pause', null, { monitor: 'wiki', minutes: 0 });
+    await tick(2);
+    await core.action('resume', null, { monitor: 'wiki' });
+    await tick(2);
+    down.clear();
+    await tick();
+    expect(titles()).toEqual(['Wiki is down', 'Wiki is up again']);
+  });
+
+  it('refuses a monitor that is gone or another length, and keeps a pause through an edit', async () => {
+    const { core } = await wiki();
+    expect(await core.action('pause', null, { monitor: 'gone' })).toMatchObject({ ok: false });
+    expect(await core.action('resume', null, { monitor: 'gone' })).toMatchObject({ ok: false });
+    await core.action('pause', null, { monitor: 'wiki', minutes: 0 });
+    await core.action('update', null, { id: 'wiki', name: 'Docs' });
+    expect((await page(core)).monitors[0]).toMatchObject({ name: 'Docs', pause: { until: null } });
+  });
+
+  it('does not tell again about an outage from before it kept track', () => {
+    const h = { state: 'down' as const, since: '2026-01-01T00:00:00Z' };
+    const at = (min: number) => Date.parse(h.since) + min * 60_000;
+    expect(dueNotice(h, 0, at(600))).toBeNull();
+    expect(dueNotice(h, 60, at(59))).toBeNull();
+    expect(dueNotice(h, 60, at(60))).toBe('again');
+    expect(dueNotice({ ...h, toldAt: null }, 0, at(1))).toBe('first');
   });
 });
 
