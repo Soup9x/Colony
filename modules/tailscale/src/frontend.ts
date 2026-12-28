@@ -1,5 +1,13 @@
 import type { ElementContext } from '@colony/sdk';
-import type { Level, MachineRow, MachinesData, OverviewData, RoutesData } from './backend.ts';
+import type {
+  ChangesData,
+  KeysData,
+  Level,
+  MachineRow,
+  MachinesData,
+  OverviewData,
+  RoutesData,
+} from './backend.ts';
 
 /**
  * Tailscale's widgets, drawn with design-system tokens; text goes in through textContent. The
@@ -86,6 +94,16 @@ const CSS = `
     border-radius: var(--colony-radius-pill); background: color-mix(in srgb, var(--tone) 14%, transparent); }
   .chip .dot { width: 6px; height: 6px; }
 
+  .rows { display: flex; flex-direction: column; gap: var(--colony-space-3); }
+  .row { display: flex; align-items: center; gap: var(--colony-space-3); min-width: 0; }
+  .row .body { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 3px; }
+  .row .name { flex: 1; }
+  .row .days { flex: none; font-variant-numeric: tabular-nums; font-weight: var(--colony-weight-medium); }
+  .row.soon .days { color: var(--tone); }
+  .bar { height: 4px; border-radius: 2px; background: color-mix(in srgb, var(--tone) 18%, transparent); overflow: hidden; }
+  .bar i { display: block; height: 100%; border-radius: 2px; background: var(--tone); }
+  .row .what { font-weight: var(--colony-weight-medium); overflow-wrap: anywhere; }
+
   @container (max-width: 300px) {
     .hero { gap: var(--colony-space-3); }
     .hero .big { font-size: var(--colony-text-md); }
@@ -101,12 +119,11 @@ const CSS = `
   }
 `;
 
-const ADMIN = 'https://console.tailscale.com/admin/machines';
 const plural = (n: number, one: string) => `${n} ${one}${n === 1 ? '' : 's'}`;
 
-function link(...children: Child[]) {
+function link(href: string, ...children: Child[]) {
   const a = el('a', '', ...children);
-  a.href = ADMIN;
+  a.href = href;
   a.target = '_blank';
   a.rel = 'noreferrer';
   return a;
@@ -247,7 +264,7 @@ class Overview extends Base<OverviewData> {
               'div',
               `problem ${p.level}`,
               el('span', 'dot'),
-              el('div', 'text', link(p.title), p.detail && el('div', 'sub', p.detail)),
+              el('div', 'text', link(p.href, p.title), p.detail && el('div', 'sub', p.detail)),
             ),
           ),
         ),
@@ -266,6 +283,11 @@ const SYSTEMS: Record<string, [icon: string, name: string]> = {
   tvos: ['tv', 'tvOS'],
 };
 const systemOf = (m: MachineRow) => SYSTEMS[m.os.toLowerCase()] ?? ['box', m.os];
+
+const DIRECT = {
+  hard: 'Its router makes direct connections hard, so traffic may take a relay',
+  blocked: 'UDP is blocked where it is, so all traffic takes a relay',
+};
 
 const EMPTY = {
   all: 'There are no machines in this network yet.',
@@ -288,11 +310,15 @@ class Machines extends Base<MachinesData> {
         m.exitNode && mark('globe', 'Exit node'),
         m.networks > 0 && mark('network', `Shares ${plural(m.networks, 'network')}`),
         m.updateAvailable && mark('download', 'An update for Tailscale is available'),
+        m.link && m.link.direct !== 'ok' && mark('route', DIRECT[m.link.direct]),
         m.external && mark('user', 'Shared with you from another network'),
       ].filter((x) => x instanceof Node);
       // "Offline" is said by when it was last seen.
       const why = m.problems.find((p) => p.short !== 'offline')?.short;
       const rest = [seen, m.address].filter(Boolean).join(' · ') || (why ? '' : 'online');
+      const relay =
+        m.link?.relay && `${m.link.relay}${m.link.latencyMs ? ` ${m.link.latencyMs} ms` : ''}`;
+      const about = [relay, m.owner?.split('@')[0], m.tags.join(', ')].filter(Boolean).join(' · ');
       const card = el(
         'div',
         `card ${tone}`,
@@ -314,6 +340,7 @@ class Machines extends Base<MachinesData> {
             why && rest && ' · ',
             rest,
           ),
+          about && el('div', 'sub address cut', about),
         ),
       );
       card.title = [
@@ -321,6 +348,11 @@ class Machines extends Base<MachinesData> {
         system,
         m.online ? 'online' : seen,
         m.version && `Tailscale ${m.version}${m.updateAvailable ? ' (update available)' : ''}`,
+        relay && `nearest relay: ${relay}`,
+        m.link && m.link.direct !== 'ok' && DIRECT[m.link.direct],
+        m.owner && `owner: ${m.owner}`,
+        m.tags.length > 0 && `tags: ${m.tags.join(', ')}`,
+        m.added && `added ${this.date(m.added)}`,
         ...m.problems.map((p) => p.title),
       ]
         .filter(Boolean)
@@ -386,8 +418,92 @@ class Routes extends Base<RoutesData> {
   }
 }
 
+class Keys extends Base<KeysData> {
+  protected view(d: KeysData) {
+    const rows = d.keys.map((k) => {
+      const over = k.days !== null && k.days < 0;
+      const left =
+        k.days === null
+          ? 'no end'
+          : over
+            ? 'expired'
+            : k.days === 0
+              ? 'today'
+              : plural(k.days, 'day');
+      const fill = el('i');
+      fill.style.width = `${Math.round(k.left * 100)}%`;
+      const about = [
+        k.expires && this.date(k.expires),
+        k.reusable ? 'reusable' : 'for one machine',
+        k.ephemeral && 'temporary machines',
+        k.tags.join(', '),
+      ];
+      const row = el(
+        'div',
+        `row ${over && k.level === 'ok' ? 'off' : k.level}`,
+        el('span', 'kind', icon('key')),
+        el(
+          'div',
+          'body',
+          el('div', 'line', el('span', 'name cut', k.name), el('span', 'days', left)),
+          k.expires && el('div', 'bar', fill),
+          el('div', 'sub cut', about.filter(Boolean).join(' · ')),
+        ),
+      );
+      row.title = [k.name, ...about].filter(Boolean).join(' · ');
+      return row;
+    });
+    return el(
+      'div',
+      'pad',
+      rows.length > 0 && el('div', 'rows', ...rows),
+      rows.length > 0 && el('p', 'note', 'Bars show how much is left of each key’s lifetime.'),
+      !rows.length && !d.note && el('p', 'muted', 'There are no auth keys in use.'),
+      d.note && el('p', 'note', d.note),
+    );
+  }
+}
+
+const KINDS = {
+  machine: 'server',
+  person: 'user',
+  key: 'key',
+  rules: 'shield',
+  settings: 'settings',
+};
+const TONES = { add: 'ok', remove: 'bad', edit: 'off' };
+
+class Changes extends Base<ChangesData> {
+  protected view(d: ChangesData) {
+    const rows = d.changes.map((c) => {
+      const row = el(
+        'div',
+        `row ${TONES[c.tone]}`,
+        el('span', 'kind', icon(KINDS[c.kind])),
+        el(
+          'div',
+          'body',
+          el('div', 'what', c.failed ? `Failed: ${c.what}` : c.what),
+          el('div', 'sub cut', [c.who, this.ago(c.at)].filter(Boolean).join(' · ')),
+        ),
+      );
+      row.title = this.date(c.at);
+      return row;
+    });
+    return el(
+      'div',
+      'pad',
+      rows.length > 0 && el('div', 'rows', ...rows),
+      !rows.length && !d.note && el('p', 'muted', 'Nothing changed in the last 30 days.'),
+      d.note && el('p', 'note', d.note),
+    );
+  }
+}
+
 export function register() {
   customElements.define('colony-tailscale-overview', Overview);
   customElements.define('colony-tailscale-machines', Machines);
   customElements.define('colony-tailscale-routes', Routes);
+  customElements.define('colony-tailscale-keys', Keys);
+  customElements.define('colony-tailscale-changes', Changes);
 }

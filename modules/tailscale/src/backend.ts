@@ -8,10 +8,17 @@ import {
 import {
   connOf,
   forget,
+  mayReadChanges,
+  readAuthKeys,
+  readChanges,
   readMachines,
   TailscaleError,
+  type AuthKey,
+  type Change,
   type Conn,
+  type Link,
   type Machine,
+  type Part,
 } from './tailscale.ts';
 
 /**
@@ -24,9 +31,10 @@ import {
 export type Level = 'ok' | 'soon' | 'bad';
 
 interface Finding {
-  machine: string;
+  /** The machine's name, or the auth key's id. */
+  of: string;
   /** What kind of problem, so that hiding one doesn't hide the next. */
-  kind: 'offline' | 'key' | 'approval' | 'routes' | 'lock' | 'copied';
+  kind: 'authKey' | 'offline' | 'key' | 'approval' | 'routes' | 'lock' | 'copied';
   level: 'soon' | 'bad';
   /** Makes sense on its own: "nas is offline on Tailscale". */
   title: string;
@@ -46,7 +54,7 @@ export interface OverviewData {
   exitNodes: { up: number; total: number };
   updates: number;
   nextKey: { name: string; days: number; expiresAt: string } | null;
-  problems: Pick<Finding, 'level' | 'title' | 'detail'>[];
+  problems: (Pick<Finding, 'level' | 'title' | 'detail'> & { href: string })[];
 }
 
 export interface MachineRow {
@@ -65,11 +73,36 @@ export interface MachineRow {
   level: Level;
   /** Worst first. */
   problems: { short: string; title: string }[];
+  /** Null when the widget leaves connections out, and while it's offline. */
+  link: Link | null;
+  tags: string[];
+  added: string | null;
+  /** Null when the widget leaves owners out. */
+  owner: string | null;
 }
 
 export interface MachinesData {
   machines: MachineRow[];
   show: 'all' | 'online' | 'watched';
+}
+
+export interface KeyRow extends Omit<AuthKey, 'id'> {
+  level: Level;
+  /** Whole days left; negative once expired. */
+  days: number | null;
+  /** Share of its life that is left, 0 to 1. */
+  left: number;
+}
+
+export interface KeysData {
+  keys: KeyRow[];
+  note: string | null;
+}
+
+export interface ChangesData {
+  /** `who` is empty when the widget leaves people out. */
+  changes: Change[];
+  note: string | null;
 }
 
 export interface RoutesData {
@@ -87,7 +120,8 @@ const WARN_DAYS = 14;
 /** A machine nobody used for this long isn't missed: its key may expire in peace. */
 const FORGOTTEN_MS = 30 * DAY;
 const MAX_NETWORKS = 60;
-const ADMIN = 'https://console.tailscale.com/admin/machines';
+const ADMIN = 'https://console.tailscale.com/admin';
+const hrefOf = (f: Finding) => `${ADMIN}/${f.kind === 'authKey' ? 'settings/keys' : 'machines'}`;
 
 const plural = (n: number, one: string) => `${n} ${one}${n === 1 ? '' : 's'}`;
 const some = (list: string[]) =>
@@ -109,7 +143,7 @@ export function findingsOf(machines: Machine[], now = Date.now()): Finding[] {
       title: string,
       detail = '',
       since: string | null = null,
-    ) => out.push({ machine: m.name, kind, level, short, title, detail, since });
+    ) => out.push({ of: m.name, kind, level, short, title, detail, since });
 
     if (m.watched && !m.online) {
       const alone = m.routes.filter(
@@ -184,29 +218,80 @@ export function findingsOf(machines: Machine[], now = Date.now()): Finding[] {
   return out.sort((a, b) => RANK[a.level] - RANK[b.level]);
 }
 
+/** An expired one that nobody replaced for this long isn't needed any more. */
+const EXPIRED_MS = 14 * DAY;
+
+function keyRowOf({ id: _id, ...key }: AuthKey, now: number): KeyRow {
+  if (!key.expires) return { ...key, level: 'ok', days: null, left: 1 };
+  const ms = Date.parse(key.expires) - now;
+  // 90 days is the longest Tailscale allows.
+  const life = key.created ? Date.parse(key.expires) - Date.parse(key.created) : 90 * DAY;
+  // One made for a week shouldn't warn from the first day.
+  const late = ms < Math.min(WARN_DAYS * DAY, life / 3);
+  return {
+    ...key,
+    days: Math.floor(ms / DAY),
+    left: Math.min(1, Math.max(0, ms / life)),
+    // One for a single machine was either used or forgotten: only the others are missed.
+    level: key.reusable && late && ms > -EXPIRED_MS ? 'soon' : 'ok',
+  };
+}
+
+export function authKeyFindings(keys: AuthKey[], now = Date.now()): Finding[] {
+  return keys.flatMap((k): Finding[] => {
+    const { level, days } = keyRowOf(k, now);
+    if (level === 'ok' || days === null) return [];
+    const over = days < 0;
+    const when = over ? 'has expired' : `expires ${days ? `in ${plural(days, 'day')}` : 'today'}`;
+    return [
+      {
+        of: k.id,
+        kind: 'authKey',
+        level,
+        short: 'expires',
+        title: `The Tailscale auth key ${k.name} ${when}`,
+        detail: `${over ? 'No machine can join with it any more' : 'After that no machine can join with it'}. Make a new one where it’s used`,
+        since: over ? k.expires : null,
+      },
+    ];
+  });
+}
+
 const RANK: Record<Level, number> = { bad: 0, soon: 1, ok: 2 };
 /** Findings come worst first. */
 const levelOf = (name: string, findings: Finding[]): Level =>
-  findings.find((f) => f.machine === name)?.level ?? 'ok';
+  findings.find((f) => f.of === name)?.level ?? 'ok';
 
 // ── Statuses ───────────────────────────────────────────────────────────────────────────────
 
 /** A subject shows up in alerts as it is, so it holds the name; it can't have spaces. */
-const subjectOf = (name: string) => `tailscale-machine:${name.replace(/\s+/g, '-').slice(0, 150)}`;
+const subjectOf = (name: string, what = 'machine') =>
+  `tailscale-${what}:${name.replace(/\s+/g, '-').slice(0, 150)}`;
+const keySubject = (id: string) => subjectOf(id, 'auth-key');
 
 /** Subjects reported, and when last. One not seen for a while was removed: nobody watches it. */
 const seen = new Map<string, number>();
 const GONE_MS = 20 * 60_000;
 
-async function report(sdk: Sdk, machines: Machine[]) {
-  const findings = findingsOf(machines);
+async function report(sdk: Sdk, machines: Machine[], keys: AuthKey[]) {
   const before = seen.size;
-  for (const m of machines) {
-    const subject = subjectOf(m.name);
-    const own = findings.filter((f) => f.machine === m.name);
+  const findings = findingsOf(machines);
+  const things = [
+    ...machines.map((m) => ({
+      subject: subjectOf(m.name),
+      watched: m.watched,
+      own: findings.filter((f) => f.of === m.name),
+    })),
+    ...keys.map((k) => ({
+      subject: keySubject(k.id),
+      watched: false,
+      own: authKeyFindings([k]),
+    })),
+  ];
+  for (const { subject, watched, own } of things) {
     // A laptop that is asleep is neither up nor down, so it's only here while something is wrong,
     // and once more to say that it's over.
-    const matters = m.watched || own.length > 0;
+    const matters = watched || own.length > 0;
     if (!matters && !seen.has(subject)) continue;
     const worst = own[0];
     await sdk.status.set({
@@ -238,11 +323,22 @@ async function sweep(sdk: Sdk) {
 
 // ── Widgets ────────────────────────────────────────────────────────────────────────────────
 
-async function boundTo(ctx: WidgetContext): Promise<Machine[]> {
+function connFor(ctx: WidgetContext): Conn {
   const i = ctx.integration;
   if (!i) throw new TailscaleError('Choose a Tailscale integration for this widget.');
-  return readMachines(ctx.sdk, connOf(i.config, i.secrets));
+  return connOf(i.config, i.secrets);
 }
+const boundTo = async (ctx: WidgetContext) => readMachines(ctx.sdk, connFor(ctx));
+
+/** With the auth keys when they can be read: the machines matter without them too. */
+const readBoth = (sdk: Sdk, conn: Conn) =>
+  Promise.all([
+    readMachines(sdk, conn),
+    readAuthKeys(sdk, conn).then(
+      (p) => p.items,
+      (): AuthKey[] => [],
+    ),
+  ]);
 
 function networksOf(machines: Machine[]): RoutesData['networks'] {
   const by = new Map<string, { name: string; online: boolean }[]>();
@@ -262,7 +358,7 @@ const exitNodesOf = (machines: Machine[]) =>
     .map(({ name, online }) => ({ name, online }))
     .sort((a, b) => Number(b.online) - Number(a.online) || byName(a, b));
 
-function overviewOf(all: Machine[], now = Date.now()): OverviewData {
+function overviewOf(all: Machine[], keys: AuthKey[], now = Date.now()): OverviewData {
   const own = all.filter((m) => !m.external);
   const findings = findingsOf(all, now);
   const up = (l: { online: boolean }[]) => ({
@@ -296,7 +392,12 @@ function overviewOf(all: Machine[], now = Date.now()): OverviewData {
     nextKey: next
       ? { name: next.name, days: keyDays(next, now)!, expiresAt: next.keyExpires! }
       : null,
-    problems: findings.map(({ level, title, detail }) => ({ level, title, detail })),
+    problems: [...findings, ...authKeyFindings(keys, now)].map((f) => ({
+      level: f.level,
+      title: f.title,
+      detail: f.detail,
+      href: hrefOf(f),
+    })),
   };
 }
 
@@ -322,8 +423,13 @@ function machinesOf(all: Machine[], options: Record<string, unknown>): MachinesD
         version: m.version,
         level: levelOf(m.name, findings),
         problems: findings
-          .filter((f) => f.machine === m.name)
+          .filter((f) => f.of === m.name)
           .map(({ short, title }) => ({ short, title })),
+        link: options.connection === false ? null : m.link,
+        tags: options.connection === false ? [] : m.tags,
+        added: options.connection === false ? null : m.added,
+        // An address people sign in with: only when asked for.
+        owner: options.owners === true ? m.owner : null,
       }))
       .sort(
         (a, b) =>
@@ -349,6 +455,34 @@ function routesOf(all: Machine[]): RoutesData {
   };
 }
 
+function keysOf({ items, missing }: Part<AuthKey>, now = Date.now()): KeysData {
+  const end = (k: { expires: string | null }) => (k.expires ? Date.parse(k.expires) : 9e15);
+  return {
+    keys: items
+      .filter((k) => end(k) > now - EXPIRED_MS)
+      .map((k) => keyRowOf(k, now))
+      .sort((a, b) => end(a) - end(b) || byName(a, b)),
+    note: missing,
+  };
+}
+
+function changesFor(
+  { items, missing }: Part<Change>,
+  options: Record<string, unknown>,
+): ChangesData {
+  return {
+    changes: items
+      .filter((c) => options.kinds !== 'machines' || c.kind === 'machine')
+      .slice(0, 50)
+      .map((c) =>
+        options.people !== false
+          ? c
+          : { ...c, who: '', ...(c.kind === 'person' ? { what: 'Someone’s access changed' } : {}) },
+      ),
+    note: missing,
+  };
+}
+
 export default defineModule({
   async onEnable(sdk) {
     forget();
@@ -362,14 +496,20 @@ export default defineModule({
     // One that is down is listed by Colony itself.
     const up = integrations.filter((i) => i.status?.state !== 'down');
     const all = await Promise.all(
-      up.map(async (i) => findingsOf(await readMachines(sdk, connOf(i.config, i.secrets)))),
+      up.map(async (i) => {
+        const [machines, keys] = await readBoth(sdk, connOf(i.config, i.secrets));
+        return [
+          ...findingsOf(machines).map((f) => ({ ...f, subject: subjectOf(f.of) })),
+          ...authKeyFindings(keys).map((f) => ({ ...f, subject: keySubject(f.of) })),
+        ];
+      }),
     );
     return all.flat().map((f): AttentionItem => ({
-      key: `${subjectOf(f.machine)}:${f.kind}`,
-      subject: subjectOf(f.machine),
+      key: `${f.subject}:${f.kind}`,
+      subject: f.subject,
       title: f.title,
       severity: f.level === 'bad' ? 'critical' : 'warning',
-      href: ADMIN,
+      href: hrefOf(f),
       ...(f.detail ? { detail: f.detail } : {}),
       ...(f.since ? { since: f.since } : {}),
     }));
@@ -386,7 +526,16 @@ export default defineModule({
         } catch (err) {
           return { state: 'down', reason: err instanceof Error ? err.message : String(err) };
         }
-        await report(sdk, machines);
+        // While these don't answer, or without permission, the machines still count.
+        const later = 'couldn’t be read just now.';
+        const [keys, noChanges] = await Promise.all([
+          readAuthKeys(sdk, conn).catch((): Part<AuthKey> => ({
+            items: [],
+            missing: `The auth keys ${later}`,
+          })),
+          mayReadChanges(sdk, conn).catch(() => `The change history ${later}`),
+        ]);
+        await report(sdk, machines, keys.items);
         const own = machines.filter((m) => !m.external);
         const names = own.map((m) => m.name.toLowerCase());
         const unknown = conn.watch === 'named' ? conn.names.filter((n) => !names.includes(n)) : [];
@@ -401,6 +550,8 @@ export default defineModule({
                 : `Warns when any of ${watched} goes offline.`
               : null,
             unknown.length ? `No machine is called ${some(unknown)}.` : null,
+            keys.missing,
+            noChanges,
           ]
             .filter(Boolean)
             .join(' '),
@@ -410,14 +561,18 @@ export default defineModule({
   },
 
   widgets: {
-    overview: async (_options, ctx) => overviewOf(await boundTo(ctx)),
+    overview: async (_options, ctx) => overviewOf(...(await readBoth(ctx.sdk, connFor(ctx)))),
+    keys: async (_options, ctx) => keysOf(await readAuthKeys(ctx.sdk, connFor(ctx))),
+    changes: async (options, ctx) => changesFor(await readChanges(ctx.sdk, connFor(ctx)), options),
     machines: async (options, ctx) => machinesOf(await boundTo(ctx), options),
     routes: async (_options, ctx) => routesOf(await boundTo(ctx)),
   },
 
   mock: {
     widgets: {
-      overview: () => overviewOf(sample()),
+      overview: () => overviewOf(sample(), sampleKeys()),
+      keys: () => keysOf({ items: sampleKeys(), missing: null }),
+      changes: (options) => changesFor({ items: sampleChanges(), missing: null }, options ?? {}),
       machines: (options) => machinesOf(sample(), options ?? {}),
       routes: () => routesOf(sample()),
     },
@@ -446,6 +601,11 @@ function sample(): Machine[] {
     lockError: null,
     copied: false,
     watched: false,
+    owner: 'sam@example.com',
+    tags: [],
+    added: at(-200),
+    link:
+      over.lastSeen === undefined ? { relay: 'Chicago', latencyMs: 12 + n, direct: 'ok' } : null,
     ...over,
   });
   const server = { keyExpires: null, watched: true };
@@ -466,5 +626,48 @@ function sample(): Machine[] {
     machine('living-room', 'tvOS'),
     machine('lab', 'linux', { ...server, waitingRoutes: ['172.16.5.0/24'] }),
     machine('friends-plex', 'linux', { external: true, keyExpires: null, version: null }),
+  ];
+}
+
+function sampleKeys(): AuthKey[] {
+  const at = (days: number) => new Date(Date.now() + days * DAY).toISOString();
+  const key = (name: string, ago: number, days: number, over: Partial<AuthKey> = {}): AuthKey => ({
+    id: name,
+    name,
+    created: at(-ago),
+    expires: at(days),
+    reusable: true,
+    ephemeral: false,
+    tags: ['server'],
+    ...over,
+  });
+  return [
+    key('ansible', 82, 8.2),
+    key('github-runners', 30, 60.4, { ephemeral: true, tags: ['ci'] }),
+    key('new-laptop', 2, 5.1, { reusable: false, tags: [] }),
+  ];
+}
+
+function sampleChanges(): Change[] {
+  const change = (
+    hours: number,
+    who: string,
+    what: string,
+    kind: Change['kind'],
+    tone: Change['tone'] = 'edit',
+  ): Change => ({
+    at: new Date(Date.now() - hours * 3_600_000).toISOString(),
+    who,
+    what,
+    kind,
+    tone,
+    failed: false,
+  });
+  return [
+    change(0.4, 'Sam', 'lab was added', 'machine', 'add'),
+    change(3, 'Sam', 'The approved routes of gateway were changed', 'machine'),
+    change(27, 'Alex', 'Access rules were changed', 'rules'),
+    change(50, 'Sam', 'Auth key was added', 'key', 'add'),
+    change(96, 'Sam', 'old-nas was removed', 'machine', 'remove'),
   ];
 }

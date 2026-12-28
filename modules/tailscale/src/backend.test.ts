@@ -2,7 +2,13 @@ import { readFileSync } from 'node:fs';
 import type { Json, Manifest, WidgetIntegration } from '@colony/sdk';
 import { createFakeCore, type FakeHttpRequest } from '@colony/sdk/testing';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import module, { type MachinesData, type OverviewData, type RoutesData } from './backend.ts';
+import module, {
+  type ChangesData,
+  type KeysData,
+  type MachinesData,
+  type OverviewData,
+  type RoutesData,
+} from './backend.ts';
 
 const manifest = JSON.parse(
   readFileSync(new URL('../manifest.json', import.meta.url), 'utf8'),
@@ -44,6 +50,30 @@ const device = (name: string, over: Record<string, unknown> = {}) => ({
   tags: [],
   ...over,
 });
+const authKey = (id: string, days: number, over: Record<string, unknown> = {}) => ({
+  id,
+  keyType: 'auth',
+  description: id,
+  created: at(days - 90),
+  expires: at(days),
+  capabilities: { devices: { create: { reusable: true, ephemeral: false, tags: ['tag:x'] } } },
+  ...over,
+});
+const event = (
+  hours: number,
+  action: string,
+  target: object,
+  over: Record<string, unknown> = {},
+) => ({
+  type: 'CONFIG',
+  eventTime: at(-hours / 24),
+  eventGroupID: `g${hours}`,
+  origin: 'ADMIN_CONSOLE',
+  actor: { type: 'USER', id: 'u1', displayName: 'Amelie', loginName: 'amelie@example.com' },
+  action,
+  target,
+  ...over,
+});
 const offline = (days: number) => ({ connectedToControl: false, lastSeen: at(-days) });
 const server = { keyExpiryDisabled: true };
 
@@ -53,6 +83,10 @@ function tailscale() {
     devices: [device('nas', server), device('laptop')] as Record<string, unknown>[],
     /** Status to answer the list with, instead of the list. */
     fail: 0,
+    keys: [] as Record<string, unknown>[],
+    logs: [] as Record<string, unknown>[],
+    /** Paths the credential may not read. */
+    refuse: [] as string[],
     /** Tokens handed out so far; only the last one works. */
     tokens: 0,
     answer(req: FakeHttpRequest) {
@@ -70,6 +104,23 @@ function tailscale() {
       }
       if (req.headers?.authorization !== `Bearer t${this.tokens}`)
         return json(401, { message: 'no' });
+      const path = url.pathname.replace('/api/v2/tailnet/-', '');
+      if (this.refuse.some((x) => path.startsWith(x))) return json(403, { message: 'no' });
+      // The list has nothing but ids.
+      if (path === '/keys' && url.search === '?all=true')
+        return json(200, { keys: this.keys.map(({ id }) => ({ id })) });
+      if (path.startsWith('/keys/')) {
+        const key = this.keys.find((k) => path === `/keys/${String(k.id)}`);
+        return key ? json(200, key) : json(404, {});
+      }
+      if (path === '/logging/configuration') {
+        const [from, to] = ['start', 'end'].map((x) => Date.parse(url.searchParams.get(x) ?? ''));
+        if (!from || !to) return json(400, {});
+        return json(200, {
+          version: '1.1',
+          logs: this.logs.filter((l) => Date.parse(String(l.eventTime)) >= from),
+        });
+      }
       if (this.fail) return json(this.fail, { message: 'no' });
       return url.pathname === '/api/v2/tailnet/-/devices' && url.search === '?fields=all'
         ? json(200, { devices: this.devices })
@@ -354,6 +405,191 @@ describe('widgets', () => {
     await Promise.all(
       ['overview', 'machines', 'routes'].map((w) => core.widget(w, {}, integration())),
     );
-    expect(core.httpCalls).toHaveLength(2);
+    // A token, the machines and the auth keys.
+    expect(core.httpCalls).toHaveLength(3);
+  });
+
+  it('shows how machines are connected, and owners only when asked', async () => {
+    const connected = (over: object) => ({
+      clientConnectivity: {
+        latency: {
+          Dallas: { latencyMs: 60.4 },
+          'New York City': { preferred: true, latencyMs: 31.3 },
+        },
+        mappingVariesByDestIP: false,
+        clientSupports: { udp: true },
+        ...over,
+      },
+    });
+    ts.devices = [
+      device('a', connected({})),
+      device('b', connected({ mappingVariesByDestIP: true })),
+      device('c', connected({ clientSupports: { udp: false } })),
+      device('d', { ...connected({}), ...offline(1) }),
+      device('e', { tags: ['tag:ci'] }),
+    ];
+    const core = await start();
+    const d = (await core.widget('machines', {}, integration())) as MachinesData;
+    const by = Object.fromEntries(d.machines.map((m) => [m.name, m]));
+    expect(by.a!.link).toEqual({ relay: 'New York City', latencyMs: 31, direct: 'ok' });
+    expect(by.b!.link!.direct).toBe('hard');
+    expect(by.c!.link!.direct).toBe('blocked');
+    expect([by.d!.link, by.e!.link]).toEqual([null, null]);
+    expect(by.e!.tags).toEqual(['ci']);
+    expect(JSON.stringify(d)).not.toContain('amelie');
+    const more = (await core.widget('machines', { owners: true }, integration())) as MachinesData;
+    // One with tags belongs to nobody.
+    expect(more.machines.filter((m) => !m.owner).map((m) => m.name)).toEqual(['e']);
+    const less = (await core.widget(
+      'machines',
+      { connection: false },
+      integration(),
+    )) as MachinesData;
+    expect(JSON.stringify(less)).not.toMatch(/New York|"ci"/);
+  });
+});
+
+describe('auth keys', () => {
+  beforeEach(() => {
+    const once = { capabilities: { devices: { create: { reusable: false } } } };
+    ts.keys = [
+      authKey('fine', 60),
+      authKey('soon', 8.5),
+      authKey('once', 3, once),
+      authKey('week', 5, { created: at(-2) }),
+      authKey('over', -2, { invalid: true }),
+      authKey('gone', -40, { invalid: true }),
+      authKey('revoked', 5, { revoked: at(-1) }),
+      { id: 'api', keyType: 'api', expires: at(2) },
+    ];
+  });
+
+  it('lists them, soonest first', async () => {
+    const d = (await (await start()).widget('keys', {}, integration())) as KeysData;
+    expect(d.keys.map((k) => [k.name, k.days, k.level])).toEqual([
+      ['over', -2, 'soon'],
+      ['once', 3, 'ok'],
+      ['week', 5, 'ok'],
+      ['soon', 8, 'soon'],
+      ['fine', 60, 'ok'],
+    ]);
+    expect(d.keys[4]).toMatchObject({ reusable: true, tags: ['x'] });
+  });
+
+  it('warns about reusable ones, in every place', async () => {
+    const core = await start();
+    const items = await core.attention([integration()]);
+    expect(items).toMatchObject([
+      {
+        key: 'tailscale-auth-key:soon:authKey',
+        severity: 'warning',
+        title: 'The Tailscale auth key soon expires in 8 days',
+        href: 'https://console.tailscale.com/admin/settings/keys',
+      },
+      { title: 'The Tailscale auth key over has expired', since: at(-2) },
+    ]);
+    const d = (await core.widget('overview', {}, integration())) as OverviewData;
+    expect(d.problems.map((p) => p.title)).toEqual(items.map((i) => i.title));
+    await test(core);
+    expect(core.statuses.filter((s) => s.state === 'degraded').map((s) => s.subject)).toEqual(
+      items.map((i) => i.subject),
+    );
+  });
+
+  it('asks for each key once an hour', async () => {
+    const core = await start();
+    await test(core);
+    const count = () => core.httpCalls.filter((c) => c.url.includes('/keys/')).length;
+    const first = count();
+    later(6 * 60_000);
+    await test(core);
+    expect(count()).toBe(first);
+  });
+});
+
+describe('changes', () => {
+  const node = (name: string, property?: string) => ({
+    type: 'NODE',
+    id: 'n1',
+    name: `${name}.tailfe8c.ts.net`,
+    ...(property ? { property } : {}),
+  });
+  const said = async (options = {}) => {
+    const d = (await (await start()).widget('changes', options, integration())) as ChangesData;
+    return d.changes.map((c) => c.what);
+  };
+
+  it('says who did what, newest first', async () => {
+    ts.logs = [
+      event(30, 'UPDATE', { type: 'TAILNET', property: 'ACL' }, { old: '{"secret":1}', new: '{}' }),
+      event(20, 'UPDATE', node('nas', 'ALLOWED_IPS'), { new: ['10.0.0.0/24'] }),
+      event(10, 'UPDATE', node('nas', 'MACHINE_NAME'), { old: 'nas', new: 'nas-1' }),
+      event(9, 'DISABLE', node('nas', 'KEY_EXPIRY')),
+      event(8, 'CREATE', { type: 'API_KEY', name: 'Auth key' }),
+      event(7, 'LOGIN', { type: 'ADMIN_CONSOLE' }),
+      event(6, 'UPDATE', { type: 'USER', name: 'Bob', property: 'USER_ROLE' }, { error: 'no' }),
+      event(5, 'FROBNICATE', { type: 'TAILNET', property: 'NEW_THING' }),
+    ];
+    const d = (await (await start()).widget('changes', {}, integration())) as ChangesData;
+    expect(d.changes.map((c) => c.what)).toEqual([
+      'New thing was changed',
+      'The role of Bob was changed',
+      'Signed in to the admin console',
+      'Auth key was added',
+      'The key expiry of nas was turned off',
+      'nas is now called nas-1',
+      'The approved routes of nas were changed',
+      'Access rules were changed',
+    ]);
+    expect(d.changes[1]).toMatchObject({ who: 'Amelie', failed: true, kind: 'person' });
+    // What the rules say stays out.
+    expect(JSON.stringify(d)).not.toMatch(/secret|example\.com/);
+  });
+
+  it('makes one line of what happened at once', async () => {
+    ts.logs = [
+      event(2, 'UPDATE', node('nas', 'KEY_EXPIRY_TIME')),
+      event(2, 'UPDATE', node('nas', 'ACL_TAGS')),
+      event(2, 'CREATE', node('nas')),
+    ];
+    expect(await said()).toEqual(['nas was added']);
+  });
+
+  it('leaves out Colony’s own tokens, but not those of others', async () => {
+    const by = (id: string) => ({ actor: { type: 'OAUTH_CLIENT', id } });
+    ts.logs = [
+      event(2, 'CREATE', { type: 'API_KEY', name: 'Token' }, by('kTest11CNTRL')),
+      event(3, 'CREATE', { type: 'API_KEY', name: 'Auth key' }, by('kOther')),
+    ];
+    expect(await said()).toEqual(['Auth key was added']);
+  });
+
+  it('can show only machines, and leave out who', async () => {
+    ts.logs = [
+      event(1, 'UPDATE', { type: 'TAILNET', property: 'DNS_CONFIG' }),
+      event(2, 'DELETE', node('old')),
+      event(3, 'CREATE', { type: 'USER', name: 'jo@example.com' }),
+    ];
+    expect(await said({ kinds: 'machines' })).toEqual(['old was removed']);
+    const d = await (await start()).widget('changes', { people: false }, integration());
+    expect(JSON.stringify(d)).not.toMatch(/Amelie|jo\b/);
+    expect((await said())[2]).toBe('jo was added');
+  });
+});
+
+describe('a credential that may only read machines', () => {
+  it('works as before, and says what is missing', async () => {
+    ts.refuse = ['/keys', '/logging'];
+    const core = await start();
+    const r = await test(core);
+    expect(r.state).toBe('up');
+    expect(r.reason).toContain('No auth keys: the credential lacks Keys › Auth Keys › Read.');
+    expect(r.reason).toContain('No change history: the credential lacks Logs › Configuration');
+    expect(await core.attention([integration()])).toEqual([]);
+    expect(await core.widget('overview', {}, integration())).toMatchObject({ total: 2 });
+    for (const id of ['keys', 'changes'])
+      expect(await core.widget(id, {}, integration())).toMatchObject({
+        note: expect.stringContaining('the credential lacks'),
+      });
   });
 });
